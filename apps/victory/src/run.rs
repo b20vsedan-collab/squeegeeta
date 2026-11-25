@@ -60,11 +60,15 @@ pub fn run(
     let prepared = victory_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
     let title_dir = exe.parent().unwrap_or(Path::new("."));
+    // The exe may sit apart from the dump: when its own folder is not a
+    // package (no manifest beside it), the configured game directory holds
+    // the manifest, the startup archive and the package's virtual drive.
+    let content_dir = package_dir(cfg.game_dir.as_deref(), title_dir);
     match victory_game::identify(&hash) {
         Some(build) => {
             println!("build          {} ({hash})", build.label);
             if execute {
-                check_startup_archive(&title_dir.join(build.startup_archive))?;
+                check_startup_archive(&content_dir.join(build.startup_archive))?;
             }
         }
         None => println!("build          unknown ({hash})"),
@@ -87,8 +91,9 @@ pub fn run(
     });
     let wanted = |dll: &str| title_dll(&resolver.host, dll);
     // A missing manifest leaves id 0 and no storage quota.
-    let manifest =
-        std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
+    let manifest = std::fs::read_to_string(title_dir.join("MicrosoftGame.config"))
+        .or_else(|_| std::fs::read_to_string(content_dir.join("MicrosoftGame.config")))
+        .unwrap_or_default();
     let title = victory_hle::runtime::Title::from_manifest(&manifest);
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
     println!(
@@ -98,7 +103,7 @@ pub fn run(
         title.storage_bytes >> 20
     );
     // The console's fixed drives: the package as `G:`, temporary files `T:`.
-    victory_hle::modules::files::mount_at('G', title_dir);
+    victory_hle::modules::files::mount_at('G', content_dir);
     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
     victory_hle::modules::files::mount_at('T', &temp);
     victory_hle::runtime::set_title(victory_hle::runtime::Title { storage, ..title });
@@ -107,10 +112,20 @@ pub fn run(
         Console::SeriesS => victory_hle::console::Console::SeriesS,
     });
     println!("console        {}", victory_hle::console::current().name());
-    let dlls = victory_loader::load_title_dlls(image.info(), title_dir, &images, &wanted)?;
+    let dlls = victory_loader::load_title_dlls(
+        image.info(),
+        &[title_dir, content_dir],
+        &images,
+        &wanted,
+    )?;
     for (name, dll) in &dlls {
         println!("title dll      {name} at {:#x}", dll.base());
-        victory_hle::runtime::set_image_path(dll.base(), &title_dir.join(name));
+        let path = [title_dir, content_dir]
+            .into_iter()
+            .map(|d| d.join(name))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| title_dir.join(name));
+        victory_hle::runtime::set_image_path(dll.base(), &path);
     }
     let imported: Vec<&str> = image
         .info()
@@ -175,7 +190,7 @@ pub fn run(
     diagnostics(&image, &cfg);
     let late = LateDlls {
         host: resolver.host.clone(),
-        title_dir: title_dir.to_owned(),
+        title_dirs: vec![title_dir.to_owned(), content_dir.to_owned()],
         cache_dir: images,
         policy,
         mapped: std::sync::Mutex::new(dlls.clone()),
@@ -327,7 +342,9 @@ fn absent_title_dlls(
 #[cfg(windows)]
 struct LateDlls {
     host: victory_hle::HostPolicy,
-    title_dir: std::path::PathBuf,
+    /// Where the title's DLLs live, in search order (beside the exe, then
+    /// the configured dump).
+    title_dirs: Vec<std::path::PathBuf>,
     cache_dir: std::path::PathBuf,
     policy: victory_loader::UnimplementedPolicy,
     /// Every title DLL mapped so far, to bind new ones against.
@@ -356,9 +373,11 @@ impl LateDlls {
             let new = {
                 let mut mapped = self.mapped.lock().unwrap_or_else(|e| e.into_inner());
                 let wanted = |dll: &str| title_dll(&self.host, dll) && image_named(dll).is_none();
+                let dirs: Vec<&std::path::Path> =
+                    self.title_dirs.iter().map(|d| d.as_path()).collect();
                 let new = victory_loader::load_title_dll(
                     file,
-                    &self.title_dir,
+                    &dirs,
                     &self.cache_dir,
                     &wanted,
                 )?;
@@ -377,7 +396,13 @@ impl LateDlls {
                         dll.base()
                     );
                     show(name, dll.bind_imports(&resolver, self.policy)?);
-                    set_image_path(dll.base(), &self.title_dir.join(name));
+                    let path = self
+                        .title_dirs
+                        .iter()
+                        .map(|d| d.join(name))
+                        .find(|p| p.is_file())
+                        .unwrap_or_else(|| self.title_dirs[0].join(name));
+                    set_image_path(dll.base(), &path);
                 }
                 // Visible before their `DllMain`s run, which may load more.
                 mapped.extend(new.iter().cloned());
@@ -446,6 +471,16 @@ impl LoaderLock {
     }
 }
 
+/// The folder whose package the title runs from: the exe's own when a
+/// manifest sits beside it, else the configured game directory (an exe kept
+/// apart from its dump), else the exe's folder.
+fn package_dir<'a>(configured: Option<&'a Path>, exe_dir: &'a Path) -> &'a Path {
+    if exe_dir.join("MicrosoftGame.config").is_file() {
+        return exe_dir;
+    }
+    configured.filter(|d| d.is_dir()).unwrap_or(exe_dir)
+}
+
 #[cfg(test)]
 mod absent_tests {
     use super::absent_title_dlls;
@@ -479,6 +514,29 @@ mod absent_tests {
         let wanted = |dll: &str| dll.starts_with("Title");
         assert!(absent_title_dlls(&["Title.dll", "Host.dll"], &["TITLE.DLL"], &wanted).is_empty());
         assert!(absent_title_dlls(&[], &[], &wanted).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::package_dir;
+
+    /// The exe's own folder wins when it holds a manifest; a configured game
+    /// directory only stands in for an exe kept apart from its dump.
+    #[test]
+    fn a_package_beside_the_exe_wins_over_the_configured_directory() {
+        let root = std::env::temp_dir().join(format!("victory-layout-{}", std::process::id()));
+        let (exe, configured) = (root.join("exe"), root.join("dump"));
+        std::fs::create_dir_all(&exe).unwrap();
+        std::fs::create_dir_all(&configured).unwrap();
+        // No manifest beside the exe: the configured dump is the package.
+        assert_eq!(package_dir(Some(&configured), &exe), configured);
+        // A manifest beside the exe: its own folder, whatever is configured.
+        std::fs::write(exe.join("MicrosoftGame.config"), "").unwrap();
+        assert_eq!(package_dir(Some(&configured), &exe), exe);
+        // Nothing configured: the exe's folder.
+        assert_eq!(package_dir(None, &exe), exe);
+        std::fs::remove_dir_all(&root).ok();
     }
 }
 
