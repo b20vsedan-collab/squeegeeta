@@ -184,6 +184,8 @@
 
 mod bitcode;
 #[cfg(all(test, windows))]
+mod buffer_lds_tests;
+#[cfg(all(test, windows))]
 mod bvh_tests;
 mod container;
 #[cfg(all(test, windows))]
