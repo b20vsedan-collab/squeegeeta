@@ -35,6 +35,8 @@
 //! and allocated again while a tracker holds it is not seen.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering::{Acquire, Release};
 use std::sync::{Arc, Mutex};
 
 /// The unit tracked and copied: 64 KiB, the console's page. Finer units
@@ -42,9 +44,35 @@ use std::sync::{Arc, Mutex};
 /// they saved.
 pub(crate) const PAGE: usize = 64 << 10;
 
-/// The pages a tracker has not taken since they changed, and what it saves
-/// of pages it armed.
-struct Changed(Mutex<BTreeSet<usize>>, Mutex<Saved>);
+/// The pages a tracker has not taken since they changed, what it saves of
+/// pages it armed, and how many pages the first holds: read without its
+/// lock ([`Tracked::unchanged`]), written with it ([`Pages`]).
+struct Changed(Mutex<BTreeSet<usize>>, Mutex<Saved>, AtomicUsize);
+
+/// A tracker's changed pages, locked. Their number is noted when the lock
+/// is given back.
+struct Pages<'a>(std::sync::MutexGuard<'a, BTreeSet<usize>>, &'a AtomicUsize);
+
+impl std::ops::Deref for Pages<'_> {
+    type Target = BTreeSet<usize>;
+    fn deref(&self) -> &BTreeSet<usize> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Pages<'_> {
+    fn deref_mut(&mut self) -> &mut BTreeSet<usize> {
+        &mut self.0
+    }
+}
+
+impl Drop for Pages<'_> {
+    fn drop(&mut self) {
+        // Still under the lock (the fields drop after this): the number
+        // never lags behind a set another thread has locked since.
+        self.1.store(self.0.len(), Release);
+    }
+}
 
 /// Pages (page numbers) whose bytes a tracker keeps when they are first
 /// written after it took them, and those bytes: while shaders may be
@@ -57,6 +85,11 @@ struct Saved {
 }
 
 impl Changed {
+    /// The changed pages, locked.
+    fn pages(&self) -> Pages<'_> {
+        Pages(self.0.lock().unwrap_or_else(|e| e.into_inner()), &self.2)
+    }
+
     /// Page `page` was taken: what it saved of it is stale.
     fn taken(&self, page: usize) {
         self.1.lock().unwrap_or_else(|e| e.into_inner()).bytes.remove(&page);
@@ -195,10 +228,13 @@ fn aliases(g: &Guards, pages: &[usize]) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// Guards the other mappings of taken pages.
-fn guard_aliases(g: &mut Guards, pairs: &[(usize, usize)]) {
+/// Guards the other mappings of taken pages; returns the taken pages with
+/// another mapping that could not be guarded (a write the guards do not see
+/// under way there): a write there would go unseen, so they stay changed.
+fn guard_aliases(g: &mut Guards, pairs: &[(usize, usize)]) -> BTreeSet<usize> {
     let others: Vec<usize> = pairs.iter().map(|&(_, a)| a).collect();
-    protect(g, &others);
+    let guarded: BTreeSet<usize> = protect(g, &others).into_iter().collect();
+    pairs.iter().filter(|(_, a)| !guarded.contains(a)).map(|&(p, _)| p).collect()
 }
 
 /// Tracks `[start, start + len)` if it is the runtime's GPU memory (every
@@ -214,7 +250,11 @@ pub(crate) fn track(start: usize, len: usize, views: bool) -> Option<Tracked> {
     install();
     let end = start + len;
     let pages = start / PAGE..end.div_ceil(PAGE);
-    let changed = Arc::new(Changed(Mutex::new(pages.clone().collect()), Mutex::default()));
+    let changed = Arc::new(Changed(
+        Mutex::new(pages.clone().collect()),
+        Mutex::default(),
+        AtomicUsize::new(pages.len()),
+    ));
     let mut g = guards();
     for page in pages {
         g.holders.entry(page).or_default().push(changed.clone());
@@ -251,19 +291,26 @@ fn runtime_memory(at: usize, views: bool) -> bool {
 
 impl Drop for Tracked {
     /// Pages no tracker holds any more get write access back, so that the
-    /// guard set never names memory freed and allocated again.
+    /// guard set never names memory freed and allocated again. Not while a
+    /// tracker holds another mapping of them (a write here marks it): those
+    /// get it back with the last tracker of that mapping.
     fn drop(&mut self) {
         let mut g = guards();
-        let mut free = Vec::new();
+        let mut free = BTreeSet::new();
         for page in self.start / PAGE..self.end.div_ceil(PAGE) {
             if let Some(holders) = g.holders.get_mut(&page) {
                 holders.retain(|c| !Arc::ptr_eq(c, &self.changed));
                 if holders.is_empty() {
                     g.holders.remove(&page);
-                    free.push(page);
+                    free.insert(page);
+                    free.extend(g.alias_of.get(&page).into_iter().flatten().copied());
                 }
             }
         }
+        let held = |g: &Guards, p: usize| {
+            g.holders.contains_key(&p) || g.alias_of.get(&p).into_iter().flatten().any(|o| g.holders.contains_key(o))
+        };
+        let free: Vec<usize> = free.into_iter().filter(|&p| !held(&g, p)).collect();
         for page in free {
             open(&mut g, page);
         }
@@ -297,7 +344,7 @@ impl Tracked {
         let pages: Vec<usize> = {
             #[cfg(feature = "diagnostics")]
             let waited = Timed(std::time::Instant::now(), crate::copystat::C::GuardWaitUs);
-            let changed = self.changed.0.lock().unwrap_or_else(|e| e.into_inner());
+            let changed = self.changed.pages();
             #[cfg(feature = "diagnostics")]
             drop(waited);
             changed.range(from / PAGE..to.div_ceil(PAGE)).copied().collect()
@@ -315,13 +362,14 @@ impl Tracked {
         #[cfg(feature = "diagnostics")]
         let waited = Timed(std::time::Instant::now(), crate::copystat::C::GuardWaitUs);
         let mut g = guards();
-        let mut changed = self.changed.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changed = self.changed.pages();
         #[cfg(feature = "diagnostics")]
         drop(waited);
         #[cfg(feature = "diagnostics")]
         let asked = Timed(std::time::Instant::now(), crate::copystat::C::AliasUs);
         let others = aliases(&g, &whole);
-        guard_aliases(&mut g, &others);
+        let unguarded = guard_aliases(&mut g, &others);
+        let whole: Vec<usize> = whole.into_iter().filter(|p| !unguarded.contains(p)).collect();
         #[cfg(feature = "diagnostics")]
         drop(asked);
         for page in protect(&mut g, &whole) {
@@ -343,21 +391,27 @@ impl Tracked {
 
     /// Whether page `page` (a page number) changed since it was taken.
     pub(crate) fn changed(&self, page: usize) -> bool {
-        self.changed
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(&page)
+        self.changed.pages().contains(&page)
+    }
+
+    /// Whether no page changed since it was taken: every [`Tracked::take`]
+    /// would find nothing. One load, no lock: a submission asks this of
+    /// every host copy many times over, and of the world's few thousand
+    /// nearly all are unchanged each time. A write that lands while this
+    /// is asked counts as landing after it, as with a take.
+    pub(crate) fn unchanged(&self) -> bool {
+        self.changed.2.load(Acquire) == 0
     }
 
     /// The caller made pages (page numbers) of its copy equal to title
     /// memory itself (what shaders wrote went back): taken and guarded.
     pub(crate) fn taken(&self, pages: &[usize]) {
         let mut g = guards();
-        let mut changed = self.changed.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changed = self.changed.pages();
         let others = aliases(&g, pages);
-        guard_aliases(&mut g, &others);
-        for page in protect(&mut g, pages) {
+        let unguarded = guard_aliases(&mut g, &others);
+        let pages: Vec<usize> = pages.iter().copied().filter(|p| !unguarded.contains(p)).collect();
+        for page in protect(&mut g, &pages) {
             changed.remove(&page);
             self.changed.taken(page);
         }
@@ -460,29 +514,35 @@ fn protect(g: &mut Guards, pages: &[usize]) -> Vec<usize> {
 /// in every tracker holding them. True if one of `[first, last)` was
 /// guarded.
 fn changed(g: &mut Guards, first: usize, last: usize, save: bool) -> bool {
-    let guarded = changed_here(g, first, last, save);
     let others: Vec<usize> = g.alias_of.range(first..last).flat_map(|(_, o)| o.iter().copied()).collect();
     #[cfg(feature = "diagnostics")]
     {
         let held = others.iter().filter(|p| g.holders.contains_key(p)).count();
         crate::copystat::add(crate::copystat::C::AliasMarks, held as u64);
     }
-    for page in others {
-        changed_here(g, page, page + 1, save);
+    // Every tracker is marked (and keeps the bytes) before any of the pages
+    // is opened: once open, another thread writes them without a fault and
+    // without our lock, and that write must find the trackers marked
+    // already ([`Tracked::unchanged`] reads them without a lock) and the
+    // bytes from before it kept.
+    mark(g, first, last, save);
+    for &page in &others {
+        mark(g, page, page + 1, save);
     }
-    guarded
-}
-
-/// [`changed`] of `[first, last)` alone. With `save`, before the write
-/// lands: trackers armed for a page they had taken keep its bytes.
-fn changed_here(g: &mut Guards, first: usize, last: usize, save: bool) -> bool {
     let guarded: Vec<usize> = g.protected.range(first..last).copied().collect();
-    for &page in &guarded {
+    for &page in guarded.iter().chain(&others) {
         open(g, page);
     }
+    !guarded.is_empty()
+}
+
+/// Marks `[first, last)` changed in every tracker holding it. With `save`,
+/// before the write lands: trackers armed for a page they had taken keep
+/// its bytes.
+fn mark(g: &mut Guards, first: usize, last: usize, save: bool) {
     for (&page, holders) in g.holders.range(first..last) {
         for c in holders {
-            let first_write = c.0.lock().unwrap_or_else(|e| e.into_inner()).insert(page);
+            let first_write = c.pages().insert(page);
             if first_write && save {
                 c.save(page);
             }
@@ -490,7 +550,6 @@ fn changed_here(g: &mut Guards, first: usize, last: usize, save: bool) -> bool {
         #[cfg(feature = "diagnostics")]
         g.written.insert(page);
     }
-    !guarded.is_empty()
 }
 
 /// At each presented frame (diagnostics): counts the tracked pages written
@@ -709,6 +768,35 @@ pub(crate) mod tests {
         free(p);
     }
 
+    /// A tracker knows without its lock whether any page changed since it
+    /// was taken: not at first, after everything is taken, and not again
+    /// once the title writes (a fault), we or the kernel write (reported),
+    /// or the runtime maps the memory anew.
+    #[test]
+    fn a_tracker_says_when_nothing_changed() {
+        let p = pool(3);
+        let t = track(p, 3 * PAGE, true).expect("pool memory is tracked");
+        assert!(!t.unchanged(), "everything is changed at first");
+        assert_eq!(t.take(p, p + 2 * PAGE), [(p, p + 2 * PAGE)]);
+        assert!(!t.unchanged(), "a page is still to take");
+        assert_eq!(t.take(p, p + 3 * PAGE), [(p + 2 * PAGE, p + 3 * PAGE)]);
+        assert!(t.unchanged());
+        assert!(t.take(p, p + 3 * PAGE).is_empty() && t.unchanged());
+        // SAFETY: a committed page of ours, read-only: the handler opens it.
+        unsafe { ((p + PAGE + 8) as *mut u8).write_volatile(1) };
+        assert!(!t.unchanged(), "a write the guard took");
+        assert_eq!(t.take(p, p + 3 * PAGE), [(p + PAGE, p + 2 * PAGE)]);
+        assert!(t.unchanged());
+        drop(writing(p + 5, 1));
+        assert!(!t.unchanged(), "a write that was reported");
+        t.taken(&[p / PAGE]);
+        assert!(t.unchanged(), "the caller made its copy equal to the page");
+        title_memory_remapped(p + 2 * PAGE, PAGE);
+        assert!(!t.unchanged(), "memory mapped anew");
+        drop(t);
+        free(p);
+    }
+
     /// A page only partly in the range asked is copied in part and stays
     /// changed; edge pages count whole when the tracked part is covered.
     #[test]
@@ -717,8 +805,10 @@ pub(crate) mod tests {
         let t = track(p + 100, 2 * PAGE, true).expect("tracked");
         assert_eq!(t.take(p + 100, p + PAGE + 10), [(p + 100, p + PAGE + 10)]);
         assert!(!t.changed(p / PAGE) && t.changed(p / PAGE + 1));
+        assert!(!t.unchanged(), "a page taken in part stays changed");
         assert_eq!(t.take(p, p + 3 * PAGE), [(p + PAGE, p + 2 * PAGE + 100)]);
         assert!(t.take(p, p + 3 * PAGE).is_empty());
+        assert!(t.unchanged());
         drop(t);
         free(p);
     }
@@ -843,6 +933,44 @@ pub(crate) mod tests {
         // takes it for `a`'s pages here).
         unsafe { (c as *mut u32).write_volatile(1) };
         assert_eq!(t.take(a, a + 2 * PAGE), [(a, a + PAGE)]);
+    }
+
+    /// A tracker over one mapping going away leaves the page guarded there
+    /// while a tracker over another mapping of it lives: a write there still
+    /// marks that tracker. Once neither lives, both mappings are opened.
+    #[test]
+    fn dropping_one_alias_tracker_keeps_live_alias_guarded() {
+        let (a, b) = twin_views(1);
+        let ta = track(a, PAGE, true).expect("views are tracked");
+        let tb = track(b, PAGE, true).expect("views are tracked");
+        assert_eq!(ta.take(a, a + PAGE), [(a, a + PAGE)]);
+        assert_eq!(tb.take(b, b + PAGE), [(b, b + PAGE)]);
+        assert!(tb.unchanged());
+        drop(ta);
+        // SAFETY: a view of ours, still guarded for `tb`: the handler opens it.
+        unsafe { ((a + 4) as *mut u32).write_volatile(5) };
+        assert!(tb.changed(b / PAGE) && !tb.unchanged(), "a write through the other mapping");
+        assert_eq!(tb.take(b, b + PAGE), [(b, b + PAGE)]);
+        drop(tb);
+        let g = guards();
+        assert!(!g.protected.contains(&(a / PAGE)) && !g.protected.contains(&(b / PAGE)), "nothing holds either");
+    }
+
+    /// A page taken while another mapping of it is being written unseen
+    /// ([`writing`]) cannot be guarded there: it stays changed.
+    #[test]
+    fn taking_alias_while_other_mapping_is_busy_keeps_page_changed() {
+        let (a, b) = twin_views(1);
+        let tb = track(b, PAGE, true).expect("views are tracked");
+        assert_eq!(tb.take(b, b + PAGE), [(b, b + PAGE)]);
+        let write = writing(a, 8);
+        assert!(tb.changed(b / PAGE));
+        assert_eq!(tb.take(b, b + PAGE), [(b, b + PAGE)]);
+        assert!(tb.changed(b / PAGE) && !tb.unchanged(), "the other mapping is open");
+        drop(write);
+        assert_eq!(tb.take(b, b + PAGE), [(b, b + PAGE)]);
+        assert!(tb.unchanged(), "both mappings are guarded now");
+        drop(tb);
     }
 
     /// A write or mapping that runs past the end of the address space (a
