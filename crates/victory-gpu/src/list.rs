@@ -466,7 +466,7 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
             }
             ensure_state(list, dst, COPY_DEST);
             ensure_state(list, src, COPY_SOURCE);
-            crate::texture::host_written(dst);
+            crate::texture::host_written(list, dst);
             #[cfg(feature = "diagnostics")]
             list.note_op(|| format!("copy resource {src:?} to {dst:?}"));
             // SAFETY: an open list and live textures.
@@ -494,6 +494,63 @@ pub(crate) struct CopyLocation {
     resource: This,
     kind: u32,
     footprint: crate::resource::PlacedFootprint,
+}
+
+/// Whether a `CopyTextureRegion` into `to` leaves any texel of any subresource
+/// untouched, so initial title memory must be uploaded in the prelude if no
+/// earlier submission has written `to` on the GPU.
+#[cfg(windows)]
+fn is_partial_copy(
+    to: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    x: u32,
+    y: u32,
+    z: u32,
+    src: &CopyLocation,
+    src_texture: Option<&windows::Win32::Graphics::Direct3D12::ID3D12Resource>,
+    source_box: Option<windows::Win32::Graphics::Direct3D12::D3D12_BOX>,
+) -> bool {
+    use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+    // SAFETY: `to` is a live D3D12 resource.
+    let d = unsafe { to.GetDesc() };
+    let is_3d = d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+    let subresources = if is_3d {
+        u32::from(d.MipLevels)
+    } else {
+        u32::from(d.MipLevels) * u32::from(d.DepthOrArraySize).max(1)
+    };
+    if subresources != 1 || x != 0 || y != 0 || z != 0 {
+        return true;
+    }
+    let dst_depth = if is_3d {
+        u32::from(d.DepthOrArraySize)
+    } else {
+        1
+    };
+    let (w, h, depth) = if let Some(b) = source_box {
+        (
+            u64::from(b.right.saturating_sub(b.left)),
+            b.bottom.saturating_sub(b.top),
+            b.back.saturating_sub(b.front),
+        )
+    } else if src.kind == 1 {
+        let (w, h, d) = src.footprint.extents();
+        (u64::from(w), h, d.max(1))
+    } else if let Some(st) = src_texture {
+        // SAFETY: `st` is a live D3D12 resource.
+        let sd = unsafe { st.GetDesc() };
+        if sd.MipLevels != 1 {
+            return true;
+        }
+        let s_depth = if sd.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
+            u32::from(sd.DepthOrArraySize)
+        } else {
+            1
+        };
+        (sd.Width, sd.Height, s_depth)
+    } else {
+        return true;
+    };
+    w < d.Width || h < d.Height || depth < dst_depth
 }
 
 /// Texture to texture on the GPU; buffer to texture through an upload
@@ -528,6 +585,7 @@ extern "system" fn copy_texture_region(
         };
         let mut from = src;
         let _upload; // keeps the source alive while this call records it
+        let mut src_texture = None;
         #[cfg(feature = "diagnostics")]
         let mut read = None;
         if src.kind == FOOTPRINT {
@@ -560,12 +618,20 @@ extern "system" fn copy_texture_region(
             }
             ensure_state(list, src.resource, COPY_SOURCE);
             from.resource = texture.as_raw().cast_const().cast();
+            src_texture = Some(texture);
+        }
+        let host_box = (!source_box.is_null()).then(|| source_box.cast::<D3D12_BOX>());
+        // SAFETY: `source_box` is the title's D3D12_BOX (same layout) or null.
+        let box_copy = host_box.map(|b| unsafe { *b });
+        if crate::texture::title_written(to)
+            && is_partial_copy(to, x, y, z, &src, src_texture, box_copy)
+        {
+            crate::texture::upload(list, dst.resource, to);
         }
         ensure_state(list, dst.resource, COPY_DEST);
-        crate::texture::host_written(dst.resource);
+        crate::texture::host_written(list, dst.resource);
         let mut to_location = dst;
         to_location.resource = to.as_raw().cast_const().cast();
-        let host_box = (!source_box.is_null()).then(|| source_box.cast::<D3D12_BOX>());
         #[cfg(feature = "diagnostics")]
         {
             let text = || {
@@ -646,7 +712,7 @@ extern "system" fn resolve(
         const RESOLVE_SOURCE: u32 = 0x2000;
         ensure_state(list, dst, RESOLVE_DEST);
         ensure_state(list, src, RESOLVE_SOURCE);
-        crate::texture::host_written(dst);
+        crate::texture::host_written(list, dst);
         #[cfg(feature = "diagnostics")]
         list.note_op(|| format!("resolve {src:?} to {dst:?} format {format}"));
         // SAFETY: an open list and live textures; the region is inside both.

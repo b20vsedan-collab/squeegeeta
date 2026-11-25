@@ -479,6 +479,9 @@ pub(crate) struct HostList {
     /// by host copy: the side its first use needs and the side it leaves
     /// newer.
     twins: Mutex<std::collections::HashMap<usize, crate::twin::Use>>,
+    /// Title-written textures this list reads or writes (`crate::texture`),
+    /// by host copy: resolved in submission order inside `prelude`.
+    texture_uses: Mutex<std::collections::HashMap<usize, crate::texture::Use>>,
     /// A copy of ours replaced the list's compute root signature and
     /// pipeline: draws and dispatches set theirs again.
     rebind: std::sync::atomic::AtomicBool,
@@ -638,9 +641,14 @@ enum Step {
     /// Shaders write a range (address, bytes) of a buffer's host copy;
     /// whether they mark the pages they write (no snapshot then).
     GpuWrite(std::sync::Arc<crate::shadow::Shadow>, usize, usize, bool),
-    /// Brings a texture's staging buffer up to date: once per submission,
-    /// whichever lists sample it, until a `Copy` or `Run` intervenes.
-    Texture(std::sync::Arc<crate::texture::Staging>),
+    /// Brings a texture's staging buffer up to date at the list's first read
+    /// of it (before any later `Copy` or `Run` in the same list writes its
+    /// title memory), skipped when an earlier submission already wrote its
+    /// host copy on the GPU.
+    Texture(
+        std::sync::Arc<crate::resource::HostTexture>,
+        std::sync::Arc<crate::texture::Staging>,
+    ),
     /// Brings every buffer range a view heap's views reach up to date
     /// (`crate::bindless`).
     Heap(std::sync::Arc<crate::bindless::Viewed>),
@@ -782,6 +790,7 @@ impl Host {
                 scratch: Mutex::default(),
                 states: Mutex::default(),
                 twins: Mutex::default(),
+                texture_uses: Mutex::default(),
                 rebind: false.into(),
                 prelude: (prelude_allocator, prelude),
                 pipelines: Mutex::default(),
@@ -1368,6 +1377,7 @@ impl HostList {
         *self.deferred() = Deferred::default();
         self.states.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.twins.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.texture_uses.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pipelines.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
         self.notes.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -1476,15 +1486,121 @@ impl HostList {
         self.rebind.swap(false, Ordering::Relaxed)
     }
 
-    /// At submission: the list that moves each texture this list uses from
-    /// its real state to the one the list starts with; the textures' real
-    /// states become those the list ends with.
+    /// Notes that this list reads (or partially writes) `copy` from title
+    /// memory if no earlier command in the same list already wrote `copy` on
+    /// the GPU. Resolved at submission in `prelude`.
+    pub(crate) fn texture_read(
+        &self,
+        copy: &std::sync::Arc<crate::resource::HostTexture>,
+        make_staging: impl FnOnce() -> Option<std::sync::Arc<crate::texture::Staging>>,
+    ) {
+        let key = std::sync::Arc::as_ptr(copy) as usize;
+        {
+            let uses = self.texture_uses.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(u) = uses.get(&key)
+                && (u.writes || u.upload.is_some())
+            {
+                return;
+            }
+        }
+        let Some(staging) = make_staging() else {
+            return;
+        };
+        let mut inserted = false;
+        {
+            let mut uses = self.texture_uses.lock().unwrap_or_else(|e| e.into_inner());
+            match uses.entry(key) {
+                std::collections::hash_map::Entry::Vacant(v) => {
+                    v.insert(crate::texture::Use {
+                        copy: copy.clone(),
+                        upload: Some(staging.clone()),
+                        writes: false,
+                    });
+                    inserted = true;
+                }
+                std::collections::hash_map::Entry::Occupied(mut o) => {
+                    let u = o.get_mut();
+                    if !u.writes && u.upload.is_none() {
+                        u.upload = Some(staging.clone());
+                        inserted = true;
+                    }
+                }
+            }
+        }
+        if inserted {
+            // Refresh at this recorded step position so later `Copy` / `Run`
+            // steps in the same list cannot overwrite title memory first.
+            self.deferred().copies.push(Step::Texture(copy.clone(), staging));
+        }
+    }
+
+    /// Notes that this list writes `copy` on the host GPU, so at submission
+    /// `copy.host_written` becomes true after this list's prelude runs.
+    pub(crate) fn texture_write(&self, copy: &std::sync::Arc<crate::resource::HostTexture>) {
+        let key = std::sync::Arc::as_ptr(copy) as usize;
+        let mut uses = self.texture_uses.lock().unwrap_or_else(|e| e.into_inner());
+        match uses.entry(key) {
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(crate::texture::Use {
+                    copy: copy.clone(),
+                    upload: None,
+                    writes: true,
+                });
+            }
+            std::collections::hash_map::Entry::Occupied(mut o) => {
+                o.get_mut().writes = true;
+            }
+        }
+    }
+
+    /// At submission: the list that runs any twin copies and title-memory
+    /// texture uploads needed before this list, and moves each texture this
+    /// list uses from its real state to the one the list starts with; the
+    /// textures' real states become those the list ends with.
     fn prelude(&self) -> Option<ID3D12CommandList> {
+        const COPY_DEST: u32 = 0x400;
         // Depth textures and their twins first, from their real states and
         // back: the side each first use needs, made newer.
         let twins = self.twins.lock().unwrap_or_else(|e| e.into_inner());
         let copies = crate::twin::at_submission(twins.values());
         drop(twins);
+        // Title-written textures read (or partially written) before any host
+        // write in this list: emit GPU copies for staging buffers refreshed
+        // by `Step::Texture` (or already pending upload) when no earlier
+        // submission wrote `copy` on the GPU, then publish this list's writes.
+        let uploads: Vec<(
+            std::sync::Arc<crate::resource::HostTexture>,
+            std::sync::Arc<crate::texture::Staging>,
+        )> = {
+            let uses = self.texture_uses.lock().unwrap_or_else(|e| e.into_inner());
+            let mut out = Vec::new();
+            for u in uses.values() {
+                let already_host = u.copy.host_written.load(Ordering::Relaxed);
+                if !already_host
+                    && let Some(staging) = &u.upload
+                    && staging.take_upload()
+                {
+                    out.push((u.copy.clone(), staging.clone()));
+                }
+                if u.writes {
+                    u.copy.host_written.store(true, Ordering::Relaxed);
+                }
+            }
+            out
+        };
+        let pre_upload_barriers: Vec<D3D12_RESOURCE_BARRIER> = uploads
+            .iter()
+            .filter_map(|(copy, _)| {
+                let real = copy.state.swap(COPY_DEST, Ordering::Relaxed);
+                (real != COPY_DEST).then(|| {
+                    transition(
+                        &copy.texture,
+                        D3D12_RESOURCE_STATES(real as i32),
+                        D3D12_RESOURCE_STATES(COPY_DEST as i32),
+                    )
+                })
+            })
+            .collect();
         let states = self.states.lock().unwrap_or_else(|e| e.into_inner());
         let barriers: Vec<D3D12_RESOURCE_BARRIER> = states
             .values()
@@ -1499,12 +1615,12 @@ impl HostList {
                 })
             })
             .collect();
-        if barriers.is_empty() && copies.is_empty() {
+        if barriers.is_empty() && copies.is_empty() && uploads.is_empty() {
             return None;
         }
         let (allocator, list) = &self.prelude;
         // SAFETY: the prelude is not executing (every submission is waited
-        // for); the textures are live.
+        // for); the textures and staging buffers are live.
         let recorded = unsafe {
             allocator.Reset().and_then(|()| {
                 list.Reset(allocator, None)?;
@@ -1527,6 +1643,12 @@ impl HostList {
                     if !back.is_empty() {
                         list.ResourceBarrier(&back);
                     }
+                }
+                if !pre_upload_barriers.is_empty() {
+                    list.ResourceBarrier(&pre_upload_barriers);
+                }
+                for (copy, staging) in &uploads {
+                    crate::texture::record_copies(list, &copy.texture, staging);
                 }
                 if !barriers.is_empty() {
                     list.ResourceBarrier(&barriers);
@@ -1783,12 +1905,6 @@ impl HostList {
         self.deferred().copies.push(Step::Host(Box::new(work)));
     }
 
-    /// Brings a texture's staging buffer up to date when the list is
-    /// submitted, keeping it alive until the list is reset.
-    pub(crate) fn defer_texture(&self, staging: std::sync::Arc<crate::texture::Staging>) {
-        self.deferred().copies.push(Step::Texture(staging));
-    }
-
     /// Runs the list's submission-time steps; refreshes go into `batch`
     /// (the title's big buffers, a 174 MB one among them, are read by most
     /// lists of a submission, through many ranges).
@@ -1805,7 +1921,7 @@ impl HostList {
                     Step::Copy(..) | Step::Fill(..) => C::StepCopyUs,
                     Step::Run(_) | Step::Host(_) => C::StepWorkUs,
                     Step::GpuWrite(..) => C::StepGpuWriteUs,
-                    Step::Texture(_) => C::StepTextureUs,
+                    Step::Texture(..) => C::StepTextureUs,
                     Step::Heap(_) => C::StepHeapUs,
                     Step::Memory(_) => C::StepMemoryUs,
                 },
@@ -1860,8 +1976,8 @@ impl HostList {
                     shadow.writing(*address, *len, *marked);
                     continue;
                 }
-                Step::Texture(staging) => {
-                    if batch.texture_due(staging) {
+                Step::Texture(copy, staging) => {
+                    if !copy.host_written.load(Ordering::Relaxed) && batch.texture_due(staging) {
                         staging.refresh();
                     }
                     continue;
