@@ -182,6 +182,8 @@
 //!   the console's, without `SV_PrimitiveID` and `SV_CullPrimitive` (the
 //!   console never exports them).
 
+#[cfg(all(windows, any(test, feature = "host")))]
+pub mod agility;
 mod bitcode;
 #[cfg(all(test, windows))]
 mod bvh_tests;
