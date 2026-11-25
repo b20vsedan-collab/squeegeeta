@@ -24,7 +24,6 @@ use windows::Win32::Graphics::Direct3D12::*;
 
 use crate::host::{HostList, host};
 use crate::object::This;
-use windows::core::Interface;
 
 macro_rules! once {
     ($($arg:tt)*) => {{
@@ -49,6 +48,9 @@ pub(crate) struct Staging {
     /// The memory's pages changed since detiled (none: not the runtime's
     /// memory, hashed instead).
     tracked: Option<crate::watch::Tracked>,
+    /// True once `refresh` detiled newer bytes into `buffer` that have not
+    /// yet been copied into the host texture.
+    needs_upload: std::sync::atomic::AtomicBool,
     last: Mutex<Last>,
 }
 
@@ -66,11 +68,22 @@ unsafe impl Send for Staging {}
 // SAFETY: as above.
 unsafe impl Sync for Staging {}
 
-/// A host copy or resolve writes `resource`: its host texture's contents
-/// are the host's, not title memory's, which stays as it was.
-pub(crate) fn host_written(resource: This) {
+/// A title-written texture's content use in one list: whether its first use
+/// needs title memory uploaded (when no earlier submission wrote the host
+/// texture) and whether the list writes the host texture itself. Resolved in
+/// submission order inside `HostList::prelude`.
+pub(crate) struct Use {
+    pub(crate) copy: Arc<crate::resource::HostTexture>,
+    pub(crate) upload: Option<Arc<Staging>>,
+    pub(crate) writes: bool,
+}
+
+/// Marks `resource` as written by `list` on the host GPU: at submission,
+/// subsequent lists treat its host contents as authoritative rather than
+/// title memory's.
+pub(crate) fn host_written(list: &HostList, resource: This) {
     if let Some(copy) = crate::resource::host_copy(resource) {
-        copy.host_written.store(true, std::sync::atomic::Ordering::Relaxed);
+        list.texture_write(&copy);
     }
 }
 
@@ -148,7 +161,7 @@ pub(crate) fn alias_copy(list: &HostList, from: This, to: This) {
     }
     let Some(buffer) = host.default_buffer(total) else { return };
     list.keep(&buffer);
-    crate::texture::host_written(to);
+    crate::texture::host_written(list, to);
     crate::list::ensure_state(list, from, COPY_SOURCE);
     crate::list::ensure_state(list, to, COPY_DEST);
     let place = |r: &ID3D12Resource, f: D3D12_PLACED_SUBRESOURCE_FOOTPRINT| D3D12_TEXTURE_COPY_LOCATION {
@@ -187,26 +200,15 @@ pub(crate) fn alias_copy(list: &HostList, from: This, to: This) {
     }
 }
 
-/// Records, once per list, the copy of `resource`'s staging buffer into
-/// its host copy, and the detiling that refreshes the staging buffer at
-/// submission if the memory changed. Leaves the texture in the copy
-/// destination state.
+/// Schedules a title-memory upload for `resource` before `list` runs,
+/// resolved at submission in `HostList::prelude` only if no earlier
+/// submission wrote `resource`'s host copy and its title memory changed (or
+/// was never uploaded). Ignored if `list` already wrote `resource` earlier.
 pub(crate) fn upload(list: &HostList, resource: This, texture: &ID3D12Resource) {
-    // shortcut: a texture the host copied into keeps the host's contents
-    // even if the title later writes its memory too.
-    // Once per list for each host texture, however many title textures of
-    // its memory the list samples.
-    if is_host_written(resource) || !list.first_use(texture.as_raw() as usize) {
-        return;
-    }
-    let Some(staging) = staging(resource, texture) else {
+    let Some(copy) = crate::resource::host_copy(resource) else {
         return;
     };
-    // The staging buffer lives as long as `staging`, which the deferred
-    // refresh below holds until the list is reset.
-    record(list, resource, texture, &staging);
-    // Once per submission however many of its lists sample the texture.
-    list.defer_texture(staging);
+    list.texture_read(&copy, || staging(resource, texture));
 }
 
 /// For textures shaders reach through the heap itself, at submission
@@ -221,7 +223,8 @@ pub(crate) fn upload_changed(list: &HostList, resource: This, texture: &ID3D12Re
     let Some(staging) = staging(resource, texture) else {
         return false;
     };
-    if !staging.refresh() {
+    let _ = staging.refresh();
+    if !staging.take_upload() {
         return false;
     }
     record(list, resource, texture, &staging);
@@ -229,39 +232,14 @@ pub(crate) fn upload_changed(list: &HostList, resource: This, texture: &ID3D12Re
     true
 }
 
-/// Records the copy of every subresource of `staging` into `texture`,
-/// moving it to the copy destination state first.
-fn record(list: &HostList, resource: This, texture: &ID3D12Resource, staging: &Staging) {
-    const COPY_DEST: u32 = 0x400;
-    crate::list::ensure_state(list, resource, COPY_DEST);
+/// Records the copy of every subresource of `staging` into `texture` on
+/// `list` (already in the copy destination state).
+pub(crate) fn record_copies(
+    list: &ID3D12GraphicsCommandList,
+    texture: &ID3D12Resource,
+    staging: &Staging,
+) {
     for (i, footprint) in staging.footprints.iter().enumerate() {
-        #[cfg(feature = "diagnostics")]
-        {
-            let f = footprint.Footprint;
-            // SAFETY: live resources.
-            let (gpu, d) = unsafe { (staging.buffer.GetGPUVirtualAddress(), texture.GetDesc()) };
-            let len = u64::from(f.RowPitch) * u64::from(staging.rows[i]) * u64::from(f.Depth);
-            list.note_read(
-                || {
-                    format!(
-                        "texture upload {resource:?} ({}x{}x{} f{} mips {}) sub {i} of {} from staging {gpu:#x}+{:#x}: offset {:#x} {}x{}x{} pitch {}",
-                        d.Width,
-                        d.Height,
-                        d.DepthOrArraySize,
-                        d.Format.0,
-                        d.MipLevels,
-                        staging.footprints.len(),
-                        staging.size,
-                        footprint.Offset,
-                        f.Width,
-                        f.Height,
-                        f.Depth,
-                        f.RowPitch
-                    )
-                },
-                (gpu + footprint.Offset, len),
-            );
-        }
         let to = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
             pResource: unsafe { std::mem::transmute_copy(texture) },
@@ -279,8 +257,43 @@ fn record(list: &HostList, resource: This, texture: &ID3D12Resource, staging: &S
             },
         };
         // SAFETY: an open list; both locations name live resources.
-        unsafe { list.list.CopyTextureRegion(&to, 0, 0, 0, &from, None) };
+        unsafe { list.CopyTextureRegion(&to, 0, 0, 0, &from, None) };
     }
+}
+
+/// Records the copy of every subresource of `staging` into `texture`,
+/// moving it to the copy destination state first.
+fn record(list: &HostList, resource: This, texture: &ID3D12Resource, staging: &Staging) {
+    const COPY_DEST: u32 = 0x400;
+    crate::list::ensure_state(list, resource, COPY_DEST);
+    #[cfg(feature = "diagnostics")]
+    for (i, footprint) in staging.footprints.iter().enumerate() {
+        let f = footprint.Footprint;
+        // SAFETY: live resources.
+        let (gpu, d) = unsafe { (staging.buffer.GetGPUVirtualAddress(), texture.GetDesc()) };
+        let len = u64::from(f.RowPitch) * u64::from(staging.rows[i]) * u64::from(f.Depth);
+        list.note_read(
+            || {
+                format!(
+                    "texture upload {resource:?} ({}x{}x{} f{} mips {}) sub {i} of {} from staging {gpu:#x}+{:#x}: offset {:#x} {}x{}x{} pitch {}",
+                    d.Width,
+                    d.Height,
+                    d.DepthOrArraySize,
+                    d.Format.0,
+                    d.MipLevels,
+                    staging.footprints.len(),
+                    staging.size,
+                    footprint.Offset,
+                    f.Width,
+                    f.Height,
+                    f.Depth,
+                    f.RowPitch
+                )
+            },
+            (gpu + footprint.Offset, len),
+        );
+    }
+    record_copies(&list.list, texture, staging);
 }
 
 impl Staging {
@@ -293,7 +306,17 @@ impl Staging {
         let preparing = &crate::host::PREPARING;
         preparing[2].fetch_add(started.elapsed().as_micros() as u64, Relaxed);
         preparing[3].fetch_add(read as u64, Relaxed);
+        if changed {
+            self.needs_upload.store(true, Relaxed);
+        }
         changed
+    }
+
+    /// Consumes the pending GPU upload flag set when `refresh` detiled
+    /// newer bytes into this staging buffer.
+    pub(crate) fn take_upload(&self) -> bool {
+        self.needs_upload
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Returns the bytes of title memory read, and whether it detiled.
@@ -477,10 +500,19 @@ fn staging(resource: This, texture: &ID3D12Resource) -> Option<Arc<Staging>> {
         mips: u32::from(d.MipLevels),
         memory,
         tracked: crate::watch::track(memory as usize, layout_size, true),
+        needs_upload: false.into(),
         last: Mutex::default(),
     });
     *held = Some(s.clone());
     Some(s)
+}
+
+#[cfg(test)]
+pub(crate) fn refresh_staging_for_test(resource: This) -> bool {
+    let Some(texture) = crate::resource::host_resource(resource) else {
+        return false;
+    };
+    staging(resource, texture).is_some_and(|s| s.refresh())
 }
 
 #[cfg(test)]
