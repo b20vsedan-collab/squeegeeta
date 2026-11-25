@@ -59,6 +59,7 @@ mod switch;
 mod tdr;
 #[cfg(windows)]
 mod texture;
+mod timeline;
 #[cfg(windows)]
 mod twin;
 #[cfg(windows)]
