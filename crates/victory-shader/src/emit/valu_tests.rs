@@ -1807,3 +1807,53 @@ fn relative_moves_reach_only_what_their_clamped_index_can() {
         refused.err()
     );
 }
+
+/// `v_fma_legacy_f32` (VOP3 0x140) as RDNA 2 runs it: fused, with flushed
+/// sources and the legacy zero-factor rule.
+#[test]
+fn legacy_mad_fuses_its_product_and_flushes_its_sources() {
+    let mad = build_valu_cs(&vop3(0x140, 0, vgpr(1), vgpr(2), vgpr(3)));
+    let cases = [
+        // (1 + 2^-23) * (1 - 2^-23) - 1 is -2^-46 exactly: kept by one
+        // rounding, lost when the product is rounded before the add.
+        [0x3f80_0001, 0x3f7f_fffe, 0xbf80_0000, 0],
+        // A subnormal source is a zero; the result is the addend.
+        [0x0000_0001, 0x3f80_0000, 0x3f80_0000, 0],
+        // A zero factor gives a +0 product even with an infinite factor.
+        [0, 0x7f80_0000, 0x3f80_0000, 0],
+    ];
+    let want = [0xa880_0000u32, 0x3f80_0000, 0x3f80_0000];
+    if Host::new(false).is_err() && Host::new(true).is_err() {
+        eprintln!("no SM 6.6 host or WARP device; skipped");
+        return;
+    }
+    // A device whose `tertiary` rounds the product before the add (Xe-LP does
+    // here although the old probe passed) cannot be the reference for the
+    // fused form: skip the case there as on WARP.
+    let fuses = Host::new(false).ok().and_then(|h| h.fuses_fmad().ok());
+    run_cases(&mad, &cases, |backend, i, _, got| {
+        if i == 0 && (backend == "warp" || fuses == Some(false)) {
+            eprintln!("{backend}: the device rounds the product before the add; skipped");
+            return;
+        }
+        assert_eq!(got, want[i], "{backend}: case {i}");
+    });
+}
+
+/// The same without a GPU: one fused `tertiary.f32` and one flush per source.
+#[cfg(windows)]
+#[test]
+fn legacy_mad_lowers_to_one_fused_op_with_flushed_sources() {
+    let [w0, w1] = vop3(0x140, 0, vgpr(1), vgpr(2), vgpr(3));
+    let Some(text) = super::tests::dump_dxil(&build_valu_cs(&[w0, w1]).dxil) else {
+        eprintln!("no dxc.exe; DXIL check skipped");
+        return;
+    };
+    let count = |needle: &str| text.lines().filter(|line| line.contains(needle)).count();
+    let flushes = text
+        .lines()
+        .filter(|line| line.contains("and i32") && line.contains("2139095040"))
+        .count();
+    assert_eq!(count("call float @dx.op.tertiary.f32"), 1, "one fused multiply-add");
+    assert_eq!(flushes, 3, "each source is flushed");
+}
