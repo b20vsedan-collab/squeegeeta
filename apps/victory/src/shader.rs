@@ -120,6 +120,11 @@ pub fn run(paths: Vec<PathBuf>, verbose: bool, disasm: bool, effects: bool) -> R
                 let Ok(container) = Container::parse(&bytes) else {
                     continue;
                 };
+                // Raw sources extend to the end of the file. Hash only the
+                // container, using the size validated by Container::parse.
+                let size = u32::from_le_bytes(bytes[0x18..0x1c].try_into()?) as usize;
+                let hash = blake3::hash(&bytes[..size]).to_hex();
+                let hash = &hash[..16];
                 found_here += 1;
                 t.containers += 1;
                 let dxil = container.part(FourCC::DXIL);
@@ -132,8 +137,6 @@ pub fn run(paths: Vec<PathBuf>, verbose: bool, disasm: bool, effects: bool) -> R
                     Some(Ok(programs)) if !programs.is_empty() => {
                         t.with_native += 1;
                         let mut list = Vec::new();
-                        // `parse` checked the size field against the data.
-                        let size = u32::from_le_bytes(bytes[0x18..0x1c].try_into()?) as usize;
                         let name = match &source {
                             Source::Raw { offset, .. } => {
                                 let file = path.file_name().unwrap_or_default();
@@ -141,7 +144,7 @@ pub fn run(paths: Vec<PathBuf>, verbose: bool, disasm: bool, effects: bool) -> R
                             }
                             Source::Packed(r) => r.name.unwrap_or("?").to_owned(),
                         };
-                        let id = format!("{}:{name}", &blake3::hash(&bytes[..size]).to_hex()[..16]);
+                        let id = format!("{hash}:{name}");
                         if let Source::Packed(r) = &source
                             && let Some(&hash) = engine.get(&r.offset)
                         {
@@ -211,7 +214,7 @@ pub fn run(paths: Vec<PathBuf>, verbose: bool, disasm: bool, effects: bool) -> R
                     None => "no parsable DXIL program".to_owned(),
                 } + &native;
                 if verbose {
-                    println!("{}{}: {line}", path.display(), source.label());
+                    println!("{}{}: hash={hash} {line}", path.display(), source.label());
                     for l in &listing {
                         println!("{l}");
                     }
