@@ -21,7 +21,8 @@ use windows_sys::Win32::System::Memory::{
     MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
     MEM_RESERVE_PLACEHOLDER, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile3,
     MemExtendedParameterAddressRequirements, PAGE_NOACCESS, PAGE_READWRITE, SEC_COMMIT,
-    SEC_RESERVE, UnmapViewOfFile2, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualQueryEx,
+    SEC_RESERVE, UnmapViewOfFile2, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualQuery,
+    VirtualQueryEx,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     K32GetPerformanceInfo, K32GetProcessMemoryInfo, PERFORMANCE_INFORMATION,
@@ -67,6 +68,8 @@ const GRAPHICS: u64 = 3;
 const ADDRESS_32BIT: u64 = 4;
 /// The host's write watching (not in windows-sys' memory module).
 const MEM_WRITE_WATCH: u32 = 0x20_0000;
+/// Coalesces adjacent placeholders back into one (not in windows-sys' memory module).
+const MEM_COALESCE_PLACEHOLDERS: u32 = 0x0000_0001;
 
 /// The addresses XMem `flags` allow, first and last: the low 4 GiB for
 /// 32-bit memory; else from 4 GiB (kept for 32-bit requests, which the
@@ -363,7 +366,14 @@ pub extern "system" fn XMemIsToolsMemAvailable() -> BOOL {
 
 const PAGE: usize = 64 << 10;
 
-struct Section(HANDLE);
+static NEXT_SECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+struct Section {
+    id: u64,
+    handle: HANDLE,
+    size: usize,
+    committed_whole: bool,
+}
 
 // SAFETY: a section handle may be used from any thread.
 unsafe impl Send for Section {}
@@ -373,8 +383,82 @@ unsafe impl Sync for Section {}
 impl Drop for Section {
     fn drop(&mut self) {
         // SAFETY: our handle; views keep the section alive on their own.
-        unsafe { CloseHandle(self.0) };
+        unsafe { CloseHandle(self.handle) };
     }
+}
+
+/// A live reference to an `xmem` physical-page backing section.
+#[derive(Clone)]
+pub struct PhysicalSection(Arc<Section>);
+
+impl PhysicalSection {
+    /// Monotonic identifier for this section allocation.
+    pub fn id(&self) -> u64 {
+        self.0.id
+    }
+
+    /// Underlying Win32 section handle (`HANDLE` as `isize`), kept alive by `self`.
+    pub fn raw_handle(&self) -> isize {
+        self.0.handle as isize
+    }
+
+    /// Total byte size of the section.
+    pub fn size(&self) -> usize {
+        self.0.size
+    }
+
+    /// Whether the section was created with `SEC_COMMIT`.
+    pub fn committed_whole(&self) -> bool {
+        self.0.committed_whole
+    }
+}
+
+/// A contiguous mapped view slice of physical pages inside a queried address range.
+#[derive(Clone)]
+pub struct MappedRun {
+    pub va: usize,
+    pub len: usize,
+    pub section: PhysicalSection,
+    pub start_page: usize,
+}
+
+/// Returns the mapped physical-page runs intersecting `[base, base + len)`, clipped to it.
+pub fn mapped_runs(base: usize, len: usize) -> Vec<MappedRun> {
+    if len == 0 {
+        return Vec::new();
+    }
+    let end = base.saturating_add(len);
+    let physical = physical();
+    let first = physical
+        .views
+        .range(..=base)
+        .next_back()
+        .filter(|(at, (size, _))| at.saturating_add(*size) > base)
+        .map(|(at, _)| *at);
+    let tail = (base < end).then(|| {
+        physical
+            .views
+            .range((
+                std::ops::Bound::Excluded(base),
+                std::ops::Bound::Excluded(end),
+            ))
+            .map(|(at, _)| *at)
+    });
+    let mut out = Vec::new();
+    for at in first.into_iter().chain(tail.into_iter().flatten()) {
+        let (size, slice) = &physical.views[&at];
+        let from = at.max(base);
+        let to = at.saturating_add(*size).min(end);
+        if from < to {
+            out.push(MappedRun {
+                va: from,
+                len: to - from,
+                section: PhysicalSection(slice.section.clone()),
+                start_page: slice.index + (from - at) / PAGE,
+            });
+        }
+    }
+    out
 }
 
 /// Where a page lives, or what a view starts with: a section and a page
@@ -482,9 +566,20 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     }
     // SAFETY: checked non-null.
     let n = unsafe { *count };
-    let Some(size) = n.checked_mul(PAGE).filter(|&s| s > 0) else {
+    let Some(allocated) = allocate_pages_inner(flags, n, on_wine()) else {
+        // SAFETY: checked non-null.
+        unsafe { count.write(0) };
         return 0;
     };
+    for (index, number) in allocated.into_iter().enumerate() {
+        // SAFETY: the title passes room for `n` page numbers.
+        unsafe { pages.add(index).write(number) };
+    }
+    1
+}
+
+fn allocate_pages_inner(flags: u64, n: usize, commit_whole: bool) -> Option<Vec<usize>> {
+    let size = n.checked_mul(PAGE).filter(|&s| s > 0)?;
     // A pagefile-backed section of `size` bytes, its pages committed when
     // first mapped or written (`commit`): Grand Theft Auto VI asks for 6.1
     // GiB at once, which a busy host often cannot commit (error 1450).
@@ -497,7 +592,7 @@ pub extern "system" fn XMemAllocatePhysicalPages(
             // touched, and committing a reserved one page by page costs a
             // wineserver request each that scans every range committed so
             // far: commit it whole there.
-            PAGE_READWRITE | if on_wine() { SEC_COMMIT } else { SEC_RESERVE },
+            PAGE_READWRITE | if commit_whole { SEC_COMMIT } else { SEC_RESERVE },
             (size as u64 >> 32) as u32,
             size as u32,
             std::ptr::null(),
@@ -506,19 +601,24 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     if handle.is_null() {
         let error = std::io::Error::last_os_error();
         tracing::warn!(n, %error, "XMemAllocatePhysicalPages failed");
-        // SAFETY: checked non-null.
-        unsafe { count.write(0) };
-        return 0;
+        return None;
     }
     tracing::debug!(
         n,
         flags = format_args!("{flags:#x}"),
+        commit_whole,
         "XMemAllocatePhysicalPages"
     );
-    let section = Arc::new(Section(handle));
+    let section = Arc::new(Section {
+        id: NEXT_SECTION.fetch_add(1, Ordering::Relaxed),
+        handle,
+        size,
+        committed_whole: commit_whole,
+    });
     let mut physical = physical();
     let first = physical.next_page;
     physical.next_page += n * FRAMES;
+    let mut numbers = Vec::with_capacity(n);
     for index in 0..n {
         let slice = Slice {
             section: section.clone(),
@@ -526,10 +626,15 @@ pub extern "system" fn XMemAllocatePhysicalPages(
         };
         let number = first + index * FRAMES;
         physical.pages.insert(number, slice);
-        // SAFETY: the title passes room for `n` page numbers.
-        unsafe { pages.add(index).write(number) };
+        numbers.push(number);
     }
-    1
+    Some(numbers)
+}
+
+/// Allocates `n` physical 64 KiB pages backed by a `SEC_COMMIT` section (for
+/// D3D12 in-place mapping paths/tests that require committed section objects).
+pub fn allocate_committed_physical_pages(n: usize) -> Option<Vec<usize>> {
+    allocate_pages_inner(0, n, true)
 }
 
 /// Page numbers count 4 KiB frames, so a 64 KiB page's is a multiple of
@@ -572,7 +677,7 @@ impl View {
         // SAFETY: slices of a section we own; the view is ours until dropped.
         let at = unsafe {
             MapViewOfFile(
-                slice.section.0,
+                slice.section.handle,
                 FILE_MAP_WRITE,
                 (offset >> 32) as u32,
                 offset as u32,
@@ -798,20 +903,104 @@ pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
     true
 }
 
-/// Maps `slice` and the slices after it over `[base, base + len)`, which
-/// must lie in one placeholder.
-fn map(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
-    // SAFETY: splits the placeholder around the range (failing harmlessly
-    // when the range is the whole placeholder), then maps the section
-    // there; both act only on placeholders.
-    let view = unsafe {
+/// Splits and/or coalesces placeholders so that `[base, base + len)` is a single
+/// exact `MEM_RESERVE` placeholder ready for `MapViewOfFile3(..., MEM_REPLACE_PLACEHOLDER)`.
+fn prepare_placeholder(base: usize, len: usize) -> bool {
+    let Some(end) = base.checked_add(len) else {
+        return false;
+    };
+    if len == 0 {
+        return true;
+    }
+    let mut regions: Vec<(usize, usize)> = Vec::new();
+    let mut cursor = base;
+    while cursor < end {
+        // SAFETY: querying our own process virtual address space.
+        let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: valid pointer to zeroed MEMORY_BASIC_INFORMATION.
+        let queried = unsafe { VirtualQuery(cursor as *const c_void, &mut info, size_of_val(&info)) };
+        if queried == 0 || info.State != MEM_RESERVE {
+            return false;
+        }
+        // `VirtualQuery` sets `BaseAddress` to the queried page and `RegionSize`
+        // to the distance from there to the end of the region; `AllocationBase`
+        // is the true start of the placeholder VAD.
+        let r_base = info.AllocationBase as usize;
+        let r_end = (info.BaseAddress as usize).saturating_add(info.RegionSize);
+        if r_end <= cursor {
+            return false;
+        }
+        regions.push((r_base, r_end));
+        cursor = r_end;
+    }
+    if regions.len() == 1 {
+        let (r_base, r_end) = regions[0];
+        if r_base == base && r_end == end {
+            return true;
+        }
+        // SAFETY: `[base, base + len)` lies strictly inside one placeholder.
+        return unsafe {
+            VirtualFree(
+                base as *mut c_void,
+                len,
+                MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
+            ) != 0
+        };
+    }
+    let (f_base, f_end) = regions[0];
+    if f_base < base {
+        // SAFETY: splits `[f_base, f_end)` at `base` while preserving placeholders.
+        if unsafe {
+            VirtualFree(
+                base as *mut c_void,
+                f_end - base,
+                MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
+            )
+        } == 0
+        {
+            return false;
+        }
+    }
+    let (l_base, l_end) = *regions.last().expect("regions has >1 element");
+    if l_end > end {
+        // SAFETY: splits `[l_base, l_end)` at `end` while preserving placeholders.
+        if unsafe {
+            VirtualFree(
+                l_base as *mut c_void,
+                end - l_base,
+                MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
+            )
+        } == 0
+        {
+            return false;
+        }
+    }
+    // SAFETY: `[base, end)` now consists solely of contiguous placeholders.
+    unsafe {
         VirtualFree(
             base as *mut c_void,
             len,
-            MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
+            MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS,
+        ) != 0
+    }
+}
+
+/// Maps `slice` and the slices after it over `[base, base + len)`, which
+/// must lie in placeholder reservation(s).
+fn map(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
+    if !prepare_placeholder(base, len) {
+        tracing::warn!(
+            address = format_args!("{base:#x}"),
+            len,
+            error = %std::io::Error::last_os_error(),
+            "preparing placeholder for physical pages failed"
         );
+        return false;
+    }
+    // SAFETY: `[base, base + len)` is now a single exact placeholder; mapping replaces it.
+    let view = unsafe {
         MapViewOfFile3(
-            slice.section.0,
+            slice.section.handle,
             GetCurrentProcess(),
             base as *const c_void,
             (slice.index * PAGE) as u64,
@@ -1467,6 +1656,752 @@ mod tests {
         assert!(page_window(&[a[0], b[0]], 0, PAGE).is_some());
         assert_eq!(XMemFreePhysicalPages(3, a.as_ptr()), 1);
         assert_eq!(XMemFreePhysicalPages(1, b.as_ptr()), 1);
+    }
+
+    /// Unmaps and coalesces `[base, base + len)` so the whole `VirtualAlloc2`
+    /// placeholder reservation can be released cleanly.
+    unsafe fn release_placeholder_region(base: *mut c_void, len: usize) {
+        if base.is_null() {
+            return;
+        }
+        assert_eq!(XMemMapPhysicalPages(base, len / PAGE, std::ptr::null()), base);
+        assert!(
+            prepare_placeholder(base as usize, len),
+            "coalescing placeholder before VirtualFree failed: {:?}",
+            std::io::Error::last_os_error()
+        );
+        // SAFETY: `[base, base + len)` is a single coalesced placeholder reservation.
+        assert_ne!(unsafe { VirtualFree(base, 0, MEM_RELEASE) }, 0);
+    }
+
+    #[test]
+    fn placeholder_split_half_remap_and_coalesce_across_64k_and_2m() {
+        use windows_sys::Win32::Foundation::GetLastError;
+
+        // 1. Reproduce PR #1947: calling VirtualFree(MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER)
+        // directly on half of an already-mapped section view fails before any GPU read.
+        let pages_a = allocate(4);
+        let pages_b = allocate(4);
+        let range_64k = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            4 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        assert!(!range_64k.is_null());
+        assert_eq!(
+            XMemMapPhysicalPages(range_64k, 4, pages_a.as_ptr()),
+            range_64k
+        );
+        // SAFETY: `range_64k` has 4 committed 64 KiB pages.
+        unsafe {
+            for p in 0..4 {
+                range_64k
+                    .cast::<u32>()
+                    .wrapping_byte_add(p * PAGE)
+                    .write(0xA000_0000 + p as u32);
+            }
+            let direct_split = VirtualFree(
+                range_64k.wrapping_byte_add(2 * PAGE),
+                2 * PAGE,
+                MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
+            );
+            let direct_err = GetLastError();
+            assert_eq!(direct_split, 0, "mapped view is not a placeholder");
+            eprintln!("xmem probe: direct VirtualFree(MEM_PRESERVE_PLACEHOLDER) on mapped view -> 0, GetLastError={direct_err}");
+            assert_eq!(direct_err, 87); // ERROR_INVALID_PARAMETER
+        }
+
+        // 2. Proper xmem remap on half of the 64 KiB view (`UnmapViewOfFile2(MEM_PRESERVE_PLACEHOLDER)`
+        // -> split placeholder -> `MapViewOfFile3(MEM_REPLACE_PLACEHOLDER)`):
+        let half_64k = range_64k.wrapping_byte_add(2 * PAGE);
+        assert_eq!(
+            XMemMapPhysicalPages(half_64k, 2, pages_b[2..].as_ptr()),
+            half_64k
+        );
+        let runs_after_half = mapped_runs(range_64k as usize, 4 * PAGE);
+        assert_eq!(runs_after_half.len(), 2);
+        assert_eq!(runs_after_half[0].va, range_64k as usize);
+        assert_eq!(runs_after_half[0].len, 2 * PAGE);
+        assert_eq!(runs_after_half[1].va, half_64k as usize);
+        assert_eq!(runs_after_half[1].len, 2 * PAGE);
+        assert_ne!(
+            runs_after_half[0].section.id(),
+            runs_after_half[1].section.id()
+        );
+        // SAFETY: all 4 pages are mapped read-write (first half pages_a, second half fresh pages_b).
+        unsafe {
+            assert_eq!(range_64k.cast::<u32>().read(), 0xA000_0000);
+            assert_eq!(
+                range_64k.cast::<u32>().wrapping_byte_add(PAGE).read(),
+                0xA000_0001
+            );
+            assert_eq!(half_64k.cast::<u32>().read(), 0);
+            half_64k.cast::<u32>().write(0xB000_0002);
+            half_64k
+                .cast::<u32>()
+                .wrapping_byte_add(PAGE)
+                .write(0xB000_0003);
+        }
+
+        // 3. Coalescing test (64K): unmap all 4 pages (leaving two adjacent 2-page placeholders
+        // `[0..2]` and `[2..4]`), then map one contiguous 4-page run from `pages_a` across them.
+        assert_eq!(
+            XMemMapPhysicalPages(range_64k, 4, std::ptr::null()),
+            range_64k
+        );
+        assert_eq!(
+            XMemMapPhysicalPages(range_64k, 4, pages_a.as_ptr()),
+            range_64k
+        );
+        let runs_coalesced = mapped_runs(range_64k as usize, 4 * PAGE);
+        assert_eq!(
+            runs_coalesced.len(),
+            1,
+            "adjacent placeholders coalesced into a single contiguous view"
+        );
+        assert_eq!(runs_coalesced[0].len, 4 * PAGE);
+        // SAFETY: `pages_a` pages 0..2 preserved 0xA000_0000/1 and 2..4 preserved 0xA000_0002/3.
+        unsafe {
+            for p in 0..4 {
+                assert_eq!(
+                    range_64k.cast::<u32>().wrapping_byte_add(p * PAGE).read(),
+                    0xA000_0000 + p as u32
+                );
+            }
+            release_placeholder_region(range_64k, 4 * PAGE);
+        }
+
+        // 4. Repeat split/half-remap/coalesce at 2 MiB slice granularity (64 pages = 4 MiB,
+        // remapping 32 pages = 2 MiB, and coalescing two 1 MiB views into one 2 MiB view).
+        let pages_2m_a = allocate(64);
+        let pages_2m_b = allocate(64);
+        let range_2m = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            64 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        assert!(!range_2m.is_null());
+        assert_eq!(
+            XMemMapPhysicalPages(range_2m, 64, pages_2m_a.as_ptr()),
+            range_2m
+        );
+        // SAFETY: 4 MiB mapped read-write.
+        unsafe {
+            range_2m.cast::<u32>().write(0x2A00_0000);
+            range_2m
+                .cast::<u32>()
+                .wrapping_byte_add(31 * PAGE)
+                .write(0x2A00_001F);
+            range_2m
+                .cast::<u32>()
+                .wrapping_byte_add(32 * PAGE)
+                .write(0x2A00_0020);
+        }
+        let second_2m = range_2m.wrapping_byte_add(32 * PAGE);
+        assert_eq!(
+            XMemMapPhysicalPages(second_2m, 32, pages_2m_b[32..].as_ptr()),
+            second_2m
+        );
+        let runs_2m_split = mapped_runs(range_2m as usize, 64 * PAGE);
+        assert_eq!(runs_2m_split.len(), 2);
+        assert_eq!(runs_2m_split[0].len, 32 * PAGE);
+        assert_eq!(runs_2m_split[1].len, 32 * PAGE);
+        // SAFETY: first 2 MiB preserved, second 2 MiB is zeroed new pages.
+        unsafe {
+            assert_eq!(range_2m.cast::<u32>().read(), 0x2A00_0000);
+            assert_eq!(
+                range_2m.cast::<u32>().wrapping_byte_add(31 * PAGE).read(),
+                0x2A00_001F
+            );
+            assert_eq!(second_2m.cast::<u32>().read(), 0);
+        }
+        // Split first 2 MiB into two 1 MiB views (pages 0..16 from b, 16..32 from a), unmap 0..32,
+        // then coalesce back into one 2 MiB contiguous view from `pages_2m_a[0..32]`.
+        assert_eq!(
+            XMemMapPhysicalPages(range_2m, 16, pages_2m_b.as_ptr()),
+            range_2m
+        );
+        assert_eq!(mapped_runs(range_2m as usize, 64 * PAGE).len(), 3);
+        assert_eq!(XMemMapPhysicalPages(range_2m, 32, std::ptr::null()), range_2m);
+        assert_eq!(
+            XMemMapPhysicalPages(range_2m, 32, pages_2m_a.as_ptr()),
+            range_2m
+        );
+        let runs_2m_coalesced = mapped_runs(range_2m as usize, 64 * PAGE);
+        assert_eq!(runs_2m_coalesced.len(), 2);
+        assert_eq!(runs_2m_coalesced[0].len, 32 * PAGE);
+        assert_eq!(runs_2m_coalesced[1].len, 32 * PAGE);
+        // SAFETY: cleanup placeholder and pages.
+        unsafe {
+            release_placeholder_region(range_2m, 64 * PAGE);
+        }
+        assert_eq!(XMemFreePhysicalPages(4, pages_a.as_ptr()), 1);
+        assert_eq!(XMemFreePhysicalPages(4, pages_b.as_ptr()), 1);
+        assert_eq!(XMemFreePhysicalPages(64, pages_2m_a.as_ptr()), 1);
+        assert_eq!(XMemFreePhysicalPages(64, pages_2m_b.as_ptr()), 1);
+    }
+
+    #[test]
+    fn aliases_stay_coherent_across_half_range_remap_and_unmap() {
+        let pages_a = allocate(4);
+        let pages_b = allocate(2);
+        let reserve = || {
+            XMemVirtualAlloc(
+                std::ptr::null_mut(),
+                4 * PAGE,
+                MEM_RESERVE | PAGES_64K,
+                0,
+                PAGE_READWRITE,
+            )
+        };
+        let (view_a, view_b) = (reserve(), reserve());
+        assert!(!view_a.is_null() && !view_b.is_null());
+        assert_eq!(XMemMapPhysicalPages(view_a, 4, pages_a.as_ptr()), view_a);
+        assert!(map_alias(
+            view_b as u64,
+            view_a.wrapping_byte_add(2 * PAGE) as u64,
+            2 * PAGE as u64
+        ));
+        // SAFETY: mapped read-write across both aliases.
+        unsafe {
+            view_a
+                .wrapping_byte_add(2 * PAGE)
+                .cast::<u32>()
+                .write(0xCAFE_1111);
+            assert_eq!(view_b.cast::<u32>().read(), 0xCAFE_1111);
+        }
+        // Remap upper half of view_a to pages_b; view_b still holds pages_a[2..4].
+        let a_half = view_a.wrapping_byte_add(2 * PAGE);
+        assert_eq!(XMemMapPhysicalPages(a_half, 2, pages_b.as_ptr()), a_half);
+        // SAFETY: distinct physical backing now on a_half vs view_b.
+        unsafe {
+            assert_eq!(a_half.cast::<u32>().read(), 0);
+            a_half.cast::<u32>().write(0xDEAD_2222);
+            assert_eq!(view_b.cast::<u32>().read(), 0xCAFE_1111);
+        }
+        let mut alias_list = Vec::new();
+        aliases(a_half as usize, 2 * PAGE, &mut alias_list);
+        assert!(
+            alias_list.is_empty(),
+            "stale alias removed after half-range remap"
+        );
+        // SAFETY: cleanup both placeholder regions.
+        unsafe {
+            release_placeholder_region(view_a, 4 * PAGE);
+            release_placeholder_region(view_b, 4 * PAGE);
+        }
+        assert_eq!(XMemFreePhysicalPages(4, pages_a.as_ptr()), 1);
+        assert_eq!(XMemFreePhysicalPages(2, pages_b.as_ptr()), 1);
+    }
+
+    #[test]
+    fn page_guard_noaccess_and_write_watch_behavior() {
+        use std::sync::atomic::AtomicUsize;
+        use windows_sys::Win32::Foundation::{GetLastError, STATUS_GUARD_PAGE_VIOLATION};
+        use windows_sys::Win32::System::Diagnostics::Debug::{
+            AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
+            EXCEPTION_POINTERS, RemoveVectoredExceptionHandler,
+        };
+        use windows_sys::Win32::System::Memory::{
+            GetWriteWatch, PAGE_GUARD, PAGE_NOACCESS, ResetWriteWatch, VirtualProtect,
+        };
+
+        static GUARD_START: AtomicUsize = AtomicUsize::new(0);
+        static GUARD_END: AtomicUsize = AtomicUsize::new(0);
+        static GUARD_HITS: AtomicUsize = AtomicUsize::new(0);
+        static VEH_LOCK: Mutex<()> = Mutex::new(());
+
+        unsafe extern "system" fn guard_veh(info: *mut EXCEPTION_POINTERS) -> i32 {
+            // SAFETY: system passes valid EXCEPTION_POINTERS during dispatch.
+            let record = unsafe { &*(*info).ExceptionRecord };
+            if record.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && record.NumberParameters >= 2
+            {
+                let addr = record.ExceptionInformation[1];
+                let start = GUARD_START.load(Ordering::Acquire);
+                let end = GUARD_END.load(Ordering::Acquire);
+                if addr >= start && addr < end {
+                    GUARD_HITS.fetch_add(1, Ordering::AcqRel);
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                }
+            }
+            EXCEPTION_CONTINUE_SEARCH
+        }
+
+        struct VehGuard(*mut c_void);
+        impl Drop for VehGuard {
+            fn drop(&mut self) {
+                GUARD_START.store(0, Ordering::Release);
+                GUARD_END.store(0, Ordering::Release);
+                // SAFETY: handle returned by AddVectoredExceptionHandler.
+                unsafe { RemoveVectoredExceptionHandler(self.0) };
+            }
+        }
+
+        let _serial = VEH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        // 1. Verify Windows rejects MEM_RESERVE_PLACEHOLDER | MEM_WRITE_WATCH.
+        // SAFETY: testing OS refusal of invalid combination.
+        let placeholder_watch = unsafe {
+            VirtualAlloc2(
+                GetCurrentProcess(),
+                std::ptr::null(),
+                PAGE,
+                MEM_RESERVE | MEM_RESERVE_PLACEHOLDER | MEM_WRITE_WATCH,
+                PAGE_NOACCESS,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        // SAFETY: reading last error on current thread.
+        let pw_err = unsafe { GetLastError() };
+        assert!(placeholder_watch.is_null());
+        eprintln!(
+            "xmem probe: VirtualAlloc2(MEM_RESERVE_PLACEHOLDER | MEM_WRITE_WATCH) -> NULL, GetLastError={pw_err}"
+        );
+
+        // 2. Test PAGE_GUARD + PAGE_NOACCESS on mapped 64K section view & alias.
+        let pages = allocate(4);
+        let view_a = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            4 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        let view_b = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            4 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        assert!(!view_a.is_null() && !view_b.is_null());
+        assert_eq!(XMemMapPhysicalPages(view_a, 4, pages.as_ptr()), view_a);
+        assert_eq!(XMemMapPhysicalPages(view_b, 4, pages.as_ptr()), view_b);
+
+        // SAFETY: mapped read-write pages.
+        unsafe {
+            for p in 0..4 {
+                view_a
+                    .wrapping_byte_add(p * PAGE)
+                    .cast::<u32>()
+                    .write(0x1111_0000 + p as u32);
+            }
+        }
+
+        let guard_target = view_a.wrapping_byte_add(PAGE);
+        GUARD_HITS.store(0, Ordering::Release);
+        GUARD_START.store(guard_target as usize, Ordering::Release);
+        GUARD_END.store(guard_target as usize + (16 << 10), Ordering::Release);
+        // SAFETY: registers scoped handler removed by VehGuard::drop.
+        let _veh = VehGuard(unsafe { AddVectoredExceptionHandler(1, Some(guard_veh)) });
+
+        let mut old = 0u32;
+        // SAFETY: valid mapped 16 KiB subrange inside page 1.
+        let vp_ok =
+            unsafe { VirtualProtect(guard_target, 16 << 10, PAGE_READWRITE | PAGE_GUARD, &mut old) };
+        assert_ne!(vp_ok, 0);
+        assert_eq!(query(guard_target).host.Protect, PAGE_READWRITE | PAGE_GUARD);
+        assert_eq!(
+            query(guard_target.wrapping_byte_add(16 << 10)).host.Protect,
+            PAGE_READWRITE,
+            "remaining 48 KiB of the 64 KiB page stays PAGE_READWRITE"
+        );
+        assert_eq!(
+            query(view_b.wrapping_byte_add(PAGE)).host.Protect,
+            PAGE_READWRITE,
+            "PAGE_GUARD is per-VA-mapping, not per-physical-section"
+        );
+
+        // Touching the guarded 16 KiB triggers one-shot STATUS_GUARD_PAGE_VIOLATION and clears PAGE_GUARD.
+        // SAFETY: handler catches STATUS_GUARD_PAGE_VIOLATION and allows the write to complete.
+        unsafe {
+            assert_eq!(guard_target.cast::<u32>().read_volatile(), 0x1111_0001);
+        }
+        assert_eq!(GUARD_HITS.load(Ordering::Acquire), 1);
+        assert_eq!(
+            query(guard_target).host.Protect,
+            PAGE_READWRITE,
+            "PAGE_GUARD clears automatically after first access"
+        );
+
+        // 16 KiB PAGE_NOACCESS + restore preserves bytes on all pages.
+        // SAFETY: valid mapped 16 KiB subrange.
+        unsafe {
+            assert_ne!(
+                VirtualProtect(guard_target, 16 << 10, PAGE_NOACCESS, &mut old),
+                0
+            );
+            assert_eq!(view_a.cast::<u32>().read(), 0x1111_0000);
+            assert_eq!(
+                view_a.wrapping_byte_add(3 * PAGE).cast::<u32>().read(),
+                0x1111_0003
+            );
+            assert_eq!(
+                view_b.wrapping_byte_add(PAGE).cast::<u32>().read(),
+                0x1111_0001
+            );
+            assert_ne!(VirtualProtect(guard_target, 16 << 10, old, &mut old), 0);
+            assert_eq!(guard_target.cast::<u32>().read(), 0x1111_0001);
+        }
+
+        // 3. Interaction between MEM_WRITE_WATCH and PAGE_GUARD.
+        let watched = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            4 * PAGE,
+            PAGES_2M | MEM_RESERVE | MEM_COMMIT,
+            GRAPHICS,
+            PAGE_READWRITE,
+        );
+        assert!(!watched.is_null());
+        // SAFETY: resetting write watch and testing PAGE_GUARD write reporting.
+        unsafe {
+            assert_eq!(ResetWriteWatch(watched, 4 * PAGE), 0);
+            let w_guard = watched.wrapping_byte_add(PAGE);
+            GUARD_HITS.store(0, Ordering::Release);
+            GUARD_START.store(w_guard as usize, Ordering::Release);
+            GUARD_END.store(w_guard as usize + (16 << 10), Ordering::Release);
+            assert_ne!(
+                VirtualProtect(w_guard, 16 << 10, PAGE_READWRITE | PAGE_GUARD, &mut old),
+                0
+            );
+            w_guard.cast::<u32>().write_volatile(0x5555_6666);
+            assert_eq!(GUARD_HITS.load(Ordering::Acquire), 1);
+            assert_eq!(query(w_guard).host.Protect, PAGE_READWRITE);
+
+            let mut addrs = [std::ptr::null_mut(); 16];
+            let mut count = addrs.len();
+            let mut gran = 0u32;
+            let ww_res = GetWriteWatch(
+                0,
+                watched,
+                4 * PAGE,
+                addrs.as_mut_ptr(),
+                &mut count,
+                &mut gran,
+            );
+            assert_eq!(ww_res, 0);
+            eprintln!(
+                "xmem probe: MEM_WRITE_WATCH after PAGE_GUARD write -> count={count}, gran={gran}, first={:?}",
+                addrs.get(..count)
+            );
+            assert_eq!(count, 1, "write after PAGE_GUARD fault is still recorded by MEM_WRITE_WATCH");
+            assert_eq!(addrs[0] as usize, w_guard as usize);
+            assert_ne!(VirtualFree(watched, 0, MEM_RELEASE), 0);
+        }
+
+        // SAFETY: cleanup placeholder views and physical pages.
+        unsafe {
+            release_placeholder_region(view_a, 4 * PAGE);
+            release_placeholder_region(view_b, 4 * PAGE);
+        }
+        assert_eq!(XMemFreePhysicalPages(4, pages.as_ptr()), 1);
+    }
+
+    #[test]
+    fn xmem_inplace_gpu_survives_guard_remap_alias_and_coalesce() {
+        use windows_sys::Win32::System::Memory::{
+            MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, VirtualProtect, VirtualQuery,
+        };
+
+        let Ok(mut ctx) = victory_gpu::inplace::InplaceContext::new_from_env() else {
+            return;
+        };
+        let mut arena = ctx.new_arena().unwrap();
+
+        fn sync_region_to_arena(
+            arena: &mut victory_gpu::inplace::InplaceArena,
+            base: usize,
+            len: usize,
+        ) {
+            arena.unmap_pages(base, len / PAGE).unwrap();
+            for run in mapped_runs(base, len) {
+                let sec_id = run.section.id();
+                if !arena.has_section(sec_id) {
+                    arena
+                        .import_section(sec_id, run.section.raw_handle(), run.section.size())
+                        .unwrap();
+                }
+                arena
+                    .map_pages(run.va, run.len / PAGE, sec_id, run.start_page)
+                    .unwrap();
+            }
+        }
+
+        let pages_a = allocate_committed_physical_pages(8).unwrap();
+        let pages_b = allocate_committed_physical_pages(8).unwrap();
+
+        let view_a = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            8 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        let view_b = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            8 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        assert!(!view_a.is_null() && !view_b.is_null());
+
+        assert_eq!(XMemMapPhysicalPages(view_a, 8, pages_a.as_ptr()), view_a);
+        assert_eq!(XMemMapPhysicalPages(view_b, 8, pages_b.as_ptr()), view_b);
+
+        // SAFETY: both 512 KiB views are committed read-write.
+        unsafe {
+            for p in 0..8 {
+                view_a
+                    .cast::<u32>()
+                    .wrapping_byte_add(p * PAGE)
+                    .write_volatile(0xA100_0000 + p as u32);
+                view_b
+                    .cast::<u32>()
+                    .wrapping_byte_add(p * PAGE)
+                    .write_volatile(0xB200_0000 + p as u32);
+            }
+        }
+
+        let runs_a_init = mapped_runs(view_a as usize, 8 * PAGE);
+        assert_eq!(runs_a_init.len(), 1);
+        assert!(runs_a_init[0].section.committed_whole());
+
+        sync_region_to_arena(&mut arena, view_a as usize, 8 * PAGE);
+        sync_region_to_arena(&mut arena, view_b as usize, 8 * PAGE);
+
+        let stats_after_init = arena.stats();
+        assert_eq!(stats_after_init.imports_created, 2);
+        assert_eq!(stats_after_init.resources_created, 2);
+        assert_eq!(stats_after_init.descriptors_created, 4);
+
+        let addrs_a: Vec<u64> = (0..8).map(|p| view_a as u64 + (p * PAGE) as u64).collect();
+        assert_eq!(
+            ctx.read_guest_dwords(&arena, &addrs_a).unwrap(),
+            vec![
+                0xA100_0000,
+                0xA100_0001,
+                0xA100_0002,
+                0xA100_0003,
+                0xA100_0004,
+                0xA100_0005,
+                0xA100_0006,
+                0xA100_0007,
+            ]
+        );
+
+        // 1. Apply PAGE_GUARD + PAGE_NOACCESS on view_a CPU PTEs while section heaps remain imported.
+        let mut old = 0u32;
+        let guard_va = view_a.wrapping_byte_add(PAGE);
+        let noaccess_va = view_a.wrapping_byte_add(2 * PAGE);
+        // SAFETY: protecting 16 KiB subranges inside committed view_a pages 1 and 2.
+        unsafe {
+            assert_ne!(
+                VirtualProtect(guard_va, 16 << 10, PAGE_READWRITE | PAGE_GUARD, &mut old),
+                0
+            );
+            assert_ne!(
+                VirtualProtect(noaccess_va, 16 << 10, PAGE_NOACCESS, &mut old),
+                0
+            );
+        }
+        assert_eq!(
+            ctx.read_guest_dwords(&arena, &[addrs_a[0], addrs_a[1], addrs_a[2], addrs_a[3]])
+                .unwrap(),
+            vec![0xA100_0000, 0xA100_0001, 0xA100_0002, 0xA100_0003]
+        );
+        // Confirm GPU read via independent section handle did not even strip CPU PAGE_GUARD.
+        // SAFETY: querying MBI of guarded page after GPU read.
+        let mut mbi: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: valid MBI pointer.
+        unsafe { VirtualQuery(guard_va, &mut mbi, size_of_val(&mbi)) };
+        assert_eq!(mbi.Protect, PAGE_READWRITE | PAGE_GUARD);
+
+        // Restore protection, mutate from CPU, and verify GPU UAV write is immediately visible on CPU.
+        // SAFETY: restoring PAGE_READWRITE and mutating page 1.
+        unsafe {
+            assert_ne!(
+                VirtualProtect(guard_va, 16 << 10, PAGE_READWRITE, &mut old),
+                0
+            );
+            assert_ne!(
+                VirtualProtect(noaccess_va, 16 << 10, PAGE_READWRITE, &mut old),
+                0
+            );
+            guard_va.cast::<u32>().write_volatile(0xA100_9001);
+        }
+        assert_eq!(
+            ctx.read_guest_dwords(&arena, &[addrs_a[1]]).unwrap(),
+            vec![0xA100_9001]
+        );
+        ctx.write_guest_dword(&arena, addrs_a[3] + 16, 0x5A5A_3333)
+            .unwrap();
+        // SAFETY: GPU wrote directly to shared physical page; CPU observes immediately.
+        let gpu_written = unsafe {
+            view_a
+                .wrapping_byte_add(3 * PAGE + 16)
+                .cast::<u32>()
+                .read_volatile()
+        };
+        assert_eq!(gpu_written, 0x5A5A_3333);
+
+        // 2. Half-range remap view_a[4..8] to pages_b[4..8] and alias view_b[0..4] -> view_a[0..4].
+        let a_half = view_a.wrapping_byte_add(4 * PAGE);
+        assert_eq!(
+            XMemMapPhysicalPages(a_half, 4, pages_b[4..].as_ptr()),
+            a_half
+        );
+        assert!(map_alias(view_b as u64, view_a as u64, 4 * PAGE as u64));
+        sync_region_to_arena(&mut arena, view_a as usize, 8 * PAGE);
+        sync_region_to_arena(&mut arena, view_b as usize, 8 * PAGE);
+
+        assert_eq!(
+            ctx.read_guest_dwords(&arena, &[addrs_a[1], addrs_a[4], view_b as u64 + PAGE as u64])
+                .unwrap(),
+            vec![0xA100_9001, 0xB200_0004, 0xA100_9001]
+        );
+
+        // 3. Multi-placeholder split -> unmap middle -> coalesce back to one 8-page run.
+        let a_p6 = view_a.wrapping_byte_add(6 * PAGE);
+        assert_eq!(XMemMapPhysicalPages(view_a, 2, pages_b.as_ptr()), view_a);
+        assert_eq!(XMemMapPhysicalPages(a_p6, 2, pages_a[6..].as_ptr()), a_p6);
+        assert_eq!(mapped_runs(view_a as usize, 8 * PAGE).len(), 4);
+        sync_region_to_arena(&mut arena, view_a as usize, 8 * PAGE);
+        assert_eq!(
+            ctx.read_guest_dwords(
+                &arena,
+                &[addrs_a[0], addrs_a[2], addrs_a[4], addrs_a[6]]
+            )
+            .unwrap(),
+            vec![0xB200_0000, 0xA100_0002, 0xB200_0004, 0xA100_0006]
+        );
+
+        // Unmap pages [2..4] of view_a and check GPU reads 0 from null descriptor slot 0.
+        let a_p2 = view_a.wrapping_byte_add(2 * PAGE);
+        assert_eq!(XMemMapPhysicalPages(a_p2, 2, std::ptr::null()), a_p2);
+        sync_region_to_arena(&mut arena, view_a as usize, 8 * PAGE);
+        assert_eq!(
+            ctx.read_guest_dwords(&arena, &[addrs_a[2]]).unwrap(),
+            vec![0]
+        );
+
+        // Coalesce entire view_a [0..8] onto pages_b[0..8], write via GPU UAV to page 7, and verify
+        // both view_a and pages_b alias view_b[7] see the write with ZERO new imports/resources.
+        assert_eq!(XMemMapPhysicalPages(view_a, 8, pages_b.as_ptr()), view_a);
+        assert_eq!(mapped_runs(view_a as usize, 8 * PAGE).len(), 1);
+        sync_region_to_arena(&mut arena, view_a as usize, 8 * PAGE);
+        assert_eq!(
+            ctx.read_guest_dwords(&arena, &addrs_a).unwrap(),
+            vec![
+                0xB200_0000,
+                0xB200_0001,
+                0xB200_0002,
+                0xB200_0003,
+                0xB200_0004,
+                0xB200_0005,
+                0xB200_0006,
+                0xB200_0007,
+            ]
+        );
+        ctx.write_guest_dword(&arena, addrs_a[7] + 32, 0x7777_BEEF)
+            .unwrap();
+        // SAFETY: both `view_a + 7*PAGE` and `view_b + 7*PAGE` view physical `pages_b[7]`.
+        unsafe {
+            assert_eq!(
+                view_a
+                    .wrapping_byte_add(7 * PAGE + 32)
+                    .cast::<u32>()
+                    .read_volatile(),
+                0x7777_BEEF
+            );
+            assert_eq!(
+                view_b
+                    .wrapping_byte_add(7 * PAGE + 32)
+                    .cast::<u32>()
+                    .read_volatile(),
+                0x7777_BEEF
+            );
+        }
+
+        let stats_final = arena.stats();
+        assert_eq!(stats_final.imports_created, stats_after_init.imports_created);
+        assert_eq!(
+            stats_final.resources_created,
+            stats_after_init.resources_created
+        );
+        assert_eq!(
+            stats_final.descriptors_created,
+            stats_after_init.descriptors_created
+        );
+        assert!(ctx.drain_debug_errors().is_empty());
+
+        // SAFETY: cleanup placeholder views and physical pages.
+        unsafe {
+            release_placeholder_region(view_a, 8 * PAGE);
+            release_placeholder_region(view_b, 8 * PAGE);
+        }
+        assert_eq!(XMemFreePhysicalPages(8, pages_a.as_ptr()), 1);
+        assert_eq!(XMemFreePhysicalPages(8, pages_b.as_ptr()), 1);
+    }
+
+    #[test]
+    fn mapped_runs_max_bounds_and_partial_multi_placeholder_coalesce() {
+        assert!(mapped_runs(usize::MAX, 1).is_empty());
+        assert!(mapped_runs(usize::MAX, PAGE).is_empty());
+        assert!(mapped_runs(usize::MAX - 1, 1).is_empty());
+        assert!(mapped_runs(usize::MAX - 1, PAGE).is_empty());
+
+        let pages_a = allocate(4);
+        let pages_b = allocate(2);
+        let range = XMemVirtualAlloc(
+            std::ptr::null_mut(),
+            4 * PAGE,
+            MEM_RESERVE | PAGES_64K,
+            0,
+            PAGE_READWRITE,
+        );
+        assert!(!range.is_null());
+
+        let half = range.wrapping_byte_add(2 * PAGE);
+        assert_eq!(XMemMapPhysicalPages(range, 2, pages_a[..2].as_ptr()), range);
+        assert_eq!(XMemMapPhysicalPages(half, 2, pages_a[2..].as_ptr()), half);
+        // SAFETY: all 4 pages are mapped read-write across two adjacent placeholders.
+        unsafe {
+            for p in 0..4 {
+                range
+                    .cast::<u32>()
+                    .wrapping_byte_add(p * PAGE)
+                    .write(0xAA00_0000 + p as u32);
+            }
+        }
+        assert_eq!(XMemMapPhysicalPages(range, 4, std::ptr::null()), range);
+
+        // Map `[1..3)` across the boundary of the `[0..2)` and `[2..4)` placeholders,
+        // exercising both leading and trailing splits followed by coalesce.
+        let middle = range.wrapping_byte_add(PAGE);
+        assert_eq!(XMemMapPhysicalPages(middle, 2, pages_b.as_ptr()), middle);
+        let tail = range.wrapping_byte_add(3 * PAGE);
+        assert_eq!(XMemMapPhysicalPages(range, 1, pages_a[..1].as_ptr()), range);
+        assert_eq!(XMemMapPhysicalPages(tail, 1, pages_a[3..].as_ptr()), tail);
+
+        let runs = mapped_runs(range as usize, 4 * PAGE);
+        assert_eq!(runs.len(), 3);
+        assert_eq!((runs[0].len, runs[1].len, runs[2].len), (PAGE, 2 * PAGE, PAGE));
+        // SAFETY: outer pages preserve `pages_a` data; middle range is writable.
+        unsafe {
+            assert_eq!(range.cast::<u32>().read(), 0xAA00_0000);
+            assert_eq!(tail.cast::<u32>().read(), 0xAA00_0003);
+            middle.cast::<u32>().write(0xBB00_0000);
+            assert_eq!(middle.cast::<u32>().read(), 0xBB00_0000);
+            release_placeholder_region(range, 4 * PAGE);
+        }
+        assert_eq!(XMemFreePhysicalPages(4, pages_a.as_ptr()), 1);
+        assert_eq!(XMemFreePhysicalPages(2, pages_b.as_ptr()), 1);
     }
 }
 

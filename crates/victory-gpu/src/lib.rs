@@ -37,6 +37,8 @@ mod hold;
 mod host;
 #[cfg(windows)]
 mod indirect;
+#[cfg(windows)]
+pub mod inplace;
 pub mod list;
 #[cfg(windows)]
 mod memory;
