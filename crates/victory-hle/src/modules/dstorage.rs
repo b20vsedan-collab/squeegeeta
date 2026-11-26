@@ -1044,6 +1044,8 @@ fn into_destination(
     // its own, so a read can start first. Read the list again for a few
     // milliseconds before failing: the title never looks at a request's
     // result, so a failed one is a model or texture left unwritten.
+    // The list as last read: one filled late replaces the first reading.
+    let mut list = pages;
     if pages.contains(&0) {
         for _ in 0..LATE_LIST_TRIES {
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -1051,6 +1053,7 @@ fn into_destination(
             let again = unsafe {
                 std::slice::from_raw_parts(request.destination.cast::<usize>(), pages.len())
             };
+            list = again;
             if !again.contains(&0) && super::xmem::write_physical(again, offset, &data[..n]) {
                 let late = LATE_LISTS.fetch_add(1, Ordering::Relaxed) + 1;
                 if late.is_power_of_two() {
@@ -1063,12 +1066,32 @@ fn into_destination(
             }
         }
     }
+    // Every page known and still not written: the host refused a view of
+    // them (address space or commit short for a moment while a load maps
+    // many at once). Tried again a few times, waiting longer each time,
+    // before the request fails; unknown pages fail at once. The list as
+    // last read: a late one that filled in but met a refusal is retried.
+    if super::xmem::unknown_pages(list) == 0
+        && let Some(tries) = with_retries(HOST_RETRIES, std::thread::sleep, || {
+            super::xmem::write_physical(list, offset, &data[..n])
+        })
+    {
+        let retried = HOST_RETRIED.fetch_add(1, Ordering::Relaxed) + 1;
+        if retried.is_power_of_two() {
+            tracing::info!(
+                retried,
+                tries,
+                "dstorage: physical pages written after the host refused a view"
+            );
+        }
+        return Ok(());
+    }
     tracing::warn!(
         offset,
         len,
         pages = pages.len(),
-        unknown = super::xmem::unknown_pages(pages),
-        list = format_args!("{:x?}", &pages[..pages.len().min(8)]),
+        unknown = super::xmem::unknown_pages(list),
+        list = format_args!("{:x?}", &list[..list.len().min(8)]),
         options = format_args!("{:#x}", request.options),
         file = source_name(request),
         file_offset = request.offset,
@@ -1091,6 +1114,25 @@ static AUTO_SUBMITS: AtomicU32 = AtomicU32::new(0);
 
 /// Milliseconds a page list naming page 0 is read again for.
 const LATE_LIST_TRIES: u32 = 8;
+/// Writes of known physical pages tried again after the host refused a
+/// view of them, waiting 2, 4, ... 128 ms before each (254 ms in all).
+const HOST_RETRIES: u32 = 7;
+/// Requests whose physical pages were written after a retry.
+static HOST_RETRIED: AtomicU32 = AtomicU32::new(0);
+
+/// Runs `write` up to `tries` more times, `sleep`ing 2 ms before the
+/// first and twice as long before each next (at most 128 ms), until it
+/// succeeds: the try it succeeded at (from 1), or `None`.
+fn with_retries(
+    tries: u32,
+    mut sleep: impl FnMut(std::time::Duration),
+    mut write: impl FnMut() -> bool,
+) -> Option<u32> {
+    (1..=tries).find(|&k| {
+        sleep(std::time::Duration::from_millis(1 << k.min(7)));
+        write()
+    })
+}
 /// Page lists filled after their request started (written late).
 static LATE_LISTS: AtomicU32 = AtomicU32::new(0);
 
@@ -1126,6 +1168,29 @@ mod tests {
 
     use super::*;
     use crate::modules::xgameruntime::method;
+
+    /// A write the host refuses for a moment is tried again after 2, 4, 8
+    /// ms..., at most `tries` times: one that succeeds on its third retry
+    /// waited 2 + 4 + 8 ms; one that never does, all seven (254 ms), and
+    /// fails.
+    #[test]
+    fn host_refusals_are_retried_with_longer_waits() {
+        let mut waits = Vec::new();
+        let mut left = 3;
+        let tries = with_retries(
+            HOST_RETRIES,
+            |d| waits.push(d.as_millis()),
+            || {
+                left -= 1;
+                left == 0
+            },
+        );
+        assert_eq!((tries, &waits[..]), (Some(3), &[2, 4, 8][..]));
+        waits.clear();
+        let never = with_retries(HOST_RETRIES, |d| waits.push(d.as_millis()), || false);
+        assert_eq!(never, None);
+        assert_eq!(waits, [2, 4, 8, 16, 32, 64, 128]);
+    }
 
     fn call<F: Copy>(object: *mut c_void, slot: usize) -> F {
         // SAFETY: every object here starts with the runtime header.
