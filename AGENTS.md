@@ -20,7 +20,7 @@ When a bug is isolated, trace the failure to the shared code path and audit othe
 - Reproduce the standard `Play-VIctory.cmd` Series X settings on the RTX 3080. The launcher enables the zero-copy constants and CBV paths and disables asynchronous recording settings linked to NVIDIA video and character rendering issues. Use a fresh PowerShell window, an explicit game directory, and separate cache and data directories for this baseline. A fresh data directory can show first-run setup again. Let the launcher build missing entries as needed.
 - The current source snapshot and launch settings still need to be tested together on the target PC. The earlier startup and rendering observations below apply to the previous Squeegeeta baseline.
 
-- The first reported run after adopting this baseline reached the Player prompt at 31 FPS (32.3 ms/frame, 21 draws/frame). The controller A button did not advance it. This build combines Windows XInput slots and focused Enter-to-A input into one virtual pad by default. Unplugging and reconnecting the controller restored A without restarting. The user continued into loading. Enter remains an alternate input with the game window focused.
+- The first reported run after adopting this baseline reached the Player prompt at 31 FPS (32.3 ms/frame, 21 draws/frame). The controller A button did not advance it. This build combines Windows XInput slots and focused Enter-to-A input into one virtual pad by default. Unplugging and reconnecting the controller restored A without restarting. The user continued into loading and reported 2–3 FPS during the intro credits on this baseline. Visible, controllable prologue gameplay is pending. Enter remains an alternate input with the game window focused.
 
 ## Previous baseline evidence
 
