@@ -124,7 +124,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
         }
     }
     foreach ($line in (Get-Content -LiteralPath (Join-Path $repo 'Play-VIctory.cmd'))) {
-        if ($line -match '^if not defined (VICTORY_\w+) set "\1=(.*)"$' -and -not $manifest.settings.Contains($Matches[1])) {
+        if ($line -match '^if not defined (VICTORY_\w+) set "\1=(.*)"$' -and -not $envVars[$Matches[1]]) {
             $manifest.settings[$Matches[1]] = $Matches[2]
         }
     }

@@ -320,6 +320,13 @@ pub(crate) fn sync_heaps() {
         // Capped host heaps have no counterparts for the title slots reserved
         // for per-draw tables; raw writes there must not be mirrored.
         let mirrored_count = heap.desc.count.min(host.count());
+        if mirrored_count == 0 {
+            continue;
+        }
+        let mirror_end = (start + u64::from(mirrored_count) * step).min(end) as usize;
+        // Take the entire last tracked page so its dirty mark can clear.
+        // The actual read still stops at the last host-backed slot.
+        let watch_end = mirror_end.next_multiple_of(crate::watch::PAGE).min(end as usize);
         // The records of some frames ago that no draw read through a table
         // since: a shader may pick them by index.
         let before = host.copied_before(frame);
@@ -340,12 +347,13 @@ pub(crate) fn sync_heaps() {
         // Those of the changed pages, made together at the end.
         let mut make: Vec<u32> = Vec::new();
         let began = std::time::Instant::now();
-        let taken = written.take(start as usize, end as usize);
+        let taken = written.take(start as usize, watch_end);
         spent[0] += since(began);
         let mut parts: Vec<(usize, usize)> = Vec::new();
         for (range_from, range_end) in taken {
+            let range_end = range_end.min(mirror_end);
             let mut page = range_from & !(crate::watch::PAGE - 1);
-            while page < range_end {
+            while page.max(range_from) < range_end {
                 parts.push((page.max(range_from), (page + crate::watch::PAGE).min(range_end)));
                 page += crate::watch::PAGE;
             }

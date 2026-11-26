@@ -4765,6 +4765,35 @@ impl Copied<'_> {
 /// Most of a changed page is as it was: it is looked at sixteen records at a
 /// time.
 fn changed_records(last: &mut [u8], records: &[u8], step: usize, first: u32, out: &mut Vec<u32>) {
+    match step {
+        16 => changed_fixed::<16, 256>(last, records, first, out),
+        32 => changed_fixed::<32, 512>(last, records, first, out),
+        _ => changed_variable(last, records, step, first, out),
+    }
+}
+
+/// Shader-visible heaps have 16-byte sampler and 32-byte view records.
+/// Fixed-size comparisons and copies let the compiler inline them in the
+/// changed-block loop. Skip a block at a time when the records match.
+fn changed_fixed<const STEP: usize, const BLOCK: usize>(
+    last: &mut [u8], records: &[u8], first: u32, out: &mut Vec<u32>,
+) {
+    for (block, (old, new)) in last.chunks_mut(BLOCK).zip(records.chunks(BLOCK)).enumerate() {
+        if old == new {
+            continue;
+        }
+        let (old, _) = old.as_chunks_mut::<STEP>();
+        let (new, _) = new.as_chunks::<STEP>();
+        for (n, (old, new)) in old.iter_mut().zip(new).enumerate() {
+            if old != new {
+                *old = *new;
+                out.push(first + (block * (BLOCK / STEP) + n) as u32);
+            }
+        }
+    }
+}
+
+fn changed_variable(last: &mut [u8], records: &[u8], step: usize, first: u32, out: &mut Vec<u32>) {
     const AT_A_TIME: usize = 16;
     let block = AT_A_TIME * step;
     for (b, (old, new)) in last.chunks_mut(block).zip(records.chunks(block)).enumerate() {
@@ -4808,6 +4837,31 @@ mod changed_records_tests {
             out.clear();
             changed_records(&mut last, &now, step, 1000, &mut out);
             assert!(out.is_empty());
+        }
+    }
+
+    #[test]
+    fn record_scans_preserve_unaligned_and_partial_ranges() {
+        for step in [16, 32, 128] {
+            for count in [0, 1, 15, 16, 17, 31, 32, 33, 2048] {
+                let mut last = vec![3; 1 + step * count + step / 2];
+                let mut now = vec![3; last.len() + 2];
+                for (index, record) in now[3..].chunks_exact_mut(step).enumerate() {
+                    if index % 3 == 0 {
+                        record[index % step] = 5;
+                    }
+                }
+                *now.last_mut().unwrap() = 7; // An incomplete record is never applied.
+                let mut out = vec![10];
+                changed_records(&mut last[1..], &now[3..], step, 11, &mut out);
+                let expected: Vec<_> = std::iter::once(10)
+                    .chain((0..count as u32).step_by(3).map(|i| 11 + i))
+                    .collect();
+                assert_eq!(out, expected);
+                assert_eq!(&last[1..1 + count * step], &now[3..3 + count * step]);
+                assert_eq!(last[0], 3);
+                assert!(last[1 + count * step..].iter().all(|&b| b == 3));
+            }
         }
     }
 }
