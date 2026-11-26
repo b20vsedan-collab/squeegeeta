@@ -2154,6 +2154,15 @@ pub(crate) fn merged_stats() -> [u64; 3] {
 /// (offset, bytes) in order: every differing byte is in a run and no equal
 /// byte is.
 fn changed_runs(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
+    #[cfg(target_arch = "x86_64")]
+    if now.len().min(was.len()) >= 256 && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: the feature is available.
+        return unsafe { changed_runs_avx2(now, was) };
+    }
+    changed_runs_scalar(now, was)
+}
+
+fn changed_runs_scalar(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
     let n = now.len().min(was.len());
     let mut runs = Vec::new();
     let mut i = 0;
@@ -2178,6 +2187,54 @@ fn changed_runs(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
         }
         runs.push((first, i - first));
     }
+    runs
+}
+
+/// Collect the same sorted runs as the scalar path, by making one mask
+/// of changed bytes per cache line's worth of input.
+///
+/// # Safety
+/// The processor must support AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn changed_runs_avx2(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
+    use std::arch::x86_64::*;
+
+    let len = now.len().min(was.len());
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut append = |at: usize, mut bits: u64| {
+        while bits != 0 {
+            let first = bits.trailing_zeros();
+            let count = (bits >> first).trailing_ones();
+            let start = at + first as usize;
+            match runs.last_mut() {
+                Some((old, bytes)) if *old + *bytes == start => *bytes += count as usize,
+                _ => runs.push((start, count as usize)),
+            }
+            if first + count == 64 {
+                break;
+            }
+            bits &= u64::MAX << (first + count);
+        }
+    };
+    let full = len / 64 * 64;
+    for at in (0..full).step_by(64) {
+        // SAFETY: the two unaligned loads of each slice are inside `len`.
+        let mask = unsafe {
+            let difference = |offset: usize| {
+                let a = _mm256_loadu_si256(now.as_ptr().add(offset).cast());
+                let b = _mm256_loadu_si256(was.as_ptr().add(offset).cast());
+                !_mm256_movemask_epi8(_mm256_cmpeq_epi8(a, b)) as u32
+            };
+            u64::from(difference(at)) | (u64::from(difference(at + 32)) << 32)
+        };
+        append(at, mask);
+    }
+    let mut tail = 0;
+    for i in full..len {
+        tail |= u64::from(now[i] != was[i]) << (i - full);
+    }
+    append(full, tail);
     runs
 }
 
@@ -2646,6 +2703,34 @@ mod merge_tests {
             assert!(runs.windows(2).all(|w| w[0].0 + w[0].1 < w[1].0), "{changes:?}");
         }
         assert!(changed_runs(&[], &[]).is_empty());
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn changed_run_masks_match_scalar_at_unaligned_edges() {
+        use super::{changed_runs_avx2, changed_runs_scalar};
+
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let was: Vec<u8> = (0..1024).map(|i| (i * 13 / 3) as u8).collect();
+        for pattern in [1, 3, 7, 63, 64, 65, 129, 1024] {
+            let mut now = was.clone();
+            for (i, byte) in now.iter_mut().enumerate() {
+                if i % pattern <= pattern / 2 {
+                    *byte ^= 0x4e;
+                }
+            }
+            for start in [0, 1, 31, 63, 65] {
+                for len in [0, 1, 31, 32, 63, 64, 65, 127, 128, 255, 256, 257, 512, 701] {
+                    let now = &now[start..start + len + 1];
+                    let was = &was[start..start + len];
+                    // SAFETY: the processor supports AVX2.
+                    let found = unsafe { changed_runs_avx2(now, was) };
+                    assert_eq!(found, changed_runs_scalar(now, was), "{start} {len} {pattern}");
+                }
+            }
+        }
     }
 }
 
