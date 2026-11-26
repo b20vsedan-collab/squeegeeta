@@ -36,7 +36,7 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 - The intro timeout excerpt placed the stall at command 3/1093: draw 4×162 with vertex `cb47fdb3b37b7880` and pixel `b335d5633b1ed53f`, distinct from the earlier compute timeout. Vertex heap slot 0 was null, which by itself does not establish invalid access. The excerpt identifies the in-flight draw only. For a skip experiment keep the earlier compute skip and add only the pixel hash, so the draw pipeline is omitted without skipping every pipeline that shares the vertex shader.
 
-- On the follow-up run after the two-shader skip command, the user reported about 2 FPS during part of the intro, visibly farther progress, then a black screen while PowerShell still appeared active. No exit or controllable gameplay was reported. Record the window caption and the latest console lines while the process is still running.
+- On the follow-up run after the two-shader skip command, the user reported about 2 FPS during part of the intro, visibly farther progress, then a black screen while PowerShell still appeared active. A console screenshot confirmed frames 1869 and 1870 were logged, with new shader translations and pipeline creation, along with refused compute pipelines and one dispatch dropped for a missing or out-of-range root view. The screenshot does not identify why the visible output was black. Check if the title-bar counters continue changing after new shader translation slows down. No exit or controllable gameplay was reported.
 
 ## Fast Windows test loop
 
