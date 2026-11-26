@@ -590,6 +590,18 @@ impl Module {
         }
     }
 
+    /// Compare and select instructions that [`Module::write`] writes.
+    #[cfg(test)]
+    pub fn written_compares_and_selects(&self) -> usize {
+        let plan = self.plan();
+        plan.layout
+            .iter()
+            .flat_map(|&b| &self.blocks[b].body)
+            .filter(|&&i| plan.live[i as usize])
+            .filter(|&&i| matches!(self.insts[i as usize].op, Op::Cmp(..) | Op::Select(..)))
+            .count()
+    }
+
     /// Calls of functions named `name` that [`Module::write`] writes.
     #[cfg(test)]
     pub fn written_calls(&self, name: &str) -> usize {
