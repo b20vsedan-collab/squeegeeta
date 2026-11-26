@@ -78,6 +78,13 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 - [XCL](https://github.com/xcl-dev/xcl) at `8b957bec` reuses mapped upload resources, detiles batches in parallel, and warms compute pipelines. Our baseline pools staging and has both upload-ahead and a pipeline library. Use XCL for design references. Its GPL-2.0-only code needs separate license review before any reuse.
 - [codec-d/cool_fox](https://github.com/codec-d/cool_fox) at the previously reviewed `f4b48ad` is already in the history brought in through [DoubleGhosty/cool_fox](https://github.com/DoubleGhosty/cool_fox) at `472e841`. The codec-d remote was unavailable on recheck. The active launcher retains the DoubleGhosty Series X defaults, including its zero-copy buffer settings and NVIDIA async-rendering workarounds.
 
+## Performance changes in Squeegeeta
+
+- Indexed already-queried write-watch ranges in `watch.rs` at `f60064d`. The native equivalence test passed.
+- Combined indexed texture-queue selection and census into one scan. Sort the capped retry/newest/oldest groups after releasing the queue lock. An equivalence test covered retry-only and mixed queues, and all caps from zero through full length. A synthetic 40,000-entry queue with a 4,096-entry cap took 0.073–0.178 ms for ordering, compared with 0.808–0.931 ms for a full sort. These figures are ordering only on the cloud CPU, not in-game FPS.
+- Coalesce GPU memory ranges in their existing allocations. Reuse staging vectors across the shared copy-back paths and normalize owned GPU-copy ranges directly. The in-place order and results matched the previous algorithm for 46,656 synthetic cases. The Windows-target GPU tests type-checked. Actual RTX 3080 timings are pending.
+- These changes preserve the existing shader inputs, resolution and launcher settings. The performance goal is still 33.3 ms/frame; follow with indexed texture maintenance and mesh submission work that can remove larger costs across the entire intro.
+
 ## Next steps
 
 1. Benchmark the in-engine intro at the current Series X resolution, launcher settings, save data, and warmed cache. Use the same visible shot or short set of shots across runs. The user wants to focus on performance at current settings and can do so without reaching a checkpoint.
