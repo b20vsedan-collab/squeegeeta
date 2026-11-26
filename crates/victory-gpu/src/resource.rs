@@ -1581,10 +1581,23 @@ fn evictable(t: &HostTexture) -> bool {
     t.key.is_some() && crate::texture::title_written(&t.texture) && !t.host_written.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+#[cfg(windows)]
+fn eviction_over(local_used: f64, local_budget: f64, system_used: f64, system_budget: f64) -> u64 {
+    let excess = |used: f64, budget: f64| {
+        if budget > 0.0 && used > BUDGET_HIGH * budget {
+            ((used - BUDGET_LOW * budget) * 1e6) as u64
+        } else {
+            0
+        }
+    };
+    excess(local_used, local_budget).max(excess(system_used, system_budget))
+}
+
 /// Once per presented frame, before a submission (`Host::execute`, one at a
 /// time, the last one has run): gives up host textures fed from title memory
 /// that the title has not used for [`IDLE_MS`], and past [`BUDGET_HIGH`] of
-/// the card's budget the least recently used ones until [`BUDGET_LOW`].
+/// the card's or system's budget the least recently used ones until
+/// [`BUDGET_LOW`].
 #[cfg(windows)]
 pub(crate) fn evict_unused() {
     use std::sync::atomic::Ordering::Relaxed;
@@ -1593,11 +1606,11 @@ pub(crate) fn evict_unused() {
     if LAST.swap(frame, Relaxed) == frame {
         return;
     }
-    let over = crate::host::video_memory().map_or(0, |[(used, budget), _]| {
+    let over = crate::host::video_memory().map_or(0, |[(used, budget), (system, system_budget)]| {
         // Free space in the heaps of textures takes the card's memory but
         // is not in use: new textures go there first.
-        let used = used - crate::placement::free_bytes() as f64 / 1e6;
-        if used > BUDGET_HIGH * budget { ((used - BUDGET_LOW * budget) * 1e6) as u64 } else { 0 }
+        let local_used = used - crate::placement::free_bytes() as f64 / 1e6;
+        eviction_over(local_used, budget, system, system_budget)
     });
     evict(frame, now_ms(), over);
 }
@@ -3178,5 +3191,13 @@ mod tests {
         // The resource keeps the heap alive.
         assert_eq!(slot::<Release>(heap, 0x10)(heap), 1);
         assert_eq!(slot::<Release>(placed, 0x10)(placed), 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn eviction_over_triggers_on_system_memory_pressure() {
+        assert_eq!(eviction_over(4000.0, 8000.0, 4000.0, 8000.0), 0);
+        // Local VRAM is low, but system shared memory is over BUDGET_HIGH (90%).
+        assert_eq!(eviction_over(2000.0, 8000.0, 7600.0, 8000.0), 800_000_000);
     }
 }
