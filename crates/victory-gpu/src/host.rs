@@ -1068,6 +1068,26 @@ mod tests {
             let mut out = vec![0x77u8; 0x1_0000];
             assert_eq!(super::read_there(at.add(0x5_0000), &mut out), 0);
             assert!(out.iter().all(|&b| b == 0));
+
+            // Recorded views can leave a gap, even in physically readable
+            // pages. A recorded view can also have lost a page since it
+            // was recorded. Both must clear the old buffer contents.
+            let base = at as usize;
+            crate::inplace::title_memory_view(base, 0x1_1000, base, 0);
+            crate::inplace::title_memory_view(base + 0x3_0000, 0x1_0000, base, 0x3_0000);
+            assert_ne!(VirtualFree(at.add(0x1000).cast(), 4096, MEM_DECOMMIT), 0);
+            let extra = at.add(0x2_0000);
+            assert!(!VirtualAlloc(extra.cast(), 4096, MEM_COMMIT, PAGE_READWRITE).is_null());
+            extra.write_bytes(0x99, 4096);
+            let mut out = vec![0x77; SIZE];
+            let got = super::read_there(at, &mut out);
+            crate::inplace::views_gone(base, SIZE);
+            assert_eq!(got, 0x2_0000);
+            for (offset, &b) in out.iter().enumerate() {
+                let there = !(0x1000..0x2000).contains(&offset)
+                    && (offset < 0x1_1000 || (0x3_0000..0x4_0000).contains(&offset));
+                assert_eq!(b, if there { 0x5a } else { 0 }, "byte {offset:#x}");
+            }
             assert_ne!(VirtualFree(at.cast(), 0, MEM_RELEASE), 0);
         }
     }
@@ -8459,28 +8479,34 @@ pub(crate) fn read_into(src: *const u8, dst: &mut [u8]) -> bool {
 /// reads). What the runtime's record says is mapped is read in one go each,
 /// and by pieces where that fails; memory it has no record of by pieces.
 pub(crate) fn read_there(src: *const u8, dst: &mut [u8]) -> usize {
-    dst.fill(0);
     let (start, len) = (src as usize, dst.len());
     let mut got = 0;
     let mut runs = crate::inplace::shown_runs(start, len);
     if runs.is_empty() {
         runs.push((start, len));
     }
+    // The runs are in address order. Clear only holes between runs and
+    // pages that ultimately fail a read, as the buffer is reused.
+    let mut covered = 0;
     for (at, n) in runs {
-        let piece = &mut dst[at - start..at - start + n];
+        let offset = at - start;
+        if covered < offset {
+            dst[covered..offset].fill(0);
+        }
+        covered = covered.max(offset + n);
+        let piece = &mut dst[offset..offset + n];
         if read_into(at as *const u8, piece) {
             got += n;
             continue;
         }
-        // (What failed may have written its first pages.)
-        piece.fill(0);
+        // A failed read can have written a prefix. The retries replace
+        // every byte, including that prefix.
         for_pieces(at, n, 64 << 10, |from, n| {
             let piece = &mut dst[from - start..from - start + n];
             if read_into(from as *const u8, piece) {
                 got += n;
                 return;
             }
-            piece.fill(0);
             for_pieces(from, n, 4 << 10, |from, n| {
                 let piece = &mut dst[from - start..from - start + n];
                 if read_into(from as *const u8, piece) {
@@ -8491,6 +8517,7 @@ pub(crate) fn read_there(src: *const u8, dst: &mut [u8]) -> usize {
             });
         });
     }
+    dst[covered..].fill(0);
     got
 }
 
