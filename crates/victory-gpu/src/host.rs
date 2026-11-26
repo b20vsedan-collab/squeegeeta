@@ -3831,6 +3831,7 @@ mod card_steps;
 pub(crate) mod indirects;
 #[cfg(feature = "diagnostics")]
 mod panel;
+mod perf;
 mod place;
 mod send;
 pub(crate) use send::{goes_as_words, words_under};
@@ -8833,19 +8834,22 @@ struct Meter {
     logged: std::time::Instant,
     /// The caption the window had, once read.
     caption: Option<Vec<u16>>,
+    performance: Option<perf::Capture>,
 }
 
 impl Meter {
     fn new() -> Self {
         let now = std::time::Instant::now();
+        let drawn = crate::draw::drawn();
         Meter {
             since: now,
             frames: 0,
             #[cfg(feature = "diagnostics")]
             copy_stats_frames: 0,
-            drawn: crate::draw::drawn(),
+            drawn,
             logged: now,
             caption: None,
+            performance: perf::Capture::open(drawn),
         }
     }
 
@@ -8856,7 +8860,7 @@ impl Meter {
     }
 
     /// Counts a presented frame.
-    fn frame(&mut self, hwnd: HWND) {
+    fn frame(&mut self, hwnd: HWND, sample: Option<perf::Present>, host: &Host) {
         #[cfg(feature = "diagnostics")]
         tracing::debug!(target: "victory_gpu::frame", token = crate::frame::current(), "present");
         #[cfg(feature = "diagnostics")]
@@ -8867,10 +8871,22 @@ impl Meter {
             self.copy_stats_frames += 1;
         }
         let elapsed = self.since.elapsed();
-        if elapsed < std::time::Duration::from_secs(1) {
+        let line_due = elapsed >= std::time::Duration::from_secs(1);
+        let drawn = if line_due || sample.is_some() { crate::draw::drawn() } else { self.drawn };
+        if let (Some(capture), Some(sample)) = (&mut self.performance, sample) {
+            let boundary = line_due.then(|| (elapsed, self.frames, host.video_memory_groups()));
+            match capture.record(sample, drawn, boundary) {
+                Ok(Some(window)) => tracing::info!(window, "performance capture window"),
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "performance capture stopped");
+                    self.performance = None;
+                }
+            }
+        }
+        if !line_due {
             return;
         }
-        let drawn = crate::draw::drawn();
         let frames = f64::from(self.frames);
         let fps = frames / elapsed.as_secs_f64();
         let ms = elapsed.as_secs_f64() * 1000.0 / frames;
@@ -8963,7 +8979,7 @@ impl Meter {
         // Over the same frames as the counts above.
         #[cfg(feature = "diagnostics")]
         let drops = crate::pipeline::take_drops();
-        if self.logged.elapsed() >= std::time::Duration::from_secs(5) {
+        if self.performance.is_some() || self.logged.elapsed() >= std::time::Duration::from_secs(5) {
             self.logged = std::time::Instant::now();
             tracing::info!(
                 "placed texture views: {} writes of another view of the texture a slot showed (it kept the old view until the new was made)",
@@ -9378,8 +9394,6 @@ impl Host {
             };
             #[cfg(feature = "diagnostics")]
             p.panel.draw(self, copy, &back, (width, height), format);
-            #[cfg(not(feature = "diagnostics"))]
-            let _ = frame;
             if composed {
                 list.ResourceBarrier(&[transition(
                     &back,
@@ -9423,11 +9437,13 @@ impl Host {
             #[cfg(feature = "diagnostics")]
             crate::replay::record::present(texture, state);
             let mut showing = crate::timeline::span("the host's Present");
-            let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
+            let started = p.meter.performance.is_some().then(std::time::Instant::now);
+            let result = p.swap_chain.Present(0, DXGI_PRESENT(0));
+            let sample = started.map(|started| perf::Present::new(frame, width, height, result.0, started));
             showing.next("the frame meter");
             #[cfg(feature = "diagnostics")]
             p.panel.frame(p.meter.line_due());
-            p.meter.frame(p.hwnd);
+            p.meter.frame(p.hwnd, sample, self);
             showing.end();
             #[cfg(feature = "diagnostics")]
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));
