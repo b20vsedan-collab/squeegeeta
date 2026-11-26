@@ -135,7 +135,7 @@ pub(super) struct Writer {
 }
 
 /// What `items` of the line write.
-pub(super) fn writers(items: &[Late]) -> Vec<Writer> {
+pub(super) fn writers<'a>(items: impl IntoIterator<Item = &'a Late>) -> Vec<Writer> {
     let mut out = Vec::new();
     for item in items {
         match item {

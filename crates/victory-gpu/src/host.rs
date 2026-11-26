@@ -5,6 +5,7 @@
 //! (unless `VICTORY_LATE_WAIT=1`, see [`late`]);
 //! overlap them with per-submission fences once more than clears run.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -2594,18 +2595,29 @@ static QUEUE_ORDER: Mutex<u64> = Mutex::new(0);
 
 /// Since the last frame-rate line, of the thread that lands flights
 /// ([`relay`]): landings, flights landed, microseconds it waited for the
-/// card with nothing to land, microseconds it waited for fetches of card
+/// card with nothing to land, microseconds spent on fetches of card
 /// copies' pieces, microseconds of landing in all.
 static RELAY_STATS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+
+/// Microseconds recording and sending a fetch, doing CPU work after the
+/// send, and waiting for the fetch fence after that work completes.
+static FETCH_STAGES_US: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
 /// Of the line's things in order (a flight: the value signalled on the
 /// host's fence behind it; a write or a signal behind a flight: `None`):
 /// how many, from the front, can be landed when the card has reached
 /// `completed`: everything ahead of the first flight it has not run. A
-/// later flight never lands before an earlier one, and what follows a
-/// flight (its bottom-of-pipe writes, signals) never before the flight.
-fn landable(line: &[Option<u64>], completed: u64) -> usize {
-    line.iter().position(|f| f.is_some_and(|f| f > completed)).unwrap_or(line.len())
+/// later flight never lands before an earlier one. Return the ready
+/// prefix length and the next fence to wait on if one blocks it.
+fn landable(line: impl IntoIterator<Item = Option<u64>>, completed: u64) -> (usize, Option<u64>) {
+    let mut ready = 0;
+    for fence in line {
+        if let Some(fence) = fence && fence > completed {
+            return (ready, Some(fence));
+        }
+        ready += 1;
+    }
+    (ready, None)
 }
 
 /// For one plan of copies in the card's memory, with [`relay`]: `flags`
@@ -2690,17 +2702,17 @@ mod relay_tests {
     fn flights_land_in_the_order_they_were_sent() {
         // Flight (fence 5), its write, a signal, flight (fence 6), its write.
         let line = [Some(5), None, None, Some(6), None];
-        assert_eq!(landable(&line, 4), 0);
-        assert_eq!(landable(&line, 5), 3);
-        assert_eq!(landable(&line, 6), 5);
-        assert_eq!(landable(&line, u64::MAX), 5);
+        assert_eq!(landable(line, 4), (0, Some(5)));
+        assert_eq!(landable(line, 5), (3, Some(6)));
+        assert_eq!(landable(line, 6), (5, None));
+        assert_eq!(landable(line, u64::MAX), (5, None));
         // Signals with no flight ahead land at once; behind one they wait.
-        assert_eq!(landable(&[None, None], 0), 2);
-        assert_eq!(landable(&[None, Some(9), None], 8), 1);
-        assert_eq!(landable(&[], 3), 0);
+        assert_eq!(landable([None, None], 0), (2, None));
+        assert_eq!(landable([None, Some(9), None], 8), (1, Some(9)));
+        assert_eq!(landable([], 3), (0, None));
         // After the first three landed, the rest when its turn comes.
-        assert_eq!(landable(&line[3..], 5), 0);
-        assert_eq!(landable(&line[3..], 6), 2);
+        assert_eq!(landable(line[3..].iter().copied(), 5), (0, Some(6)));
+        assert_eq!(landable(line[3..].iter().copied(), 6), (2, None));
     }
 
     /// A piece flagged under one range of a plan is fetched under every
@@ -2791,7 +2803,7 @@ enum Late {
 }
 
 struct Line {
-    line: Vec<Late>,
+    line: VecDeque<Late>,
     /// The title memory the flights' shaders and texture readbacks may write
     /// (address, end), in order and joined.
     written: Vec<(usize, usize)>,
@@ -2821,7 +2833,7 @@ struct Line {
 unsafe impl Send for Line {}
 
 static LINE: Mutex<Line> = Mutex::new(Line {
-    line: Vec::new(),
+    line: VecDeque::new(),
     written: Vec::new(),
     lists: 0,
     target: 0,
@@ -3292,7 +3304,7 @@ pub(crate) fn late_signal(fence: usize, value: u64) -> bool {
     if line.line.is_empty() && !line.settling {
         return false;
     }
-    line.line.push(Late::Signal(fence, value));
+    line.line.push_back(Late::Signal(fence, value));
     LATE_STATS[14].fetch_add(1, Ordering::Relaxed);
     drop(line);
     // A signal alone (behind a settle under way) has no flight to wake
@@ -3553,20 +3565,15 @@ fn relay_worker() {
                     line = RELAY_MOVED.wait(line).unwrap_or_else(|e| e.into_inner());
                     continue;
                 }
-                let fences: Vec<Option<u64>> = line
-                    .line
-                    .iter()
-                    .map(|l| match l {
-                        Late::Run(flight) => Some(flight.fence),
-                        _ => None,
-                    })
-                    .collect();
                 // SAFETY: a plain query.
                 let completed = unsafe { host.fence.GetCompletedValue() };
-                let n = landable(&fences, completed);
-                if n == 0 {
-                    // The first thing is a flight the card has not run.
-                    break Err(fences[0].unwrap_or(0));
+                let fences = line.line.iter().map(|item| match item {
+                    Late::Run(flight) => Some(flight.fence),
+                    _ => None,
+                });
+                let (n, blocked) = landable(fences, completed);
+                if let (0, Some(fence)) = (n, blocked) {
+                    break Err(fence);
                 }
                 line.settling = true;
                 let items: Vec<Late> = line.line.drain(..n).collect();
@@ -3754,8 +3761,8 @@ fn late_line(frames: f64) {
         let r: Vec<f64> = RELAY_STATS.iter().map(|r| r.swap(0, Ordering::Relaxed) as f64 / frames).collect();
         tracing::info!(
             "the relay per frame (VICTORY_RELAY=1): {:.1} flights landed in {:.1} landings by the thread that copies back, \
-             beside the submitting thread; that thread waited {:.1} ms for the card with nothing to land and {:.1} ms for \
-             fetches of card copies' pieces, and was {:.1} ms landing in all (the frame line's \"copying back\" is its time; \
+             beside the submitting thread; that thread waited {:.1} ms for the card with nothing to land and spent {:.1} ms \
+             fetching card copies' pieces, and was {:.1} ms landing in all (the frame line's \"copying back\" is its time; \
              \"settles\" above are waits of other threads for it)",
             r[1],
             r[0],
@@ -3763,6 +3770,12 @@ fn late_line(frames: f64) {
             r[3] / 1000.0,
             r[4] / 1000.0,
         );
+        let [dispatch, overlap, fence] = FETCH_STAGES_US.each_ref().map(|us| us.swap(0, Ordering::Relaxed) as f64 / frames / 1000.0);
+        if dispatch + overlap + fence > 0.0 {
+            tracing::info!(
+                "relay fetch stages per frame: {dispatch:.2} ms recording and submitting, {overlap:.2} ms doing CPU work after submit, +                 {fence:.2} ms waiting for the fence after that work"
+            );
+        }
         if send::own() {
             let t: Vec<f64> = send::STATS.iter().map(|r| r.swap(0, Ordering::Relaxed) as f64 / frames).collect();
             tracing::info!(
@@ -4845,7 +4858,7 @@ impl Host {
         // buffers (the copies are held by the plans); the fence and the
         // event are this thread's.
         let ran = unsafe {
-            (|| -> windows::core::Result<u64> {
+            (|| -> windows::core::Result<(u64, [u64; 3])> {
                 allocator.Reset()?;
                 list.Reset(&allocator, None)?;
                 let copies = check.as_ref().map_or(&pieces, |c| &c.copies);
@@ -4853,38 +4866,47 @@ impl Host {
                 list.Close()?;
                 let lists = [Some(list.cast::<ID3D12CommandList>()?)];
                 let _fetching = crate::timeline::span("landing: fetching pieces");
-                if let Some(queue) = &copy_queue {
+                let after = if let Some(queue) = &copy_queue {
                     queue.ExecuteCommandLists(&lists);
                     queue.Signal(&fence, sent)?;
-                    meanwhile();
-                    fence.SetEventOnCompletion(sent, event)?;
-                    #[cfg(feature = "diagnostics")]
-                    let _card = crate::timeline::card_wait(None);
-                    WaitForSingleObject(event, INFINITE);
-                    return Ok(behind);
-                }
-                // In the order of the queue: the sends of title bytes so
-                // far are ahead of this fetch, every later one behind it.
-                let order = QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner());
-                self.queue.ExecuteCommandLists(&lists);
-                let after = *order;
-                drop(order);
-                self.card_sent();
-                self.queue.Signal(&fence, sent)?;
+                    behind
+                } else {
+                    // In the order of the queue: the sends of title bytes so
+                    // far are ahead of this fetch, every later one behind it.
+                    let order = QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner());
+                    self.queue.ExecuteCommandLists(&lists);
+                    let after = *order;
+                    drop(order);
+                    self.card_sent();
+                    self.queue.Signal(&fence, sent)?;
+                    after
+                };
+                let queued = std::time::Instant::now();
                 meanwhile();
+                let waiting_for_fence = std::time::Instant::now();
                 fence.SetEventOnCompletion(sent, event)?;
                 #[cfg(feature = "diagnostics")]
                 let _card = crate::timeline::card_wait(None);
                 WaitForSingleObject(event, INFINITE);
-                Ok(after)
+                Ok((
+                    after,
+                    [
+                        (queued - waiting).as_micros() as u64,
+                        (waiting_for_fence - queued).as_micros() as u64,
+                        waiting_for_fence.elapsed().as_micros() as u64,
+                    ],
+                ))
             })()
         };
-        let after = match ran {
+        let (after, stages) = match ran {
             Ok(after) => after,
             Err(e) => fail(format_args!("what shaders wrote to the card's memory could not be fetched ({e}, VICTORY_RELAY=1)")),
         };
         let us = waiting.elapsed().as_micros() as u64;
         RELAY_STATS[3].fetch_add(us, Ordering::Relaxed);
+        for (stat, us) in FETCH_STAGES_US.iter().zip(stages) {
+            stat.fetch_add(us, Ordering::Relaxed);
+        }
         {
             use crate::shadow::CARD_STATS;
             CARD_STATS[3].fetch_add(pieces.len() as u64, Ordering::Relaxed);
@@ -5308,7 +5330,7 @@ impl Host {
             );
             *flying += order.len();
             *target = *submitted;
-            items.push(Late::Run(Flight {
+            items.push_back(Late::Run(Flight {
                 number: sent.number,
                 fence: *target,
                 lists,
@@ -5363,7 +5385,7 @@ impl Host {
             );
             *flying += 1;
             *target = *submitted;
-            items.push(Late::Run(Flight {
+            items.push_back(Late::Run(Flight {
                 number,
                 fence: *target,
                 lists: Vec::new(),
@@ -9016,7 +9038,7 @@ impl Meter {
                 tracing::info!(
                     "host copies in the card's memory: {} copies {} MB, their bytes from before {} MB; per frame: \
                      {:.1} MB sent up in {:.0} ranges, {:.0} pieces compared on the card, {:.0} of them fetched \
-                     ({:.1} MB) with {:.1} more waits for the card ({:.1} ms); {:.0} readback pieces in {:.0} copy commands",
+                     ({:.1} MB) in {:.1} fetches ({:.1} ms total); {:.0} readback pieces in {:.0} copy commands",
                     card[7],
                     card[8] >> 20,
                     card[9] >> 20,
