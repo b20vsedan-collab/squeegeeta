@@ -634,6 +634,10 @@ static SUBMISSION_US: [std::sync::atomic::AtomicU64; 2] =
 static COPY_BACK: [std::sync::atomic::AtomicU64; 2] =
     [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
 
+/// Readback pieces and the copy commands that fetched them this interval.
+static CARD_FETCH_COMMANDS: [std::sync::atomic::AtomicU64; 2] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
 /// The card's clock, for the frame line of every run, in microseconds since
 /// the last one: how long the card had nothing of ours queued; how much of
 /// that while the thread that holds the submission lock was working (the
@@ -2560,9 +2564,65 @@ fn flagged_pieces(flags: &[(usize, u32, bool)]) -> Vec<(usize, u32)> {
     pieces
 }
 
+/// Consecutive readback pieces that touch at both ends can share a copy.
+/// Keep the same source bytes, readback offsets and command order.
+fn fetch_runs<'a, T: 'a>(
+    pieces: impl Iterator<Item = (&'a T, usize, usize, u64)>,
+) -> impl Iterator<Item = (&'a T, usize, usize, u64)> {
+    let mut pieces = pieces.peekable();
+    std::iter::from_fn(move || {
+        let (source, lo, mut hi, at) = pieces.next()?;
+        while let Some((_, _, end, _)) = pieces.next_if(|&(other, from, _, dst)| {
+            std::ptr::eq(source, other) && from == hi && at + (hi - lo) as u64 == dst
+        }) {
+            hi = end;
+        }
+        Some((source, lo, hi, at))
+    })
+}
+
+/// Records copies from live shadow buffers into their assigned offsets in
+/// `buffer`. The list must be open and the resources ready for copying.
+unsafe fn record_card_fetch<'a>(
+    list: &ID3D12GraphicsCommandList,
+    buffer: &ID3D12Resource,
+    pieces: impl ExactSizeIterator<Item = (&'a crate::shadow::Shadow, usize, usize, u64)>,
+) {
+    let requested = pieces.len() as u64;
+    let mut commands = 0;
+    for (shadow, lo, hi, at) in fetch_runs(pieces) {
+        // SAFETY: the caller's, with the same bytes as the input pieces.
+        unsafe { list.CopyBufferRegion(buffer, at, &shadow.buffer, lo as u64, (hi - lo) as u64) };
+        commands += 1;
+    }
+    CARD_FETCH_COMMANDS[0].fetch_add(requested, Ordering::Relaxed);
+    CARD_FETCH_COMMANDS[1].fetch_add(commands, Ordering::Relaxed);
+}
+
 #[cfg(test)]
 mod relay_tests {
-    use super::{flagged_pieces, landable};
+    use super::{fetch_runs, flagged_pieces, landable};
+
+    #[test]
+    fn fetch_commands_join_only_adjacent_bytes_of_the_same_copy() {
+        let (a, b) = (0u32, 1u32);
+        let pieces = [
+            (&a, 4, 8, 0),
+            (&a, 8, 12, 4),
+            (&a, 12, 16, 8),
+            (&a, 20, 24, 12), // gap in the source
+            (&a, 24, 28, 20), // gap in the destination
+            (&b, 28, 32, 24), // another source buffer
+            (&b, 32, 36, 28),
+            (&b, 32, 36, 32), // overlapping source
+        ];
+        let runs: Vec<_> = fetch_runs(pieces.into_iter()).collect();
+        assert_eq!(runs, [(&a, 4, 16, 0), (&a, 20, 24, 12), (&a, 24, 28, 20), (&b, 28, 36, 24), (&b, 32, 36, 32)]);
+        let bytes = |spans: &[(&u32, usize, usize, u64)]| {
+            spans.iter().flat_map(|&(src, lo, hi, at)| (lo..hi).zip(at..).map(move |(byte, dst)| (*src, byte, dst))).collect::<Vec<_>>()
+        };
+        assert_eq!(bytes(&runs), bytes(&pieces));
+    }
 
     /// Two flights and what follows each: nothing of the second lands
     /// before the card has run it, and nothing behind a flight lands
@@ -4727,9 +4787,8 @@ impl Host {
             (|| -> windows::core::Result<u64> {
                 allocator.Reset()?;
                 list.Reset(&allocator, None)?;
-                for (shadow, lo, hi, at) in check.as_ref().map_or(&pieces, |c| &c.copies) {
-                    list.CopyBufferRegion(&buffer, *at, &shadow.buffer, *lo as u64, (*hi - *lo) as u64);
-                }
+                let copies = check.as_ref().map_or(&pieces, |c| &c.copies);
+                record_card_fetch(&list, &buffer, copies.iter().map(|(shadow, lo, hi, at)| (shadow.as_ref(), *lo, *hi, *at)));
                 list.Close()?;
                 let lists = [Some(list.cast::<ID3D12CommandList>()?)];
                 let _fetching = crate::timeline::span("landing: fetching pieces");
@@ -5036,9 +5095,7 @@ impl Host {
                 (|| -> windows::core::Result<()> {
                     allocator.Reset()?;
                     list.Reset(allocator, None)?;
-                    for &(i, lo, hi, at) in &pieces {
-                        list.CopyBufferRegion(fetched, at, &plan.ranges[i].shadow.buffer, lo as u64, (hi - lo) as u64);
-                    }
+                    record_card_fetch(list, fetched, pieces.iter().map(|&(i, lo, hi, at)| (plan.ranges[i].shadow.as_ref(), lo, hi, at)));
                     list.Close()?;
                     self.queue.ExecuteCommandLists(&[Some(list.cast()?)]);
                     self.card_sent();
@@ -8874,10 +8931,11 @@ impl Meter {
             );
             if crate::shadow::cards() {
                 let per_frame = |i: usize| card[i] as f64 / frames;
+                let [requested, commands] = CARD_FETCH_COMMANDS.each_ref().map(|count| count.swap(0, Ordering::Relaxed) as f64 / frames);
                 tracing::info!(
                     "host copies in the card's memory: {} copies {} MB, their bytes from before {} MB; per frame: \
                      {:.1} MB sent up in {:.0} ranges, {:.0} pieces compared on the card, {:.0} of them fetched \
-                     ({:.1} MB) with {:.1} more waits for the card ({:.1} ms)",
+                     ({:.1} MB) with {:.1} more waits for the card ({:.1} ms); {:.0} readback pieces in {:.0} copy commands",
                     card[7],
                     card[8] >> 20,
                     card[9] >> 20,
@@ -8887,7 +8945,9 @@ impl Meter {
                     per_frame(3),
                     per_frame(4) / 1e6,
                     per_frame(5),
-                    per_frame(6) / 1e3
+                    per_frame(6) / 1e3,
+                    requested,
+                    commands,
                 );
             }
             tracing::info!(
