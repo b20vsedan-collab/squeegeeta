@@ -34,6 +34,8 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 - The intro/credits run eventually ended in another DXGI_ERROR_DEVICE_HUNG (0x887A0006). Its screenshot shows the tail of a 26-list submission, including draw and barrier details, but omits the DRED breadcrumb summary and stopped command. Get the beginning of the newest crashes.log entry before deciding whether the fault moved. The screenshot does not confirm whether the shader skip was active. The follow-up 8,000-character excerpt was entirely within the breadcrumb array. Extract around the stopped-command marker from the complete record instead of taking its beginning.
 
+- The intro timeout excerpt placed the stall at command 3/1093: draw 4×162 with vertex `cb47fdb3b37b7880` and pixel `b335d5633b1ed53f`, distinct from the earlier compute timeout. Vertex heap slot 0 was null, which by itself does not establish invalid access. The excerpt identifies the in-flight draw only. For a skip experiment keep the earlier compute skip and add only the pixel hash, so the draw pipeline is omitted without skipping every pipeline that shares the vertex shader.
+
 ## Fast Windows test loop
 
 - Run focused tests first, for example `cargo test --locked -p victory-gpu --lib` for a GPU change. Cargo tests do not require the game files or the full pipeline prebuild. Run the full workspace suite before handing off a substantial change.
