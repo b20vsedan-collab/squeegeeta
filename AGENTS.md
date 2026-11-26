@@ -26,6 +26,8 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 - The user reported that saved setup settings let the next launch go straight to loading, where it crashed again. The menu-transition upload exceeded the 32 MiB transfer limit, so its terminal error is unverified. Applied the cool_fox packed-target fallback for formats 86 and 115 in the cloud checkout, using adapter format support and propagating the chosen format to resources, optimized clears, descriptors, graphics pipeline targets, and resolves. Packed/expanded raw copies are skipped where a conversion would be needed. Windows-target diagnostics and GPU tests type-check with blake3/pure on Linux. Runtime validation on the RTX 3080 is pending. The baseline already uses the 72-byte retail PresentX stride.
 
+- After the sync/build/run command was provided, the user reported another failure loading the menu. The screenshot shows device removal with DXGI_ERROR_DEVICE_HUNG (0x887A0006), followed by a mesh pipeline rejection after removal. The screenshot starts inside the command dump, so the breadcrumb progress and faulting command are still unknown. Get the latest report from the title data folder's crashes.log.
+
 ## Fast Windows test loop
 
 - Run focused tests first, for example `cargo test --locked -p victory-gpu --lib` for a GPU change. Cargo tests do not require the game files or the full pipeline prebuild. Run the full workspace suite before handing off a substantial change.
