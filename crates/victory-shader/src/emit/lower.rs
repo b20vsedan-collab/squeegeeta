@@ -20,6 +20,7 @@ use crate::native::{HwStage, NativeProgram, ResourceType, RootType, StageIo, Usa
 use crate::resource::{Address, CODE, MEMORY, Resources, Role, Site, Source, USER_DATA};
 use crate::structure::{Atom, Bool, LaneExit, Structured};
 
+mod barriers;
 mod bvh;
 
 type Why = &'static str;
@@ -225,6 +226,17 @@ struct Lower<'a> {
     join_handles: HashMap<(String, bool, u32), V>,
     /// Blocks splitting the edge from one IR block to another.
     edges: HashMap<(usize, usize), usize>,
+    /// Group barriers to emit on a branch edge, by (from, to) IR block
+    /// ([`Lower::barrier_balance`]).
+    extra_barriers: HashMap<(usize, usize), u32>,
+    /// Branches decided for the whole wave as the console does, by IR
+    /// block: whether all active lanes must take it (else any)
+    /// ([`Lower::wave_loop_exits`]).
+    wave_branches: HashMap<usize, bool>,
+    /// The program runs as the console runs it ([`Lower::console_branches`]):
+    /// every branch on a lane mask decided for the whole wave, every vector
+    /// instruction guarded by its EXEC.
+    console_mode: bool,
     /// Per IR block: a `done` export is behind every lane entering it.
     exported: Vec<bool>,
     /// Reverse-postorder index per IR block.
@@ -684,6 +696,9 @@ impl<'a> Lower<'a> {
             entry_handles: HashMap::new(),
             join_handles: HashMap::new(),
             edges: HashMap::new(),
+            extra_barriers: HashMap::new(),
+            wave_branches: HashMap::new(),
+            console_mode: false,
             exported: vec![false; p.blocks.len()],
             rpo: vec![usize::MAX; p.blocks.len()],
             tail: vec![None; p.blocks.len()],
@@ -1323,6 +1338,19 @@ impl<'a> Lower<'a> {
         if let Some(mesh) = self.s.mesh {
             self.mesh_prologue(mesh).map_err(|w| unsupported(0, w))?;
             self.block[order[0]] = Some(self.cur);
+        }
+        // Barriers lanes could part at: loop exits decided for the wave,
+        // other branches balanced where the barriers can be counted, else
+        // the program runs as the console runs it (53 of the title's, the
+        // luminance histograms, shadow classification and shadow-map
+        // culling among them).
+        self.wave_branches = self.wave_loop_exits(&order);
+        match self.barrier_balance(&order) {
+            Ok(extra) => self.extra_barriers = extra,
+            Err(_) => {
+                self.console_mode = true;
+                self.wave_branches = self.console_branches(&order);
+            }
         }
         for &b in &order {
             self.cur = self.block[b].expect("reachable");
@@ -2704,7 +2732,14 @@ impl<'a> Lower<'a> {
     }
 
     fn guard(&mut self, b: usize, i: usize) -> Result<Option<V>, Why> {
-        match self.x.st.guards[b][i] {
+        // In console mode a lane runs an instruction where its EXEC bit is
+        // set, whatever path brought it ([`Lower::console_branches`]).
+        let guard = if self.console_mode {
+            self.x.st.execs[b][i]
+        } else {
+            self.x.st.guards[b][i]
+        };
+        match guard {
             None => Ok(None),
             Some(g) => Ok(Some(self.boolean(g, self.cur)?)),
         }
@@ -3529,14 +3564,7 @@ impl<'a> Lower<'a> {
             Fields::Sop { .. } => self.sop(inst),
             Fields::Sopp { .. } if name == "s_barrier" && self.no_barrier.contains(&b) => Ok(()),
             Fields::Sopp { .. } if name == "s_barrier" => {
-                // Thread-group sync with a shared-memory fence, and a UAV
-                // fence when the program writes UAVs (the waits before an
-                // s_barrier make those writes visible on the console).
-                let mode = if self.writes_uavs { 1 | 2 | 8 } else { 1 | 8 };
-                let mode = self.s.m.i32(mode);
-                let void = self.s.t.void;
-                self.s
-                    .op(self.cur, "barrier", Attr::NoDuplicate, void, 80, &[mode]);
+                self.group_barrier(self.cur);
                 Ok(())
             }
             Fields::Sopp { .. } => Ok(()),
@@ -10166,6 +10194,50 @@ impl<'a> Lower<'a> {
                 when,
                 taken,
                 not_taken,
+            } if self.wave_branches.contains_key(&b) => {
+                // The console's wave-wide test (`Lower::wave_loop_exits`):
+                // the per-lane condition in all (or any) active lanes.
+                let all = self.wave_branches[&b];
+                // In console mode lanes reach blocks off their own paths:
+                // the condition as the lane has it there, not simplified
+                // by the path it would have taken.
+                let when = if self.console_mode {
+                    self.x.st.whens[b].unwrap_or(when)
+                } else {
+                    when
+                };
+                let lane = self
+                    .boolean(when, self.cur)
+                    .map_err(|w| unsupported(offset, w))?;
+                let i1 = self.s.t.i1;
+                let (name, opcode) = if all { ("waveAllTrue", 114) } else { ("waveAnyTrue", 113) };
+                let cond = self
+                    .s
+                    .op(self.cur, name, Attr::NoUnwind, i1, opcode, &[lane]);
+                self.s.flags |= flags::WAVE_OPS;
+                let back = |l: &Self, to: usize| l.counters.contains_key(&to) && l.rpo[to] <= l.rpo[b];
+                let cond = if back(self, taken) {
+                    let ok = self.count_iteration(taken, pred::IULT);
+                    self.s.m.bin(self.cur, Bin::And, cond, ok)
+                } else if back(self, not_taken) {
+                    let stop = self.count_iteration(not_taken, pred::IUGE);
+                    self.s.m.bin(self.cur, Bin::Or, cond, stop)
+                } else {
+                    cond
+                };
+                let (t, f) = (self.edge(b, taken), self.edge(b, not_taken));
+                for (to, via) in [(taken, t), (not_taken, f)] {
+                    if !back(self, to) {
+                        let from = if Some(via) == self.block[to] { self.cur } else { via };
+                        self.enter_loop(b, to, from);
+                    }
+                }
+                Term::CondBr(cond, t, f)
+            }
+            LaneExit::Branch {
+                when,
+                taken,
+                not_taken,
             } => {
                 // A negated condition branches the other way round.
                 let (cond, taken, not_taken) = match self.x.st.bools.node(when) {
@@ -10278,11 +10350,17 @@ impl<'a> Lower<'a> {
             .iter()
             .filter(|&&q| self.block[q].is_some())
             .count();
+        let extra = self.extra_barriers.get(&(from, to)).copied().unwrap_or(0);
         // Back edges stay as they are: the exiting block is the latch.
-        if preds < 2 || self.rpo[to] <= self.rpo[from] {
+        if (preds < 2 && extra == 0) || self.rpo[to] <= self.rpo[from] {
             return target;
         }
         let e = self.s.m.new_block();
+        // The group barriers lanes taking this edge would miss
+        // ([`Lower::barrier_balance`]).
+        for _ in 0..extra {
+            self.group_barrier(e);
+        }
         self.s.m.terminate(e, Term::Br(target));
         self.edges.insert((from, to), e);
         e
