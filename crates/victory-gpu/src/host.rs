@@ -5008,14 +5008,19 @@ impl Host {
                     ));
                 }
                 let plans: Vec<(&CardPlan, u64)> = flights.iter().filter_map(|f| Some((f.card.as_ref()?, f.fence))).collect();
-                // (Each byte once: the ranges are joined.)
+                // Group by shadow once for scanning and completion. Preserve
+                // duplicates across flights for the final reference counts.
+                let mut positions: ByCopy<usize> = ByCopy::default();
                 let mut back: Vec<Declared> = Vec::new();
                 for flight in &flights {
-                    for (shadow, ranges) in flight.back.iter().filter(|(shadow, _)| !shadow.carded()) {
-                        match back.iter_mut().find(|(s, _)| std::sync::Arc::ptr_eq(s, shadow)) {
-                            Some((_, all)) => all.extend_from_slice(ranges),
-                            None => back.push((shadow.clone(), ranges.clone())),
-                        }
+                    for (shadow, ranges) in &flight.back {
+                        let index = *positions
+                            .entry(std::sync::Arc::as_ptr(shadow) as usize)
+                            .or_insert_with(|| {
+                                back.push((shadow.clone(), Vec::new()));
+                                back.len() - 1
+                            });
+                        back[index].1.extend_from_slice(ranges);
                     }
                 }
                 let mut hand_back = relay_hand_back(&back);
@@ -5030,12 +5035,10 @@ impl Host {
                 hand_back.merge();
                 stage.next("landing: ranges done with");
                 let finishing = std::time::Instant::now();
-                // Only now, and flight by flight: a range another flight
-                // in the air declared too stays closed to refreshes.
-                for flight in &flights {
-                    for (shadow, ranges) in &flight.back {
-                        shadow.copy_back_done(ranges);
-                    }
+                // Release completed declarations once per shadow. Ranges
+                // still held by flights in the air stay closed to refreshes.
+                for (shadow, ranges) in back {
+                    shadow.copy_back_done(&ranges);
                 }
                 crate::land::spent(crate::land::stat::DONE, finishing);
                 COPY_BACK[0].fetch_add(landing.elapsed().as_micros() as u64, Ordering::Relaxed);

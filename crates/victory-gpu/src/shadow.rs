@@ -1014,8 +1014,8 @@ impl Flights {
         }
     }
 
-    /// One submission that declared `ranges` (each once) is copied back:
-    /// the ranges no other submission still holds, in order.
+    /// Completed declarations, once per range per submission. Returns the
+    /// ranges no unfinished submission holds, in order.
     fn done(&mut self, ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
         let mut free = Vec::new();
         for range in ranges {
@@ -3650,7 +3650,7 @@ impl Shadow {
     /// the last range.
     ///
     /// With [`relay`] several submissions may hold a range: `ranges` are
-    /// those of one of them (each once), and a range is done with when the
+    /// counted once per completed submission, and a range is done with when the
     /// last submission that declared it is ([`Flights`]).
     pub(crate) fn copy_back_done(&self, ranges: &[(usize, usize)]) {
         if self.place.is_some() {
@@ -3659,7 +3659,9 @@ impl Shadow {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         if relay() {
             let free = self.flights.lock().unwrap_or_else(|e| e.into_inner()).done(ranges);
-            pending.retain(|r| free.binary_search(r).is_err());
+            if !free.is_empty() {
+                pending.retain(|r| free.binary_search(r).is_err());
+            }
         } else {
             pending.retain(|r| !ranges.contains(r));
         }
