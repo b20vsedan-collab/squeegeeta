@@ -1240,6 +1240,34 @@ impl State {
             return;
         };
         if let Some(view) = host.mirror(index, handle, true) {
+            // `VICTORY_DUMP_VIEWS` with `VICTORY_TRACE_SHADERS`: the dwords
+            // of the memory each constant or placed buffer view names, at
+            // submission (after the refresh fills the copy) - the data a
+            // shader's loops read, which no read-back reports once it hangs.
+            #[cfg(feature = "diagnostics")]
+            if crate::switch::on("VICTORY_DUMP_VIEWS")
+                && crate::host::is_traced(&crate::pipeline::shaders_of(self.pipeline as This))
+            {
+                let address = match view {
+                    View::Constant(address, _) => Some(address),
+                    View::Placed(_, _, words) => {
+                        Some(u64::from(words[10]) | u64::from(words[11]) << 32)
+                    }
+                    _ => None,
+                };
+                if let Some(address) = address
+                    && let Some(shadow) = crate::shadow::find(address, 64)
+                {
+                    let name = crate::pipeline::shaders_of(self.pipeline as This);
+                    list.defer(move || {
+                        tracing::info!(
+                            address,
+                            dwords = ?shadow.dwords_at(address, 16),
+                            "traced view {name}"
+                        );
+                    });
+                }
+            }
             readable(list, u, &view, true);
         }
     }
@@ -1762,6 +1790,29 @@ impl State {
         args.refresh(list, arguments, len);
         if let Some((s, at)) = &counter {
             s.refresh(list, *at, 4);
+        }
+        // `VICTORY_DUMP_ARGUMENTS`: the record the GPU will read, logged
+        // once the refresh has filled the copy (a command that hangs the
+        // GPU is the one whose counts no read-back can report afterwards).
+        #[cfg(feature = "diagnostics")]
+        if crate::switch::on("VICTORY_DUMP_ARGUMENTS") {
+            let copy = args.clone();
+            let (at, words) = (arguments, (len / 4).min(16) as usize);
+            let (name, count) = (
+                crate::pipeline::shaders_of(self.pipeline as This),
+                counter.as_ref().map(|(s, at)| {
+                    s.dwords_at(*at, 1).first().copied().unwrap_or(u32::MAX)
+                }),
+            );
+            list.defer(move || {
+                tracing::info!(
+                    kind,
+                    max,
+                    count = count.unwrap_or(u32::MAX),
+                    dwords = ?copy.dwords_at(at, words),
+                    "indirect arguments {name}"
+                );
+            });
         }
         // Bounded first: the clamp binds a compute pipeline of its own.
         let Some(clamped) = crate::indirect::bound(list, args.gpu(arguments), (kind, stride, max)) else {
