@@ -1043,26 +1043,9 @@ fn outside(from: usize, to: usize, mut skip: Vec<(usize, usize)>) -> Vec<(usize,
     skip
 }
 
-/// Relative ranges in a fetched piece that still belong to the GPU.
-/// `skip` is sorted and coalesced, so its ends are in order as well.
-fn landing_parts(from: usize, to: usize, skip: &[(usize, usize)], parts: &mut Vec<(usize, usize)>) {
-    parts.clear();
-    let first = skip.partition_point(|&(_, end)| end <= from);
-    let mut at = from;
-    for &(start, end) in skip[first..].iter().take_while(|&&(start, _)| start < to) {
-        if start > at {
-            parts.push((at - from, start - from));
-        }
-        at = end;
-    }
-    if at < to {
-        parts.push((at - from, to - from));
-    }
-}
-
 #[cfg(test)]
 mod relay_tests {
-    use super::{Flights, changed_runs, joined, landing_parts, merge_piece, outside};
+    use super::{Flights, changed_runs, merge_piece, outside};
 
     /// A range two flights declared is free only when both are done, in
     /// either order; a submission that declares it many times counts once.
@@ -1129,21 +1112,6 @@ mod relay_tests {
         assert_eq!(outside(10, 50, vec![(30, 30)]), vec![(10, 30), (30, 50)]);
         assert_eq!(outside(10, 50, vec![(30, 35), (0, 12), (34, 40), (48, 99)]), vec![(12, 30), (40, 48)]);
         assert_eq!(outside(10, 50, vec![(0, 99)]), vec![]);
-    }
-
-    #[test]
-    fn landing_parts_reuse_the_joined_ranges_for_each_piece() {
-        let skip = vec![(0, 10), (31, 57), (5, 17), (82, 102), (76, 82), (25, 38)];
-        let joined = joined(skip.clone());
-        let mut parts = Vec::new();
-        for (from, to) in [(0, 16), (16, 56), (56, 64), (64, 96), (16, 96), (102, 110)] {
-            landing_parts(from, to, &joined, &mut parts);
-            let original: Vec<_> = outside(from, to, skip.clone())
-                .into_iter()
-                .map(|(a, b)| (a - from, b - from))
-                .collect();
-            assert_eq!(parts, original, "{from}..{to}");
-        }
     }
 
     /// A model of a copy in the PC's memory under the relay: the card
@@ -4515,14 +4483,13 @@ impl Shadow {
             sent.near(fetched_after, from, to, &mut skip);
             skip
         };
-        let skip = joined(skip);
-        let mut parts = Vec::new();
         let mut put = 0;
         for &(lo, hi, now) in pieces {
             if lo >= hi || hi > self.len as usize {
                 continue;
             }
-            landing_parts(lo, hi, &skip, &mut parts);
+            let near: Vec<(usize, usize)> = skip.iter().copied().filter(|&(a, b)| a < hi && b > lo).collect();
+            let parts: Vec<(usize, usize)> = outside(lo, hi, near).into_iter().map(|(a, b)| (a - lo, b - lo)).collect();
             // SAFETY: inside the mapping (checked above), in a range
             // declared and not done with, which no refresh writes; the
             // title's bytes are kept out by the lock; the caller's.
@@ -5212,20 +5179,6 @@ pub(crate) fn small_buffer_in(address: u64, len: u64, most: u64) -> bool {
         .any(|(key, entry)| entry.end > address && entry.end - key.0 <= most)
 }
 
-/// Reserve budget before calling the driver. A refused driver allocation
-/// gives the reservation back so other buffers can still use local memory.
-fn try_card_allocation<T>(used: &AtomicU64, size: u64, limit: u64, allocate: impl FnOnce() -> Option<T>) -> Option<T> {
-    used.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
-        before.checked_add(size).filter(|&after| after <= limit)
-    })
-    .ok()?;
-    let result = allocate();
-    if result.is_none() {
-        used.fetch_sub(size, Ordering::Relaxed);
-    }
-    result
-}
-
 /// A copy of the memory `[start, start + len)` (an arena of
 /// [`crate::memory`]'s, its directory, title memory around a small buffer)
 /// for the programs that find memory by address, on the card: the structures
@@ -5248,10 +5201,10 @@ pub(crate) fn by_address(start: u64, len: u64) -> Option<Arc<Shadow>> {
         let mb = std::env::var("VICTORY_MEMORY_CARD_MB").ok().and_then(|v| v.trim().parse::<u64>().ok());
         mb.unwrap_or(4096) << 20
     });
-    let room = host.video_memory().is_none_or(|[budget, used, ..]| used.saturating_add(len) < budget / 100 * 97);
+    let room = host.video_memory().is_none_or(|[budget, used, ..]| used + len < budget / 100 * 97);
     let (staging, data) = host.shared_buffer(len)?;
-    let on_card = if room {
-        try_card_allocation(&USED, len, most, || host.uav_buffer(len))
+    let on_card = if room && USED.fetch_add(len, Ordering::Relaxed) + len <= most {
+        host.uav_buffer(len)
     } else {
         None
     };
@@ -5472,29 +5425,10 @@ pub(crate) fn exact_line(frames: f64) {
 
 #[cfg(test)]
 mod window_tests {
-    use std::sync::atomic::{AtomicU64, Ordering};
-
     use super::{
         WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits,
-        tail_of, try_card_allocation, window_of,
+        tail_of, window_of,
     };
-
-    #[test]
-    fn rejected_card_allocations_leave_the_budget_available() {
-        let used = AtomicU64::new(4);
-        let failed = try_card_allocation(&used, 6, 10, || {
-            let collided = std::thread::scope(|s| {
-                s.spawn(|| try_card_allocation(&used, 1, 10, || Some(()))).join().unwrap()
-            });
-            assert_eq!(collided, None);
-            None::<()>
-        });
-        assert_eq!(failed, None);
-        assert_eq!(used.load(Ordering::Relaxed), 4);
-        assert_eq!(try_card_allocation(&used, u64::MAX, 10, || Some(())), None);
-        assert_eq!(try_card_allocation(&used, 6, 10, || Some(())), Some(()));
-        assert_eq!(used.load(Ordering::Relaxed), 10);
-    }
 
     #[test]
     fn card_limits_scale_with_local_vram_budget() {

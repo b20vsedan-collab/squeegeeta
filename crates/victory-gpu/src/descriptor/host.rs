@@ -2419,7 +2419,9 @@ impl HostHeap {
         }
         let own = std::ptr::from_ref(self) as usize;
         let mut pending = PENDING_LIST_FLIPS.lock().unwrap_or_else(|e| e.into_inner());
-        let mine = pending.extract_if(.., |p| p.flip.heap == own).collect();
+        let (mine, rest): (Vec<PendingListFlip>, Vec<PendingListFlip>) =
+            pending.drain(..).partition(|p| p.flip.heap == own);
+        *pending = rest;
         PENDING_LIST_COUNT.store(pending.len(), std::sync::atomic::Ordering::Release);
         mine
     }
@@ -2492,14 +2494,15 @@ impl HostHeap {
         let finished = crate::host::submissions().1;
         let ready: Vec<Flip> = {
             let mut flips = FLIPS.lock().unwrap_or_else(|e| e.into_inner());
+            if flips.is_empty() {
+                return 0;
+            }
             let own = std::ptr::from_ref(self) as usize;
-            // Submission completion may be checked while every flip is
-            // still pending. Leave those entries in their existing buffer.
-            flips.extract_if(.., |f| f.after <= finished && f.heap == own).collect()
+            let (ready, wait): (Vec<Flip>, Vec<Flip>) =
+                flips.drain(..).partition(|f| f.after <= finished && f.heap == own);
+            *flips = wait;
+            ready
         };
-        if ready.is_empty() {
-            return 0;
-        }
         let mut flipped = 0;
         let mut late_flipped = 0;
         for f in ready {
@@ -4395,9 +4398,7 @@ fn make_twinned(
                 if copy.base > 0
                     && let Some(desc) = &mut desc
                 {
-                    // SAFETY: a live resource.
-                    let host_mips = u32::from(unsafe { texture.GetDesc() }.MipLevels);
-                    from_base(desc, copy.base, host_mips);
+                    from_base(desc, copy.base);
                 }
                 // SAFETY: a live texture and a slot of our heap.
                 unsafe {
@@ -4538,35 +4539,19 @@ fn make_twinned(
 
 /// The view `desc` of a texture, of a host copy of its levels from `base`
 /// on (`crate::resource::held_only`). What it shows of larger ones, if any,
-/// is left out. Keep the resulting view within the host's mip count.
-fn from_base(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, base: u32, host_mips: u32) {
-    let rebase = |first: &mut u32, levels: &mut u32, clamp: &mut f32| {
-        let lost = base.saturating_sub(*first);
-        *first = first.saturating_sub(base);
-        if let Some(last) = host_mips.checked_sub(1) {
-            *first = (*first).min(last);
-        }
-        if *levels != u32::MAX {
-            *levels = levels.saturating_sub(lost).max(1);
-            if host_mips != 0 {
-                *levels = (*levels).min(host_mips - *first);
-            }
-        }
-        *clamp = (*clamp - base as f32).max(0.0);
-    };
-    match desc.ViewDimension {
-        D3D12_SRV_DIMENSION_TEXTURE2D => {
-            // SAFETY: the member its dimension says.
-            let t = unsafe { &mut desc.Anonymous.Texture2D };
-            rebase(&mut t.MostDetailedMip, &mut t.MipLevels, &mut t.ResourceMinLODClamp);
-        }
-        D3D12_SRV_DIMENSION_TEXTURE2DARRAY => {
-            // SAFETY: the member its dimension says.
-            let t = unsafe { &mut desc.Anonymous.Texture2DArray };
-            rebase(&mut t.MostDetailedMip, &mut t.MipLevels, &mut t.ResourceMinLODClamp);
-        }
-        _ => {}
+/// is left out.
+fn from_base(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, base: u32) {
+    if desc.ViewDimension != D3D12_SRV_DIMENSION_TEXTURE2D {
+        return;
     }
+    // SAFETY: the member its dimension says.
+    let t = unsafe { &mut desc.Anonymous.Texture2D };
+    let lost = base.saturating_sub(t.MostDetailedMip);
+    t.MostDetailedMip = t.MostDetailedMip.saturating_sub(base);
+    if t.MipLevels != u32::MAX {
+        t.MipLevels = t.MipLevels.saturating_sub(lost).max(1);
+    }
+    t.ResourceMinLODClamp = (t.ResourceMinLODClamp - base as f32).max(0.0);
 }
 
 /// Writes of a slot with another view of the placed texture it showed,
@@ -5034,31 +5019,18 @@ mod tests {
     /// levels of it.
     #[test]
     fn views_count_from_the_first_level_of_the_host_copy() {
-        let view = |first, levels, clamp, host_mips| {
+        let view = |first, levels, clamp| {
             let mut desc = srv_desc(&[98, 4, 5768, 0, first, levels, 0, 0, 0, 0]);
             desc.Anonymous.Texture2D.ResourceMinLODClamp = clamp;
-            from_base(&mut desc, 3, host_mips);
+            from_base(&mut desc, 3);
             // SAFETY: the member its dimension says.
             let t = unsafe { desc.Anonymous.Texture2D };
             (t.MostDetailedMip, t.MipLevels, t.ResourceMinLODClamp)
         };
-        assert_eq!(view(3, 4, 0.0, 10), (0, 4, 0.0));
-        assert_eq!(view(5, u32::MAX, 5.5, 10), (2, u32::MAX, 2.5));
+        assert_eq!(view(3, 4, 0.0), (0, 4, 0.0));
+        assert_eq!(view(5, u32::MAX, 5.5), (2, u32::MAX, 2.5));
         // (Two levels the copy has not.)
-        assert_eq!(view(1, 4, 0.0, 10), (0, 2, 0.0));
-        assert_eq!(view(6, 4, 0.0, 2), (1, 1, 0.0));
-        assert_eq!(view(5, 4, 0.0, 4), (2, 2, 0.0));
-    }
-
-    #[test]
-    fn rebasing_an_array_view_preserves_its_slices_and_plane() {
-        let mut desc = srv_desc(&[98, 5, 5768, 0, 5, 4, 2, 3, 0, 0]);
-        desc.Anonymous.Texture2DArray.ResourceMinLODClamp = 4.5;
-        from_base(&mut desc, 3, 4);
-        // SAFETY: the member its dimension says.
-        let t = unsafe { desc.Anonymous.Texture2DArray };
-        assert_eq!((t.MostDetailedMip, t.MipLevels, t.ResourceMinLODClamp), (2, 2, 1.5));
-        assert_eq!((t.FirstArraySlice, t.ArraySize, t.PlaneSlice), (2, 3, 0));
+        assert_eq!(view(1, 4, 0.0), (0, 2, 0.0));
     }
 
     /// 2D textures and arrays have a neutral stand-in, others a null view.

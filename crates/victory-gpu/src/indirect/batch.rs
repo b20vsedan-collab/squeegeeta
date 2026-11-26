@@ -200,11 +200,10 @@ pub(crate) struct Table {
     /// The host copies it can read, by number ([`crate::shadow::Shadow::id`];
     /// 0: none).
     sources: [u64; SOURCES],
-    /// Number of jobs written to the table, including earlier jobs for
-    /// records that reached their execution limit.
-    count: u32,
-    /// For each (source, offset, kind), the latest job and its execution count.
-    known: std::collections::HashMap<(u32, u32, u32), (u32, u32)>,
+    /// How many executions each job is charged for so far.
+    times: Vec<u32>,
+    /// The job of a record (source, offset, kind).
+    known: std::collections::HashMap<(u32, u32, u32), u32>,
 }
 
 impl Table {
@@ -231,21 +230,20 @@ impl Table {
         let key = (source, offset, kind);
         let table = self.at as *mut u32;
         let place = |i: u32| u64::from(self.base + i * SLOT);
-        if let Some((i, times)) = self.known.get_mut(&key)
-            && *times < TIMES
+        if let Some(&i) = self.known.get(&key)
+            && self.times[i as usize] < TIMES
         {
-            let i = *i;
-            *times += 1;
+            self.times[i as usize] += 1;
             // SAFETY: the job's own word of the table ([`Table::new`]).
-            unsafe { table.add(4 + 4 * i as usize).write_volatile(job(source, kind, *times)) };
+            unsafe { table.add(4 + 4 * i as usize).write_volatile(job(source, kind, self.times[i as usize])) };
             return Some(place(i));
         }
-        let i = self.count;
+        let i = self.times.len() as u32;
         if i == JOBS {
             return None;
         }
-        self.count += 1;
-        self.known.insert(key, (i, 1));
+        self.times.push(1);
+        self.known.insert(key, i);
         // SAFETY: inside the table: fewer than [`JOBS`] jobs before it.
         unsafe {
             let to = table.add(4 + 4 * i as usize);
@@ -253,7 +251,7 @@ impl Table {
             to.add(1).write_volatile(offset);
             to.add(2).write_volatile(self.base + i * SLOT);
             to.add(3).write_volatile(0);
-            table.write_volatile(self.count);
+            table.write_volatile(i + 1);
         }
         Some(place(i))
     }
