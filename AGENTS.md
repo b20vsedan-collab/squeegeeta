@@ -2,6 +2,10 @@
 
 Read this file at the start of each task. Update it in the same change whenever you modify the repository. Keep it brief and replace stale status with current evidence. Record what changed, the revision and commands actually tested when known, any unresolved failures, and the next concrete step. Also update it when the user reports a result that changes the next step.
 
+## Fix shared causes
+
+When a bug is isolated, trace the failure to the shared code path and audit other callers and variants for the same faulty assumption. For rendering bugs, check resource creation, views, pipeline setup, copies, and both console profiles as relevant. Fix the common behavior where possible and verify the original failure plus representative sibling cases. Keep shader skips as diagnostic controls. Record the scope of the fix and any cases that still need Windows testing.
+
 ## Target and workflow
 
 - Squeegeeta is a VIctory fork for Windows x64 and Direct3D 12. The target PC has an NVIDIA GeForce RTX 3080 12 GB, Ryzen 5 5600X, and 64 GB RAM. The installed GeForce Game Ready Driver is 621.40 (released November 24, 2026). The crash log reports Windows 10.0.26200.
