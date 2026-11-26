@@ -208,15 +208,36 @@ fn resolve_card_limits(
 }
 
 /// The smallest title buffer whose copy goes to the card's memory, and the
-/// most bytes of such copies (their "before" twins not counted: a copy
-/// shaders write takes its size twice), both in bytes:
-/// `VICTORY_CARD_BUFFERS_MIN_MB` and `VICTORY_CARD_BUFFERS_MB`.
+/// total cap for the copies, in bytes. A configured reserve keeps part of
+/// that cap available for large buffers that arrive later.
+struct CardLimits {
+    min: u64,
+    max: u64,
+    large_reserve: u64,
+}
+
+/// A card buffer of at least this size can use the reserved space.
+const LARGE_CARD_BUFFER: u64 = 16 << 20;
+
+impl CardLimits {
+    fn cap_for(&self, size: u64) -> u64 {
+        if size < LARGE_CARD_BUFFER {
+            self.max.saturating_sub(self.large_reserve)
+        } else {
+            self.max
+        }
+    }
+}
+
+/// `VICTORY_CARD_BUFFERS_MIN_MB` sets the minimum size, and
+/// `VICTORY_CARD_BUFFERS_MB` sets the total cap.
+/// `VICTORY_CARD_BUFFERS_LARGE_RESERVE_MB` reserves part of that cap.
 /// Defaults scale with the adapter's local VRAM budget (16 MiB / 512 MiB on
 /// `<= 12 GiB` budgets, 4 MiB / 2048 MiB on 16 GB cards, 1 MiB / up to 8192 MiB
 /// on `>= 20 GiB` budgets), and explicit env vars always override.
-fn card_limits() -> (u64, u64) {
-    static LIMITS: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
-    *LIMITS.get_or_init(|| {
+fn card_limits() -> &'static CardLimits {
+    static LIMITS: std::sync::OnceLock<CardLimits> = std::sync::OnceLock::new();
+    LIMITS.get_or_init(|| {
         let env_mb = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok());
         let vram_budget = crate::host::host().and_then(|h| h.video_memory()).map(|[budget, ..]| budget);
         let (mut min_bytes, max_bytes) = resolve_card_limits(
@@ -237,13 +258,18 @@ fn card_limits() -> (u64, u64) {
         if card_all() {
             min_bytes = 0;
         }
+        let large_reserve = env_mb("VICTORY_CARD_BUFFERS_LARGE_RESERVE_MB")
+            .unwrap_or(0)
+            .saturating_mul(1 << 20)
+            .min(max_bytes);
         tracing::info!(
             vram_budget_mb = vram_budget.map(|b| b >> 20),
             card_buffers_min_kb = min_bytes >> 10,
             card_buffers_max_mb = max_bytes >> 20,
+            card_buffers_large_reserve_mb = large_reserve >> 20,
             "card buffer limits"
         );
-        (min_bytes, max_bytes)
+        CardLimits { min: min_bytes, max: max_bytes, large_reserve }
     })
 }
 
@@ -303,7 +329,7 @@ pub(crate) fn card_room_kept() -> u64 {
     // no texture was made any more with 5 GB of the card free (session
     // play-1125-0127: 1,453 passes refused, the ground and people black).
     const SEEN: u64 = 1 << 30;
-    card_limits().1.min(SEEN).saturating_sub(CARD_BYTES[0].load(Ordering::Relaxed) + CARD_REFUSED[1].load(Ordering::Relaxed))
+    card_limits().max.min(SEEN).saturating_sub(CARD_BYTES[0].load(Ordering::Relaxed) + CARD_REFUSED[1].load(Ordering::Relaxed))
 }
 
 /// The copies in the card's memory.
@@ -380,8 +406,8 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
     if !cards() {
         return None;
     }
-    let (least, most) = card_limits();
-    if size < least || size >= 1 << 30 {
+    let limits = card_limits();
+    if size < limits.min || size >= 1 << 30 {
         return None;
     }
     let host = host()?;
@@ -390,7 +416,9 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
     }
     // Leave the texture pool alone if this request cannot fit under the
     // card-buffer cap. The atomic reservation below still guards the cap.
-    if CARD_BYTES[0].load(Ordering::Relaxed).saturating_add(size) > most {
+    let cap = limits.cap_for(size);
+    let reserve = |used: u64| used.checked_add(size).filter(|&total| total <= cap);
+    if reserve(CARD_BYTES[0].load(Ordering::Relaxed)).is_none() {
         return None;
     }
     // Only while the card has room: with this copy on it, a fifth of the
@@ -398,7 +426,7 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
     // the world loads, before the textures fill the card; the texture
     // queue's own rule (`resource::room`: nine tenths of the budget) counts
     // them, so the card's use stays where it was and the textures' share
-    // shrinks by the copies' bytes, at most `card_limits`' second number.
+    // shrinks by the copies' bytes, at most the configured total cap.
     // (With `card_room_kept_on` the texture queue kept this copy's room
     // free, and the copy may go up to the queue's own line.)
     let hundredths = if card_room_kept_on() { 97 } else { 80 };
@@ -432,7 +460,7 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
                 budget >> 20,
                 (budget / 100 * hundredths) >> 20,
                 CARD_BYTES[0].load(Ordering::Relaxed) >> 20,
-                most >> 20,
+                cap >> 20,
                 n,
                 bytes >> 20,
                 crate::frame::current()
@@ -440,10 +468,7 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
         }
         return None;
     }
-    if CARD_BYTES[0].fetch_add(size, Ordering::Relaxed) + size > most {
-        CARD_BYTES[0].fetch_sub(size, Ordering::Relaxed);
-        return None;
-    }
+    CARD_BYTES[0].fetch_update(Ordering::Relaxed, Ordering::Relaxed, reserve).ok()?;
     let buffer = host.uav_buffer(size);
     if buffer.is_none() {
         CARD_BYTES[0].fetch_sub(size, Ordering::Relaxed);
@@ -5113,7 +5138,7 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
         // (`crate::inplace::place_for`): the buffer is the title's own
         // memory. Not the big ones `cards` puts in the card's memory: those
         // are read too often to stay in the PC's.
-        let big = cards() && (size >= card_limits().0 || card_all());
+        let big = cards() && (size >= card_limits().min || card_all());
         // Renderer port 1 (`crate::port`, `VICTORY_PORT_CONSTANTS=1`): the
         // title's 32-bit graphics heap in place, big or not.
         if let Some(placed) = crate::port::place_for(key.0, len, false) {
@@ -5569,7 +5594,7 @@ pub(crate) fn exact_line(frames: f64) {
 #[cfg(test)]
 mod window_tests {
     use super::{
-        WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits,
+        CardLimits, WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits,
         tail_of, window_of,
     };
 
@@ -5601,6 +5626,28 @@ mod window_tests {
         assert_eq!(resolve_card_limits(Some(12 * GIB), Some(0), Some(1024)), (MIB, 1024 * MIB));
         assert_eq!(resolve_card_limits(None, Some(u64::MAX), Some(u64::MAX)), (u64::MAX, u64::MAX));
         assert_eq!(resolve_card_limits(None, None, None), (16 * MIB, 512 * MIB));
+    }
+
+    #[test]
+    fn small_buffers_leave_capacity_for_late_large_buffers() {
+        const MIB: u64 = 1 << 20;
+        let mut limits = CardLimits { min: MIB, max: 640 * MIB, large_reserve: 128 * MIB };
+        assert_eq!(limits.cap_for(16 * MIB - 1), 512 * MIB);
+        assert_eq!(limits.cap_for(16 * MIB), 640 * MIB);
+        let mut used = 511 * MIB;
+        for (mb, accepted) in [(12, false), (24, true), (1, false), (36, true), (24, true), (22, true), (24, false)] {
+            let size = mb * MIB;
+            let fits = used + size <= limits.cap_for(size);
+            assert_eq!(fits, accepted, "{mb} MiB");
+            if fits {
+                used += size;
+            }
+        }
+        limits.large_reserve = 0;
+        assert_eq!(limits.cap_for(MIB), limits.max);
+        limits.large_reserve = limits.max;
+        assert_eq!(limits.cap_for(MIB), 0);
+        assert_eq!(limits.cap_for(16 * MIB), limits.max);
     }
 
     /// An ask that may take any window takes the longest that holds all of
