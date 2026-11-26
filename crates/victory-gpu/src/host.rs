@@ -2047,7 +2047,8 @@ static CARD_WORK: Mutex<Option<CardWork>> = Mutex::new(None);
 /// byte just outside the range costs a fetch that finds nothing.
 ///
 /// A piece's 64 threads walk it side by side, each every 64th 16 bytes, and
-/// one of them hashes their 64 hashes: 64 steps after one another. One thread
+/// one of them hashes their 64 hashes. VICTORY_CARD_HASH_TREE=1 reduces
+/// eight blocks in parallel before the final fold. One thread
 /// walked the piece before, 4,096 steps; the passes took 24.8 ms of a frame's
 /// 82 on the card (capture replay1, 405 of them), most of it waiting for
 /// those steps.
@@ -2067,6 +2068,13 @@ ByteAddressBuffer now : register(t0);
 RWByteAddressBuffer hashes : register(u0);
 RWByteAddressBuffer differs : register(u1);
 groupshared uint4 parts[64];
+#ifdef CARD_HASH_TREE
+groupshared uint4 blocks[8];
+#endif
+uint4 mix_hash(uint4 h, uint4 part) {
+    h = (h ^ part) * uint4(0x01000193u, 0x9E3779B1u, 0x85EBCA77u, 0xC2B2AE3Du);
+    return h.yzwx ^ (h >> 15);
+}
 [RootSignature(RS)]
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_GroupID, uint thread : SV_GroupIndex) {
@@ -2113,13 +2121,31 @@ void main(uint3 id : SV_GroupID, uint thread : SV_GroupIndex) {
     }
     parts[thread] = h;
     GroupMemoryBarrierWithGroupSync();
+#ifdef CARD_HASH_TREE
+    if (thread < 8u) {
+        uint base = thread * 8u;
+        h = parts[base];
+        [unroll]
+        for (uint i = 1u; i < 8u; ++i) {
+            h = mix_hash(h, parts[base + i]);
+        }
+        blocks[thread] = h;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (thread != 0u) return;
+    h = blocks[0];
+    [unroll]
+    for (uint i = 1u; i < 8u; ++i) {
+        h = mix_hash(h, blocks[i]);
+    }
+#else
     if (thread != 0u) return;
     h = parts[0];
     [loop]
     for (uint i = 1u; i < 64u; ++i) {
-        h = (h ^ parts[i]) * uint4(0x01000193u, 0x9E3779B1u, 0x85EBCA77u, 0xC2B2AE3Du);
-        h = h.yzwx ^ (h >> 15);
+        h = mix_hash(h, parts[i]);
     }
+#endif
     if (compare != 0u) {
         // The flag, and above it 31 bits of the hash (`torn`).
         uint folded = h.x ^ (h.y * 3u) ^ (h.z * 5u) ^ (h.w * 7u);
@@ -2133,10 +2159,23 @@ void main(uint3 id : SV_GroupID, uint thread : SV_GroupIndex) {
 }
 "#;
 
-/// The hash [`CARD_COMPARE`] gives of a piece with its flag.
+fn card_hash_tree() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_CARD_HASH_TREE").is_some_and(|v| v == "1"))
+}
+
+pub(crate) fn card_compare_source(tree: bool) -> std::borrow::Cow<'static, str> {
+    if tree {
+        format!("#define CARD_HASH_TREE 1\n{CARD_COMPARE}").into()
+    } else {
+        CARD_COMPARE.into()
+    }
+}
+
+/// The folded hash [`CARD_COMPARE`] gives of a piece.
 #[cfg(test)]
-pub(crate) fn piece_hash(bytes: &[u8]) -> u32 {
-    torn::hash(bytes)
+pub(crate) fn piece_hash(bytes: &[u8], tree: bool) -> u32 {
+    torn::hash_mode(bytes, tree)
 }
 
 /// One pass of [`CARD_COMPARE`] over a span's pieces, into `differs` from
@@ -4248,6 +4287,7 @@ impl Host {
         *READY.get_or_init(|| match self.make_card_work() {
             Ok(work) => {
                 *CARD_WORK.lock().unwrap_or_else(|e| e.into_inner()) = Some(work);
+                tracing::info!(tree = card_hash_tree(), "GPU buffer hash reduction (VICTORY_CARD_HASH_TREE)");
                 true
             }
             Err(e) => {
@@ -4261,12 +4301,13 @@ impl Host {
         use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
         use windows::Win32::Graphics::Direct3D::ID3DBlob;
         let mut code: Option<ID3DBlob> = None;
+        let source = card_compare_source(card_hash_tree());
         // SAFETY: the source and names live through the call; the out
         // pointer is ours.
         unsafe {
             D3DCompile(
-                CARD_COMPARE.as_ptr().cast(),
-                CARD_COMPARE.len(),
+                source.as_ptr().cast(),
+                source.len(),
                 windows::core::s!("card compare"),
                 None,
                 None,

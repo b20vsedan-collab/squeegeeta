@@ -960,10 +960,17 @@ void main() {
     /// compare before it, also a change back.
     #[test]
     fn warp_card_compare_stores_the_hash_it_made_when_told() {
+        for tree in [false, true] {
+            check_card_compare(tree);
+        }
+    }
+
+    fn check_card_compare(tree: bool) {
         let Some(mut warp) = WarpHarness::new() else {
             return;
         };
-        let compare = compile_cs(&warp.device, crate::host::CARD_COMPARE).expect("the card compare must compile on WARP");
+        let source = crate::host::card_compare_source(tree);
+        let compare = compile_cs(&warp.device, &source).expect("the card compare must compile on WARP");
         const PIECE: usize = 64 << 10;
         const PIECES: u32 = 3;
         let size = PIECE * PIECES as usize;
@@ -1001,7 +1008,7 @@ void main() {
             for (piece, d) in found.iter().enumerate() {
                 // SAFETY: inside the mapping, which the card has read.
                 let bytes = unsafe { std::slice::from_raw_parts(now_ptr.add(piece * PIECE).cast_const(), PIECE) };
-                assert_eq!(d >> 1, crate::host::piece_hash(bytes), "piece {piece}");
+                assert_eq!(d >> 1, crate::host::piece_hash(bytes, tree), "piece {piece}, tree={tree}");
             }
             found.map(|d| d & 1)
         };

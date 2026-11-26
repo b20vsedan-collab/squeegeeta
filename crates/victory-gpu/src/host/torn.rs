@@ -167,12 +167,16 @@ pub(super) fn folded(result: u32) -> u32 {
 /// The hash the compare on the card ([`CARD_COMPARE`]) makes of a piece
 /// that holds `bytes` (a multiple of 16 of them), as [`folded`].
 pub(super) fn hash(bytes: &[u8]) -> u32 {
+    hash_mode(bytes, super::card_hash_tree())
+}
+
+pub(super) fn hash_mode(bytes: &[u8], tree: bool) -> u32 {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") {
         // SAFETY: the feature is there.
-        return unsafe { hash_avx2(bytes) };
+        return unsafe { hash_avx2(bytes, tree) };
     }
-    hash_plain(bytes)
+    hash_plain(bytes, tree)
 }
 
 const MUL: [u32; 4] = [0x0100_0193, 0x9E37_79B1, 0x85EB_CA77, 0xC2B2_AE3D];
@@ -183,11 +187,27 @@ fn step(h: &mut [u32; 4], with: [u32; 4]) {
     *h = std::array::from_fn(|i| x[(i + 1) % 4] ^ (x[i] >> 15));
 }
 
-/// The 64 threads' hashes as one, folded to 31 bits.
-fn finish(parts: &[[u32; 4]; 64]) -> u32 {
+/// The 64 threads' hashes as one, folded to 31 bits. In tree mode the
+/// shader folds each block of eight in parallel, then folds the blocks.
+fn finish(parts: &[[u32; 4]; 64], tree: bool) -> u32 {
     let mut h = parts[0];
-    for part in &parts[1..] {
-        step(&mut h, *part);
+    if tree {
+        let blocks = parts.as_chunks::<8>().0;
+        let fold = |block: &[[u32; 4]; 8]| {
+            let mut h = block[0];
+            for part in &block[1..] {
+                step(&mut h, *part);
+            }
+            h
+        };
+        h = fold(&blocks[0]);
+        for block in &blocks[1..] {
+            step(&mut h, fold(block));
+        }
+    } else {
+        for part in &parts[1..] {
+            step(&mut h, *part);
+        }
     }
     let f = h[0] ^ h[1].wrapping_mul(3) ^ h[2].wrapping_mul(5) ^ h[3].wrapping_mul(7);
     f & 0x7FFF_FFFF
@@ -204,17 +224,17 @@ fn tail(parts: &mut [[u32; 4]; 64], bytes: &[u8]) {
     }
 }
 
-fn hash_plain(bytes: &[u8]) -> u32 {
+fn hash_plain(bytes: &[u8], tree: bool) -> u32 {
     let mut parts = seeds();
     for row in bytes.chunks(1024) {
         tail(&mut parts, row);
     }
-    finish(&parts)
+    finish(&parts, tree)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-fn hash_avx2(bytes: &[u8]) -> u32 {
+fn hash_avx2(bytes: &[u8], tree: bool) -> u32 {
     use std::arch::x86_64::*;
     let mut parts = seeds();
     let rows = bytes.chunks_exact(1024);
@@ -238,7 +258,7 @@ fn hash_avx2(bytes: &[u8]) -> u32 {
         }
     }
     tail(&mut parts, rest);
-    finish(&parts)
+    finish(&parts, tree)
 }
 
 #[cfg(test)]
@@ -248,12 +268,14 @@ mod tests {
     #[test]
     fn the_wide_hash_is_the_plain_one() {
         let bytes: Vec<u8> = (0..65_536u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
-        for n in [0usize, 16, 32, 1008, 1024, 1040, 5000 & !15, 65_536] {
-            assert_eq!(hash(&bytes[..n]), hash_plain(&bytes[..n]), "{n} bytes");
-        }
         let mut other = bytes.clone();
         other[40_000] ^= 1;
-        assert_ne!(hash(&bytes), hash(&other));
+        for tree in [false, true] {
+            for n in [0usize, 16, 32, 1008, 1024, 1040, 5000 & !15, 65_536] {
+                assert_eq!(hash_mode(&bytes[..n], tree), hash_plain(&bytes[..n], tree), "{n} bytes, tree={tree}");
+            }
+            assert_ne!(hash_mode(&bytes, tree), hash_mode(&other, tree));
+        }
     }
 
     /// A model of one piece. The card runs flights in order; each writes the
