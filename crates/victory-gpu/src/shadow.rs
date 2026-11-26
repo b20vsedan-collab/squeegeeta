@@ -1306,7 +1306,10 @@ mod relay_tests {
 }
 
 /// Snapshot memory kept for reuse (already touched, so no page faults).
+/// Ordered by descending capacity.
 static POOL: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+const SNAPSHOT_CACHE_BYTES: usize = 512 << 20;
+const SNAPSHOT_CACHE_PRESSURE_BYTES: usize = 128 << 20;
 
 /// An empty buffer with room for `n` bytes, from the pool if it has one
 /// of about that size: a small copy's snapshot took the 174 MB buffer kept
@@ -1315,14 +1318,10 @@ static POOL: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 fn pooled(n: usize) -> Vec<u8> {
     let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let most = n.saturating_mul(4).max(1 << 20);
-    let fit = pool
-        .iter()
-        .enumerate()
-        .filter(|(_, v)| v.capacity() >= n && v.capacity() <= most)
-        .min_by_key(|(_, v)| v.capacity())
-        .map(|(i, _)| i);
+    let past = pool.partition_point(|v| v.capacity() >= n);
+    let fit = past.checked_sub(1).filter(|&i| pool[i].capacity() <= most);
     let mut v = match fit {
-        Some(i) => pool.swap_remove(i),
+        Some(i) => pool.remove(i),
         None => Vec::with_capacity(n),
     };
     v.clear();
@@ -1343,26 +1342,74 @@ fn snapshots_kept() -> usize {
     *MOST.get_or_init(|| std::env::var("VICTORY_SNAPSHOT_POOL").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1024))
 }
 
-/// Returns a snapshot buffer to the pool: at most [`snapshots_kept`] kept,
-/// the largest, and of those the largest one and the next ones up to `KEPT`
-/// bytes in all.
+/// Returns a snapshot buffer to the pool, preferring larger reusable
+/// buffers. Under host memory pressure only buffers within the tighter
+/// total budget are kept.
 fn give_back(v: Vec<u8>) {
-    const KEPT: usize = 512 << 20;
     let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    pool.push(v);
-    pool.sort_by_key(|v| std::cmp::Reverse(v.capacity()));
+    let at = pool.partition_point(|other| other.capacity() >= v.capacity());
+    pool.insert(at, v);
+    let limit = if crate::residency::pressured() { SNAPSHOT_CACHE_PRESSURE_BYTES } else { SNAPSHOT_CACHE_BYTES };
+    let gone = trim_snapshot_pool(&mut pool, limit, snapshots_kept());
+    // Giving memory back to Windows can take milliseconds.
+    drop(pool);
+    drop(gone);
+}
+
+/// Releases idle snapshot allocations when the submission sweep sees host
+/// memory pressure, even when no further snapshots are returned to the pool.
+pub(crate) fn trim_snapshot_cache() {
+    let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let gone = trim_snapshot_pool(&mut pool, SNAPSHOT_CACHE_PRESSURE_BYTES, snapshots_kept());
+    drop(pool);
+    if !gone.is_empty() {
+        let bytes: usize = gone.iter().map(|v| v.capacity()).sum();
+        drop(gone);
+        tracing::info!(released_mib = bytes as f64 / (1 << 20) as f64, "released idle snapshot buffers under host memory pressure");
+    }
+}
+
+/// Keep the largest fitting buffers in capacity order. With the regular
+/// budget the first buffer may still be oversized, as before.
+fn trim_snapshot_pool(pool: &mut Vec<Vec<u8>>, limit: usize, count: usize) -> Vec<Vec<u8>> {
+    if limit < SNAPSHOT_CACHE_BYTES {
+        let (mut bytes_left, mut buffers_left) = (limit, count);
+        return pool.extract_if(.., |v| {
+            if buffers_left > 0 && v.capacity() <= bytes_left {
+                bytes_left -= v.capacity();
+                buffers_left -= 1;
+                false
+            } else {
+                true
+            }
+        }).collect();
+    }
     let (mut kept, mut total) = (0, 0usize);
-    for v in pool.iter().take(snapshots_kept()) {
+    for v in pool.iter().take(count) {
         total = total.saturating_add(v.capacity());
-        if kept > 0 && total > KEPT {
+        if kept > 0 && total > limit {
             break;
         }
         kept += 1;
     }
-    // (Given back to the kernel without the lock: milliseconds.)
-    let gone = pool.split_off(kept);
-    drop(pool);
-    drop(gone);
+    pool.split_off(kept)
+}
+
+#[cfg(test)]
+mod snapshot_cache_tests {
+    use super::*;
+
+    #[test]
+    fn a_tighter_limit_keeps_reusable_smaller_snapshots() {
+        let mut pool = [192, 112, 64, 32, 16].into_iter().map(Vec::<u8>::with_capacity).collect();
+        let gone = trim_snapshot_pool(&mut pool, 128, 4);
+        let capacities = |buffers: &[Vec<u8>]| buffers.iter().map(Vec::capacity).collect::<Vec<_>>();
+        assert_eq!(capacities(&pool), [112, 16]);
+        assert_eq!(capacities(&gone), [192, 64, 32]);
+        assert!(trim_snapshot_pool(&mut pool, 128, 4).is_empty());
+        assert_eq!(capacities(&trim_snapshot_pool(&mut pool, SNAPSHOT_CACHE_BYTES, 1)), [16]);
+        assert_eq!(capacities(&pool), [112]);
+    }
 }
 
 const NOT_WATCHED: u8 = 2;
@@ -3638,7 +3685,9 @@ impl Shadow {
             // the snapshot's.)
             kept.0.clear();
         }
-        if let Some(bytes) = self.before.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let bytes = self.before.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(pending);
+        if let Some(bytes) = bytes {
             give_back(bytes);
         }
     }
