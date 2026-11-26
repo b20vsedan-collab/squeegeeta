@@ -32,6 +32,8 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 - The user confirmed the run reached the title/intro credits, with apparent progress around 1 FPS. Gameplay, title-bar timing, and whether the single-shader skip was active are unconfirmed. Record whether the credits finish and the prologue becomes controllable.
 
+- The intro/credits run eventually ended in another DXGI_ERROR_DEVICE_HUNG (0x887A0006). Its screenshot shows the tail of a 26-list submission, including draw and barrier details, but omits the DRED breadcrumb summary and stopped command. Get the beginning of the newest crashes.log entry before deciding whether the fault moved. The screenshot does not confirm whether the shader skip was active.
+
 ## Fast Windows test loop
 
 - Run focused tests first, for example `cargo test --locked -p victory-gpu --lib` for a GPU change. Cargo tests do not require the game files or the full pipeline prebuild. Run the full workspace suite before handing off a substantial change.
