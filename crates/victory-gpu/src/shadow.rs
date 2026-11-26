@@ -710,7 +710,7 @@ pub(crate) fn stale_pages(most: usize, say: &mut dyn FnMut(&Shadow, usize, usize
 pub(crate) fn copy_all(copies: Vec<(usize, usize, usize)>) {
     let bytes: usize = copies.iter().map(|c| c.2).sum();
     if bytes > 4 << 20 {
-        wide(copy_jobs(copies));
+        wide(copy_jobs(copies, false));
         return;
     }
     for (src, dst, len) in copies {
@@ -1616,6 +1616,8 @@ const WIDE_JOB: usize = 1 << 20;
 /// With [`wide_back`]: the snapshots noted while a submission is prepared
 /// (from, to, bytes), taken by [`take_snapshots`].
 static SNAPS: Mutex<Vec<(usize, usize, usize)>> = Mutex::new(Vec::new());
+#[cfg(target_arch = "x86_64")]
+static STREAMED_SNAPSHOT_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// With [`wide_back`], when a submission's refreshes are done and before
 /// its lists go to the card: takes the snapshots [`Shadow::writing`] noted.
@@ -1625,12 +1627,60 @@ pub(crate) fn take_snapshots() {
     if snaps.is_empty() {
         return;
     }
-    wide(copy_jobs(snaps));
+    wide(copy_jobs(snaps, stream_snapshots()));
+}
+
+/// `VICTORY_SNAPSHOT_STREAM=1` tries cache-bypassing stores for large
+/// snapshots. The CPU reads these buffers later, after the GPU submission.
+fn stream_snapshots() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        #[cfg(target_arch = "x86_64")]
+        {
+            std::env::var_os("VICTORY_SNAPSHOT_STREAM").is_some_and(|v| v == "1")
+                && std::is_x86_feature_detected!("avx2")
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        false
+    })
+}
+
+/// Copy a large snapshot span without bringing the destination into cache.
+/// Only whole, aligned cache lines use streaming stores, so a tail shared
+/// with another job uses ordinary stores. Fence before publishing completion.
+///
+/// # Safety
+/// AVX2 is available and both ranges are valid for `len` bytes and disjoint.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn stream_snapshot(src: *const u8, dst: *mut u8, len: usize) {
+    use std::arch::x86_64::{_mm_sfence, _mm256_loadu_si256, _mm256_stream_si256};
+
+    const LINE: usize = 64;
+    let head = dst.align_offset(LINE).min(len);
+    let end = head + (len - head) / LINE * LINE;
+    // SAFETY: the caller's ranges, with aligned destination stores in the
+    // middle and ordinary copies of the two partial ends.
+    unsafe {
+        std::ptr::copy_nonoverlapping(src, dst, head);
+        for offset in (head..end).step_by(LINE) {
+            let from = src.add(offset);
+            let to = dst.add(offset);
+            let first = _mm256_loadu_si256(from.cast());
+            let second = _mm256_loadu_si256(from.add(32).cast());
+            _mm256_stream_si256(to.cast(), first);
+            _mm256_stream_si256(to.add(32).cast(), second);
+        }
+        std::ptr::copy_nonoverlapping(src.add(end), dst.add(end), len - end);
+        _mm_sfence();
+    }
 }
 
 /// `copies` (from, to, bytes) as pieces of work of about [`WIDE_JOB`]
 /// bytes each: long ones cut, short ones together.
-fn copy_jobs(copies: Vec<(usize, usize, usize)>) -> Vec<Job> {
+fn copy_jobs(copies: Vec<(usize, usize, usize)>, streaming: bool) -> Vec<Job> {
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = streaming;
     let mut jobs: Vec<Job> = Vec::new();
     let mut group: Vec<(usize, usize, usize)> = Vec::new();
     let mut bytes = 0;
@@ -1638,10 +1688,24 @@ fn copy_jobs(copies: Vec<(usize, usize, usize)>) -> Vec<Job> {
         let group = std::mem::take(group);
         if !group.is_empty() {
             jobs.push(Box::new(move || {
+                #[cfg(target_arch = "x86_64")]
+                let mut streamed = 0;
                 for (src, dst, len) in group {
+                    #[cfg(target_arch = "x86_64")]
+                    if streaming && len >= 256 << 10 {
+                        // SAFETY: the caller's ranges; streaming was selected
+                        // only after detecting AVX2.
+                        unsafe { stream_snapshot(src as *const u8, dst as *mut u8, len) };
+                        streamed += len as u64;
+                        continue;
+                    }
                     // SAFETY: the caller's ranges: a host copy's mapping and
                     // its snapshot, which do not overlap.
                     unsafe { std::ptr::copy_nonoverlapping(src as *const u8, dst as *mut u8, len) };
+                }
+                #[cfg(target_arch = "x86_64")]
+                if streamed != 0 {
+                    STREAMED_SNAPSHOT_BYTES.fetch_add(streamed, Ordering::Relaxed);
                 }
             }));
         }
@@ -1779,10 +1843,16 @@ static BACK_CLASS: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 /// window outside buffers cannot as the code stands.
 pub(crate) fn back_line(frames: f64) {
     let c: Vec<f64> = BACK_CLASS.iter().map(|c| c.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+    #[cfg(target_arch = "x86_64")]
+    let streamed = STREAMED_SNAPSHOT_BYTES.swap(0, Ordering::Relaxed) as f64 / frames;
     if c.iter().all(|&v| v == 0.0) {
         return;
     }
     let mb = |v: f64| v / (1 << 20) as f64;
+    #[cfg(target_arch = "x86_64")]
+    if stream_snapshots() {
+        tracing::info!("snapshot copies with streaming stores per frame: {:.1} MiB", mb(streamed));
+    }
     tracing::info!(
         "shader writes looked for on the CPU per frame: {:.1} MB compared in {:.0} ranges of windows outside buffers ({:.1} MB \
          snapshotted), {:.1} MB in {:.0} ranges of title buffers' copies ({:.1} MB snapshotted), of them {:.1} MB in copies \
@@ -1833,10 +1903,29 @@ mod wide_tests {
         // Ranges of the buffer, each to the same offsets of the other.
         let cuts = [0, 1, 1, 4096, 70_000, WIDE_JOB + 3, 2 * WIDE_JOB + 3, 2 * WIDE_JOB + 9, len];
         let copies: Vec<(usize, usize, usize)> = cuts.windows(2).map(|w| (s + w[0], d + w[0], w[1] - w[0])).collect();
-        let jobs = copy_jobs(copies);
+        let jobs = copy_jobs(copies, false);
         assert!(jobs.len() >= 3);
         wide(jobs);
         assert!(src == dst);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn streaming_snapshot_copies_only_the_requested_bytes() {
+        use super::stream_snapshot;
+
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let src: Vec<u8> = (0..(1 << 20) + 128usize).map(|i| (i * 31 + i / 977) as u8).collect();
+        let mut dst = vec![0xee; src.len()];
+        for (from, to, len) in [(1, 3, 63), (31, 5, 129), (4, 17, 256 << 10), (33, 59, (1 << 20) - 17)] {
+            dst.fill(0xee);
+            // SAFETY: the checked AVX2 feature and disjoint live allocations.
+            unsafe { stream_snapshot(src.as_ptr().add(from), dst.as_mut_ptr().add(to), len) };
+            assert_eq!(dst[to..to + len], src[from..from + len]);
+            assert!(dst[..to].iter().chain(&dst[to + len..]).all(|&b| b == 0xee));
+        }
     }
 
     /// The pieces found on several threads are the ones a walk piece by
