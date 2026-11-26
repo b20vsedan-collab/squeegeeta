@@ -30,7 +30,7 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 - The latest crashes.log confirmed four device hangs at the same DRED-marked in-flight dispatch: compute `00167d58cc5a78d7`, groups 16×16×16, opcode 6. Three reports stopped at 8/11 commands and the most recent at 126/129. `4c0ac499ad613809` was in later listed work. No match for the stalled hash in the reviewed cool_fox source or docs. Run one control with only `VICTORY_SKIP_PIPELINES=00167d58cc5a78d7` and the same profile and cache. Use the resulting menu state or fresh breadcrumb to choose the next code change.
 
-- The user reports the game appears to load and advance at about 1 FPS. The exact scene, title-bar timing, and whether the single-shader skip was active are unconfirmed. Capture a title-bar screenshot from the running scene and check whether input changes the scene before treating it as the gameplay baseline.
+- The user confirmed the run reached the title/intro credits, with apparent progress around 1 FPS. Gameplay, title-bar timing, and whether the single-shader skip was active are unconfirmed. Record whether the credits finish and the prologue becomes controllable.
 
 ## Fast Windows test loop
 
