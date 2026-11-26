@@ -19,6 +19,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::Interface;
 
+use crate::frame_budget::Kind;
 use crate::host::HostList;
 use crate::object::This;
 use crate::pipeline::host::HostPipeline;
@@ -1124,8 +1125,12 @@ impl State {
         list.note_op(|| self.op_text(format!("dispatch {x}x{y}x{z}"), true));
         #[cfg(feature = "diagnostics")]
         self.probe_small(list, true);
+        let timed = list.time_start();
         // SAFETY: an open list with everything set.
         unsafe { list.list.Dispatch(x, y, z) };
+        if let Some(k) = timed {
+            list.time_end(k, p.timed(Kind::Dispatch, Some([x, y, z])));
+        }
         #[cfg(feature = "diagnostics")]
         self.probe_written(list);
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -1206,8 +1211,14 @@ impl State {
                 Ok(l6) => {
                     #[cfg(feature = "diagnostics")]
                     list.note_op(|| self.op_text(format!("mesh {x}"), false));
+                    let timed = list.time_start();
                     // SAFETY: an open list with everything set.
                     unsafe { l6.DispatchMesh(x, 1, 1) };
+                    if let Some(k) = timed
+                        && let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
+                    {
+                        list.time_end(k, p.timed(Kind::Mesh, Some([x, 1, 1])));
+                    }
                     DRAWN.fetch_add(1, Ordering::Relaxed);
                     true
                 }
@@ -1805,6 +1816,10 @@ impl State {
         list.note_op(|| {
             self.op_text(format!("indirect kind {kind} max {max} at {arguments:#x}"), kind == DISPATCH)
         });
+        // Indirect dispatches and mesh draws are timed as direct ones.
+        let timed = (kind == DISPATCH || kind == MESH)
+            .then(|| list.time_start())
+            .flatten();
         // SAFETY: an open list with everything set; the buffers are host
         // copies the list keeps alive (refresh), the signature is cached.
         unsafe {
@@ -1817,6 +1832,15 @@ impl State {
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
         };
+        if let Some(k) = timed
+            && let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
+        {
+            let kind = match kind {
+                DISPATCH => Kind::IndirectDispatch,
+                _ => Kind::IndirectMesh,
+            };
+            list.time_end(k, p.timed(kind, None));
+        }
         // A listed frame, or any frame for a traced shader: what the records
         // held (after the clamp).
         #[cfg(feature = "diagnostics")]
