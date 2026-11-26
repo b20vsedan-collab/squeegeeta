@@ -3773,7 +3773,7 @@ fn late_line(frames: f64) {
         let [dispatch, overlap, fence] = FETCH_STAGES_US.each_ref().map(|us| us.swap(0, Ordering::Relaxed) as f64 / frames / 1000.0);
         if dispatch + overlap + fence > 0.0 {
             tracing::info!(
-                "relay fetch stages per frame: {dispatch:.2} ms recording and submitting, {overlap:.2} ms doing CPU work after submit, +                 {fence:.2} ms waiting for the fence after that work"
+                "relay fetch stages per frame: {dispatch:.2} ms recording and submitting, {overlap:.2} ms doing CPU work after submit, {fence:.2} ms waiting for the fence after that work"
             );
         }
         if send::own() {

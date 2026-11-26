@@ -15,7 +15,7 @@
 //! descriptors, buffer views in tables); buffers read through directly
 //! indexed heaps keep what their first use copied.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -1486,10 +1486,33 @@ pub(crate) fn wide_back() -> bool {
 
 type Job = Box<dyn FnOnce() + Send>;
 
+type WideCompletion = Arc<(Mutex<usize>, std::sync::Condvar)>;
+
+struct WideJob {
+    work: Job,
+    completion: WideCompletion,
+}
+
+impl WideJob {
+    fn run(self) {
+        (self.work)();
+        let mut left = self.completion.0.lock().unwrap_or_else(|e| e.into_inner());
+        *left -= 1;
+        if *left == 0 {
+            self.completion.1.notify_all();
+        }
+    }
+}
+
+fn take_batch_job(queue: &mut VecDeque<WideJob>, completion: &WideCompletion) -> Option<WideJob> {
+    let index = queue.iter().rposition(|job| Arc::ptr_eq(&job.completion, completion))?;
+    queue.remove(index)
+}
+
 /// Threads kept for [`wide`]: what they are to do, and the word that there
 /// is something.
 struct Workers {
-    jobs: Mutex<std::collections::VecDeque<Job>>,
+    jobs: Mutex<VecDeque<WideJob>>,
     more: std::sync::Condvar,
     /// How many jobs there are, for [`spin`].
     there: std::sync::atomic::AtomicUsize,
@@ -1521,7 +1544,7 @@ fn workers() -> &'static Workers {
     static WORKERS: std::sync::OnceLock<Workers> = std::sync::OnceLock::new();
     static STARTED: std::sync::Once = std::sync::Once::new();
     let workers = WORKERS.get_or_init(|| Workers {
-        jobs: Mutex::new(std::collections::VecDeque::new()),
+        jobs: Mutex::new(VecDeque::new()),
         more: std::sync::Condvar::new(),
         there: std::sync::atomic::AtomicUsize::new(0),
     });
@@ -1545,7 +1568,7 @@ fn workers() -> &'static Workers {
                         }
                     };
                     let _working = crate::timeline::span("a job for another thread");
-                    job();
+                    job.run();
                 }
             });
         }
@@ -1568,25 +1591,20 @@ fn wide(jobs: Vec<Job>) {
     {
         let mut queue = workers.jobs.lock().unwrap_or_else(|e| e.into_inner());
         for job in jobs {
-            let left = left.clone();
+            queue.push_back(WideJob { work: job, completion: left.clone() });
             workers.there.fetch_add(1, Ordering::AcqRel);
-            queue.push_back(Box::new(move || {
-                job();
-                let mut n = left.0.lock().unwrap_or_else(|e| e.into_inner());
-                *n -= 1;
-                if *n == 0 {
-                    left.1.notify_all();
-                }
-            }));
         }
     }
     workers.more.notify_all();
+    // Help only our batch. A relay comparison can otherwise spend time
+    // running a concurrent submission's refreshes or snapshots before it
+    // reaches its fetch fence, even when every comparison has finished.
     loop {
-        let job = workers.jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+        let job = take_batch_job(&mut workers.jobs.lock().unwrap_or_else(|e| e.into_inner()), &left);
         match job {
             Some(job) => {
                 workers.there.fetch_sub(1, Ordering::AcqRel);
-                job()
+                job.run();
             }
             None => break,
         }
@@ -1887,8 +1905,9 @@ pub(crate) fn back_line(frames: f64) {
 
 #[cfg(test)]
 mod wide_tests {
-    use super::{Job, PIECE, WIDE_JOB, copy_jobs, find_pieces, wide};
-    use std::sync::Arc;
+    use super::{Job, PIECE, WIDE_JOB, WideCompletion, WideJob, copy_jobs, find_pieces, take_batch_job, wide};
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Condvar, Mutex};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Every job runs once, however many there are, and `wide` returns
@@ -1908,6 +1927,23 @@ mod wide_tests {
             wide(jobs);
             assert_eq!(ran.load(Ordering::Relaxed), n * (n + 1) / 2, "{n} jobs");
         }
+    }
+
+    #[test]
+    fn callers_help_only_their_own_batch() {
+        let compare = Arc::new((Mutex::new(2), Condvar::new()));
+        let refresh = Arc::new((Mutex::new(2), Condvar::new()));
+        let job = |completion: &WideCompletion| WideJob { work: Box::new(|| {}), completion: completion.clone() };
+        let mut queue = VecDeque::from([job(&refresh), job(&compare), job(&refresh), job(&compare)]);
+        take_batch_job(&mut queue, &compare).unwrap().run();
+        take_batch_job(&mut queue, &compare).unwrap().run();
+        assert!(take_batch_job(&mut queue, &compare).is_none());
+        assert_eq!(*compare.0.lock().unwrap(), 0);
+        assert_eq!(*refresh.0.lock().unwrap(), 2);
+        while let Some(job) = queue.pop_front() {
+            job.run();
+        }
+        assert_eq!(*refresh.0.lock().unwrap(), 0);
     }
 
     /// Copies cut into jobs copy every byte once: long ones, short ones
@@ -3677,8 +3713,8 @@ impl Shadow {
                     }
                 }
             };
-            // (Not on the threads of `wide`: the thread that waits there
-            // takes whatever work comes, and a landing's takes the lock.)
+            // Keep this on its own pool while holding the merge lock.
+            // Shared workers may already be doing work that needs it.
             if stale.len() > 2 && under_wide() {
                 crate::land::each_under(stale.len(), &one);
             } else {
