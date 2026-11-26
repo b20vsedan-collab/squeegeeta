@@ -85,6 +85,10 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 - Coalesce GPU memory ranges in their existing allocations. Reuse staging vectors across the shared copy-back paths and normalize owned GPU-copy ranges directly. The in-place order and results matched the previous algorithm for 46,656 synthetic cases. The Windows-target GPU tests type-checked. Actual RTX 3080 timings are pending.
 - These changes preserve the existing shader inputs, resolution and launcher settings. The performance goal is still 33.3 ms/frame; follow with indexed texture maintenance and mesh submission work that can remove larger costs across the entire intro.
 
+- On the next RTX 3080 run the user reported the in-engine intro was rendering much better, with visible artifacts and a title-bar sample of 713.5 ms/frame at 1,693 draws/frame. The shot differed from the earlier baseline, so the result confirms slow rendering but gives no controlled FPS delta.
+- The periodic bindless buffer sweep now masks bitset words before enumeration and visits slots shared by the periodic and changed sets once. A synthetic 80,000-slot, sixteen-way sweep spent 0.023 ms selecting a part versus 0.073 ms previously. Copy-back snapshots now subtract overlapping writes in one sorted sweep and reuse range allocations. Pure checks matched the previous coverage and order.
+- Ported the stale GPU alias-copy fix from fxceless `19a45d19`. Separate tracking for GPU alias copies prevents a title-memory upload from suppressing the first copy from a GPU-written texture in the same list. Added the D3D12 texel-readback regression. Windows-target tests type-check; the device test and performance measurements are pending on Windows. The screenshot does not identify the cause of every visual artifact.
+
 ## Next steps
 
 1. Benchmark the in-engine intro at the current Series X resolution, launcher settings, save data, and warmed cache. Use the same visible shot or short set of shots across runs. The user wants to focus on performance at current settings and can do so without reaching a checkpoint.

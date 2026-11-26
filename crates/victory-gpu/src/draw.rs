@@ -888,7 +888,7 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
     // before its memory had a host copy is only made then.
     let mut kept = host.buffer_sweep.lock().unwrap_or_else(|e| e.into_inner());
     let BufferSweep { passes, ranges, unwatched } = &mut *kept;
-    let changed = host.buffer_changes();
+    let mut changed = host.buffer_changes();
     let all = *passes == 0 || (*passes % HEAP_ROUND == 0 && !heap_spread());
     let slots = if all {
         ranges.0.clear();
@@ -898,6 +898,15 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
         let (part, parts) = ((*passes % HEAP_ROUND) as u32, HEAP_ROUND as u32);
         ranges.forget_part(part, parts);
         let mut slots = host.buffer_slots_of(part, parts);
+        // Both snapshots enumerate by slot. If a changed slot is already
+        // in this part, look at it once, while still keeping removed slots.
+        let mut scanned = slots.iter().peekable();
+        changed.retain(|slot| {
+            while scanned.peek().is_some_and(|&seen| seen < slot) {
+                scanned.next();
+            }
+            scanned.peek().copied() != Some(slot)
+        });
         slots.extend(changed);
         slots
     } else {

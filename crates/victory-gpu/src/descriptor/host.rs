@@ -59,6 +59,20 @@ impl Slots {
         out
     }
 
+    /// One periodic part, in order. When the pattern repeats in every
+    /// word, discard the other parts before enumerating the live bits.
+    fn part(&self, part: u32, parts: u32) -> Vec<u32> {
+        if part >= parts || !64u32.is_multiple_of(parts) {
+            return self.all(|slot| slot % parts == part);
+        }
+        let mask = (part..64).step_by(parts as usize).fold(0, |mask, bit| mask | (1u64 << bit));
+        let mut out = Vec::new();
+        for (n, bits) in self.0.iter().enumerate() {
+            Self::of(n, bits.load(std::sync::atomic::Ordering::Acquire) & mask, &mut out, &|_| true);
+        }
+        out
+    }
+
     /// All of them, and none is left.
     fn take(&self) -> Vec<u32> {
         use std::sync::atomic::Ordering::{AcqRel, Acquire};
@@ -2691,7 +2705,7 @@ impl HostHeap {
     /// Of [`HostHeap::buffer_slots`], those of one of `parts` parts: every
     /// slot is in the same part each time.
     pub(crate) fn buffer_slots_of(&self, part: u32, parts: u32) -> Vec<u32> {
-        self.buffers.all(|slot| slot % parts == part)
+        self.buffers.part(part, parts)
     }
 
     /// The title slots whose buffer view was written, or went, since the
@@ -5490,6 +5504,19 @@ mod tests {
         q.written(98, 14, 16, false);
         assert!(!q.due(15, 100).ordered().0.iter().any(|d| d.0 == 98));
         assert!(q.due(16, 100).ordered().0.iter().any(|d| d.0 == 98));
+    }
+
+    #[test]
+    fn split_buffer_sweep_matches_filtered_slots() {
+        let slots = Slots::new(1029);
+        for slot in (0..1029).filter(|slot| slot % 3 != 1) {
+            slots.put(slot);
+        }
+        for parts in [1, 2, 4, 7, 8, 16, 64, 127] {
+            for part in 0..parts {
+                assert_eq!(slots.part(part, parts), slots.all(|slot| slot % parts == part));
+            }
+        }
     }
 
     #[test]

@@ -170,9 +170,9 @@ static THROUGH: Mutex<Option<HashMap<usize, Arc<Through>>>> = Mutex::new(None);
 /// with what the host wrote to `source`: the texels of every level and
 /// layer are copied as they are, through a buffer (the host copies between
 /// two formats of one texel width in no other way). Recorded the first time
-/// the list reads the view
-/// and again whenever the list used `source` in another way since (wrote
-/// it, or read it itself). Leaves `placed` in the copy destination state,
+/// the list reads the view from this source and again whenever the list
+/// used `source` in another way since (wrote it, or read it itself).
+/// Leaves `placed` in the copy destination state,
 /// as [`upload`] does. False if the copy cannot be made: the caller fills
 /// the texture from title memory, as before.
 pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
@@ -274,7 +274,9 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
             }
         }
     };
-    let first = list.first_use(placed as usize);
+    // A title-memory upload may already have used this view. It cannot
+    // satisfy this read of the GPU-written source.
+    let new_source = list.alias_source_changed(placed as usize, to, from);
     // The source's first use in the list records nothing (its prelude
     // brings it to the state); a use in another way since the last copy
     // shows as a change of state.
@@ -289,7 +291,7 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
         unsafe { list.list.ResourceBarrier(&[barrier]) };
         before
     });
-    if !first && before.is_none() {
+    if !new_source && before.is_none() {
         return true;
     }
     card_writes(list, placed, to, None);
@@ -1947,6 +1949,104 @@ fn staging(resource: This, copy: &crate::resource::HostTexture, first: u32) -> O
 #[cfg(test)]
 mod title_memory_tests {
     use super::with_title;
+
+    /// A title-memory upload of the view cannot satisfy a later read of the
+    /// same view from the GPU-written source, even with no source barrier.
+    #[cfg(feature = "diagnostics")]
+    #[test]
+    fn alias_after_title_upload_copies_the_gpu_atlas() {
+        use super::*;
+        use crate::object::{S_OK, guid, slot};
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R9G9B9E5_SHAREDEXP};
+        use windows_sys::Win32::System::Memory::*;
+
+        let Some(host) = host() else { return };
+        let null: This = std::ptr::null();
+        // SAFETY: this test owns a zeroed page of title memory for the views.
+        let memory = unsafe { VirtualAlloc(null.cast(), 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
+        assert!(!memory.is_null());
+        let iid = guid(0x696442be, 0xa72e, 0x4059, [0xbc, 0x79, 0x5b, 0x5c, 0x98, 0x04, 0x0f, 0xad]);
+        let make = |format, flags: D3D12_RESOURCE_FLAGS| {
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: 4,
+                Height: 4,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: format,
+                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Flags: flags,
+                ..Default::default()
+            };
+            let mut resource = null;
+            assert_eq!(
+                crate::resource::create_at_address(
+                    null, memory as u64, std::ptr::from_ref(&desc).cast(), 0, null.cast(), &iid, &mut resource,
+                ),
+                S_OK
+            );
+            resource
+        };
+        let source = make(DXGI_FORMAT_R32_UINT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        let view = make(DXGI_FORMAT_R9G9B9E5_SHAREDEXP, D3D12_RESOURCE_FLAG_NONE);
+        let written = crate::resource::host_resource(source).unwrap();
+        let sampled = crate::resource::host_resource(view).unwrap();
+
+        let list = host.new_list().unwrap();
+        let (input, data) = host.upload_buffer(1024).unwrap();
+        let packed_light = 0x8c02_0100u32;
+        crate::list::ensure_state(&list, source, D3D12_RESOURCE_STATE_COPY_DEST.0 as u32);
+        // SAFETY: the upload buffer spans four complete rows, and the copy
+        // locations borrow the live resources through this submission.
+        unsafe {
+            for row in 0..4 {
+                for texel in 0..4 {
+                    data.add(row * 256 + texel * 4).cast::<u32>().write_unaligned(packed_light);
+                }
+            }
+            let dst = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(written),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+            };
+            let src = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(&input),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                        Offset: 0,
+                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                            Format: DXGI_FORMAT_R32_UINT, Width: 4, Height: 4, Depth: 1, RowPitch: 256,
+                        },
+                    },
+                },
+            };
+            list.list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+        }
+        crate::list::ensure_state(&list, source, D3D12_RESOURCE_STATE_COPY_SOURCE.0 as u32);
+        upload(&list, view, sampled);
+        assert!(list.used(view as usize), "the upload marked the view as used");
+        assert_eq!(staged_from(view), 0, "the title-memory upload staged a level");
+        assert!(alias(&list, view, source));
+        crate::list::ensure_state(&list, view, D3D12_RESOURCE_STATE_COPY_SOURCE.0 as u32);
+        let (readback, rows) = crate::capture::read_back(&host.device, &list.list, sampled).unwrap();
+        list.close();
+        host.execute(&[&list]);
+        let mut mapped = std::ptr::null_mut();
+        // SAFETY: the completed readback buffer contains this 32-bit texel.
+        let actual = unsafe {
+            readback.Map(0, None, Some(&mut mapped)).unwrap();
+            let texel = mapped.cast::<u8>().add(rows.Offset as usize).cast::<u32>().read_unaligned();
+            readback.Unmap(0, None);
+            texel
+        };
+        let release = |r| slot::<extern "system" fn(This) -> u32>(r, 0x10)(r);
+        release(view);
+        release(source);
+        // SAFETY: the resources are released and the host work has completed.
+        assert_ne!(unsafe { VirtualFree(memory, 0, MEM_RELEASE) }, 0);
+        assert_eq!(actual, packed_light);
+    }
 
     /// Title memory whose tail is reserved and not committed reads through
     /// the copy as its bytes and then zeros, without a fault; so does

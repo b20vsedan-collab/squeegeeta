@@ -748,14 +748,14 @@ fn joined(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     // (The sort that finds what is in order already: they come as a few
     // stretches of tens of thousands in order, put behind one another.)
     ranges.sort();
-    let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
-    for (from, to) in ranges {
-        match out.last_mut() {
-            Some(last) if from <= last.1 => last.1 = last.1.max(to),
-            _ => out.push((from, to)),
+    ranges.dedup_by(|next, last| {
+        if next.0 > last.1 {
+            return false;
         }
-    }
-    out
+        last.1 = last.1.max(next.1);
+        true
+    });
+    ranges
 }
 
 /// Runs of pieces to hash again (`Host::card_before`), those that overlap
@@ -1019,9 +1019,10 @@ fn merge_piece(now: &[u8], held: &mut [u8], title: &mut [u8]) -> bool {
 /// `[from, to)` without the ranges of `skip`, in order.
 fn outside(from: usize, to: usize, mut skip: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     skip.sort_unstable();
-    let mut out = Vec::new();
+    let mut gaps = 0;
     let mut at = from;
-    for (a, b) in skip {
+    for i in 0..skip.len() {
+        let (a, b) = skip[i];
         if b <= at {
             continue;
         }
@@ -1029,14 +1030,17 @@ fn outside(from: usize, to: usize, mut skip: Vec<(usize, usize)>) -> Vec<(usize,
             break;
         }
         if a > at {
-            out.push((at, a));
+            // At most one gap per input range, so this slot has been read.
+            skip[gaps] = (at, a);
+            gaps += 1;
         }
         at = at.max(b);
     }
+    skip.truncate(gaps);
     if at < to {
-        out.push((at, to));
+        skip.push((at, to));
     }
-    out
+    skip
 }
 
 #[cfg(test)]
@@ -1104,6 +1108,8 @@ mod relay_tests {
     fn ranges_are_cut_out() {
         assert_eq!(outside(10, 50, vec![]), vec![(10, 50)]);
         assert_eq!(outside(10, 50, vec![(0, 10), (50, 60)]), vec![(10, 50)]);
+        assert_eq!(outside(10, 50, vec![(20, 30)]), vec![(10, 20), (30, 50)]);
+        assert_eq!(outside(10, 50, vec![(30, 30)]), vec![(10, 30), (30, 50)]);
         assert_eq!(outside(10, 50, vec![(30, 35), (0, 12), (34, 40), (48, 99)]), vec![(12, 30), (40, 48)]);
         assert_eq!(outside(10, 50, vec![(0, 99)]), vec![]);
     }
@@ -3060,24 +3066,13 @@ impl Shadow {
         // The parts no declared range holds yet: their bytes are taken now,
         // just after the range's refresh (a part declared earlier has not
         // been refreshed since, and keeps the bytes taken then).
-        let mut parts = vec![self.inside(address, len)];
-        for &(a, e) in pending.iter() {
-            let (a, e) = self.inside(a, e - a);
-            let mut rest = Vec::with_capacity(parts.len() + 1);
-            for (from, to) in parts {
-                if e <= from || a >= to {
-                    rest.push((from, to));
-                    continue;
-                }
-                if from < a {
-                    rest.push((from, a));
-                }
-                if e < to {
-                    rest.push((e, to));
-                }
-            }
-            parts = rest;
-        }
+        let (from, to) = self.inside(address, len);
+        let covered = pending
+            .iter()
+            .map(|&(a, e)| self.inside(a, e - a))
+            .filter(|&(a, e)| a < to && e > from)
+            .collect();
+        let parts = outside(from, to, covered);
         pending.push(range);
         let taken: usize = parts.iter().map(|&(from, to)| to.saturating_sub(from)).sum();
         BACK_CLASS[usize::from(!self.window)].fetch_add(taken as u64, Ordering::Relaxed);
