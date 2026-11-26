@@ -2500,8 +2500,10 @@ fn host_texture_as(
     };
     // A texture the title fills, whose every subresource is uploaded before
     // anything reads it: cut from a block (what the piece held before shows
-    // in no texel).
-    if fills(desc)
+    // in no texel). A reserved texture gets its backing later through
+    // UpdateTileMappings, so it must reach CreateReservedResource.
+    if !reserved
+        && fills(desc)
         && d.sample_count <= 1
         && clear_value.is_none()
         && texture_layout(desc).is_some_and(|t| !t.planes[0].layout.desc.swizzle.xor())
@@ -3376,6 +3378,34 @@ mod tests {
             layout: 0,
             ..buffer(0)
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reserved_texture_creation_bypasses_the_placed_texture_pool() {
+        use windows::Win32::Graphics::Direct3D12::*;
+
+        let Some(host) = crate::host::host() else { return };
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS::default();
+        // SAFETY: the device is live and the output structure matches the query.
+        let support = unsafe {
+            host.device.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS,
+                (&raw mut options).cast(),
+                size_of_val(&options) as u32,
+            )
+        };
+        if support.is_err() || options.TiledResourcesTier.0 < 2 || !crate::pool::on() {
+            return;
+        }
+        let desc = texture(1024, 1024, 28, 11);
+        assert!(fills(&desc) && texture_layout(&desc).is_some_and(|t| !t.planes[0].layout.desc.swizzle.xor()));
+
+        let reserved = host_texture_as(&desc, 0, std::ptr::null(), true).expect("reserved texture");
+        let ordinary = host_texture_as(&desc, 0, std::ptr::null(), false).expect("ordinary texture");
+        // SAFETY: both textures are live.
+        assert_eq!(unsafe { reserved.GetDesc() }.Layout, D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE);
+        assert_eq!(unsafe { ordinary.GetDesc() }.Layout, D3D12_TEXTURE_LAYOUT_UNKNOWN);
     }
 
     fn heap(size: u64) -> This {
