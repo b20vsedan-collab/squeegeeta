@@ -308,7 +308,7 @@ impl<B: Clone> Pool<B> {
         self.reclaim(now, SPARES.load(Ordering::Relaxed), false);
     }
 
-    fn reclaim(&mut self, now: u64, limit: usize, sweep: bool) {
+    fn collect_rested(&mut self, now: u64) -> bool {
         let mut any = false;
         while let Some(&(ready, piece)) = self.resting.front()
             && ready <= now
@@ -319,6 +319,11 @@ impl<B: Clone> Pool<B> {
                 any |= block.free.whole(BLOCK);
             }
         }
+        any
+    }
+
+    fn reclaim(&mut self, now: u64, limit: usize, sweep: bool) {
+        let any = self.collect_rested(now);
         // (Without a piece given back too, once there is less room.)
         let most = limit.min(self.most);
         let previous = std::mem::replace(&mut self.spare, most);
@@ -333,6 +338,21 @@ impl<B: Clone> Pool<B> {
                 }
             }
         }
+    }
+
+    fn release_empty_for(&mut self, now: u64, bytes: u64) -> u64 {
+        self.collect_rested(now);
+        let mut released = 0;
+        for slot in self.blocks.iter_mut().rev() {
+            if released >= bytes {
+                break;
+            }
+            if slot.as_ref().is_some_and(|block| block.free.whole(BLOCK)) {
+                *slot = None;
+                released += BLOCK;
+            }
+        }
+        released
     }
 
     fn blocks(&self) -> usize {
@@ -360,6 +380,15 @@ static HELD: AtomicU64 = AtomicU64::new(0);
 /// by us that new textures take first.
 pub(crate) fn texture_room() -> u64 {
     (lock(&TEXTURES).blocks() as u64 * BLOCK).saturating_sub(HELD.load(Ordering::Relaxed))
+}
+
+/// Release unused heap blocks for non-texture allocations. Only empty
+/// blocks can be released, including those whose returned pieces have
+/// completed the usual rest period.
+pub(crate) fn release_empty_texture_heaps(bytes: u64) -> u64 {
+    // An allocation may hold another resource lock. The regular pool
+    // sweep will handle reclamation when the pool is busy.
+    TEXTURES.try_lock().map_or(0, |mut pool| pool.release_empty_for(now(), bytes))
 }
 
 /// For the memory line: blocks of textures and of staging buffers, in MiB.
@@ -637,6 +666,24 @@ mod tests {
         pool.give(held, REST);
         pool.reclaim(2 * REST, 0, true);
         assert_eq!(pool.blocks(), 0);
+    }
+
+    #[test]
+    fn buffer_request_releases_only_the_needed_empty_heaps() {
+        let mut pool = Pool::new(SPARE_KEPT);
+        let (held, _, _) = pool.take(BLOCK / 2, 1, 0, || Some(1)).unwrap();
+        let (resting, _, _) = pool.take(BLOCK / 2, 1, 0, || Some(2)).unwrap();
+        pool.give(resting, 0);
+        for memory in 3..=6 {
+            pool.add(memory, 0);
+        }
+        assert_eq!(pool.release_empty_for(REST - 1, BLOCK + 1), 2 * BLOCK);
+        assert_eq!(pool.blocks(), 3);
+        assert_eq!(pool.resting.len(), 1);
+        assert_eq!(pool.release_empty_for(REST, 3 * BLOCK), 2 * BLOCK);
+        assert!(pool.blocks[held.block].is_some());
+        assert_eq!(pool.blocks(), 1);
+        assert_eq!(pool.release_empty_for(REST, BLOCK), 0);
     }
 
     #[test]

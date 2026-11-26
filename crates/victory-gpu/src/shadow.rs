@@ -388,6 +388,11 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
     if !host.card_ready() {
         return None;
     }
+    // Leave the texture pool alone if this request cannot fit under the
+    // card-buffer cap. The atomic reservation below still guards the cap.
+    if CARD_BYTES[0].load(Ordering::Relaxed).saturating_add(size) > most {
+        return None;
+    }
     // Only while the card has room: with this copy on it, a fifth of the
     // budget the system gives us must still be free. Copies are made when
     // the world loads, before the textures fill the card; the texture
@@ -397,7 +402,20 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
     // (With `card_room_kept_on` the texture queue kept this copy's room
     // free, and the copy may go up to the queue's own line.)
     let hundredths = if card_room_kept_on() { 97 } else { 80 };
-    if let Some([budget, used, ..]) = host.video_memory()
+    let mut memory = host.video_memory();
+    if let Some([budget, used, ..]) = memory
+        && budget != 0
+    {
+        let short = used.saturating_add(size).saturating_sub(budget / 100 * hundredths);
+        if short != 0 {
+            let released = crate::pool::release_empty_texture_heaps(short);
+            if released != 0 {
+                memory = host.video_memory().or(memory);
+                tracing::info!(requested_kib = size >> 10, released_mib = released >> 20, "released idle texture heaps for a card buffer");
+            }
+        }
+    }
+    if let Some([budget, used, ..]) = memory
         && used + size > budget / 100 * hundredths
     {
         // Said, with the numbers it was decided by: run 193 made 31 copies
