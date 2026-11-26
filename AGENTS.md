@@ -28,6 +28,8 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 - After the sync/build/run command was provided, the user reported another failure loading the menu. The screenshot shows device removal with DXGI_ERROR_DEVICE_HUNG (0x887A0006), followed by a mesh pipeline rejection after removal. The screenshot starts inside the command dump, so the breadcrumb progress and faulting command are still unknown. Get the latest report from the title data folder's crashes.log.
 
+- The latest crashes.log confirmed four device hangs at the same DRED-marked in-flight dispatch: compute `00167d58cc5a78d7`, groups 16×16×16, opcode 6. Three reports stopped at 8/11 commands and the most recent at 126/129. `4c0ac499ad613809` was in later listed work. No match for the stalled hash in the reviewed cool_fox source or docs. Run one control with only `VICTORY_SKIP_PIPELINES=00167d58cc5a78d7` and the same profile and cache. Use the resulting menu state or fresh breadcrumb to choose the next code change.
+
 ## Fast Windows test loop
 
 - Run focused tests first, for example `cargo test --locked -p victory-gpu --lib` for a GPU change. Cargo tests do not require the game files or the full pipeline prebuild. Run the full workspace suite before handing off a substantial change.
