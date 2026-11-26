@@ -124,6 +124,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - The `1386b51` 4K capture exited normally. In the 1,000–3,200 draws/frame band, 11 frames averaged 1.81 FPS and 9.54 GiB median local VRAM, versus 2.36 FPS and 11.89 GiB before. The runs span different scenes. The renderer created 2,547 reserved textures and reported only four backed levels. The standard launcher now defaults levels on demand off, which allows the existing held-level path to allocate from the first mip the title views. Explicit overrides still select reserved textures. Verify frame timing and materials on Windows.
 
+- The user reported that `3ce6c87` produced the best visuals so far. Treat its 4K Series X capture with levels on demand disabled and held mips active as the visual baseline. All 7,328 Present calls succeeded. In the 1,000–3,200 draws/frame band, 113 frames averaged 2.87 FPS with 874 ms p95 intervals and 7.37 GiB median local VRAM. The reserved-texture run sampled just 11 comparable frames at 1.81 FPS, 1,080 ms p95 and 9.54 GiB. The scene mix differed. Preserve the held-mip path when comparing subsequent performance changes.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
