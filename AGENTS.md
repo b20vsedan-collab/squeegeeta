@@ -14,7 +14,13 @@ When a bug is isolated, trace the failure to the shared code path and audit othe
 - Send Windows PowerShell commands as individual one-line blocks. The user observed reversed multiline pasting. If the prompt shows `>>`, use Ctrl+C to return to the normal prompt before entering a command.
 - Linux Codex Cloud supports source work and portable checks. Windows builds, shader validation, and GPU performance measurements belong on the target PC. Use the existing checkout.
 
-## Last verified state
+## Active baseline
+
+- Adopted the GPL-3.0-or-later source tree of [DoubleGhosty/cool_fox](https://github.com/DoubleGhosty/cool_fox) at `472e8417cdf3c88053b3a8228d012415f6442318` as the new `rtx3080-baseline`. The user reported this fork running and playing. The merge preserves both histories. The previous Squeegeeta baseline, including the local format and diagnostic changes, is the first parent `47ec3c1`. This handoff is the only file added on top of the upstream tree.
+- Reproduce the standard `Play-VIctory.cmd` Series X settings on the RTX 3080. The launcher enables the zero-copy constants and CBV paths and disables asynchronous recording settings linked to NVIDIA video and character rendering issues. Use a fresh PowerShell window, an explicit game directory, and separate cache and data directories for this baseline. A fresh data directory can show first-run setup again. Let the launcher build missing entries as needed.
+- The current source snapshot and launch settings still need to be tested together on the target PC. The earlier startup and rendering observations below apply to the previous Squeegeeta baseline.
+
+## Previous baseline evidence
 
 - At onboarding, `squeegeeta/main` matched upstream `Marvisak/VIctory` at `63bcca4`. Linux passed 87 tests across five portable packages and the asset-policy check. The full Linux build failed on Windows-only symbols in `victory-gpu`.
 - The user's screenshot confirmed a successful `cargo build --release --locked -p victory` on Windows. The Windows workspace test result is still unknown.
@@ -62,6 +68,6 @@ When a bug is isolated, trace the failure to the shared code path and audit othe
 
 ## Next steps
 
-1. Apply the packed-target patch on the Windows baseline and rebuild diagnostics. Run `cargo test --locked -p victory-gpu --lib packed_color_targets_use_supported_host_formats` on the RTX 3080, then reproduce the saved-settings loading transition with DRED and the existing cache. Get a filtered excerpt if the crash returns. The Windows workspace suite result is pending.
-2. With a warmed cache, record where the game boots or stops. If it reaches the world, measure frame times, GPU utilization, and VRAM in a repeatable scene. Keep the console output and `crashes.log` for failures.
-3. Use the measured bottleneck to evaluate changes from `avatarmanz/VIctory-7900XTX`, `fxceless/victory-fork`, and `xcl-dev/xcl`. Test one change at a time with the same scene, settings, and cache state. XCL is GPL-2.0-only and VIctory is GPL-3.0-or-later. Verify licensing before importing code.
+1. Pull `rtx3080-baseline`, build the locked Windows release, and launch via `Play-VIctory.cmd` with a fresh cache and data folder. Confirm visible, controllable gameplay on the RTX 3080 before changing any launch settings. Keep a screenshot with the title bar and the latest crash entry if applicable.
+2. If it plays, establish a repeatable route with a warm cache and measure frame time, slow frames, and VRAM use. Add configurable settings only after confirming the reference behavior. If it fails, compare the exact settings and revision with the user's playable run.
+3. Keep [avatarmanz/VIctory-7900XTX](https://github.com/avatarmanz/VIctory-7900XTX), [fxceless/victory-fork](https://github.com/fxceless/victory-fork), and [xcl-dev/xcl](https://github.com/xcl-dev/xcl) as references. XCL is GPL-2.0-only and VIctory is GPL-3.0-or-later. Verify licensing before importing code.
