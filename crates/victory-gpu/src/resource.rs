@@ -242,6 +242,89 @@ pub(crate) fn pc_format(format: u32) -> u32 {
     }
 }
 
+/// Host format for packed color targets on adapters that cannot render or
+/// store to them. Keep the title's packed format for read-only textures.
+/// Based on cool_fox's target format fallback (fxceless, 578d459/4e17478).
+#[cfg(windows)]
+pub(crate) fn target_format(format: u32) -> u32 {
+    use windows::Win32::Graphics::Direct3D12::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+
+    static B5_SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static B4_SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let supported = match format {
+        86 => &B5_SUPPORTED, // B5G5R5A1_UNORM
+        115 => &B4_SUPPORTED, // B4G4R4A4_UNORM
+        _ => return format,
+    };
+    let Some(host) = crate::host::host() else {
+        return format;
+    };
+    if *supported.get_or_init(|| {
+        let mut support = D3D12_FEATURE_DATA_FORMAT_SUPPORT {
+            Format: DXGI_FORMAT(format as i32),
+            ..Default::default()
+        };
+        // SAFETY: the feature query writes only the supplied structure.
+        let queried = unsafe {
+            host.device.CheckFeatureSupport(
+                D3D12_FEATURE_FORMAT_SUPPORT,
+                (&raw mut support).cast(),
+                size_of_val(&support) as u32,
+            )
+        };
+        let required = D3D12_FORMAT_SUPPORT1_RENDER_TARGET
+            | D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW;
+        let supported = queried.is_ok()
+            && support.Support1.contains(required)
+            && support.Support2.contains(D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE);
+        if !supported {
+            tracing::info!(format, "using RGBA8 for an unsupported packed host target");
+        }
+        supported
+    }) {
+        format
+    } else {
+        28 // R8G8B8A8_UNORM
+    }
+}
+
+/// Translate a packed view only when its actual resource uses the fallback.
+#[cfg(windows)]
+pub(crate) fn target_view_format(requested: u32, actual: u32) -> u32 {
+    if actual == 28 && matches!(requested, 86 | 115) && target_format(requested) == actual {
+        actual
+    } else {
+        requested
+    }
+}
+
+/// A host texture using the fallback has a different byte layout from the title.
+#[cfg(windows)]
+pub(crate) fn target_stand_in(
+    this: This,
+    texture: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+) -> bool {
+    let format = resource(this).desc.format;
+    // SAFETY: a live texture.
+    matches!(format, 86 | 115) && unsafe { texture.GetDesc() }.Format.0 == 28
+}
+
+/// Raw copies involving a fallback require identical host formats.
+#[cfg(windows)]
+pub(crate) fn target_copy_compatible(
+    dst: This,
+    to: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    src: This,
+    from: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+) -> bool {
+    if !target_stand_in(dst, to) && !target_stand_in(src, from) {
+        return true;
+    }
+    // SAFETY: live textures.
+    unsafe { to.GetDesc().Format == from.GetDesc().Format }
+}
+
 /// The typeless format of a format's family (itself if it has none).
 pub(crate) fn family(format: u32) -> u32 {
     const FAMILIES: [(u32, u32); 22] = [
@@ -284,12 +367,13 @@ pub(crate) const SRGB: [(u32, u32); 3] = [(29, 28), (91, 87), (93, 88)];
 /// The format a view of a title texture must name when its host copy is
 /// typeless (see [`DEPTH_FORMATS`], [`SRGB`]): the title's own; `None` if
 /// the host copy is typed.
+#[cfg(windows)]
 pub(crate) fn view_format(this: This) -> Option<u32> {
     let own = pc_format(resource(this).desc.format);
     let host = host_resource(this)?;
     // SAFETY: a live resource.
     let format = unsafe { host.GetDesc() }.Format.0 as u32;
-    (format != own).then_some(own)
+    (format != target_view_format(own, format)).then_some(own)
 }
 
 /// Depth formats with their typeless family: depth textures that shaders
@@ -1120,6 +1204,9 @@ fn host_desc(desc: &ResourceDesc) -> Option<ResourceDesc> {
         d.flags &= !UNORDERED;
     }
     d.format = pc_format(d.format);
+    if d.flags & COLOR_TARGET != 0 {
+        d.format = target_format(d.format);
+    }
     const DENY_SHADER_RESOURCE: u32 = 8;
     if d.flags & DENY_SHADER_RESOURCE == 0
         && let Some(&(_, typeless)) = DEPTH_FORMATS.iter().find(|&&(f, _)| f == d.format)
@@ -1137,6 +1224,8 @@ fn host_desc(desc: &ResourceDesc) -> Option<ResourceDesc> {
 const DEPTH: u32 = 2;
 #[cfg(windows)]
 const UNORDERED: u32 = 4;
+#[cfg(windows)]
+const COLOR_TARGET: u32 = 1 | UNORDERED;
 /// Render target, depth, unordered access: what a host texture allows.
 #[cfg(windows)]
 const USES: u32 = 0x7;
@@ -1246,6 +1335,9 @@ fn shared_texture(
     // shortcut: title textures of a replaced host texture keep it (placed
     // views move to the new one, `texture_at`); copies (`alias_source`)
     // bridge the two where the shapes allow.
+    if d.flags & COLOR_TARGET != 0 {
+        d.format = target_format(d.format);
+    }
     let mut t = make_texture(&d, state, clear)?;
     t.key = key;
     let t = std::sync::Arc::new(t);
@@ -1306,6 +1398,9 @@ fn make_texture(d: &ResourceDesc, state: u32, clear: *const c_void) -> Option<Ho
         // SAFETY: the title passes a whole clear value.
         let mut value = unsafe { clear.cast::<[u32; 5]>().read_unaligned() };
         value[0] = pc_format(value[0]);
+        if d.flags & COLOR_TARGET != 0 {
+            value[0] = target_view_format(value[0], d.format);
+        }
         value
     });
     let clear_value = clear_value.as_ref().map(|v| std::ptr::from_ref(v).cast::<D3D12_CLEAR_VALUE>());
@@ -2364,6 +2459,28 @@ mod tests {
             mip_levels: mips,
             layout: 0,
             ..buffer(0)
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn packed_color_targets_use_supported_host_formats() {
+        if crate::host::host().is_none() {
+            return;
+        }
+        for format in [86, 115] {
+            let desc = texture(64, 64, format, 1);
+            assert_eq!(host_desc(&desc).unwrap().format, format);
+            let target = host_desc(&ResourceDesc { flags: COLOR_TARGET, ..desc }).unwrap();
+            let expected = target_format(format);
+            assert_eq!(target.format, expected);
+            let clear = [format, 0, 0, 0, 0];
+            let host = make_texture(&target, 0, std::ptr::from_ref(&clear).cast())
+                .expect("packed color target or its supported fallback");
+            // SAFETY: the host texture is live.
+            assert_eq!(unsafe { host.texture.GetDesc() }.Format.0 as u32, expected);
+            assert_eq!(target_view_format(format, expected), expected);
+            assert_eq!(target_view_format(format, format), format);
         }
     }
 

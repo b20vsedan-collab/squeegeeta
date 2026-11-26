@@ -348,7 +348,16 @@ impl RtvRecord {
         &self,
     ) -> Option<windows::Win32::Graphics::Direct3D12::D3D12_RENDER_TARGET_VIEW_DESC> {
         const TEXTURE_2D: u32 = 4;
-        self.host_desc(TEXTURE_2D)
+        let mut desc: windows::Win32::Graphics::Direct3D12::D3D12_RENDER_TARGET_VIEW_DESC =
+            self.host_desc(TEXTURE_2D)?;
+        if matches!(desc.Format.0, 86 | 115)
+            && let Some(texture) = crate::resource::host_resource(self.resource)
+        {
+            // SAFETY: a live texture.
+            let actual = unsafe { texture.GetDesc() }.Format.0;
+            desc.Format.0 = crate::resource::target_view_format(desc.Format.0 as u32, actual as u32) as i32;
+        }
+        Some(desc)
     }
 
     /// The depth view description in the host's type (the same layout).

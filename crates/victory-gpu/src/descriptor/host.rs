@@ -1366,6 +1366,9 @@ fn fits(texture: &ID3D12Resource, castable: &[u32], mut format: Option<&mut DXGI
     // Every family has more than one format, its typeless one first.
     let is_typeless = |f: u32| family(f) == f && family(f + 1) == f;
     let typeless = is_typeless(own);
+    if let Some(format) = format.as_deref_mut() {
+        format.0 = crate::resource::target_view_format(format.0 as u32, own) as i32;
+    }
     if let Some(format) = format.as_deref_mut()
         && unordered
         && let Some(&(_, linear)) = crate::resource::SRGB
