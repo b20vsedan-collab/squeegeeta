@@ -5534,7 +5534,7 @@ impl Host {
         let was_working = working(true);
         submitting(1, runs.len());
         #[cfg(feature = "diagnostics")]
-        let ahead = Split::begin();
+        let ahead = Split::begin(Some(std::time::Instant::now()));
         #[cfg(feature = "diagnostics")]
         SPLIT[11].fetch_add(called.elapsed().as_nanos() as u64, Ordering::Relaxed);
         stage.next("submit: steps given to the card");
@@ -5615,8 +5615,11 @@ impl Host {
         // Where each run's lists start in `lists`.
         let mut firsts = Vec::with_capacity(runs.len());
         let mut batch = Batch::default();
-        #[cfg(feature = "diagnostics")]
-        let split = Split::begin();
+        let split = Split::begin(
+            (cfg!(feature = "diagnostics")
+                || tracing::enabled!(target: "victory_gpu::host::prepare", tracing::Level::INFO))
+                .then_some(started),
+        );
         // The time a settle of flights takes inside this preparing: the
         // wait for the card and the copy-back have their own places on the
         // frame line (run 92 showed them twice, "preparing" 250 ms for 135).
@@ -5642,7 +5645,6 @@ impl Host {
             SPLIT[8].fetch_add(split.so_far(), Ordering::Relaxed);
             stage.next("submit: asking the write watch");
             crate::watch::ask_once(&ranges);
-            #[cfg(feature = "diagnostics")]
             split.part(0);
             stage.next("submit: title bytes under flights' writes");
             // Behind flights: the title wrote memory that a flight's shaders
@@ -5666,7 +5668,6 @@ impl Host {
             self.settle(&mut submitted, WHY_STALE);
             settled += settling.elapsed();
         }
-        #[cfg(feature = "diagnostics")]
         split.part(1);
         // What flights in the air may write.
         let air = line().written.clone();
@@ -5689,7 +5690,6 @@ impl Host {
         stage.next("submit: the last refreshes");
         batch.flush();
         crate::watch::ask_once_end();
-        #[cfg(feature = "diagnostics")]
         split.part(2);
         stage.next("submit: snapshots");
         // The snapshots of the ranges shaders may write, if they were left
@@ -5702,7 +5702,6 @@ impl Host {
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::SnapshotUs, snapshots.elapsed().as_micros() as u64);
         }
-        #[cfg(feature = "diagnostics")]
         split.part(3);
         stage.next("submit: copies in the card's memory");
         // Copies in the card's memory: what changed on their CPU side goes
@@ -5730,14 +5729,12 @@ impl Host {
         if let Some(check) = card.as_ref().and_then(|c| c.check.clone()) {
             lists.push(Some(check));
         }
-        #[cfg(feature = "diagnostics")]
         split.part(4);
         stage.next("submit: waiting for the heaps' records");
         drop(heaps_synced);
         // The slots that waited for a texture's host copy, before the
         // lists that may read them run.
         crate::descriptor::make_waiting();
-        #[cfg(feature = "diagnostics")]
         split.part(15);
         let prepared = std::time::Instant::now();
         stage.next("submit: sending");
@@ -7545,7 +7542,6 @@ impl std::hash::Hasher for AddressHash {
 /// the submission lock, the steps done on the card planned ([`card_steps`]),
 /// the flights waited for, the heaps' records and what is swept; and, at the
 /// end, the wait for the heaps' records.
-#[cfg(feature = "diagnostics")]
 static SPLIT: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
 /// Since the last frame-rate line: flushes of refreshes, their refreshes,
@@ -7554,25 +7550,43 @@ static SPLIT: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::A
 static FLUSHES: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 /// Counts into [`SPLIT`].
-#[cfg(feature = "diagnostics")]
-struct Split(std::cell::Cell<std::time::Instant>);
+struct Split(std::cell::Cell<Option<std::time::Instant>>);
 
-#[cfg(feature = "diagnostics")]
 impl Split {
-    fn begin() -> Split {
-        Split(std::cell::Cell::new(std::time::Instant::now()))
+    fn begin(at: Option<std::time::Instant>) -> Split {
+        Split(std::cell::Cell::new(at))
     }
 
     /// Nanoseconds since the last part.
+    #[cfg(feature = "diagnostics")]
     fn so_far(&self) -> u64 {
-        self.0.get().elapsed().as_nanos() as u64
+        self.0.get().map_or(0, |at| at.elapsed().as_nanos() as u64)
     }
 
     /// What came since the last part was part `i`.
     fn part(&self, i: usize) {
+        let Some(before) = self.0.get() else { return };
         let now = std::time::Instant::now();
-        SPLIT[i].fetch_add((now - self.0.replace(now)).as_nanos() as u64, Ordering::Relaxed);
+        self.0.set(Some(now));
+        SPLIT[i].fetch_add((now - before).as_nanos() as u64, Ordering::Relaxed);
     }
+}
+
+/// Uses the same main preparation boundaries as diagnostics builds.
+#[cfg(not(feature = "diagnostics"))]
+fn split_line(frames: f64) {
+    if !tracing::enabled!(target: "victory_gpu::host::prepare", tracing::Level::INFO) {
+        return;
+    }
+    let [watch, under_writes, steps, snapshots, card_copies, views] =
+        [0, 1, 2, 3, 4, 15].map(|i| SPLIT[i].swap(0, Ordering::Relaxed) as f64 / 1e6 / frames);
+    tracing::info!(
+        target: "victory_gpu::host::prepare",
+        "submission preparation per frame (ms), including any waits within each stage: \
+         write-watch collection and queries {watch:.1}, title updates under pending GPU writes {under_writes:.1}, \
+         command list steps and refreshes {steps:.1}, snapshots {snapshots:.1}, \
+         card copy planning and recording {card_copies:.1}, descriptor completion {views:.1}"
+    );
 }
 
 /// The split of the preparing, per frame, for the frame-rate line.
@@ -8800,7 +8814,6 @@ impl Meter {
         #[cfg(feature = "diagnostics")]
         spans::line(frames);
         crate::shadow::back_line(frames);
-        #[cfg(feature = "diagnostics")]
         split_line(frames);
         {
             let [passes, pieces, compares] = [0, 1, 2].map(|i| CARD_PASSES[i].swap(0, Ordering::Relaxed) as f64 / frames);
@@ -8854,6 +8867,7 @@ impl Meter {
         let planes = crate::resource::PLANES[0].swap(0, Ordering::Relaxed) as f64 / frames;
         // Copies in the card's memory (`crate::shadow::cards`).
         let card = crate::shadow::card_stats();
+        let [requested, commands] = CARD_FETCH_COMMANDS.each_ref().map(|count| count.swap(0, Ordering::Relaxed) as f64 / frames);
         #[cfg(feature = "diagnostics")]
         let slow = crate::watch::slow_asks();
         // Over the same frames as the counts above.
@@ -8931,7 +8945,6 @@ impl Meter {
             );
             if crate::shadow::cards() {
                 let per_frame = |i: usize| card[i] as f64 / frames;
-                let [requested, commands] = CARD_FETCH_COMMANDS.each_ref().map(|count| count.swap(0, Ordering::Relaxed) as f64 / frames);
                 tracing::info!(
                     "host copies in the card's memory: {} copies {} MB, their bytes from before {} MB; per frame: \
                      {:.1} MB sent up in {:.0} ranges, {:.0} pieces compared on the card, {:.0} of them fetched \
