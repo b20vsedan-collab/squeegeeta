@@ -6,6 +6,7 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 - Squeegeeta is a VIctory fork for Windows x64 and Direct3D 12. The target PC has an NVIDIA GeForce RTX 3080 12 GB, Ryzen 5 5600X, and 64 GB RAM. The installed GeForce Game Ready Driver is 621.40 (released November 24, 2026). The crash log reports Windows 10.0.26200.
 - The user's Windows checkout is `D:\GTA6\Squeegeeta\squeegeeta`. The game executable is `D:\GTA6\game_scarlett_master.exe`, and the shader archive is `D:\GTA6\shaders.rpf`. Keep game files and generated caches outside the checkout.
+- Push updates intended for the user to `origin/rtx3080-baseline`, then provide the new single-line PowerShell command to sync, build, or run as appropriate.
 - Send Windows PowerShell commands as individual one-line blocks. The user observed reversed multiline pasting. If the prompt shows `>>`, use Ctrl+C to return to the normal prompt before entering a command.
 - Linux Codex Cloud supports source work and portable checks. Windows builds, shader validation, and GPU performance measurements belong on the target PC. Use the existing checkout.
 
