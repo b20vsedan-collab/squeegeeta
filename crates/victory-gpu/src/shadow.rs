@@ -225,9 +225,12 @@ impl Shadow {
         if !crate::host::read_into(from as *const u8, &mut title) || title == host {
             return 0;
         }
-        {
-            let _writing = crate::watch::writing(from, n);
+        #[cfg(test)]
+        tests::before_copy_back_write();
+        if !crate::watch::write_back(self.tracked.as_ref(), from, n, || {
             crate::host::write_mapped(from as *mut u8, host.as_ptr(), n);
+        }) {
+            return 0;
         }
         // Our write is not the title's: the copy holds the page as it is.
         if let Some(t) = &self.tracked {
@@ -438,17 +441,35 @@ impl Shadow {
                     at += n;
                     continue;
                 }
+                if self
+                    .tracked
+                    .as_ref()
+                    .is_some_and(|t| t.was_remapped((start + at) / PAGE))
+                {
+                    at += n;
+                    continue;
+                }
                 #[cfg(feature = "diagnostics")]
                 crate::copystat::add(crate::copystat::C::CompareBytes, n as u64);
                 if host != old && crate::host::read_into((start + at) as *const u8, title) {
                     // Title memory with the GPU's bytes put in; the copy
                     // takes the title's bytes in turn.
                     if merge_writeback(title, host, old) {
-                        let _writing = crate::watch::writing(start + at, n);
-                        crate::host::write_mapped((start + at) as *mut u8, title.as_ptr(), n);
-                        written += n;
+                        #[cfg(test)]
+                        tests::before_copy_back_write();
+                        if crate::watch::write_back(self.tracked.as_ref(), start + at, n, || {
+                            crate::host::write_mapped((start + at) as *mut u8, title.as_ptr(), n);
+                        }) {
+                            written += n;
+                            synced.push((start + at) / PAGE);
+                        }
+                    } else if self
+                        .tracked
+                        .as_ref()
+                        .is_none_or(|t| !t.was_remapped((start + at) / PAGE))
+                    {
+                        synced.push((start + at) / PAGE);
                     }
-                    synced.push((start + at) / PAGE);
                 }
                 at += n;
             }
@@ -521,9 +542,16 @@ impl Shadow {
                 merge_writeback(&mut title, host, before).then_some(title.as_ptr())
             }
         };
+        #[cfg(test)]
+        tests::before_copy_back_write();
         if let Some(bytes) = written {
-            let _writing = crate::watch::writing(from, n);
-            crate::host::write_mapped(from as *mut u8, bytes, n);
+            if !crate::watch::write_back(Some(t), from, n, || {
+                crate::host::write_mapped(from as *mut u8, bytes, n);
+            }) {
+                return 0;
+            }
+        } else if t.was_remapped(page / PAGE) {
+            return 0;
         }
         // Equal to title memory now: taken, unless it holds the page in part.
         if from == page && to == page + PAGE {
@@ -1557,6 +1585,104 @@ pub(crate) mod tests {
         unregister(p, p as u64);
     }
 
+    /// Memory the title frees while shaders write its copy, and allocates
+    /// again at the same address with new bytes, keeps the new bytes once
+    /// the free is reported (as `XMemFreeDefault` reports it, before the
+    /// host can hand the memory out again), whichever copy-back would have
+    /// put the shaders' there: a declared range's snapshot, a marked page, a
+    /// page at a computed address. Unreported, the shaders' bytes land in
+    /// the new memory on all three: the control.
+    #[test]
+    fn memory_freed_and_allocated_again_keeps_the_new_bytes_once_reported() {
+        use crate::watch::tests::{MEM_WRITE_WATCH, free, pool};
+        use crate::watch::title_memory_remapped;
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+        };
+        // Nothing else takes the marks set below.
+        let _one = crate::host::tests::no_submission();
+        let len = 3 * PAGE;
+        for report in [false, true] {
+            // Another test may allocate at the address between the free and
+            // the new allocation: then tried again elsewhere.
+            let mut tries = 0;
+            let (p, copy, b) = loop {
+                tries += 1;
+                assert!(tries <= 8, "an address allocated again");
+                let p = pool(3);
+                register(p, p as u64, len as u64);
+                let (Some(copy), Some(b)) = (find(p as u64, len as u64), bitmap(false)) else {
+                    unregister(p, p as u64);
+                    free(p);
+                    return; // no host GPU here
+                };
+                // The submission begins.
+                copy.update(p, len);
+                // Page 0 declared (a snapshot), 1 marked, 2 neither
+                // (written at a computed address). The shaders write a byte
+                // in each.
+                copy.writing(p, PAGE, false);
+                copy.writing(p + PAGE, PAGE, true);
+                for k in 0..3 {
+                    copy.write_host((p + k * PAGE + 10) as u64, &[0x99]);
+                }
+                // Meanwhile the title frees the memory and allocates it
+                // again at the same address.
+                if report {
+                    title_memory_remapped(p, len);
+                }
+                free(p);
+                // SAFETY: a fresh allocation where ours was, freed below.
+                let again = unsafe {
+                    VirtualAlloc(
+                        p as *const _,
+                        len,
+                        MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH,
+                        PAGE_READWRITE,
+                    )
+                } as usize;
+                if again == p {
+                    break (p, copy, b);
+                }
+                if again != 0 {
+                    free(again);
+                }
+                unregister(p, p as u64);
+            };
+            // The title fills the new memory.
+            // SAFETY: our new allocation, read-write.
+            unsafe { (p as *mut u8).write_bytes(0xee, len) };
+            let n = copy.marks.expect("tracked memory gets mark bits") as usize + 1;
+            // SAFETY: a dword of the mapped bitmap.
+            unsafe { *(b.data as *mut u32).add(n / 32) |= 1 << (n % 32) };
+            copy_back_marks(&[], false);
+            copy.copy_back(p, PAGE);
+            copy.copy_back_page(p + 2 * PAGE);
+            // SAFETY: a byte of our allocation.
+            let read = |k: usize| unsafe { ((p + k * PAGE + 10) as *const u8).read_volatile() };
+            let got = [read(0), read(1), read(2)];
+            if report {
+                assert_eq!(
+                    got,
+                    [0xee; 3],
+                    "reported: the new memory keeps the title's bytes (snapshot, marked page, computed address)"
+                );
+                // The copy takes the new memory at its next refresh.
+                assert!(copy.update(p, len) >= len);
+                assert_eq!(copy.read_host((p + 8) as u64, 1)[0].to_le_bytes()[2], 0xee);
+            } else {
+                assert_eq!(
+                    got,
+                    [0x99; 3],
+                    "unreported, the shaders' bytes land in the new memory (the control)"
+                );
+            }
+            unregister(p, p as u64);
+            drop(copy);
+            free(p);
+        }
+    }
+
     /// What a frame withheld leaves every host copy of its memory at the
     /// frame's end (run textures9's shape): in frame N a program using title
     /// memory writes a record into the copies and the frame misses, so it
@@ -1656,5 +1782,217 @@ pub(crate) mod tests {
         assert_eq!(m.take(5), Some(0));
         assert_eq!(pages(0x1_fff0, 0x20), 2, "a range across a page boundary");
         assert_eq!(pages(0x2_0000, 0x1_0000), 1);
+    }
+
+    /// Remapping or freeing a title memory range while a submission's
+    /// declared copy-back is pending must not overwrite the new mapping with
+    /// stale GPU bytes, and must leave the remapped page dirty for the next
+    /// refresh.
+    #[test]
+    fn remapping_while_copy_back_is_pending_keeps_new_title_bytes() {
+        let p = crate::watch::tests::pool(2);
+        let len = 2 * PAGE;
+        // SAFETY: our pool.
+        unsafe {
+            (p as *mut u8).write_volatile(0x11);
+            ((p + PAGE) as *mut u8).write_volatile(0x33);
+        }
+        register(p, p as u64, len as u64);
+        let Some(copy) = find(p as u64, len as u64) else {
+            unregister(p, p as u64);
+            crate::watch::tests::free(p);
+            return; // no host GPU here
+        };
+        copy.update(p, len);
+        copy.writing(p, len, false);
+        copy.write_host(p as u64, &[0xaa]);
+        copy.write_host((p + PAGE) as u64, &[0xbb]);
+        // Title remaps page 0 while the submission is pending and writes 0x22.
+        crate::watch::title_memory_remapped(p, PAGE);
+        // SAFETY: our pool.
+        unsafe { (p as *mut u8).write_volatile(0x22) };
+        assert_eq!(copy.copy_back(p, len), PAGE, "only unremapped page 1 writes back");
+        // SAFETY: our pool.
+        let title = |at: usize| unsafe { (at as *const u8).read_volatile() };
+        assert_eq!(title(p), 0x22, "remapped page keeps the new mapping's bytes");
+        assert_eq!(title(p + PAGE), 0xbb, "other page keeps the GPU write");
+        assert!(!copy.clean(), "remapped page remains changed for next update");
+        // Subsequent submission sees the new bytes after update and copies back.
+        copy.update(p, PAGE);
+        assert_eq!(copy.read_host(p as u64, 1)[0] & 0xff, 0x22);
+        copy.writing(p, PAGE, false);
+        copy.write_host(p as u64, &[0xcc]);
+        assert_eq!(copy.copy_back(p, PAGE), PAGE);
+        assert_eq!(title(p), 0xcc);
+        unregister(p, p as u64);
+        crate::watch::tests::free(p);
+    }
+
+    /// A title write before remapping saves pre-write bytes on an armed page;
+    /// remapping discards them so `copy_back_marked` does not overwrite the new
+    /// mapping with stale GPU writes.
+    #[test]
+    fn remapping_after_title_write_discards_saved_bytes_for_marked_copy_back() {
+        let p = crate::watch::tests::pool(1);
+        register(p, p as u64, PAGE as u64);
+        let (Some(copy), Some(b)) = (find(p as u64, PAGE as u64), bitmap(false)) else {
+            unregister(p, p as u64);
+            crate::watch::tests::free(p);
+            return; // no host GPU here
+        };
+        let base = copy.marks.expect("tracked memory gets mark bits") as usize;
+        copy.update(p, PAGE);
+        copy.writing(p, PAGE, true);
+        // Title writes first (populating Saved::bytes), GPU writes, then title remaps.
+        // SAFETY: our pool.
+        unsafe { ((p + 40) as *mut u8).write_volatile(0x11) };
+        copy.write_host((p + 10) as u64, &[0xaa]);
+        // SAFETY: mapped bitmap dword.
+        unsafe { *(b.data as *mut u32).add(base / 32) |= 1 << (base % 32) };
+        crate::watch::title_memory_remapped(p, PAGE);
+        // SAFETY: our pool.
+        unsafe { ((p + 10) as *mut u8).write_volatile(0x22) };
+        copy_back_marks(&[], false);
+        assert_eq!(copy.copy_back(p, PAGE), 0);
+        // SAFETY: our pool.
+        let byte10 = unsafe { ((p + 10) as *const u8).read_volatile() };
+        assert_eq!(byte10, 0x22, "remapped page is not overwritten by marked write");
+        assert!(!copy.clean(), "remapped page stays changed");
+        unregister(p, p as u64);
+        crate::watch::tests::free(p);
+    }
+
+    thread_local! {
+        static BEFORE_COPY_BACK_WRITE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(crate) fn before_copy_back_write() {
+        let hook = BEFORE_COPY_BACK_WRITE.with(|cell| cell.borrow_mut().take());
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    /// Pausing `copy_back_or_not` after its initial `was_remapped` check while
+    /// another thread remaps the page (and finishes under `title_memory_remapping`)
+    /// prevents `write_mapped` from landing in the replacement mapping.
+    #[test]
+    fn remapping_after_copy_back_check_before_write_skips_write_back() {
+        let p = crate::watch::tests::pool(1);
+        // SAFETY: our pool.
+        unsafe { (p as *mut u8).write_volatile(0x11) };
+        register(p, p as u64, PAGE as u64);
+        let Some(copy) = find(p as u64, PAGE as u64) else {
+            unregister(p, p as u64);
+            crate::watch::tests::free(p);
+            return; // no host GPU here
+        };
+        copy.update(p, PAGE);
+        copy.writing(p, PAGE, false);
+        copy.write_host(p as u64, &[0xaa]);
+        BEFORE_COPY_BACK_WRITE.with(|cell| {
+            *cell.borrow_mut() = Some(Box::new(move || {
+                std::thread::spawn(move || {
+                    let _remap = crate::watch::title_memory_remapping();
+                    // SAFETY: our pool.
+                    unsafe { (p as *mut u8).write_volatile(0x22) };
+                    crate::watch::title_memory_remapped(p, PAGE);
+                })
+                .join()
+                .unwrap();
+            }));
+        });
+        assert_eq!(copy.copy_back(p, PAGE), 0);
+        // SAFETY: our pool.
+        let title = unsafe { (p as *const u8).read_volatile() };
+        assert_eq!(title, 0x22, "paused copy-back must not overwrite remapped page");
+        assert!(!copy.clean(), "remapped page remains dirty");
+        unregister(p, p as u64);
+        crate::watch::tests::free(p);
+    }
+
+    /// Pausing `copy_back_marked` after `t.saved()` has moved the pre-write
+    /// snapshot out while another thread remaps the page prevents `write_mapped`
+    /// from overwriting the replacement mapping.
+    #[test]
+    fn remapping_after_marked_snapshot_taken_before_write_skips_write_back() {
+        let p = crate::watch::tests::pool(1);
+        register(p, p as u64, PAGE as u64);
+        let Some(copy) = find(p as u64, PAGE as u64) else {
+            unregister(p, p as u64);
+            crate::watch::tests::free(p);
+            return; // no host GPU here
+        };
+        copy.update(p, PAGE);
+        copy.writing(p, PAGE, true);
+        // Title writes first (populating Saved::bytes), then GPU writes.
+        // SAFETY: our pool.
+        unsafe { ((p + 40) as *mut u8).write_volatile(0x11) };
+        copy.write_host((p + 10) as u64, &[0xaa]);
+        BEFORE_COPY_BACK_WRITE.with(|cell| {
+            *cell.borrow_mut() = Some(Box::new(move || {
+                std::thread::spawn(move || {
+                    let _remap = crate::watch::title_memory_remapping();
+                    // SAFETY: our pool.
+                    unsafe { ((p + 10) as *mut u8).write_volatile(0x22) };
+                    crate::watch::title_memory_remapped(p, PAGE);
+                })
+                .join()
+                .unwrap();
+            }));
+        });
+        assert_eq!(copy.copy_back_marked(p), 0);
+        assert_eq!(copy.copy_back(p, PAGE), 0);
+        // SAFETY: our pool.
+        let byte10 = unsafe { ((p + 10) as *const u8).read_volatile() };
+        assert_eq!(byte10, 0x22, "paused marked copy-back must not overwrite remapped page");
+        assert!(!copy.clean(), "remapped page remains dirty");
+        unregister(p, p as u64);
+        crate::watch::tests::free(p);
+    }
+
+    /// A copy-back write waits while `title_memory_remapping()` is held (as
+    /// across OS map/unmap + `title_memory_remapped`), then sees the remap.
+    #[test]
+    fn copy_back_write_waits_for_in_flight_remapping_guard() {
+        let p = crate::watch::tests::pool(1);
+        // SAFETY: our pool.
+        unsafe { (p as *mut u8).write_volatile(0x11) };
+        register(p, p as u64, PAGE as u64);
+        let Some(copy) = find(p as u64, PAGE as u64) else {
+            unregister(p, p as u64);
+            crate::watch::tests::free(p);
+            return; // no host GPU here
+        };
+        copy.update(p, PAGE);
+        copy.writing(p, PAGE, false);
+        copy.write_host(p as u64, &[0xaa]);
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (remap_done_tx, remap_done_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let _remap = crate::watch::title_memory_remapping();
+            entered_tx.send(()).unwrap();
+            // Wait until copy-back has passed the pre-write hook and is waiting on MAPPING.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            // SAFETY: our pool.
+            unsafe { (p as *mut u8).write_volatile(0x22) };
+            crate::watch::title_memory_remapped(p, PAGE);
+            drop(_remap);
+            remap_done_tx.send(()).unwrap();
+        });
+        BEFORE_COPY_BACK_WRITE.with(|cell| {
+            *cell.borrow_mut() = Some(Box::new(move || {
+                entered_rx.recv().unwrap();
+            }));
+        });
+        assert_eq!(copy.copy_back(p, PAGE), 0);
+        remap_done_rx.recv().unwrap();
+        handle.join().unwrap();
+        // SAFETY: our pool.
+        let title = unsafe { (p as *const u8).read_volatile() };
+        assert_eq!(title, 0x22);
+        unregister(p, p as u64);
+        crate::watch::tests::free(p);
     }
 }
