@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$GameDir,
     [ValidateRange(0, 86400)][int]$DetailAt,
     [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'squeegeeta-captures'),
-    [ValidateSet('1920x1080', '2560x1440', '3840x2160')][string]$GameResolution
+    [ValidateSet('1920x1080', '2560x1440', '3840x2160')][string]$GameResolution,
+    [switch]$NvidiaReference
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +54,28 @@ function Start-GpuSampler {
     }
 }
 
+function Get-NvidiaReference([string]$Root) {
+    $revision = 'd12eb1b23da4cad2f551a3dd49e82a87e564122a'
+    $source = Join-Path $Root $revision
+    if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) {
+        [void](New-Item -ItemType Directory -Path $source -Force)
+        & git -C $source init --quiet
+        if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the NVIDIA reference checkout.' }
+    }
+    $current = & git -C $source rev-parse --quiet --verify HEAD
+    if ($LASTEXITCODE -ne 0) {
+        & git -C $source fetch --depth 1 https://github.com/trustno1-coder/VIctory-NVIDIA.git $revision
+        if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the pinned NVIDIA reference.' }
+        & git -C $source checkout --quiet --detach FETCH_HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Could not check out the NVIDIA reference.' }
+        $current = & git -C $source rev-parse HEAD
+    }
+    if ($current -ne $revision -or (& git -C $source status --porcelain)) {
+        throw "The NVIDIA reference checkout must match $revision with a clean worktree."
+    }
+    $source
+}
+
 function Invoke-CaptureRun([switch]$Detailed) {
     if ($env:OS -ne 'Windows_NT') { throw 'Live performance capture requires Windows.' }
     $game = (Resolve-Path -LiteralPath $GameDir).Path
@@ -65,29 +88,44 @@ function Invoke-CaptureRun([switch]$Detailed) {
     $manifest.cpu = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors)
     $manifest.os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object Caption, Version, BuildNumber, TotalVisibleMemorySize
 
+    $source = $repo
+    if ($NvidiaReference) {
+        $referenceRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta\nvidia-reference'
+        if ($Detailed -or ($GameResolution -and $GameResolution -ne '3840x2160')) {
+            throw 'The NVIDIA reference comparison uses the 4K release preset.'
+        }
+        $source = Get-NvidiaReference $referenceRoot
+        $manifest.reference = 'trustno1-coder/VIctory-NVIDIA'
+    }
+
     $buildProfile = 'release'
     $features = @()
+    if ($NvidiaReference) { $features = @('--target-dir', (Join-Path $source 'target')) }
     if ($Detailed) {
         $buildProfile = 'diag'
         $features = @('--features', 'diagnostics')
         $manifest.detail_at_seconds = $DetailAt
     }
     $manifest.profile = $buildProfile
-    $manifest.git_commit = & git rev-parse HEAD
+    $manifest.git_commit = & git -C $source rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not read the checked-out commit.' }
-    $manifest.git_dirty = [bool](& git status --porcelain)
+    $manifest.git_dirty = [bool](& git -C $source status --porcelain)
     Write-Host "Building the $buildProfile capture executable."
-    & cargo build --locked --profile $buildProfile -p victory @features
-    if ($LASTEXITCODE -ne 0) { throw "Cargo build failed with exit code $LASTEXITCODE." }
+    Push-Location $source
+    try {
+        & cargo build --locked --profile $buildProfile -p victory @features
+        if ($LASTEXITCODE -ne 0) { throw "Cargo build failed with exit code $LASTEXITCODE." }
+    } finally { Pop-Location }
 
-    $target = $env:CARGO_TARGET_DIR
-    if (-not $target) { $target = Join-Path $repo 'target' }
+    $target = if ($NvidiaReference) { 'target' } else { $env:CARGO_TARGET_DIR }
+    if (-not $target) { $target = 'target' }
+    if (-not [IO.Path]::IsPathRooted($target)) { $target = Join-Path $source $target }
     $runner = (Resolve-Path -LiteralPath (Join-Path (Join-Path $target $buildProfile) 'victory.exe')).Path
     $manifest.runner_sha256 = (Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = $env:ComSpec
     $start.Arguments = '/d /c Play-VIctory.cmd > "%VICTORY_PERF_DIR%\victory.log" 2>&1'
-    $start.WorkingDirectory = $repo
+    $start.WorkingDirectory = $source
     $start.UseShellExecute = $false
     $envVars = $start.EnvironmentVariables
     $envVars['NO_COLOR'] = '1'
@@ -109,6 +147,17 @@ function Invoke-CaptureRun([switch]$Detailed) {
     foreach ($key in $defaults.Keys) {
         if (-not $envVars[$key]) { $envVars[$key] = $defaults[$key] }
     }
+    if ($NvidiaReference) {
+        $start.Arguments = '/d /s /c ""%VICTORY_RUNNER%" play "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --res 4k --dlss off --no-framegen-ready --fps 30 > "%VICTORY_PERF_DIR%\victory.log" 2>&1"'
+        $envVars['LOCALAPPDATA'] = Join-Path $referenceRoot ('local-' + $runId)
+        $envVars['VICTORY_DATA_DIR'] = Join-Path $referenceRoot 'data'
+        $envVars['VICTORY_CACHE_DIR'] = Join-Path $referenceRoot 'cache'
+        $envVars.Remove('VICTORY_CONFIG')
+        $envVars.Remove('VICTORY_STREAMLINE_DIR')
+        $manifest.requested_output = '3840x2160'
+        $manifest.dlss = 'off'
+        $manifest.frame_generation = 'off'
+    }
     foreach ($key in @('VICTORY_GPU_TIMING','VICTORY_D3D12_DEBUG','VICTORY_D3D12_GBV','VICTORY_D3D12_DRED','VICTORY_PROFILE','VICTORY_TIMELINE','VICTORY_CAPTURE','VICTORY_RECORD','VICTORY_PANEL')) {
         $envVars.Remove($key)
     }
@@ -120,14 +169,18 @@ function Invoke-CaptureRun([switch]$Detailed) {
         $envVars['VICTORY_TIMELINE'] = Join-Path $capture 'timeline.json'
     }
     $manifest.settings = [ordered]@{}
+    $referenceSettings = @('VICTORY_DATA_DIR','VICTORY_CACHE_DIR','VICTORY_LOG')
     foreach ($key in ($envVars.Keys | Sort-Object)) {
-        if ($key -match '^VICTORY_' -and $key -notin @('VICTORY_GAME_DIR','VICTORY_RUNNER','VICTORY_PERF_DIR')) {
+        if ($key -match '^VICTORY_' -and $key -notin @('VICTORY_GAME_DIR','VICTORY_RUNNER','VICTORY_PERF_DIR') -and
+            (-not $NvidiaReference -or $key -in $referenceSettings)) {
             $manifest.settings[$key] = $envVars[$key]
         }
     }
-    foreach ($line in (Get-Content -LiteralPath (Join-Path $repo 'Play-VIctory.cmd'))) {
-        if ($line -match '^if not defined (VICTORY_\w+) set "\1=(.*)"$' -and -not $envVars[$Matches[1]]) {
-            $manifest.settings[$Matches[1]] = $Matches[2]
+    if (-not $NvidiaReference) {
+        foreach ($line in (Get-Content -LiteralPath (Join-Path $repo 'Play-VIctory.cmd'))) {
+            if ($line -match '^if not defined (VICTORY_\w+) set "\1=(.*)"$' -and -not $envVars[$Matches[1]]) {
+                $manifest.settings[$Matches[1]] = $Matches[2]
+            }
         }
     }
 
@@ -153,6 +206,15 @@ function Invoke-CaptureRun([switch]$Detailed) {
                 [void]$sampler.WaitForExit(5000)
             } catch { $manifest.gpu_sampler_error = $_.Exception.Message }
             finally { $sampler.Dispose() }
+        }
+        if ($NvidiaReference) {
+            $logDir = Join-Path $envVars['LOCALAPPDATA'] 'victory\logs'
+            if (Test-Path -LiteralPath $logDir) {
+                $log = Get-ChildItem -LiteralPath $logDir -File |
+                    Where-Object { $_.LastWriteTimeUtc -ge [DateTime]::Parse($manifest.launch_utc).ToUniversalTime() } |
+                    Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+                if ($log) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $capture 'nvidia-runtime.log') }
+            }
         }
         Save-NewCrashes $envVars['VICTORY_DATA_DIR'] $offsets
     }

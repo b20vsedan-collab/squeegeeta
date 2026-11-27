@@ -178,6 +178,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Capture `559a4f18` on `a52685c` exited cleanly after 2,449 successful 4K presents. It averaged 3.49 FPS at 1,000–3,200 draws (68 frames, 468 ms p95) and 1.73 FPS above 3,200 (72 frames, 1,102 ms p95). There were no new driver pipeline creation calls versus 125 in the prior run. Late range completion took 44–76 ms/frame. Pending GPU-write ranges now use an ordered set so completing a flight removes only the ranges it releases, avoiding full scans of remaining pending ranges. Per-flight ordering, outstanding-flight counts and snapshot release conditions are retained. Windows runtime impact is unverified.
 
+- The user requested a direct NVIDIA fork comparison. `Capture-Performance.ps1 -NvidiaReference` fetches and builds pinned VIctory-NVIDIA `d12eb1b` in an isolated checkout and launches its public Series X 4K preset with stock upscaling and a 30 FPS cap. Use the already-uploaded Squeegeeta 4K captures as the first comparison and compare periodic host log samples. Reference cache and data are separate. The Windows RTX 3080 run is pending.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
