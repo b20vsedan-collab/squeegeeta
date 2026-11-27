@@ -936,7 +936,7 @@ fn tabled_out() -> bool {
 
 /// What the queue of textures picked by index knows of a title slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Waiting {
+pub(crate) struct Waiting {
     /// The frame from which the slot is due.
     due: u64,
     /// The frame it was written in.
@@ -949,12 +949,19 @@ struct Waiting {
     looks: u8,
     /// Bytes of its memory that were mapped when it was last uploaded
     /// without all of it there; 0: not uploaded yet.
-    mapped: u64,
+    pub(crate) mapped: u64,
     /// For a slot uploaded whole and looked at again
     /// ([`TextureQueue::recheck`]): where its memory is (address, bytes),
     /// the fingerprint it had at the upload, how many looks found it
     /// unchanged, and the frame of the upload. A fingerprint of 0: none.
     checked: (u64, u64, u64, u8, u64),
+}
+
+impl Waiting {
+    /// The complete upload's fingerprint, if a recheck is pending.
+    pub(crate) fn checked(self) -> Option<(u64, u64, u64, u8, u64)> {
+        (self.checked.2 != 0).then_some(self.checked)
+    }
 }
 
 /// The queue of title slots whose texture view waits to be brought up to
@@ -994,11 +1001,13 @@ impl TextureQueue {
         }
         self.writes += 1;
         let write = self.writes;
+        self.held.remove(&index);
         self.slots.insert(index, Waiting { due, written: frame, write, looks: 0, mapped: 0, checked: (0, 0, 0, 0, 0) });
     }
 
-    fn remove(&mut self, index: u32) {
-        self.slots.remove(&index);
+    fn remove(&mut self, index: u32) -> bool {
+        self.held.remove(&index);
+        self.slots.remove(&index).is_some()
     }
 
     /// Up to `max` slots due at `frame`, each with its write number, in
@@ -1043,7 +1052,7 @@ impl TextureQueue {
     /// Slot `index` is up to date: out of the queue until written again.
     fn done(&mut self, index: u32, write: u64) {
         if self.same(index, write).is_some() {
-            self.slots.remove(&index);
+            self.remove(index);
         }
     }
 
@@ -1110,10 +1119,9 @@ impl TextureQueue {
         }
     }
 
-    /// What [`TextureQueue::recheck`] noted of slot `index`, if it is
-    /// waiting for such a look.
-    fn checked(&self, index: u32) -> Option<(u64, u64, u64, u8, u64)> {
-        self.slots.get(&index).map(|w| w.checked).filter(|c| c.2 != 0)
+    /// State for a due entry, if a write or another pass has not replaced it.
+    fn pending(&self, index: u32, write: u64) -> Option<Waiting> {
+        self.slots.get(&index).copied().filter(|waiting| waiting.write == write)
     }
 
     /// The memory slot `index`'s texture lies in was mapped, unmapped or
@@ -1124,13 +1132,8 @@ impl TextureQueue {
         self.writes += 1;
         let write = self.writes;
         let due = self.slots.get(&index).map_or(due, |w| w.due.min(due));
+        self.held.remove(&index);
         self.slots.insert(index, Waiting { due, written: frame, write, looks: 0, mapped: 0, checked: (0, 0, 0, 0, 0) });
-    }
-
-    /// Bytes of slot `index`'s memory that were mapped at its last upload
-    /// (0: not uploaded, or all of it was).
-    fn mapped(&self, index: u32) -> u64 {
-        self.slots.get(&index).map_or(0, |w| w.mapped)
     }
 }
 
@@ -1899,9 +1902,9 @@ impl HostHeap {
         textures.recheck(index, write, due, at, print, looks, uploaded);
     }
 
-    /// See [`TextureQueue::checked`].
-    pub(crate) fn texture_slot_checked(&self, index: u32) -> Option<(u64, u64, u64, u8, u64)> {
-        self.textures.lock().unwrap_or_else(|e| e.into_inner()).checked(index)
+    /// Take the pending upload state for this descriptor write.
+    pub(crate) fn texture_slot_pending(&self, index: u32, write: u64) -> Option<Waiting> {
+        self.textures.lock().unwrap_or_else(|e| e.into_inner()).pending(index, write)
     }
 
     /// Nothing to upload at title slot `index` now (its memory is not
@@ -1920,12 +1923,6 @@ impl HostHeap {
     /// See [`TextureQueue::room`].
     pub(crate) fn texture_slots_room(&self, frame: u64) -> usize {
         self.textures.lock().unwrap_or_else(|e| e.into_inner()).room(frame)
-    }
-
-    /// Bytes of title slot `index`'s memory that were mapped when it was
-    /// last uploaded in part (0: not uploaded, or whole).
-    pub(crate) fn texture_slot_mapped(&self, index: u32) -> u64 {
-        self.textures.lock().unwrap_or_else(|e| e.into_inner()).mapped(index)
     }
 
     /// Takes the ranges of title memory the runtime mapped, unmapped or
@@ -2645,7 +2642,7 @@ impl HostHeap {
             stamp.store(now | TABLED_READ, Relaxed);
             if tabled_out() {
                 let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
-                if textures.slots.remove(&index).is_some() {
+                if textures.remove(index) {
                     TABLED_WRITES[1].fetch_add(1, Relaxed);
                 }
             }
@@ -5540,20 +5537,20 @@ mod tests {
         // Uploaded with part of its memory there: kept, with what was there.
         let w16 = write(&q, 16);
         q.partly(16, w16, 12, 4096);
-        assert_eq!(q.mapped(16), 4096);
+        assert_eq!(q.slots[&16].mapped, 4096);
         assert_eq!(q.due(12, 100).ordered().0[0].0, 16);
         // The title writes slot 16 again while the pass works on it: what
         // the pass then says about the old write changes nothing.
         q.written(16, 13, 0, false);
         q.done(16, w16);
         q.later(16, w16, 13, 4);
-        assert_eq!(q.mapped(16), 0);
+        assert_eq!(q.slots[&16].mapped, 0);
         assert_eq!(q.due(13, 100).ordered().0[0].0, 16);
         // A draw that makes the host slot (`seen`) keeps what the queue knows,
         let w15 = write(&q, 15);
         q.partly(15, w15, 20, 8192);
         q.written(15, 14, 0, true);
-        assert_eq!(q.mapped(15), 8192);
+        assert_eq!(q.slots[&15].mapped, 8192);
         // and queues a slot the queue did not hold.
         q.written(99, 14, 0, true);
         assert!(q.due(14, 100).ordered().0.iter().any(|d| d.0 == 99));
@@ -5569,19 +5566,37 @@ mod tests {
         queue.written(1, 10, 0, false);
         let write = queue.slots[&1].write;
         queue.recheck(1, write, 11, (0x10000, 8192), 7, 0, 10);
-        assert!(queue.checked(1).is_some());
+        assert!(queue.slots[&1].checked().is_some());
 
         queue.partly(1, write, 12, 4096);
-        assert_eq!(queue.checked(1), None);
-        assert_eq!(queue.mapped(1), 4096);
+        assert_eq!(queue.slots[&1].checked(), None);
+        assert_eq!(queue.slots[&1].mapped, 4096);
         assert_eq!(queue.due(12, 1).ordered().0, [(1, write)]);
 
         queue.written(1, 12, 0, false);
         let new_write = queue.slots[&1].write;
         queue.recheck(1, new_write, 13, (0x20000, 8192), 9, 0, 12);
         queue.partly(1, write, 14, 4096);
-        assert_eq!(queue.checked(1), Some((0x20000, 8192, 9, 0, 12)));
-        assert_eq!(queue.mapped(1), 0);
+        assert_eq!(queue.slots[&1].checked(), Some((0x20000, 8192, 9, 0, 12)));
+        assert_eq!(queue.slots[&1].mapped, 0);
+    }
+
+    #[test]
+    fn rewritten_and_removed_texture_slots_invalidate_pending_work() {
+        let mut queue = TextureQueue::default();
+        queue.written(1, 10, 0, false);
+        let (_, old_write) = queue.due(10, 1).ordered().0[0];
+        queue.hold(1, old_write, 20);
+        queue.changed(1, 11, 11);
+        assert!(queue.pending(1, old_write).is_none());
+        assert!(queue.held.is_empty());
+
+        let (_, write) = queue.due(20, 1).ordered().0[0];
+        assert!(queue.pending(1, write).is_some());
+        queue.hold(1, write, 25);
+        assert!(queue.remove(1));
+        assert!(queue.pending(1, write).is_none());
+        assert!(queue.held.is_empty());
     }
 
     #[test]
