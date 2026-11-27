@@ -1596,12 +1596,13 @@ pub(crate) fn landed_beside(pages: &[usize], spans: &[(usize, usize)]) -> (u64, 
             }
         }
     }
-    // Placed textures can change through the written address or an alias.
-    crate::descriptor::host::remapped_ranges(
-        spans.iter().copied().chain(
-            elsewhere.into_iter().flat_map(|(_, others)| others).map(|at| (at, BLOCK)),
-        ),
-    );
+    for &(at, len) in spans {
+        // A placed texture there changes with no descriptor written.
+        crate::descriptor::host::remapped(at, len);
+    }
+    for other in elsewhere.into_iter().flat_map(|(_, others)| others) {
+        crate::descriptor::host::remapped(other, BLOCK);
+    }
     (noted, before)
 }
 

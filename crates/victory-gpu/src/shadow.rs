@@ -1018,15 +1018,16 @@ impl Flights {
     /// ranges no unfinished submission holds, in order.
     fn done(&mut self, ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
         let mut free = Vec::new();
-        for range in ranges {
-            match self.0.get_mut(range) {
-                Some(f) if f.0 > 1 => f.0 -= 1,
-                Some(_) => {
-                    self.0.remove(range);
-                    free.push(*range);
+        use std::collections::hash_map::Entry;
+        for &range in ranges {
+            match self.0.entry(range) {
+                Entry::Occupied(mut flight) if flight.get().0 > 1 => flight.get_mut().0 -= 1,
+                Entry::Occupied(flight) => {
+                    flight.remove();
+                    free.push(range);
                 }
                 // Not counted (declared before anything counted): free.
-                None => free.push(*range),
+                Entry::Vacant(_) => free.push(range),
             }
         }
         free.sort_unstable();
