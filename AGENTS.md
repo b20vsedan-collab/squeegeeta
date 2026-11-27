@@ -174,6 +174,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Capture `e3c83825` at `5da58ca` presented 1,968 frames at 4K and exited cleanly. Raw-view cuts stayed zero, and late relay CPU work was 46–53 ms/frame. Ported VIctory-NVIDIA `854f57f` and its `2dc3df1` hardware regression for compute thread IDs. A group counter avoids assigning duplicate console IDs when host waves tile a multidimensional group. `VICTORY_THREAD_TICKET` participates in the shader cache key, and the changed translator rebuilds entries on demand. Linux shader tests passed (205 passed, 2 ignored), and Windows release/test targets type-checked. The 32×2 GPU test and effect on gameplay remain unverified on our hardware. The port does not add wave32 lowering for the five refused compute shaders.
 
+- Ported VIctory-NVIDIA `80c70b7` to give the submit thread’s heap and readback workers matching above-normal priority. This addresses scheduling delays when six CPU cores are shared with the title and command-list translation. The upstream RTX 3060/i5-12400F Series S A/B reported 8.6 to 9.6 FPS. Our RTX 3080 Series X gain is unverified. `VICTORY_HELPER_PRIORITY=0` restores normal worker priority. This does not change shader translation or its cache key.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
