@@ -150,6 +150,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Switch back to 3840×2160 Series X output for the next intro run. The user reported that menus and in-game UI look more native at that output on their 1440p display. The last 1440p capture, `8288d41a` at `103b014`, exited normally with 2,471 successful presents. It averaged 6.19 FPS (50 frames, 202 ms p95) at 1,000–3,200 draws/frame and 3.15 FPS (125 frames, 719 ms p95) above 3,200 draws/frame. Keep the same intro benchmark and warmed cache at 4K.
 
+- The user declined a 4K rerun of the same build. Deferred indexed texture uploads now capture the descriptor key together with the view before staging and pass it through held-mip flips, upload-ahead jobs, and recorded uploads. The previous fix paired the key with neutral-view preparation, leaving a window earlier in staging where the slot could be rewritten. Completion still checks that the descriptor matches. Windows runtime verification is pending.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
