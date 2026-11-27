@@ -176,6 +176,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Ported VIctory-NVIDIA `80c70b7` to give the submit thread’s heap and readback workers matching above-normal priority. This addresses scheduling delays when six CPU cores are shared with the title and command-list translation. The upstream RTX 3060/i5-12400F Series S A/B reported 8.6 to 9.6 FPS. Our RTX 3080 Series X gain is unverified. `VICTORY_HELPER_PRIORITY=0` restores normal worker priority. This does not change shader translation or its cache key.
 
+- Capture `559a4f18` on `a52685c` exited cleanly after 2,449 successful 4K presents. It averaged 3.49 FPS at 1,000–3,200 draws (68 frames, 468 ms p95) and 1.73 FPS above 3,200 (72 frames, 1,102 ms p95). There were no new driver pipeline creation calls versus 125 in the prior run. Late range completion took 44–76 ms/frame. Pending GPU-write ranges now use an ordered set so completing a flight removes only the ranges it releases, avoiding full scans of remaining pending ranges. Per-flight ordering, outstanding-flight counts and snapshot release conditions are retained. Windows runtime impact is unverified.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.

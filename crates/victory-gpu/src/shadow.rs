@@ -52,7 +52,7 @@ pub(crate) struct Shadow {
     watched: AtomicU8,
     /// Ranges shaders of a submission not yet copied back may be writing:
     /// title memory there is older than the copy.
-    pending: Mutex<Vec<(usize, usize)>>,
+    pending: Mutex<std::collections::BTreeSet<(usize, usize)>>,
     /// With [`relay`]: how many submissions not yet copied back declared
     /// each range of `pending` ([`Flights`]). Locked inside `pending`'s
     /// lock.
@@ -3381,7 +3381,7 @@ impl Shadow {
         // the card (`Host::card_before` reads the declared ranges from the
         // lists).
         if self.card.is_some() {
-            pending.push(range);
+            pending.insert(range);
             return;
         }
         // The parts no declared range holds yet: their bytes are taken now,
@@ -3394,7 +3394,7 @@ impl Shadow {
             .filter(|&(a, e)| a < to && e > from)
             .collect();
         let parts = outside(from, to, covered);
-        pending.push(range);
+        pending.insert(range);
         let taken: usize = parts.iter().map(|&(from, to)| to.saturating_sub(from)).sum();
         BACK_CLASS[usize::from(!self.window)].fetch_add(taken as u64, Ordering::Relaxed);
         let total = self.len as usize;
@@ -3680,11 +3680,13 @@ impl Shadow {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         if relay() {
             let free = self.flights.lock().unwrap_or_else(|e| e.into_inner()).done(ranges);
-            if !free.is_empty() {
-                pending.retain(|r| free.binary_search(r).is_err());
+            for range in free {
+                pending.remove(&range);
             }
         } else {
-            pending.retain(|r| !ranges.contains(r));
+            for range in ranges {
+                pending.remove(range);
+            }
         }
         if !pending.is_empty() || self.card.is_some() {
             return;
@@ -5011,7 +5013,7 @@ mod land_tests {
         let Some(shadow) = copy_of(title, LEN) else {
             return; // no host GPU
         };
-        shadow.pending.lock().unwrap().push((title, title + LEN));
+        shadow.pending.lock().unwrap().insert((title, title + LEN));
         // SAFETY: committed, aligned; touched as atomics or by the landing's
         // stores of whole dwords.
         let dword = |i: usize| unsafe { &*((title + i * 4) as *const AtomicU32) };
