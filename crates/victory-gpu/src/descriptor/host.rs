@@ -2500,14 +2500,8 @@ impl HostHeap {
         let finished = crate::host::submissions().1;
         let ready: Vec<Flip> = {
             let mut flips = FLIPS.lock().unwrap_or_else(|e| e.into_inner());
-            if flips.is_empty() {
-                return 0;
-            }
             let own = std::ptr::from_ref(self) as usize;
-            let (ready, wait): (Vec<Flip>, Vec<Flip>) =
-                flips.drain(..).partition(|f| f.after <= finished && f.heap == own);
-            *flips = wait;
-            ready
+            flips.extract_if(.., |f| f.after <= finished && f.heap == own).collect()
         };
         let mut flipped = 0;
         let mut late_flipped = 0;

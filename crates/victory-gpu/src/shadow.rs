@@ -1493,6 +1493,11 @@ mod difference_tests {
 /// The unit shader writes are looked for and put back in.
 const PIECE: usize = 64 << 10;
 
+/// A title-piece boundary at or before this copy-relative offset.
+fn piece_start(start: usize, offset: usize) -> usize {
+    offset.saturating_sub(start.wrapping_add(offset) % PIECE)
+}
+
 /// Calls `f` with `[from, to)` cut at multiples of [`PIECE`].
 fn for_pieces_of(from: usize, to: usize, mut f: impl FnMut(usize, usize)) {
     let mut at = from;
@@ -1912,7 +1917,7 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
             let room = (WIDE_JOB - bytes).max(PIECE);
             let mut next = (at + room).min(to);
             if next < to {
-                next -= (start + next) % PIECE;
+                next = piece_start(start, next);
                 if next <= at {
                     next = (at + PIECE - (start + at) % PIECE).min(to);
                 }
@@ -1976,6 +1981,16 @@ pub(crate) fn back_line(frames: f64) {
 
 #[cfg(test)]
 mod wide_tests {
+    #[test]
+    fn a_piece_start_before_the_copy_clamps_to_zero() {
+        use super::{PIECE, piece_start};
+        let start = PIECE / 2;
+        assert_eq!(piece_start(start, 0), 0);
+        assert_eq!(piece_start(start, 16), 0);
+        assert_eq!(piece_start(start, PIECE - 1), PIECE / 2);
+        assert_eq!(piece_start(start, PIECE + PIECE / 2), PIECE + PIECE / 2);
+    }
+
     use super::{Job, PIECE, WIDE_JOB, WideCompletion, WideJob, copy_jobs, find_pieces, take_batch_job, wide};
     use std::collections::VecDeque;
     use std::sync::{Arc, Condvar, Mutex};
@@ -3623,7 +3638,7 @@ impl Shadow {
                 return to;
             }
             let at = from + (to - from) / threads * i;
-            (at - (start + at) % PIECE).max(from)
+            piece_start(start, at).max(from)
         };
         let scan = &scan;
         std::thread::scope(|s| {
