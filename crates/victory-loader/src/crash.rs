@@ -589,10 +589,14 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
         text.push_str(&l);
         text.push('\n');
     };
+    let thread = std::thread::current();
+    // SAFETY: this query takes no pointers and returns this thread's OS ID.
+    let thread_id = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     line(format!(
-        "VIctory: {what} {:#010x} at {}{detail}",
+        "VIctory: {what} {:#010x} at {}{detail} on thread {thread_id} ({:?})",
         code as u32,
-        locate(at)
+        locate(at),
+        thread.name().unwrap_or("?")
     ));
     line(format!(
         "  rax {:#x} rbx {:#x} rcx {:#x} rdx {:#x} rsi {:#x} rdi {:#x} rsp {:#x} rbp {:#x}",

@@ -268,6 +268,9 @@ struct Call(u32, u64);
 fn call(what: &'static str, name: &str) -> Call {
     let (thread, since) = (crate::host::thread_id(), crate::host::now_us());
     let label = LABEL.with(|l| l.borrow().clone());
+    if what == "make" {
+        tracing::info!(thread, pipeline = name, shaders = %label, "calling the driver to create a pipeline");
+    }
     CALLS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -521,6 +524,7 @@ pub(crate) fn pipeline(
 ) -> windows::core::Result<ID3D12PipelineState> {
     let wide = HSTRING::from(name);
     let Some(library) = library() else {
+        let _call = call("make", name);
         MADE.fetch_add(1, Ordering::Relaxed);
         return create();
     };
