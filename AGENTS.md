@@ -164,6 +164,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Wide CPU comparisons for relay and synchronous readback now capture each consecutive shadow’s snapshot under one lock for all its ranges. The same ranges are compared and emitted in merge order, including empty results for a missing snapshot. This reduces repeated work in the measured CPU relay path without disabling any shader writeback. Windows runtime impact remains unverified.
 
+- Reviewed [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) directly at `d12eb1b`. It reports 26–30 rendered FPS in opening rooms on RTX 5070 12 GB and Ryzen 7 9800X3D at 1440p with DLSS Quality, separately from generated frames. Ported its heap-instance ownership fix (`47747d6`, from fxceless `52ac4ec`) to all three dynamic allocation paths and both release paths. Late command-list cleanup cannot free descriptors on a replacement heap at the same address. Windows runtime validation is pending.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
