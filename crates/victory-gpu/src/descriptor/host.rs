@@ -2528,13 +2528,21 @@ impl HostHeap {
                 LATE[4].fetch_add(u64::from(f.late.is_some()), Relaxed);
                 continue;
             };
-            // Its memory went meanwhile: the texture pass finds that.
+            // The upload can finish after the title has moved or unmapped
+            // its source. Keep the slot eligible for another pass even if
+            // its previous upload removed it from the queue.
             if f.late.is_some()
-                && let View::Placed(_, resource, desc) = &view
+                && let View::Placed(false, resource, desc) = &view
             {
                 let address = u64::from(desc[10]) | u64::from(desc[11]) << 32;
-                let len = crate::resource::placed_bytes(resource).unwrap_or(1);
+                let first = crate::resource::first_mip(desc);
+                let len = crate::resource::placed_bytes_from(resource, first).unwrap_or(1);
                 if crate::texture::mapped_bytes(address as *const u8, len as usize) == 0 {
+                    let frame = crate::frame::current();
+                    let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
+                    if self.slot_still_at(f.handle, f.key) {
+                        textures.changed(f.index, frame, frame + 1);
+                    }
                     LATE[4].fetch_add(1, Relaxed);
                     continue;
                 }

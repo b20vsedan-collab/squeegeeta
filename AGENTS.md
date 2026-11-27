@@ -152,6 +152,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - The user declined a 4K rerun of the same build. Deferred indexed texture uploads now capture the descriptor key together with the view before staging and pass it through held-mip flips, upload-ahead jobs, and recorded uploads. The previous fix paired the key with neutral-view preparation, leaving a window earlier in staging where the slot could be rewritten. Completion still checks that the descriptor matches. Windows runtime verification is pending.
 
+- The user reported worse results at 4K on `6146a5c`. Capture `3a9223a8` exited normally with 1,994 successful presents. It averaged 3.97 FPS at 1,000–3,200 draws (33 frames, 357 ms p95) and 3.27 FPS above that (94 frames, 568 ms p95). The 1440p comparison also changed builds, so causation is unverified. Fixed late placed-texture publication: if the source is unmapped at completion, the current descriptor is requeued for streaming instead of losing its retry, and the residency check uses the view’s held-mip span. Windows runtime verification is pending.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
