@@ -172,6 +172,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Ported VIctory-NVIDIA raw SRV/UAV range validation (`aec85ef`) and embedded DXBC extent handling (`b1369af`). Raw views preserve the requested start and fit the actual buffer, or use a null descriptor if the start is invalid. The shader scanner now hashes only the validated embedded container, enabling offline warmup to use the runtime key. Local range and scanner regressions passed. The Windows release and test targets type-checked. Live GPU effect is unmeasured.
 
+- Capture `e3c83825` at `5da58ca` presented 1,968 frames at 4K and exited cleanly. Raw-view cuts stayed zero, and late relay CPU work was 46–53 ms/frame. Ported VIctory-NVIDIA `854f57f` and its `2dc3df1` hardware regression for compute thread IDs. A group counter avoids assigning duplicate console IDs when host waves tile a multidimensional group. `VICTORY_THREAD_TICKET` participates in the shader cache key, and the changed translator rebuilds entries on demand. Linux shader tests passed (205 passed, 2 ignored), and Windows release/test targets type-checked. The 32×2 GPU test and effect on gameplay remain unverified on our hardware. The port does not add wave32 lowering for the five refused compute shaders.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
