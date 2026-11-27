@@ -170,6 +170,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Ported the BCPack BC7 mode fix from VIctory-NVIDIA `6726920` (fxceless `06702fe8`). DirectStorage texture decoding applies channel rotation only in BC7 modes 4 and 5, preserving channel widths and p-bits in other modes. The new end-to-end decode regression reproduces a shift overflow with the old code and passes with the fix. `cargo test --offline --locked -p victory-formats` passed (42 passed, 5 ignored). No gameplay run was needed to verify the decoder defect.
 
+- Ported VIctory-NVIDIA raw SRV/UAV range validation (`aec85ef`) and embedded DXBC extent handling (`b1369af`). Raw views preserve the requested start and fit the actual buffer, or use a null descriptor if the start is invalid. The shader scanner now hashes only the validated embedded container, enabling offline warmup to use the runtime key. Local range and scanner regressions passed. The Windows release and test targets type-checked. Live GPU effect is unmeasured.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
