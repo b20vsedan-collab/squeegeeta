@@ -146,6 +146,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Indexed texture servicing now validates the descriptor write from the due snapshot before fingerprinting or staging, and reads the fingerprint and mapped-byte watermark from that same generation. Rewritten and removed slots also discard obsolete VRAM hold records. This catches stale work at the start of each entry, while later publication still uses the existing checks. Runtime effect in the 1440p intro remains unverified.
 
+- The user reported improvement on `761911e`. Capture `e9ec5593` exited normally after 2,205 successful 1440p presents. The 1,000–3,200 draw band averaged 5.15 FPS (84 frames, 394 ms p95). Above 3,200 draws it averaged 4.50 FPS (238 frames, 487 ms p95). The prior capture had only three frames in that heavier band. Deferred descriptor publication now carries the exact key used when preparing the neutral or retained view, in both list and upload-ahead paths. Previously a rewrite between preparation and queueing could tag an older upload with a newer descriptor key. The RTX runtime effect is unverified.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
