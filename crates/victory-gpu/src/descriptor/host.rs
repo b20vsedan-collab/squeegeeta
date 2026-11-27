@@ -1092,6 +1092,9 @@ impl TextureQueue {
     fn partly(&mut self, index: u32, write: u64, due: u64, mapped: u64) {
         if let Some(w) = self.same(index, write) {
             (w.due, w.looks, w.mapped) = (due, 0, mapped.max(1));
+            // A fingerprint from the previous complete upload cannot
+            // certify the partial upload. Check for newly mapped bytes.
+            w.checked = (0, 0, 0, 0, 0);
         }
     }
 
@@ -5558,6 +5561,27 @@ mod tests {
         q.written(98, 14, 16, false);
         assert!(!q.due(15, 100).ordered().0.iter().any(|d| d.0 == 98));
         assert!(q.due(16, 100).ordered().0.iter().any(|d| d.0 == 98));
+    }
+
+    #[test]
+    fn partial_texture_upload_clears_only_its_own_complete_fingerprint() {
+        let mut queue = TextureQueue::default();
+        queue.written(1, 10, 0, false);
+        let write = queue.slots[&1].write;
+        queue.recheck(1, write, 11, (0x10000, 8192), 7, 0, 10);
+        assert!(queue.checked(1).is_some());
+
+        queue.partly(1, write, 12, 4096);
+        assert_eq!(queue.checked(1), None);
+        assert_eq!(queue.mapped(1), 4096);
+        assert_eq!(queue.due(12, 1).ordered().0, [(1, write)]);
+
+        queue.written(1, 12, 0, false);
+        let new_write = queue.slots[&1].write;
+        queue.recheck(1, new_write, 13, (0x20000, 8192), 9, 0, 12);
+        queue.partly(1, write, 14, 4096);
+        assert_eq!(queue.checked(1), Some((0x20000, 8192, 9, 0, 12)));
+        assert_eq!(queue.mapped(1), 0);
     }
 
     #[test]

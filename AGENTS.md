@@ -140,6 +140,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Use 2560×1440 Series X for the next intro capture. CPU readback workers now collect only changed pieces per job and publish nonempty results. Reconstruction uses job order to preserve the existing byte order, and flight completion and texture visibility keep their existing ordering. The `83f54437` capture at `2c2c3ea` exited normally with 1,513 successful 1440p presents. In the same intro at 1,000–3,200 draws/frame it averaged 4.21 FPS (57 frames, 383 ms p95) versus 3.91 FPS (45 frames, 429 ms p95) at 1080p. Higher-draw frames averaged 1.57 FPS (24 frames) versus 2.62 FPS (42 frames). The resolution and build both changed, and individual frames were not matched. Late relay windows show 28–53 ms/frame of CPU work after submission and 1–6 ms of residual fence waiting.
 
+- Fixed the shared texture queue transition from whole to partial upload. The old complete fingerprint could survive and make a subsequent pass treat a partial host upload as complete. The queue now clears that fingerprint while preserving the mapped-byte watermark and write-generation check. The 1440p log shows repeated texture refreshes, but their relation to this bug and the visual impact are unverified.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
