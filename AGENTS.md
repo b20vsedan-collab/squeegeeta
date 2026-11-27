@@ -168,6 +168,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Paired 4K intro captures with identical recorded settings, `7ed82931` at `e55458a` and `6578053d` at `14e0754`, exited cleanly with 3,372 and 3,973 successful presents. At 1,000–3,200 draws/frame the runs averaged 1.70 and 3.65 FPS (13 and 41 frames). Above 3,200 draws they averaged 1.42 and 2.59 FPS (23 and 71 frames). The captures have different draw counts within each band and no evidence that the heap-identity guard fired. The newer run still spent 48–59 ms/frame on late relay CPU work after submission, followed by 0.16–5.82 ms residual fence wait. Both still dropped five wave64 compute shaders at translation.
 
+- Ported the BCPack BC7 mode fix from VIctory-NVIDIA `6726920` (fxceless `06702fe8`). DirectStorage texture decoding applies channel rotation only in BC7 modes 4 and 5, preserving channel widths and p-bits in other modes. The new end-to-end decode regression reproduces a shift overflow with the old code and passes with the fix. `cargo test --offline --locked -p victory-formats` passed (42 passed, 5 ignored). No gameplay run was needed to verify the decoder defect.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
