@@ -1067,10 +1067,14 @@ impl TextureQueue {
 
     /// Nothing to upload at slot `index` now: looked at again after 1, 2,
     /// 4, ... frames, at most `most`.
-    fn later(&mut self, index: u32, write: u64, frame: u64, most: u64) {
+    fn later(&mut self, index: u32, write: u64, frame: u64, most: u64, unmapped: bool) {
         if let Some(w) = self.same(index, write) {
             w.due = frame + (1u64 << w.looks.min(16)).min(most.max(1));
             w.looks = w.looks.saturating_add(1);
+            if unmapped {
+                w.mapped = 0;
+                w.checked = (0, 0, 0, 0, 0);
+            }
         }
     }
 
@@ -1919,9 +1923,9 @@ impl HostHeap {
     /// Nothing to upload at title slot `index` now (its memory is not
     /// mapped, or no more of it than before): looked at again after 1, 2,
     /// 4, ... frames, at most `most`.
-    pub(crate) fn texture_slot_later(&self, index: u32, write: u64, frame: u64, most: u64) {
+    pub(crate) fn texture_slot_later(&self, index: u32, write: u64, frame: u64, most: u64, unmapped: bool) {
         let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
-        textures.later(index, write, frame, most);
+        textures.later(index, write, frame, most, unmapped);
     }
 
     /// See [`TextureQueue::hold`].
@@ -5533,7 +5537,7 @@ mod tests {
         let w17 = write(&q, 17);
         let mut frame = 9;
         for wait in [1, 2, 4, 4] {
-            q.later(17, w17, frame, 4);
+            q.later(17, w17, frame, 4, true);
             assert!(!q.due(frame + wait - 1, 100).ordered().0.iter().any(|d| d.0 == 17));
             frame += wait;
             // Due again, and ahead of every slot never looked at.
@@ -5551,7 +5555,7 @@ mod tests {
         // the pass then says about the old write changes nothing.
         q.written(16, 13, 0, false);
         q.done(16, w16);
-        q.later(16, w16, 13, 4);
+        q.later(16, w16, 13, 4, false);
         assert_eq!(q.slots[&16].mapped, 0);
         assert_eq!(q.due(13, 100).ordered().0[0].0, 16);
         // A draw that makes the host slot (`seen`) keeps what the queue knows,
@@ -5605,6 +5609,22 @@ mod tests {
         assert!(queue.remove(1));
         assert!(queue.pending(1, write).is_none());
         assert!(queue.held.is_empty());
+    }
+
+    #[test]
+    fn unmapped_texture_retries_without_previous_upload_state() {
+        let mut queue = TextureQueue::default();
+        queue.written(1, 10, 0, false);
+        let write = queue.slots[&1].write;
+        queue.partly(1, write, 11, 4096);
+        queue.later(1, write, 11, 4, false);
+        assert_eq!(queue.pending(1, write).unwrap().mapped, 4096);
+        queue.later(1, write, 12, 4, true);
+        assert_eq!(queue.pending(1, write).unwrap().mapped, 0);
+
+        queue.recheck(1, write, 14, (0x10000, 8192), 7, 0, 13);
+        queue.later(1, write, 14, 4, true);
+        assert_eq!(queue.pending(1, write).unwrap().checked(), None);
     }
 
     #[test]
