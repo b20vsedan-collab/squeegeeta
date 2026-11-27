@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$GameDir,
     [ValidateRange(0, 86400)][int]$DetailAt,
-    [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'squeegeeta-captures')
+    [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'squeegeeta-captures'),
+    [ValidateSet('1920x1080', '2560x1440', '3840x2160')][string]$GameResolution
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,6 +94,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
     $envVars['VICTORY_GAME_DIR'] = $game
     $envVars['VICTORY_RUNNER'] = $runner
     $envVars['VICTORY_PERF_DIR'] = $capture
+    if ($GameResolution) { $envVars['VICTORY_OUTPUT'] = $GameResolution }
     $envVars['VICTORY_LOG'] = 'warn,victory_gpu::host=info,victory_gpu::tiles=info,victory_gpu::land=info,victory_gpu::shadow=info,victory_gpu::queue=info,victory_gpu::residency=info,victory_gpu::descriptor=info,victory_gpu::pipeline=info,victory_gpu::texture=info'
     $root = Join-Path $env:LOCALAPPDATA 'squeegeeta\doubleghosty'
     $defaults = @{
