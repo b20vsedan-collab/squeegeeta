@@ -5,7 +5,9 @@ param(
     [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'squeegeeta-captures'),
     [ValidateSet('1920x1080', '2560x1440', '3840x2160')][string]$GameResolution,
     [switch]$NvidiaReference,
-    [switch]$KeepLargeGpuWrites
+    [switch]$KeepLargeGpuWrites,
+    [switch]$OnDemandMips,
+    [ValidateRange(1, 1000)][int]$TextureStageMs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -90,7 +92,9 @@ function Invoke-CaptureRun([switch]$Detailed) {
     $manifest.os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object Caption, Version, BuildNumber, TotalVisibleMemorySize
 
     $source = $repo
-    if ($NvidiaReference -and $KeepLargeGpuWrites) { throw 'Use -KeepLargeGpuWrites with the Squeegeeta build.' }
+    if ($NvidiaReference -and ($KeepLargeGpuWrites -or $OnDemandMips -or $TextureStageMs)) {
+        throw 'Texture and writeback overrides apply to the Squeegeeta build.'
+    }
     if ($NvidiaReference) {
         $referenceRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta\nvidia-reference'
         if ($Detailed -or ($GameResolution -and $GameResolution -ne '3840x2160')) {
@@ -132,6 +136,11 @@ function Invoke-CaptureRun([switch]$Detailed) {
     $envVars = $start.EnvironmentVariables
     $envVars['NO_COLOR'] = '1'
     if ($KeepLargeGpuWrites) { $envVars['VICTORY_WC_NO_BACK'] = '1' }
+    if ($OnDemandMips) { $envVars['VICTORY_LEVELS_ON_DEMAND'] = '1' }
+    if ($TextureStageMs) {
+        $envVars['VICTORY_TEXTURE_STAGE_MS'] = [string]$TextureStageMs
+        $envVars['VICTORY_TEXTURE_CATCHUP'] = '0'
+    }
     $envVars['VICTORY_GAME_DIR'] = $game
     $envVars['VICTORY_RUNNER'] = $runner
     $envVars['VICTORY_PERF_DIR'] = $capture
