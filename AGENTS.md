@@ -166,6 +166,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Reviewed [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) directly at `d12eb1b`. It reports 26–30 rendered FPS in opening rooms on RTX 5070 12 GB and Ryzen 7 9800X3D at 1440p with DLSS Quality, separately from generated frames. Ported its heap-instance ownership fix (`47747d6`, from fxceless `52ac4ec`) to all three dynamic allocation paths and both release paths. Late command-list cleanup cannot free descriptors on a replacement heap at the same address. Windows runtime validation is pending.
 
+- Paired 4K intro captures with identical recorded settings, `7ed82931` at `e55458a` and `6578053d` at `14e0754`, exited cleanly with 3,372 and 3,973 successful presents. At 1,000–3,200 draws/frame the runs averaged 1.70 and 3.65 FPS (13 and 41 frames). Above 3,200 draws they averaged 1.42 and 2.59 FPS (23 and 71 frames). The captures have different draw counts within each band and no evidence that the heap-identity guard fired. The newer run still spent 48–59 ms/frame on late relay CPU work after submission, followed by 0.16–5.82 ms residual fence wait. Both still dropped five wave64 compute shaders at translation.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
