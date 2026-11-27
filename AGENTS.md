@@ -142,6 +142,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Fixed the shared texture queue transition from whole to partial upload. The old complete fingerprint could survive and make a subsequent pass treat a partial host upload as complete. The queue now clears that fingerprint while preserving the mapped-byte watermark and write-generation check. The 1440p log shows repeated texture refreshes, but their relation to this bug and the visual impact are unverified.
 
+- The `8da9cd39` capture ran `f32b10b` at 1440p. It exited with code 0 after 1,578 successful presents. At 1,000–3,200 draws/frame it averaged 5.57 FPS (67 frames, 310 ms p95) versus 4.21 FPS (57 frames, 383 ms p95) in the previous 1440p intro capture. Only three frames exceeded 3,200 draws versus 24 previously, so heavy-frame improvement is unverified. Texture-refresh warnings fell from 112 to 44 per capture. The logs cannot verify visual recovery or attribute the speedup to the texture fix. Late windows still show 29–31 ms/frame of CPU relay work and about 0.4–1.7 ms/frame of residual fence wait.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
