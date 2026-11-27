@@ -1863,12 +1863,10 @@ pub(crate) fn find_all(work: &[(Arc<Shadow>, usize, usize)]) -> Vec<Vec<(usize, 
 /// (offset, bytes) in order. On several threads ([`wide`]), in pieces of
 /// work of about [`WIDE_JOB`] bytes that hold whole pieces.
 fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usize, usize)>> {
-    // What a job finds: (which scan, its place among that scan's jobs, the
-    // pieces).
-    type Found = Vec<(usize, usize, Vec<(usize, usize)>)>;
-    // A job's part of a scan: the scan, then which and place.
-    type Part = (usize, usize, usize, usize, usize, usize, usize);
-    let found: Arc<Mutex<Found>> = Arc::default();
+    // Keep the changed pieces in scan order within each worker job.
+    type Pieces = Vec<(usize, usize, usize)>;
+    type Part = (usize, usize, usize, usize, usize, usize);
+    let found: Arc<Mutex<Vec<(usize, Pieces)>>> = Arc::default();
     let mut jobs: Vec<Job> = Vec::new();
     let mut group: Vec<Part> = Vec::new();
     let mut bytes = 0;
@@ -1877,11 +1875,11 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
         if group.is_empty() {
             return;
         }
+        let job = jobs.len();
         let found = found.clone();
         jobs.push(Box::new(move || {
-            let mut mine: Found = Vec::with_capacity(group.len());
-            for (data, before, start, from, to, which, place) in group {
-                let mut pieces = Vec::new();
+            let mut mine = Pieces::new();
+            for (data, before, start, from, to, which) in group {
                 let mut at = from;
                 while at < to {
                     let n = (PIECE - (start + at) % PIECE).min(to - at);
@@ -1896,18 +1894,19 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
                         )
                     };
                     if now != old {
-                        pieces.push((at, n));
+                        mine.push((which, at, n));
                     }
                     at += n;
                 }
-                mine.push((which, place, pieces));
             }
-            found.lock().unwrap_or_else(|e| e.into_inner()).extend(mine);
+            if !mine.is_empty() {
+                found.lock().unwrap_or_else(|e| e.into_inner()).push((job, mine));
+            }
         }));
     };
     let count = scans.len();
     for (which, (data, before, start, from, to)) in scans.into_iter().enumerate() {
-        let (mut at, mut place) = (from, 0);
+        let mut at = from;
         while at < to {
             // Cut where pieces end, so that every job sees whole pieces.
             let room = (WIDE_JOB - bytes).max(PIECE);
@@ -1918,9 +1917,8 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
                     next = (at + PIECE - (start + at) % PIECE).min(to);
                 }
             }
-            group.push((data, before, start, at, next, which, place));
+            group.push((data, before, start, at, next, which));
             bytes += next - at;
-            place += 1;
             at = next;
             if bytes >= WIDE_JOB {
                 flush(&mut group, &mut jobs);
@@ -1931,10 +1929,10 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
     flush(&mut group, &mut jobs);
     wide(jobs);
     let mut found = std::mem::take(&mut *found.lock().unwrap_or_else(|e| e.into_inner()));
-    found.sort_unstable_by_key(|f| (f.0, f.1));
+    found.sort_unstable_by_key(|(job, _)| *job);
     let mut out = vec![Vec::new(); count];
-    for (which, _, pieces) in found {
-        out[which].extend(pieces);
+    for (which, at, n) in found.into_iter().flat_map(|(_, pieces)| pieces) {
+        out[which].push((at, n));
     }
     out
 }

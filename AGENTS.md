@@ -138,6 +138,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Use 1080p as the working Series X benchmark. The `3bec3500` capture at `3ec49be` confirms the output patch applied, all 1,446 presents were 1920×1080 and successful, and the exit code was 0. At 1,000–3,200 draws/frame, 45 frames averaged 3.91 FPS with 215 ms median and 429 ms p95 intervals, versus 4.07 FPS, 173 ms median and 586 ms p95 at 4K. The user confirmed both runs cover the same in-engine intro. The draw-count band contains different numbers of frames without matching individual shots or timestamps. At higher draw counts the 1080p run averaged 2.62 FPS across 42 frames. Late windows still spent 56–94 ms/frame copying back and 29–67 ms staging textures. Prioritize CPU work in relay and texture preparation. Use 4K captures as the historical visual reference.
 
+- The next intro capture uses 2560×1440 Series X as requested. CPU readback workers now collect only changed pieces per job and publish nonempty results. Reconstruction uses job order to preserve the existing byte order, and flight completion and texture visibility keep their existing ordering. Runtime impact on the RTX 3080 is unmeasured.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
