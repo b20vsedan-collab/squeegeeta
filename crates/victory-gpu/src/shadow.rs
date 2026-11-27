@@ -19,6 +19,64 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+// Console allocation protection is translated by the HLE, so the host
+// page protection alone cannot identify write-combined title allocations.
+#[derive(Default)]
+struct WriteCombined(Vec<(usize, usize)>);
+
+impl WriteCombined {
+    fn contains(&self, start: usize, len: usize) -> bool {
+        len != 0 && start.checked_add(len).is_some_and(|end| {
+            self.0.iter().any(|&(from, to)| from <= start && end <= to)
+        })
+    }
+
+    fn forget(&mut self, start: usize, len: usize) {
+        let end = start.saturating_add(len);
+        self.0.retain(|&(from, to)| {
+            if len == 0 { from != start } else { to <= start || from >= end }
+        });
+    }
+}
+
+static WRITE_COMBINED: RwLock<WriteCombined> = RwLock::new(WriteCombined(Vec::new()));
+pub(crate) static WC_WRITE_BYTES_SKIPPED: AtomicU64 = AtomicU64::new(0);
+
+fn wc_no_back() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_WC_NO_BACK").is_some_and(|value| value == "1"))
+}
+
+pub fn title_memory_write_combined(start: usize, len: usize) {
+    if wc_no_back() && len != 0 && let Some(end) = start.checked_add(len) {
+        WRITE_COMBINED.write().unwrap_or_else(|e| e.into_inner()).0.push((start, end));
+    }
+}
+
+pub(crate) fn forget_write_combined(start: usize, len: usize) {
+    if wc_no_back() {
+        WRITE_COMBINED.write().unwrap_or_else(|e| e.into_inner()).forget(start, len);
+    }
+}
+
+#[cfg(test)]
+mod write_combined_tests {
+    use super::WriteCombined;
+
+    #[test]
+    fn write_combined_classification_requires_full_coverage_and_expires() {
+        let mut regions = WriteCombined(vec![(100, 200), (250, 350)]);
+        assert!(regions.contains(110, 90));
+        assert!(!regions.contains(110, 91));
+        assert!(!regions.contains(110, usize::MAX));
+        regions.forget(150, 1);
+        assert!(!regions.contains(110, 90));
+        assert!(regions.contains(250, 100));
+        regions.forget(250, 0);
+        assert!(!regions.contains(250, 100));
+    }
+}
+
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
 use crate::host::{HostList, host};
@@ -3351,6 +3409,18 @@ impl Shadow {
         }
         self.written.store(true, Ordering::Relaxed);
         let len = len.min(self.left(address));
+        // Experimental: small writes can carry CPU-visible results even
+        // inside large buffers. Only consider large writes to dedicated
+        // card-backed copies wholly inside a tracked allocation.
+        if self.card.is_some()
+            && !self.window
+            && len >= 1 << 20
+            && wc_no_back()
+            && WRITE_COMBINED.read().unwrap_or_else(|e| e.into_inner()).contains(self.start as usize, self.len as usize)
+        {
+            WC_WRITE_BYTES_SKIPPED.fetch_add(len, Ordering::Relaxed);
+            return;
+        }
         list.defer_gpu_write(self, address as usize, len as usize);
     }
 

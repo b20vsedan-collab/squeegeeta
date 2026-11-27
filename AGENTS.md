@@ -180,6 +180,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - The user requested a direct NVIDIA fork comparison. `Capture-Performance.ps1 -NvidiaReference` fetches and builds pinned VIctory-NVIDIA `d12eb1b` in an isolated checkout and launches its public Series X 4K preset with stock upscaling and a 30 FPS cap. Use the already-uploaded Squeegeeta 4K captures as the first comparison and compare periodic host log samples. Reference cache and data are separate. The Windows RTX 3080 run is pending.
 
+- The pinned NVIDIA 4K reference capture `a3ee0fe9` crashed on a title null-pointer write. Around 3,200–4,000 draws/frame it recorded median preparation of 50 ms and copy-back of 9 ms versus 194 ms and 111 ms on Squeegeeta. Adapted its GPU-side write-combined path as an opt-in. `-KeepLargeGpuWrites` only skips declarations of at least 1 MiB in dedicated VRAM copies wholly covered by a tracked console write-combined allocation. Smaller, untracked and window-backed writes retain normal writeback. Counters report the declared bytes skipped. Write-combined protection is a heuristic and cannot prove the CPU or an alias never reads the bytes. Keep the experiment off by default and compare at 4K with warmed cache.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.

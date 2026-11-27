@@ -4,7 +4,8 @@ param(
     [ValidateRange(0, 86400)][int]$DetailAt,
     [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'squeegeeta-captures'),
     [ValidateSet('1920x1080', '2560x1440', '3840x2160')][string]$GameResolution,
-    [switch]$NvidiaReference
+    [switch]$NvidiaReference,
+    [switch]$KeepLargeGpuWrites
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,6 +90,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
     $manifest.os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object Caption, Version, BuildNumber, TotalVisibleMemorySize
 
     $source = $repo
+    if ($NvidiaReference -and $KeepLargeGpuWrites) { throw 'Use -KeepLargeGpuWrites with the Squeegeeta build.' }
     if ($NvidiaReference) {
         $referenceRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta\nvidia-reference'
         if ($Detailed -or ($GameResolution -and $GameResolution -ne '3840x2160')) {
@@ -129,6 +131,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
     $start.UseShellExecute = $false
     $envVars = $start.EnvironmentVariables
     $envVars['NO_COLOR'] = '1'
+    if ($KeepLargeGpuWrites) { $envVars['VICTORY_WC_NO_BACK'] = '1' }
     $envVars['VICTORY_GAME_DIR'] = $game
     $envVars['VICTORY_RUNNER'] = $runner
     $envVars['VICTORY_PERF_DIR'] = $capture

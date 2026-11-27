@@ -8913,6 +8913,11 @@ impl Meter {
         let indirect = crate::list::take_indirect() as f64 / frames;
         let mesh_largest = MESH_GROUPS[0].swap(0, Ordering::Relaxed);
         let mesh_groups = MESH_GROUPS[1].swap(0, Ordering::Relaxed) as f64 / frames;
+        let wc_skipped = crate::shadow::WC_WRITE_BYTES_SKIPPED.swap(0, Ordering::Relaxed);
+        if wc_skipped != 0 {
+            let mib_per_frame = wc_skipped as f64 / (1 << 20) as f64 / frames;
+            tracing::info!(mib_per_frame, "declared writeback bytes left on the GPU (VICTORY_WC_NO_BACK)");
+        }
         let refused = BUDGET_NOTES[0].swap(0, Ordering::Relaxed) as f64 / frames;
         let biggest = BUDGET_NOTES[1].swap(0, Ordering::Relaxed);
         tracing::info!(
