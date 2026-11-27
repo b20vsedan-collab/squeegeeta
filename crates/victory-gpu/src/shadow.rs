@@ -1846,18 +1846,23 @@ fn copy_jobs(copies: Vec<(usize, usize, usize)>, streaming: bool) -> Vec<Job> {
 /// not yet done), the 64 KiB pieces that differ from the snapshot, as
 /// [`Shadow::copy_back_with`] takes them; found on several threads.
 pub(crate) fn find_all(work: &[(Arc<Shadow>, usize, usize)]) -> Vec<Vec<(usize, usize)>> {
-    let scans = work
-        .iter()
-        .map(|(shadow, address, end)| {
-            let (from, to) = shadow.inside(*address, end.saturating_sub(*address));
-            // The snapshot's memory stays until the range is done with
-            // (`copy_back_done`), which comes after this.
-            match shadow.before.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-                Some(before) => (shadow.data as usize, before.as_ptr() as usize, shadow.start as usize, from, to),
-                None => (0, 0, 0, 0, 0),
-            }
-        })
-        .collect();
+    let mut scans = Vec::with_capacity(work.len());
+    // Both callers group ranges by host copy. Look up each snapshot once
+    // for its consecutive ranges without changing their merge order.
+    for ranges in work.chunk_by(|a, b| Arc::ptr_eq(&a.0, &b.0)) {
+        let shadow = &ranges[0].0;
+        let before = shadow.before.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(before) = before.as_ref() {
+            let (data, snapshot, start) = (shadow.data as usize, before.as_ptr() as usize, shadow.start as usize);
+            // The snapshot allocation stays live until copy_back_done.
+            scans.extend(ranges.iter().map(|(_, address, end)| {
+                let (from, to) = shadow.inside(*address, end.saturating_sub(*address));
+                (data, snapshot, start, from, to)
+            }));
+        } else {
+            scans.extend(std::iter::repeat_n((0, 0, 0, 0, 0), ranges.len()));
+        }
+    }
     find_pieces(scans)
 }
 
