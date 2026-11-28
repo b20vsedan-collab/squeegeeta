@@ -188,6 +188,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Adapted VIctory-NVIDIA `cc3b465` to emit upload aliasing barriers only for placed textures with pool reclaim records. The local renderer uses a shared upload recorder. Also ported its block-compression layout restrictions (`2430804`, `5b6955c`) for 1D and multisampled textures. Standard capture stays at 1440p with held mips. Runtime impact is unverified.
 
+- Ported VIctory-NVIDIA `c8f0856` (fxceless PR #1376) and its D3D12 regression. A second texture write in the same command list now replaces its readback target if memory reuse invalidated the original ticket. Fresh entries still deduplicate. The 1440p build uses the same shader cache. Windows GPU regression execution and live impact remain pending.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
