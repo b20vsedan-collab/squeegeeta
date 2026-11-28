@@ -2,7 +2,7 @@
 
 From the repository root on the Windows test PC, run `scripts\Capture-Performance.ps1 -GameDir 'D:\GTA6'` in PowerShell. It builds VIctory, launches the normal Series X preset, and uses the existing `VICTORY_CACHE_DIR` and `VICTORY_DATA_DIR` overrides or the Squeegeeta DoubleGhosty directories. The default buffer settings match the 640 MiB cap, 128 MiB large-buffer reserve, 1 MiB minimum, streaming snapshots, and tree hashing disabled. The manifest records the effective launcher settings. Close the game after the in-engine intro segment you want to compare. A crash also ends the capture. The script prints the path to one ZIP in `%TEMP%\squeegeeta-captures`.
 
-Pass `-GameResolution 1920x1080` or `-GameResolution 2560x1440` to select the title output size for that run. The manifest records `VICTORY_OUTPUT`, and the width and height in `frames.csv` report the actual presented size.
+Standard captures default to 2560×1440. Pass `-GameResolution 1920x1080` or `-GameResolution 2560x1440` to select the title output size for that run. The manifest records `VICTORY_OUTPUT`, and the width and height in `frames.csv` report the actual presented size.
 
 | File | What it measures |
 | --- | --- |

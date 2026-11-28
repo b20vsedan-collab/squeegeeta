@@ -222,6 +222,7 @@ pub(crate) struct HostHeap {
     /// table; one a shader picks by a computed index is brought up to date
     /// from here ([`HostHeap::texture_slots_due`]).
     textures: Mutex<TextureQueue>,
+    due_capacity: [std::sync::atomic::AtomicUsize; 2],
     /// Per title slot, the frame (plus one; 0: never) in which a draw last
     /// read it through a table, or made a table it lies in (with
     /// [`TABLED_READ`] set if the draw read it). The draw that
@@ -628,6 +629,12 @@ pub(crate) enum Rule {
 /// none starts closer than 0x2000 to the one before it.)
 const HEAD: u64 = 4096;
 
+/// Small packed textures have a head that ends with their allocation.
+fn heads_meet(a: u64, a_end: u64, b: u64, b_end: u64) -> bool {
+    let (low, low_end, high) = if a <= b { (a, a_end, b) } else { (b, b_end, a) };
+    high < low.saturating_add(HEAD).min(low_end)
+}
+
 impl Spans {
     /// The bytes of title memory a placed texture with the resource
     /// description `desc` takes (`crate::resource::placed_bytes`).
@@ -665,7 +672,7 @@ impl Spans {
             return Vec::new();
         }
         self.forget(index);
-        if end <= start {
+        if start == 0 || end <= start {
             return Vec::new();
         }
         let rule = self.rule;
@@ -674,6 +681,7 @@ impl Spans {
             Rule::Start => self
                 .by_start
                 .range(start.saturating_sub(HEAD - 1)..start.saturating_add(HEAD))
+                .filter(|&(&at, span)| heads_meet(at, span.0, start, end))
                 .map(|(at, _)| *at)
                 .collect(),
             Rule::Overlap | Rule::Never => self.overlapping(start, end),
@@ -732,7 +740,11 @@ impl Spans {
     /// The first span that starts inside `[start, end)` past the first
     /// [`HEAD`] bytes of it.
     fn next_start(&self, start: u64, end: u64) -> Option<u64> {
-        self.by_start.range(start.saturating_add(HEAD)..end).next().map(|(at, _)| *at)
+        let after_head = start.saturating_add(HEAD);
+        if after_head >= end {
+            return None;
+        }
+        self.by_start.range(after_head..end).next().map(|(at, _)| *at)
     }
 
     /// The slots that hold a view of the texture at `start`.
@@ -1043,9 +1055,12 @@ impl TextureQueue {
     ///   25,000-40,000 while the textures of the shot on screen waited
     ///   (run 52: 98% of the drawn pixels had no colour texture in the
     ///   first 3D frames).
+    #[cfg(test)]
     fn due(&self, frame: u64, max: usize) -> DueTextures {
-        let mut again = Vec::new();
-        let mut fresh = Vec::new();
+        self.collect_due(frame, max, Vec::new(), Vec::new())
+    }
+
+    fn collect_due(&self, frame: u64, max: usize, mut again: Vec<(u32, u64)>, mut fresh: Vec<(u32, u64)>) -> DueTextures {
         // Total, due, waiting for memory, partly uploaded, oldest due age.
         let mut census = [self.slots.len() as u64, 0, 0, 0, 0];
         for (&index, w) in &self.slots {
@@ -1773,6 +1788,7 @@ impl HostHeap {
             buffers: Slots::new(count as usize),
             changed: Slots::new(count as usize),
             textures: Mutex::default(),
+            due_capacity: Default::default(),
             tabled: (0..if sampler { 0 } else { count })
                 .map(|_| std::sync::atomic::AtomicU32::new(0))
                 .collect(),
@@ -1950,7 +1966,18 @@ impl HostHeap {
     /// with its write number, in the order to serve them
     /// ([`TextureQueue::due`]), and the queue's counts.
     pub(crate) fn texture_slots_due(&self, frame: u64, max: usize) -> (Vec<(u32, u64)>, [u64; 5]) {
-        let due = self.textures.lock().unwrap_or_else(|e| e.into_inner()).due(frame, max);
+        use std::sync::atomic::Ordering::Relaxed;
+        let capacity = |index: usize| {
+            if max == 0 { 0 } else { self.due_capacity[index].load(Relaxed) }
+        };
+        let again = Vec::with_capacity(capacity(0));
+        let fresh = Vec::with_capacity(capacity(1));
+        let due = self.textures.lock().unwrap_or_else(|e| e.into_inner()).collect_due(frame, max, again, fresh);
+        if max != 0 {
+            for (hint, len) in self.due_capacity.iter().zip([due.again.len(), due.fresh.len()]) {
+                hint.store(len, Relaxed);
+            }
+        }
         // The write numbers let callers detect stale slots. Sorting the
         // snapshot can run while other threads update the queue.
         due.ordered()
@@ -2054,6 +2081,9 @@ impl HostHeap {
         slots.sort_unstable();
         slots.dedup();
         slots.retain(|&slot| !self.tabled_lately(slot, frame));
+        if slots.is_empty() {
+            return 0;
+        }
         let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
         for &slot in &slots {
             textures.changed(slot, frame, frame + 1);
@@ -2079,6 +2109,9 @@ impl HostHeap {
         slots.sort_unstable();
         slots.dedup();
         slots.retain(|&slot| !self.tabled_lately(slot, frame));
+        if slots.is_empty() {
+            return 0;
+        }
         let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
         for &slot in &slots {
             textures.changed(slot, frame, frame + 1);
@@ -2139,6 +2172,9 @@ impl HostHeap {
         slots.sort_unstable();
         slots.dedup();
         slots.retain(|&slot| !self.tabled_lately(slot, frame));
+        if slots.is_empty() {
+            return 0;
+        }
         let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
         slots.retain(|slot| textures.slots.get(slot).is_none_or(|w| w.mapped > 0 || w.checked.2 != 0));
         for &slot in &slots {
@@ -2160,6 +2196,9 @@ impl HostHeap {
         slots.dedup();
         slots.retain(|&slot| !self.tabled_lately(slot, frame));
         let held = slots.len();
+        if held == 0 {
+            return [0, 0, 0];
+        }
         let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
         // Uploaded before: out of the queue, or in it after an upload (in
         // part, or whole and being looked at again).
@@ -5950,6 +5989,19 @@ mod tests {
 
     /// A slot written with another texture leaves its old span; the same
     /// view written again changes nothing.
+    #[test]
+    fn packed_neighbours_and_null_views_do_not_invalidate_textures() {
+        let mut spans = Spans::default();
+        assert!(spans.note(1, 0x10000, 0x10100, true).is_empty());
+        assert!(spans.note(2, 0x10100, 0x10200, true).is_empty());
+        assert!(spans.note(3, 0, 0x20000, true).is_empty());
+        assert_eq!(spans.slots_at(0), []);
+        assert_eq!(spans.slots_at(0x10000), [1]);
+        assert_eq!(spans.slots_at(0x10100), [2]);
+        assert_eq!(spans.next_start(0x10000, 0x10100), None);
+        assert_eq!(spans.note(4, 0x10080, 0x10180, true), [1, 2]);
+    }
+
     #[test]
     fn a_slot_rewritten_moves_to_its_new_span() {
         let mut spans = Spans::default();
