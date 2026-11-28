@@ -292,8 +292,8 @@ impl Layout {
             && d.samples.is_power_of_two()
             && d.samples <= 8
             && (d.samples == 1
-                || (d.dimension == Dimension::Tex2d && d.mips == 1 && d.swizzle != Swizzle::LINEAR))
-            && (d.dimension != Dimension::Tex1d || d.height == 1)
+                || (d.block == 1 && d.dimension == Dimension::Tex2d && d.mips == 1 && d.swizzle != Swizzle::LINEAR))
+            && (d.dimension != Dimension::Tex1d || (d.height == 1 && d.block == 1))
             && (d.dimension != Dimension::Tex3d
                 || matches!(d.swizzle.0, 0 | 5 | 9 | 17 | 21 | 24..=27));
         if !valid {
@@ -1380,6 +1380,17 @@ mod tests {
         assert_eq!(t.planes[1].offset, t.planes[0].layout.size);
         assert_eq!(t.planes[1].layout.size, 2048 * 1280);
         assert!(!t.planes[0].layout.addressable());
+    }
+
+    #[test]
+    fn block_compressed_layouts_require_a_supported_dimension_and_sample_count() {
+        let linear = Desc { dimension: Dimension::Tex1d, ..desc(64, 1, 1, 8, Swizzle::LINEAR) };
+        assert!(Layout::new(&linear).is_ok());
+        assert_eq!(Layout::new(&Desc { block: 4, ..linear }).err(), Some(Error::Invalid));
+
+        let aa = Desc { samples: 2, ..desc(64, 64, 1, 8, Swizzle::SW_64KB_Z_X) };
+        assert!(Layout::new(&aa).is_ok());
+        assert_eq!(Layout::new(&Desc { block: 4, ..aa }).err(), Some(Error::Invalid));
     }
 
     #[test]

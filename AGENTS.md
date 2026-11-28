@@ -186,6 +186,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Switch standard captures to 2560×1440 Series X as requested. Adapted VIctory-NVIDIA `71add4c` and the due-list capacity and empty-work portions of `28f87ef` to our existing texture queue. Small back-to-back textures and null views no longer evict valid neighbours. Neighbour queries accept spans shorter than the head. Due-list storage is preallocated before the queue lock, and empty invalidation batches skip the queue lock. The wider upstream queue rewrite was not imported. Use held mips for the next visual comparison.
 
+- Adapted VIctory-NVIDIA `cc3b465` to emit upload aliasing barriers only for placed textures with pool reclaim records. The local renderer uses a shared upload recorder. Also ported its block-compression layout restrictions (`2430804`, `5b6955c`) for 1D and multisampled textures. Standard capture stays at 1440p with held mips. Runtime impact is unverified.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
