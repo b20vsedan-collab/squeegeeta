@@ -183,7 +183,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
         if (-not $envVars[$key]) { $envVars[$key] = $defaults[$key] }
     }
     if ($NvidiaReference) {
-        $start.Arguments = '/d /s /c ""%VICTORY_RUNNER%" play "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --res 1440 --dlss quality --no-framegen-ready > "%VICTORY_PERF_DIR%\victory.log" 2>&1"'
+        $start.Arguments = '/d /s /c ""%VICTORY_RUNNER%" play "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --res 1440 --dlss quality --no-framegen-ready --set VICTORY_MFG_UNLOCKER=0 < NUL > "%VICTORY_PERF_DIR%\victory.log" 2>&1"'
         $envVars['VICTORY_HOME'] = Join-Path $referenceRoot ('run-' + $runId)
         $envVars['VICTORY_DATA_DIR'] = Join-Path $referenceRoot 'data'
         $envVars['VICTORY_CACHE_DIR'] = Join-Path $referenceRoot 'cache'
@@ -227,10 +227,16 @@ function Invoke-CaptureRun([switch]$Detailed) {
         try { $sampler = Start-GpuSampler } catch { $manifest.gpu_sampler_error = $_.Exception.Message }
         $manifest.gpu_sampler = if ($sampler) { 'nvidia-smi at 1 Hz' } else { 'unavailable' }
         $manifest.launch_utc = [DateTime]::UtcNow.ToString('o')
+        $launchLog = Join-Path $capture 'victory.log'
+        Write-Host "Live log: $launchLog"
         Write-Host 'Capture is running. Close the game after the section you want to capture. A crash also ends the capture.'
         $gameProcess = [Diagnostics.Process]::Start($start)
         $gameProcess.WaitForExit()
         $manifest.exit_code = $gameProcess.ExitCode
+        if ($manifest.exit_code -ne 0 -and (Test-Path -LiteralPath $launchLog)) {
+            Write-Warning "Game exited with code $($manifest.exit_code). Last lines from the launch log:"
+            Get-Content -LiteralPath $launchLog -Tail 12 | ForEach-Object { Write-Host $_ }
+        }
     } finally {
         $manifest.ended_utc = [DateTime]::UtcNow.ToString('o')
         if ($gameProcess) { $gameProcess.Dispose() }

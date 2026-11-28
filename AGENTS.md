@@ -192,6 +192,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - Refreshed the NVIDIA reference capture to unmodified release `v2026.11.28.03` at Series X 1440p with DLSS Quality, using its own SDK fetcher and launch preset. Frame generation stays off so the log measures rendered FPS. The older `d12eb1b` run used stock 4K and crashed in the title after the intro. Use the latest Squeegeeta 1440p logs for context and account for the difference in internal resolution and renderer defaults. Windows runtime remains unverified.
 
+- The newer NVIDIA capture appeared to stall after DLSS setup. Its launcher prompts RTX 20/30 users about an optional MFG mod even when frame generation readiness is off. Explicitly disable that mod and detach stdin for the reference run. Print the live log path and show its tail after a failed exit. A launch log from the stalled attempt was not available to confirm the prompt.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
