@@ -58,7 +58,7 @@ function Start-GpuSampler {
 }
 
 function Get-NvidiaReference([string]$Root) {
-    $revision = 'd12eb1b23da4cad2f551a3dd49e82a87e564122a'
+    $revision = 'f4608f0c5d139e0da4f9a47ecfd4be833d264a39'
     $source = Join-Path $Root $revision
     if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) {
         [void](New-Item -ItemType Directory -Path $source -Force)
@@ -79,6 +79,28 @@ function Get-NvidiaReference([string]$Root) {
     $source
 }
 
+function Initialize-NvidiaDlss([string]$Runner, [string]$Root) {
+    $sdkHome = Join-Path $Root 'sdk-home'
+    $streamline = Join-Path $sdkHome 'nvidia-sdk\Streamline\bin\x64'
+    if (-not (Test-Path -LiteralPath (Join-Path $streamline 'sl.interposer.dll'))) {
+        Write-Host 'Downloading DLSS through the NVIDIA reference launcher.'
+        $setup = New-Object System.Diagnostics.ProcessStartInfo
+        $setup.FileName = $Runner
+        $setup.Arguments = 'get-dlss'
+        $setup.UseShellExecute = $false
+        $setup.EnvironmentVariables['VICTORY_HOME'] = $sdkHome
+        $process = [Diagnostics.Process]::Start($setup)
+        try {
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw "DLSS setup failed with exit code $($process.ExitCode)." }
+        } finally { $process.Dispose() }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $streamline 'sl.interposer.dll'))) {
+        throw 'DLSS setup did not produce the Streamline runtime.'
+    }
+    $streamline
+}
+
 function Invoke-CaptureRun([switch]$Detailed) {
     if ($env:OS -ne 'Windows_NT') { throw 'Live performance capture requires Windows.' }
     $game = (Resolve-Path -LiteralPath $GameDir).Path
@@ -97,8 +119,8 @@ function Invoke-CaptureRun([switch]$Detailed) {
     }
     if ($NvidiaReference) {
         $referenceRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta\nvidia-reference'
-        if ($Detailed -or ($GameResolution -and $GameResolution -ne '3840x2160')) {
-            throw 'The NVIDIA reference comparison uses the 4K release preset.'
+        if ($Detailed -or ($GameResolution -and $GameResolution -ne '2560x1440')) {
+            throw 'The NVIDIA reference comparison uses the 1440p release preset.'
         }
         $source = Get-NvidiaReference $referenceRoot
         $manifest.reference = 'trustno1-coder/VIctory-NVIDIA'
@@ -161,14 +183,14 @@ function Invoke-CaptureRun([switch]$Detailed) {
         if (-not $envVars[$key]) { $envVars[$key] = $defaults[$key] }
     }
     if ($NvidiaReference) {
-        $start.Arguments = '/d /s /c ""%VICTORY_RUNNER%" play "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --res 4k --dlss off --no-framegen-ready --fps 30 > "%VICTORY_PERF_DIR%\victory.log" 2>&1"'
-        $envVars['LOCALAPPDATA'] = Join-Path $referenceRoot ('local-' + $runId)
+        $start.Arguments = '/d /s /c ""%VICTORY_RUNNER%" play "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --res 1440 --dlss quality --no-framegen-ready > "%VICTORY_PERF_DIR%\victory.log" 2>&1"'
+        $envVars['VICTORY_HOME'] = Join-Path $referenceRoot ('run-' + $runId)
         $envVars['VICTORY_DATA_DIR'] = Join-Path $referenceRoot 'data'
         $envVars['VICTORY_CACHE_DIR'] = Join-Path $referenceRoot 'cache'
         $envVars.Remove('VICTORY_CONFIG')
-        $envVars.Remove('VICTORY_STREAMLINE_DIR')
-        $manifest.requested_output = '3840x2160'
-        $manifest.dlss = 'off'
+        $envVars['VICTORY_STREAMLINE_DIR'] = Initialize-NvidiaDlss $runner $referenceRoot
+        $manifest.requested_output = '2560x1440'
+        $manifest.requested_dlss = 'quality'
         $manifest.frame_generation = 'off'
     }
     foreach ($key in @('VICTORY_GPU_TIMING','VICTORY_D3D12_DEBUG','VICTORY_D3D12_GBV','VICTORY_D3D12_DRED','VICTORY_PROFILE','VICTORY_TIMELINE','VICTORY_CAPTURE','VICTORY_RECORD','VICTORY_PANEL')) {
@@ -182,7 +204,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
         $envVars['VICTORY_TIMELINE'] = Join-Path $capture 'timeline.json'
     }
     $manifest.settings = [ordered]@{}
-    $referenceSettings = @('VICTORY_DATA_DIR','VICTORY_CACHE_DIR','VICTORY_LOG')
+    $referenceSettings = @('VICTORY_DATA_DIR','VICTORY_CACHE_DIR','VICTORY_LOG','VICTORY_STREAMLINE_DIR')
     foreach ($key in ($envVars.Keys | Sort-Object)) {
         if ($key -match '^VICTORY_' -and $key -notin @('VICTORY_GAME_DIR','VICTORY_RUNNER','VICTORY_PERF_DIR') -and
             (-not $NvidiaReference -or $key -in $referenceSettings)) {
@@ -221,7 +243,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
             finally { $sampler.Dispose() }
         }
         if ($NvidiaReference) {
-            $logDir = Join-Path $envVars['LOCALAPPDATA'] 'victory\logs'
+            $logDir = Join-Path $envVars['VICTORY_HOME'] 'logs'
             if (Test-Path -LiteralPath $logDir) {
                 $log = Get-ChildItem -LiteralPath $logDir -File |
                     Where-Object { $_.LastWriteTimeUtc -ge [DateTime]::Parse($manifest.launch_utc).ToUniversalTime() } |
