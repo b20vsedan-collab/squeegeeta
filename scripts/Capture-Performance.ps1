@@ -6,6 +6,7 @@ param(
     [ValidateSet('1920x1080', '2560x1440', '3840x2160')][string]$GameResolution,
     [switch]$NvidiaReference,
     [switch]$NvidiaDlssOff,
+    [switch]$NvidiaCompatibleLists,
     [switch]$KeepLargeGpuWrites,
     [switch]$OnDemandMips,
     [ValidateRange(1, 1000)][int]$TextureStageMs
@@ -115,8 +116,8 @@ function Invoke-CaptureRun([switch]$Detailed) {
     $manifest.os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object Caption, Version, BuildNumber, TotalVisibleMemorySize
 
     $source = $repo
-    if ($NvidiaDlssOff -and -not $NvidiaReference) {
-        throw 'Use -NvidiaDlssOff with -NvidiaReference.'
+    if (($NvidiaDlssOff -or $NvidiaCompatibleLists) -and -not $NvidiaReference) {
+        throw 'NVIDIA launcher overrides require -NvidiaReference.'
     }
     if ($NvidiaReference -and ($KeepLargeGpuWrites -or $OnDemandMips -or $TextureStageMs)) {
         throw 'Texture and writeback overrides apply to the Squeegeeta build.'
@@ -188,7 +189,8 @@ function Invoke-CaptureRun([switch]$Detailed) {
     }
     if ($NvidiaReference) {
         $dlssMode = if ($NvidiaDlssOff) { 'off' } else { 'quality' }
-        $start.Arguments = '/d /s /c ""%VICTORY_RUNNER%" play "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --res 1440 --dlss {0} --no-framegen-ready --set VICTORY_MFG_UNLOCKER=0 < NUL > "%VICTORY_PERF_DIR%\victory.log" 2>&1"' -f $dlssMode
+        $listOptions = if ($NvidiaCompatibleLists) { ' --set VICTORY_THIN=0 --set VICTORY_JOIN_PARTS=0' } else { '' }
+        $start.Arguments = '/d /s /c ""%VICTORY_RUNNER%" play "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --res 1440 --dlss {0} --no-framegen-ready --set VICTORY_MFG_UNLOCKER=0{1} < NUL > "%VICTORY_PERF_DIR%\victory.log" 2>&1"' -f $dlssMode, $listOptions
         $envVars['VICTORY_HOME'] = Join-Path $referenceRoot ('run-' + $runId)
         $envVars['VICTORY_DATA_DIR'] = Join-Path $referenceRoot 'data'
         $envVars['VICTORY_CACHE_DIR'] = Join-Path $referenceRoot 'cache'
@@ -199,6 +201,7 @@ function Invoke-CaptureRun([switch]$Detailed) {
         }
         $manifest.requested_output = '2560x1440'
         $manifest.requested_dlss = $dlssMode
+        $manifest.compatible_lists = [bool]$NvidiaCompatibleLists
         $manifest.frame_generation = 'off'
     }
     foreach ($key in @('VICTORY_GPU_TIMING','VICTORY_D3D12_DEBUG','VICTORY_D3D12_GBV','VICTORY_D3D12_DRED','VICTORY_PROFILE','VICTORY_TIMELINE','VICTORY_CAPTURE','VICTORY_RECORD','VICTORY_PANEL')) {
