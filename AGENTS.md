@@ -194,6 +194,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 - The newer NVIDIA capture appeared to stall after DLSS setup. Its launcher prompts RTX 20/30 users about an optional MFG mod even when frame generation readiness is off. Explicitly disable that mod and detach stdin for the reference run. Print the live log path and show its tail after a failed exit. A launch log from the stalled attempt was not available to confirm the prompt.
 
+- NVIDIA reference `5589c89a` at `f4608f0` booted and exited cleanly, but the user saw blue flashes and heard audio. The log confirms 1440p output, DLSS Quality at 1706×960, and frame generation off. Streamline reported an invalid 0×0 optimal size once. That warning does not establish the cause. Added `-NvidiaDlssOff` to compare the same upstream executable at native 1440p without loading DLSS through the benchmark launcher.
+
 ## Next steps
 
 1. Use the in-engine intro and warmed cache as the visual and timing reference. Check the standard launcher for held mip allocations, frame timing and character and environment materials. Trace reserved textures through held-level detection, upload scheduling and tile mapping before restoring that default. Compare local VRAM versus budget and p95 intervals with `9de2fa0` near 1,000–3,200 draws/frame. Check character and environment materials when tiles are used.
