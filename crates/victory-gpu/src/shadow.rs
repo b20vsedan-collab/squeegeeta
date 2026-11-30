@@ -1829,24 +1829,41 @@ pub(crate) fn wide_run(jobs: Vec<Box<dyn FnOnce() + Send>>) {
 /// this one, the next number to whichever is free: for thousands of small
 /// pieces of work, where a job each ([`wide`]) is mostly the jobs' queue.
 pub(crate) fn wide_each(n: usize, work: impl Fn(usize) + Send + Sync + 'static) {
-    let next = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let work = Arc::new(work);
+    wide_each_with((), n, move |_, i| work(i));
+}
+
+/// Keep ownership of the batch's storage so callers can reuse it.
+pub(crate) fn wide_each_with<T: Send + Sync + 'static>(
+    data: T,
+    n: usize,
+    work: impl Fn(&T, usize) + Send + Sync + 'static,
+) -> T {
+    if n <= 1 {
+        if n == 1 {
+            work(&data, 0);
+        }
+        return data;
+    }
+    let batch = Arc::new((std::sync::atomic::AtomicUsize::new(0), data, work));
     let threads = (wide_threads() + 1).min(n);
     let jobs = (0..threads)
         .map(|_| {
-            let (next, work) = (next.clone(), work.clone());
+            let batch = batch.clone();
             Box::new(move || {
+                let (next, data, work) = &*batch;
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     if i >= n {
                         break;
                     }
-                    work(i);
+                    work(data, i);
                 }
             }) as Job
         })
         .collect();
     wide(jobs);
+    // Each job consumes its closure before reporting completion.
+    Arc::into_inner(batch).expect("completed workers released the batch").1
 }
 
 /// About this many bytes to a piece of work for [`wide`].
