@@ -1107,6 +1107,15 @@ impl Flights {
 /// read, could undo that write. (The merge of a waited-for submission
 /// stores every byte of a differing stretch back into the copy.)
 fn merge_piece(now: &[u8], held: &mut [u8], title: &mut [u8]) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    if now.len().min(held.len()).min(title.len()) >= 32 && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: runtime feature check; the slices supply all bounds.
+        return unsafe { merge_piece_avx2(now, held, title) };
+    }
+    merge_piece_scalar(now, held, title)
+}
+
+fn merge_piece_scalar(now: &[u8], held: &mut [u8], title: &mut [u8]) -> bool {
     let mut differs = 0u8;
     for ((n, h), t) in now.iter().zip(held.iter_mut()).zip(title.iter_mut()) {
         let wrote = if *n != *h { 0xffu8 } else { 0 };
@@ -1116,6 +1125,36 @@ fn merge_piece(now: &[u8], held: &mut [u8], title: &mut [u8]) -> bool {
         *h = (*h & !wrote) | (*n & wrote);
     }
     differs != 0
+}
+
+/// SAFETY: Requires AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn merge_piece_avx2(now: &[u8], held: &mut [u8], title: &mut [u8]) -> bool {
+    use std::arch::x86_64::*;
+
+    const BLOCK: usize = 32;
+    let end = now.len().min(held.len()).min(title.len()) / BLOCK * BLOCK;
+    let mut changed = false;
+    for offset in (0..end).step_by(BLOCK) {
+        // SAFETY: each block fits in all three slices. The loads and stores
+        // accept unaligned addresses.
+        unsafe {
+            let source = _mm256_loadu_si256(now.as_ptr().add(offset).cast());
+            let previous = _mm256_loadu_si256(held.as_ptr().add(offset).cast());
+            let unchanged = _mm256_cmpeq_epi8(source, previous);
+            if _mm256_movemask_epi8(unchanged) == -1 {
+                continue;
+            }
+            let target = title.as_mut_ptr().add(offset).cast();
+            let old_title = _mm256_loadu_si256(target);
+            let merged = _mm256_blendv_epi8(source, old_title, unchanged);
+            changed |= _mm256_movemask_epi8(_mm256_cmpeq_epi8(merged, old_title)) != -1;
+            _mm256_storeu_si256(target, merged);
+            _mm256_storeu_si256(held.as_mut_ptr().add(offset).cast(), source);
+        }
+    }
+    changed | merge_piece_scalar(&now[end..], &mut held[end..], &mut title[end..])
 }
 
 /// `[from, to)` without the ranges of `skip`, in order.
