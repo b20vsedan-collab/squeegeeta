@@ -16,6 +16,8 @@ When a bug is isolated, trace the failure to the shared code path and audit othe
 
 ## Active baseline
 
+- Main promotes the renderer and launcher from `574b015`, identical to `5e31c2d` outside this handoff. The RTX 3080 4K capture `c1ef2deb` recorded 3,216 successful presents and a clean exit, and the user identified it as the best-looking build in that comparison. Sustained gameplay and 30 FPS are unverified. Continue renderer experiments on `rtx3080-baseline`.
+
 - Adopted the GPL-3.0-or-later source tree of [DoubleGhosty/cool_fox](https://github.com/DoubleGhosty/cool_fox) at `472e8417cdf3c88053b3a8228d012415f6442318` as the new `rtx3080-baseline`. The user reported this fork running and playing. The merge preserves both histories. The previous Squeegeeta baseline, including the local format and diagnostic changes, is the first parent `47ec3c1`. The import carried over this handoff.
 - Reproduce the standard `Play-VIctory.cmd` Series X settings on the RTX 3080. The launcher enables the zero-copy constants and CBV paths and disables asynchronous recording settings linked to NVIDIA video and character rendering issues. Use a fresh PowerShell window, an explicit game directory, and separate cache and data directories for this baseline. A fresh data directory can show first-run setup again. Let the launcher build missing entries as needed.
 - The user confirmed visible movement in the prison on the RTX 3080 using the imported baseline, both before the “Nine months ago” flashback and after the “Prologue” card returned to the prison. Sustained gameplay and a repeatable checkpoint are unverified. The startup and rendering observations under Previous baseline evidence apply to the earlier Squeegeeta baseline.
