@@ -91,6 +91,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 ## Performance changes in Squeegeeta
 
+- Capture `1a76c4a6` tested `8b5b7b9` at 1440p with the same recorded settings as `c1ede62` and exited 0 after 1,740 successful presents. Median snapshot timing in periodic windows at 3,200+ draws fell from 39.4 to 34.2 ms, while average FPS in that draw band fell from 3.31 (125 frames) to 2.77 (63 frames). At 5,000+ draws it fell from 3.06 to 2.38 FPS. At 1,000–3,199 draws average FPS improved from 3.43 to 3.75. Scene composition differed within the bands, so the patch's overall FPS impact is unresolved. Keep `c1ede62` as the preferred reference and prioritize command-list steps and refreshes over another snapshot-only change.
+
 - Reused the ordered pending-write set to find gaps for snapshots and card uploads without collecting and sorting covered ranges. A fully covered declaration still registers with the relay and skips the snapshot lock. Overlap checks stop at the requested end. Reuse the snapshot queue allocation after building copy jobs. The gap implementation matched the prior output in 194,481 native cases. Windows release diagnostics and test targets type-checked. Use the `c1ede62` capture as the RTX 3080 comparison and compare snapshot and refresh times.
 
 - Indexed already-queried write-watch ranges in `watch.rs` at `f60064d`. The native equivalence test passed.
