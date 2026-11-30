@@ -91,6 +91,8 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 ## Performance changes in Squeegeeta
 
+- Reused the ordered pending-write set to find gaps for snapshots and card uploads without collecting and sorting covered ranges. A fully covered declaration still registers with the relay and skips the snapshot lock. Overlap checks stop at the requested end. Reuse the snapshot queue allocation after building copy jobs. The gap implementation matched the prior output in 194,481 native cases. Windows release diagnostics and test targets type-checked. Use the `c1ede62` capture as the RTX 3080 comparison and compare snapshot and refresh times.
+
 - Indexed already-queried write-watch ranges in `watch.rs` at `f60064d`. The native equivalence test passed.
 - Combined indexed texture-queue selection and census into one scan. Sort the capped retry/newest/oldest groups after releasing the queue lock. An equivalence test covered retry-only and mixed queues, and all caps from zero through full length. A synthetic 40,000-entry queue with a 4,096-entry cap took 0.073–0.178 ms for ordering, compared with 0.808–0.931 ms for a full sort. These figures are ordering only on the cloud CPU, not in-game FPS.
 - Coalesce GPU memory ranges in their existing allocations. Reuse staging vectors across the shared copy-back paths and normalize owned GPU-copy ranges directly. The in-place order and results matched the previous algorithm for 46,656 synthetic cases. The Windows-target GPU tests type-checked. Actual RTX 3080 timings are pending.

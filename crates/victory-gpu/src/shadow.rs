@@ -831,9 +831,8 @@ pub(crate) fn send_copied(dst: usize, len: usize) {
         if from >= to {
             continue;
         }
-        let busy: Vec<(usize, usize)> =
-            shadow.pending.lock().unwrap_or_else(|e| e.into_inner()).iter().copied().filter(|&(a, b)| a < to && b > from).collect();
-        for (a, b) in outside(from, to, busy) {
+        let gaps = pending_gaps(from, to, &shadow.pending.lock().unwrap_or_else(|e| e.into_inner()));
+        for (a, b) in gaps {
             shadow.copy(a, b);
         }
     }
@@ -1182,6 +1181,33 @@ fn outside(from: usize, to: usize, mut skip: Vec<(usize, usize)>) -> Vec<(usize,
         skip.push((at, to));
     }
     skip
+}
+
+/// Gaps between pending GPU writes. The ordered set lets a wholly covered
+/// range finish without scanning the remaining writes or allocating a vector.
+fn pending_gaps(
+    from: usize,
+    to: usize,
+    pending: &std::collections::BTreeSet<(usize, usize)>,
+) -> Vec<(usize, usize)> {
+    let mut gaps = Vec::new();
+    let mut at = from;
+    for &(start, end) in pending.range(..(to, 0)) {
+        if end <= at {
+            continue;
+        }
+        if at < start {
+            gaps.push((at, start));
+        }
+        at = end;
+        if at >= to {
+            return gaps;
+        }
+    }
+    if at < to {
+        gaps.push((at, to));
+    }
+    gaps
 }
 
 #[cfg(test)]
@@ -1836,11 +1862,18 @@ static STREAMED_SNAPSHOT_BYTES: AtomicU64 = AtomicU64::new(0);
 /// its lists go to the card: takes the snapshots [`Shadow::writing`] noted.
 /// Nothing to do without the switch.
 pub(crate) fn take_snapshots() {
-    let snaps = std::mem::take(&mut *SNAPS.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut snaps = std::mem::take(&mut *SNAPS.lock().unwrap_or_else(|e| e.into_inner()));
     if snaps.is_empty() {
         return;
     }
-    wide(copy_jobs(snaps, stream_snapshots()));
+    let jobs = copy_jobs(snaps.drain(..), stream_snapshots());
+    {
+        let mut queued = SNAPS.lock().unwrap_or_else(|e| e.into_inner());
+        if queued.is_empty() && queued.capacity() < snaps.capacity() {
+            *queued = snaps;
+        }
+    }
+    wide(jobs);
 }
 
 /// `VICTORY_SNAPSHOT_STREAM=1` tries cache-bypassing stores for large
@@ -1891,7 +1924,7 @@ unsafe fn stream_snapshot(src: *const u8, dst: *mut u8, len: usize) {
 
 /// `copies` (from, to, bytes) as pieces of work of about [`WIDE_JOB`]
 /// bytes each: long ones cut, short ones together.
-fn copy_jobs(copies: Vec<(usize, usize, usize)>, streaming: bool) -> Vec<Job> {
+fn copy_jobs(copies: impl IntoIterator<Item = (usize, usize, usize)>, streaming: bool) -> Vec<Job> {
     #[cfg(not(target_arch = "x86_64"))]
     let _ = streaming;
     let mut jobs: Vec<Job> = Vec::new();
@@ -3502,13 +3535,16 @@ impl Shadow {
         // just after the range's refresh (a part declared earlier has not
         // been refreshed since, and keeps the bytes taken then).
         let (from, to) = self.inside(address, len);
-        let covered = pending
-            .iter()
-            .map(|&(a, e)| self.inside(a, e - a))
-            .filter(|&(a, e)| a < to && e > from)
-            .collect();
-        let parts = outside(from, to, covered);
+        let base = self.start as usize;
+        let mut parts = pending_gaps(base + from, base + to, &pending);
         pending.insert(range);
+        if parts.is_empty() {
+            return;
+        }
+        for (from, to) in &mut parts {
+            *from -= base;
+            *to -= base;
+        }
         let taken: usize = parts.iter().map(|&(from, to)| to.saturating_sub(from)).sum();
         BACK_CLASS[usize::from(!self.window)].fetch_add(taken as u64, Ordering::Relaxed);
         let total = self.len as usize;
@@ -3867,7 +3903,7 @@ impl Shadow {
     /// Whether one of those submissions may be writing in title memory
     /// `[from, to)`.
     pub(crate) fn writes_pending_in(&self, from: usize, to: usize) -> bool {
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|&(a, e)| a < to && e > from)
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).range(..(to, 0)).any(|&(_, e)| e > from)
     }
 
     /// Whether [`Shadow::update`] of `[address, address + len)` would leave
@@ -4168,7 +4204,7 @@ impl Shadow {
             return false;
         }
         // Around ranges shaders are writing the refresh asks gap by gap.
-        if self.pending.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|&(a, e)| a < to && e > from) {
+        if self.writes_pending_in(from, to) {
             return false;
         }
         let copied = self.copied.lock().unwrap_or_else(|e| e.into_inner());
