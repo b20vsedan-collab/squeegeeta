@@ -1576,7 +1576,7 @@ fn made_with_view(desc: &ResourceDesc, most: u64) -> bool {
 
 /// Whether texture `this` gets its host copy when a view of it is written
 /// into a view heap ([`made_with_view`]). `VICTORY_UNORDERED_NOW_KB` is the
-/// most its texels take, 1024 by default; 0: none does, as before.
+/// most its texels take. The default is 0 (disabled).
 #[cfg(windows)]
 pub(crate) fn made_with_its_view(this: This) -> bool {
     static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -1584,7 +1584,7 @@ pub(crate) fn made_with_its_view(this: This) -> bool {
         std::env::var("VICTORY_UNORDERED_NOW_KB")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(1024)
+            .unwrap_or(0)
             .saturating_mul(1024)
     });
     !this.is_null() && most > 0 && made_with_view(&resource(this).desc, most)

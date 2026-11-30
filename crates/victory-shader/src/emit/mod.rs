@@ -291,7 +291,7 @@ pub fn host_float() -> u32 {
 /// What [`host_float`] may hold.
 pub const HOST_FLOAT_ALL: u32 = rdna::MAX_MIN | rdna::LEGACY | rdna::MED3 | rdna::ZERO_SIGN;
 /// [`host_float`] when unset.
-pub const HOST_FLOAT_DEFAULT: u32 = HOST_FLOAT_ALL;
+pub const HOST_FLOAT_DEFAULT: u32 = 0;
 
 /// The bits of [`rdna_float`].
 pub mod rdna {

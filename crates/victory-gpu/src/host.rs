@@ -2294,12 +2294,11 @@ void main(uint3 id : SV_GroupID, uint thread : SV_GroupIndex) {
 "#;
 
 /// Whether multi-span rehash and compare passes on a carded copy are batched
-/// through [`CARD_COMPARE_BATCH`] (`VICTORY_CARD_BATCH=0`: off, per-span
-/// `card_pass` as before).
+/// through [`CARD_COMPARE_BATCH`] (`VICTORY_CARD_BATCH=1` enables it).
 fn card_batch() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     // The batched shader implements the serial lane reduction.
-    !card_hash_tree() && *ON.get_or_init(|| std::env::var_os("VICTORY_CARD_BATCH").is_none_or(|v| v != "0"))
+    !card_hash_tree() && *ON.get_or_init(|| std::env::var_os("VICTORY_CARD_BATCH").is_some_and(|v| v == "1"))
 }
 
 /// Dispatches `count` pre-written `[piece, out_at_bytes]` entries starting at
@@ -6067,6 +6066,19 @@ impl Host {
         // What flights in the air may write.
         let air = line().written.clone();
         stage.next("submit: refreshes ahead of writes");
+        if crate::watch::guard_batch() {
+            let mut guarded = Vec::new();
+            for list in runs {
+                for step in &list.deferred().copies {
+                    if let Step::Refresh(shadow, at, len) = step
+                        && shadow.guarded_copy()
+                    {
+                        guarded.push((*at, at.saturating_add(*len)));
+                    }
+                }
+            }
+            crate::watch::guard_ahead(&guarded);
+        }
         if refresh_front() {
             batch.refresh_front(runs, &parts);
         } else if ahead_of_writes() {
