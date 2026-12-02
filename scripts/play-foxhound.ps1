@@ -46,6 +46,11 @@ $settings = @{
     # the eight were idle two thirds of the time, and with four the submitting thread waited half as long for its
     # write-watch asking (6.7 % of its time against 13 %), which the lists' threads' own kernel calls slow down.
     VICTORY_THIN_THREADS = '4'
+    # Squeegeeta, RTX 3080: renderer port 1, the title's 32-bit graphics heap (its constants ring and the skinning
+    # buffer) read by the card in place. Foxhound leaves it off: on its GPU-bound PC the frame was slower. Here the
+    # card idled 21 ms a frame behind the CPU; with it the card is 97 % busy and idles 2 ms, the frame 69-71 ms
+    # against 72 (2026-12-02), and the user found it better.
+    VICTORY_PORT_CONSTANTS = '1'
     # Shader writes into big write-combined copies stay on the card (-5 ms a frame)
     VICTORY_WC_NO_BACK = '1'; VICTORY_WC_NO_BACK_MIN_KB = '1024'
     # The title's page-mapping copies kept without Windows views (no cutscene freezes at scene cuts)

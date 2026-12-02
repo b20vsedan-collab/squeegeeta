@@ -223,6 +223,14 @@ graphics heap (185 MB, the constants ring and the skinning buffer) in place, mad
 it slower overall on its GPU-bound PC (frame 34.3 -> 37.2 ms, submitting thread 31.5 -> 27.5, constant fills
 4,693 -> 68 a frame); this PC's card idles 21 ms a frame behind the submitting thread, so it may gain here.
 
+## Port 1 on (2026-12-02, `77245dd`, ZIP `squeegeeta-test-squeegeeta-20261202-152016`)
+
+`VICTORY_PORT_CONSTANTS=1`, DLSS Quality: the 185 MB graphics heap opened in place (one region, one buffer). Heavy
+frames 69-71 ms (about 14 fps) against 72, at 4,900 draws; the card 97 % busy and idle 2 ms a frame (before: 66 %,
+21 ms idle behind the submitting thread). The CPU side is no longer the wall: the card is, its time grown by about
+what the CPU saved (constants read over PCIe). The user found it better overall. Now on by default in
+`play-foxhound.ps1`. Next: whether the card's time is resolution-bound (DLSS Balanced) or the PCIe reads.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -236,7 +244,8 @@ it slower overall on its GPU-bound PC (frame 34.3 -> 37.2 ms, submitting thread 
 
 ## Next steps
 
-1. Port 1 run (`-Set 'VICTORY_PORT_CONSTANTS=1'`) against 72 ms. Then stage 2 for buffers the GPU only reads. On the submitting thread:
+1. DLSS Balanced with port 1 against Quality's 69-71 ms (is the card's time resolution-bound?). CPU-side work below
+   matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
