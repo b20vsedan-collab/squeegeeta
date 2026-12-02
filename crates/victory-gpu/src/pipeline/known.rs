@@ -208,6 +208,12 @@ pub fn fingerprint() -> String {
         h.update(&host.driver().to_le_bytes());
     }
     h.update(&super::samplers::order());
+    // The driver keeps what is made per program, by its path: the same
+    // layer run from another folder (another checkout or copy) finds none
+    // of it, and its first run made every pipeline while it played.
+    if let Ok(exe) = std::env::current_exe() {
+        h.update(exe.to_string_lossy().to_lowercase().as_bytes());
+    }
     h.finalize().to_hex()[..16].to_owned()
 }
 

@@ -143,6 +143,24 @@ function Save-Logs {
                 Where-Object { $_.LastWriteTime -ge $started }
         }
     }
+    # The warm-up's records (pipeline keys and counts, nothing of the game): which pipelines `victory warm` made
+    # for which fingerprint, and those it found slow or that ended its process.
+    if ($cache) {
+        $pipes = Join-Path $cache 'pipelines'
+        foreach ($name in 'warm-bad.txt', 'slow-pipelines.txt', 'early-pipelines.txt') {
+            $p = Join-Path $pipes $name
+            if (Test-Path -LiteralPath $p) { $picked += Get-Item -LiteralPath $p }
+        }
+        $done = Join-Path $pipes 'warm-done.txt'
+        if (Test-Path -LiteralPath $done) {
+            $counts = [ordered]@{}
+            foreach ($line in [IO.File]::ReadLines($done)) {
+                $fp = ($line -split ' ', 2)[0]
+                if ($fp) { $counts[$fp] = 1 + [int]$counts[$fp] }
+            }
+            $manifest.warm_done_by_fingerprint = $counts
+        }
+    }
     foreach ($f in $picked) {
         $n++
         $name = '{0:D2}-{1}' -f $n, $f.Name
@@ -197,8 +215,10 @@ try {
             $envSet.VICTORY_DATA_DIR = $data
             $fair = if ($Settings -eq 'fair') { ' -Res 1440 -Dlss off' } else { '' }
             # Its launcher writes the run's own log to %LOCALAPPDATA%\victory\logs\foxhound-*.log.
+            # Through Tee-Object: what the launcher prints (the warm-up's counts and times) shows here and goes
+            # into the ZIP as console.log.
             $launchFile = 'powershell.exe'
-            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dir 'scripts\play-foxhound.ps1')`" -Exe `"$titleExe`"$fair"
+            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$(Join-Path $dir 'scripts\play-foxhound.ps1')' -Exe '$titleExe'$fair *>&1 | Tee-Object -FilePath '$console'`"
             $logDirs += Join-Path $env:LOCALAPPDATA 'victory\logs'
             $dataDirs += $data
         }

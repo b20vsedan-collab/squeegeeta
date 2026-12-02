@@ -50,6 +50,21 @@ Start screen ("PLAYER (A)"): on 2026-12-01 no build saw the wired Xbox pad until
 it does not recur on later starts and suspects Windows, not the layer. Replugging, or Enter with the window focused,
 gets past it. Investigate only if it comes back.
 
+## Pipelines made ahead (2026-12-02)
+
+foxhound records every pipeline the title creates (`known-pipelines.bin`, about 88,600 after the first session:
+practically the whole game) and the launcher's `victory warm` makes them in child processes before the start, so
+the driver's disk cache has them. `warm-done.txt` marks each as made under a fingerprint of translator, driver and
+sampler order. The driver keeps its cache per program path, but the fingerprint did not include the path: the
+first run from the user's checkout (a new path after `fork-foxhound`) took the warm-up as done (about 20 s instead
+of 15 min) and made every pipeline while it played (about 3 fps). The fingerprint now includes the executable's
+path (`pipeline/known.rs`), so a new path warms up again. Whether a rebuild at the same path also empties the
+driver's cache is unknown: if a run after a rebuild shows many pipelines made while playing, add the executable's
+identity too. `Test-Fork.ps1` now saves the launcher's console (`console.log`, the warm-up's counts and times),
+the warm-up's bad and slow lists, and warm-done counts per fingerprint (run.json).
+Type-checked for Windows on Linux in a scratch copy with blake3/pure and mimalloc swapped for the system heap
+(both need MSVC); not built or run on Windows yet.
+
 ## Next steps
 
 1. Performance on the 5600X: find where the 60 ms of preparation goes (`victory_gpu::host` lines), and what the
