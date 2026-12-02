@@ -118,15 +118,23 @@ Heavy frames over the run: median 72 ms (13.8 fps) at 4,200 draws, 55-58 ms (17 
   write-watch asking begun on `victory-ask`, which asks a few thousand ranges one after another with
   `GetWriteWatch`), 9 % in `relay_wait` (host.rs:6897, flights landing whose writes it reads), 8 % in the
   refreshes' wide wait (host.rs:10055), 4.5 % submit itself, 3.5 % `victory_safe_copy_at` reading title memory.
-- Experiment in place: `VICTORY_ASK_THREADS=<n>` (watch.rs `ask_runs`; 1 = as before) splits one `ask_ahead`'s
-  runs over n threads kept for it alone (not the shared wide pool: a caller holding pages there could take a job
-  that waits for them). Clippy clean for Windows, both builds; not run on Windows yet.
+- `VICTORY_ASK_THREADS` (one `ask_ahead`'s runs on several threads) was tried and removed: same scenes, heavy
+  windows only, the submitting thread's wait for the asking went from 6.7 % to 13.8 % of its time with 3 threads
+  (frames 100 vs 95 ms, noise). The kernel answers one process's write-watch askings one at a time.
 - The user's short A/B of `VICTORY_THIN_THREADS` 4 vs 6 (12 heavy samples each) was noise; the user felt 4 better.
+
+## A/B of 2026-12-02 (ZIPs `...-091247` THIN_THREADS=4, `...-092446` plus ASK_THREADS=3; same scenes, user)
+
+Heavy frames (3,000+ draws, 315-333 five-second lines): 95-100 ms. The card was busy about 64 ms of each frame
+(idle 36 ms: 26-33 behind the submitting thread, 3-8 waiting for the title). So 30 fps needs the card's work cut as
+well as the CPU's: at native 2560x1440 these scenes cannot pass about 15 fps on the RTX 3080 however fast the CPU
+side gets. `play-foxhound.ps1` now runs 4 list threads (`VICTORY_THIN_THREADS=4`). `Test-Fork.ps1 -Dlss <mode>`
+runs DLSS Super Resolution (works on RTX 30) with NVIDIA's Streamline SDK found under `-Streamline` (default
+`D:\GTA6\streamline`); next: DLSS quality/balanced/performance against off, same scenes.
 
 ## Next steps
 
-1. Profiled A/B: `VICTORY_THIN_THREADS=4` against `VICTORY_THIN_THREADS=4,VICTORY_ASK_THREADS=3`; compare the
-   submitting thread's `AskedFirst::wait` share and the log's write-watch ms. Next on the submitting thread:
+1. DLSS modes against off (card time). On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.

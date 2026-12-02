@@ -514,7 +514,9 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
     // Those pages held ([`hold_pages`]) until the answers are in the journal.
     let _held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
     let (mut asked, mut written) = (Vec::new(), Vec::new());
-    ask_runs(pieces, runs, &mut asked, &mut written);
+    for &(i, k, ..) in &runs {
+        ask_run(&pieces[i..k], &mut asked, &mut written);
+    }
     note_hot(&written);
     merge_ahead(&mut asked);
     let mut j = journal_mut();
@@ -935,97 +937,6 @@ fn elsewhere(at: usize, len: usize) -> Vec<(usize, Vec<usize>)> {
 /// fails, as a run across two reservations or into memory that is not
 /// write-watched does. A piece alone is left to [`writes`]. Adds what was
 /// asked to `asked` and the pages found written to `written`.
-/// `VICTORY_ASK_THREADS=<n>` (1, the default: one at a time, as before; at
-/// most 8): the runs of one [`ask_ahead`] are asked on `n` threads, this one
-/// and threads kept for it alone. In the RTX 3080 profile of 2026-12-02 the
-/// submitting thread stood 13 % of its time waiting for this asking (a few
-/// thousand kernel askings a frame, one after another). Whether the kernel
-/// answers askings of one process side by side is what the switch measures.
-/// The answers are joined in the runs' order, as one thread gives them.
-fn ask_threads() -> usize {
-    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| {
-        std::env::var("VICTORY_ASK_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1usize).clamp(1, 8)
-    })
-}
-
-type AskJob = Box<dyn FnOnce() + Send>;
-
-/// The threads kept for [`ask_runs`]: they only ask the kernel, and wait for
-/// nothing else, so a caller waiting for them (holding its pages) cannot
-/// wait on itself, as it could on the shared pool of `crate::shadow::wide`.
-fn ask_pool() -> &'static [Mutex<std::sync::mpsc::Sender<AskJob>>] {
-    static POOL: std::sync::OnceLock<Vec<Mutex<std::sync::mpsc::Sender<AskJob>>>> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| {
-        (1..ask_threads())
-            .filter_map(|n| {
-                let (send, jobs) = std::sync::mpsc::channel::<AskJob>();
-                std::thread::Builder::new()
-                    .name(format!("victory-ask-{n}"))
-                    .spawn(move || {
-                        while let Ok(job) = jobs.recv() {
-                            job();
-                        }
-                    })
-                    .ok()?;
-                Some(Mutex::new(send))
-            })
-            .collect()
-    })
-}
-
-/// [`ask_run`] of every run (`(first piece, end piece, ..)` into `pieces`), on
-/// [`ask_threads`] threads.
-fn ask_runs(
-    pieces: Vec<(usize, usize)>,
-    runs: Vec<(usize, usize, usize, usize)>,
-    asked: &mut Vec<(usize, usize)>,
-    written: &mut Vec<(usize, u16)>,
-) {
-    let pool = if ask_threads() > 1 && runs.len() > 1 { ask_pool() } else { &[] };
-    if pool.is_empty() {
-        for &(i, k, ..) in &runs {
-            ask_run(&pieces[i..k], asked, written);
-        }
-        return;
-    }
-    // Contiguous shares of the runs: the first here, the others on the pool.
-    let shares = (pool.len() + 1).min(runs.len());
-    let per = runs.len().div_ceil(shares);
-    let pieces = std::sync::Arc::new(pieces);
-    let runs = std::sync::Arc::new(runs);
-    type Answer = (usize, Vec<(usize, usize)>, Vec<(usize, u16)>);
-    let (send, answers) = std::sync::mpsc::channel::<Answer>();
-    let share = move |s: usize, pieces: &[(usize, usize)], runs: &[(usize, usize, usize, usize)]| {
-        let (mut a, mut w) = (Vec::new(), Vec::new());
-        for &(i, k, ..) in runs.iter().skip(s * per).take(per) {
-            ask_run(&pieces[i..k], &mut a, &mut w);
-        }
-        (s, a, w)
-    };
-    let mut sent = 0;
-    for (s, thread) in (1..shares).zip(pool) {
-        let (pieces, runs, send) = (pieces.clone(), runs.clone(), send.clone());
-        let job: AskJob = Box::new(move || {
-            let _ = send.send(share(s, &pieces, &runs));
-        });
-        // A thread that is gone hands the job back: its share is asked here.
-        if let Err(back) = thread.lock().unwrap_or_else(|e| e.into_inner()).send(job) {
-            (back.0)();
-        }
-        sent += 1;
-    }
-    drop(send);
-    let mut all: Vec<Answer> = Vec::with_capacity(shares);
-    all.push(share(0, &pieces, &runs));
-    all.extend(answers.iter().take(sent));
-    all.sort_unstable_by_key(|answer| answer.0);
-    for (_, a, w) in all {
-        asked.extend(a);
-        written.extend(w);
-    }
-}
-
 fn ask_run(pieces: &[(usize, usize)], asked: &mut Vec<(usize, usize)>, written: &mut Vec<(usize, u16)>) {
     if pieces.len() < 2 {
         return;
