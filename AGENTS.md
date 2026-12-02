@@ -191,6 +191,24 @@ its compiled code. Heavy frames 72 ms (13.8 fps) at a median 5,716 draws, DLSS Q
 "being made"; the card 66 % busy, idle 21 ms behind the submitting thread. `Test-Fork.ps1 -FsrFrameGen` now fetches
 AMD's DLLs itself (through `Get-FidelityFX.ps1`) when they are missing.
 
+## FSR 3 frame generation parked (2026-12-02, `9a9ac55`, ZIP `squeegeeta-test-squeegeeta-20261202-133819`)
+
+With `-FsrFrameGen` (DLSS Quality) AMD's DLLs loaded with valid signatures and the frame interpolation swap chain was
+made (API 4.0.0), then the title died 84 s in, entering the world: 0xc0000005 reading 0x2c at title+0x164a298 on
+the title's main thread (stack title+0x35f08f0, +0x256fbdf, +0x221c29c); its own report says frame 639, "Paused:
+Yes". The one change from the run before. Foxhound has since changed FSR frame generation a dozen times, among
+them "frame generation runs only while the title's own frames hold 30 a second" (f911e3e): from about 14 rendered
+fps it is not worth having. Parked; the game would not react faster anyway.
+
+## Title memory in place (2026-12-02, next)
+
+`crates/victory-gpu/src/inplace.rs` (foxhound's) opens title memory as a host heap
+(`OpenExistingHeapFromAddress[1]`) so shaders read the title's bytes with no host copy and no refresh: the CPU
+side's largest work. `VICTORY_INPLACE=1` covers windows outside buffers; `=2` title buffers too, documented as
+unsafe with `VICTORY_LATE_WAIT`, which the launcher's settings use. `VICTORY_INPLACE_PROBE=1` tests what this
+PC's driver allows on memory of its own and takes a census of the title memory that could be opened (logs "in place
+probe" at start, 30 s and 150 s; changes nothing). Run it before any work on stage 2.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -204,7 +222,7 @@ AMD's DLLs itself (through `Get-FidelityFX.ps1`) when they are missing.
 
 ## Next steps
 
-1. FSR 3 frame generation run (`-FsrFrameGen`): shown fps, smoothness, artifacts. On the submitting thread:
+1. In-place probe run (`-Set 'VICTORY_INPLACE_PROBE=1'`, 3+ minutes in game). On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
