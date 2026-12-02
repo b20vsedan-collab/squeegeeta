@@ -39,16 +39,15 @@ The user: foxhound "over 10 fps and all textures were clean and smooth and prese
 submitting thread's preparation is about 60 of the 96 ms. Foxhound still drops about 300-360 draws a frame "without
 a host pipeline (0 being made)" and leaves out about 600 ray-tracing passes on purpose.
 
-Known problem in every build: at the start screen ("PLAYER (A)") a wired Xbox pad connected before the start is not
-seen; unplugging and replugging it at that screen works. Enter is A when the window has focus.
+Start screen ("PLAYER (A)"): on 2026-12-01 no build saw the wired Xbox pad until it was replugged. The user reports
+it does not recur on later starts and suspects Windows, not the layer. Replugging, or Enter with the window focused,
+gets past it. Investigate only if it comes back.
 
 ## Next steps
 
 1. User confirms `foxhound-base` (this branch) runs as foxhound did with `Test-Fork.ps1 -Fork squeegeeta`; then it
    replaces `rtx3080-baseline` and the old branch is kept as `squeegeeta-legacy`.
-2. Fix the start-screen controller problem (`crates/victory-hle/src/modules/gameinput.rs`; check what changes when
-   the pad is replugged).
-3. Performance on the 5600X: find where the 60 ms of preparation goes (`victory_gpu::host` lines), and what the
+2. Performance on the 5600X: find where the 60 ms of preparation goes (`victory_gpu::host` lines), and what the
    300+ dropped draws are (refused pipelines). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
-4. Merge foxhound's newer commits when they help; read them before moving the pin.
+3. Merge foxhound's newer commits when they help; read them before moving the pin.
