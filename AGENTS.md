@@ -95,9 +95,20 @@ Type-checked for Windows on Linux in a scratch copy with blake3/pure and mimallo
 - `Test-Fork.ps1 -Set 'VICTORY_X=v,...'` passes extra settings to the launcher (recorded in run.json). First
   experiment: `VICTORY_THIN_THREADS` (default 8) at 4 and 6, against this run.
 
+## CPU profile in release builds (2026-12-02)
+
+The sampling profiler (`VICTORY_PROFILE`, `crates/victory-loader/src/profile.rs`) was compiled into diagnostics
+builds only; a diagnostics build is another executable path and so another 30-minute warm-up. It is now in every
+Windows build (idle unless set; frame phase 0 without diagnostics). `Test-Fork.ps1 -CpuProfile` sets 30-second
+windows back to back from 60 s to 1,800 s (each written when it ends, `profile-NNNN.txt` in the ZIP, seconds since
+the layer started) and adds `victory.exe` and `victory.pdb` (our build, no game data) to the ZIP. Symbolize here with
+`llvm-symbolizer --obj=victory.exe` (installed in the cloud container), addresses as image base 0x140000000 + rva
+if the executable keeps its preferred base. Clippy clean for Windows, release and diagnostics, in a scratch copy.
+
 ## Next steps
 
-1. Compare `VICTORY_THIN_THREADS` 4 and 6 with 8. Then cut the submitting thread's work: refreshes that copy
+1. Profile a release run (`-CpuProfile`), name the hottest functions of the list-translation threads (347 ms of CPU
+   a frame) and of the submitting thread, and cut those. Compare `VICTORY_THIN_THREADS` 4 and 6 with 8. Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
 2. Merge foxhound's newer commits when they help; read them before moving the pin.

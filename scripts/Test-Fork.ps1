@@ -9,6 +9,7 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 -Fork        squeegeeta (this checkout), foxhound, mandy or legacy (the Squeegeeta engine before the move onto
              foxhound), the last three cloned beside this checkout at the commits pinned below
 -GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
+-CpuProfile  sample the layer's CPU time (30-second windows; play at least two minutes past loading)
 -Set         extra settings for this run, 'NAME=value,NAME=value' (squeegeeta and foxhound only)
 -Settings    fair (default): every fork at the same settings, Series X profile, 2560x1440 rendered and shown,
              no DLSS, no frame generation, so the frame rates compare. own: the fork's own launcher defaults.
@@ -28,7 +29,10 @@ param(
     [ValidateSet('fair', 'own')][string]$Settings = 'fair',
     # Extra VICTORY_ settings for this run (squeegeeta and foxhound), e.g. -Set 'VICTORY_THIN_THREADS=4'
     # or -Set 'VICTORY_THIN_THREADS=4,VICTORY_X=1'. They are recorded in run.json.
-    [string]$Set = ''
+    [string]$Set = '',
+    # Samples where the layer's CPU time goes (VICTORY_PROFILE), in 30-second windows from the first minute on,
+    # and adds the build's symbols (victory.pdb, our own code) to the ZIP so the samples can be named.
+    [switch]$CpuProfile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -218,8 +222,8 @@ try {
             $envSet.VICTORY_CACHE_DIR = $cache
             $envSet.VICTORY_DATA_DIR = $data
             $fair = if ($Settings -eq 'fair') { ' -Res 1440 -Dlss off' } else { '' }
+            $pairs = @()
             if ($Set) {
-                $pairs = @()
                 foreach ($item in ($Set -split ',')) {
                     $kv = $item.Trim() -split '=', 2
                     if ($kv.Count -ne 2 -or $kv[0] -notmatch '^VICTORY_[A-Z0-9_]+$' -or $kv[1] -notmatch '^[A-Za-z0-9_.:-]*$') {
@@ -227,9 +231,15 @@ try {
                     }
                     $pairs += "$($kv[0])='$($kv[1])'"
                 }
-                $fair += " -More @{$($pairs -join ';')}"
                 $manifest.extra_settings = $Set
             }
+            if ($CpuProfile) {
+                # Windows back to back: each one is written when it ends, so closing the game keeps the ones done.
+                $windows = for ($t = 60; $t -lt 1800; $t += 30) { '{0},{1},20,{2}' -f $t, ($t + 30), (Join-Path $work ('profile-{0:D4}.txt' -f $t)) }
+                $pairs += "VICTORY_PROFILE='$($windows -join ';')'"
+                $manifest.profile = 'VICTORY_PROFILE: 30 s windows from 60 s, every 20 ms'
+            }
+            if ($pairs) { $fair += " -More @{$($pairs -join ';')}" }
             # Its launcher writes the run's own log to %LOCALAPPDATA%\victory\logs\foxhound-*.log.
             # Through Tee-Object: what the launcher prints (the warm-up's counts and times) shows here and goes
             # into the ZIP as console.log.
@@ -290,6 +300,12 @@ try {
         $proc.Dispose()
     }
     if (Test-Path $exe) { $manifest.executable_sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash }
+    $pdb = [IO.Path]::ChangeExtension($exe, 'pdb')
+    if ($CpuProfile -and (Test-Path -LiteralPath $pdb)) {
+        # Our own build and its symbols (no game data), so the sampled addresses can be named.
+        Copy-Item -LiteralPath $pdb -Destination (Join-Path $work 'victory.pdb')
+        Copy-Item -LiteralPath $exe -Destination (Join-Path $work 'victory.exe')
+    }
     Write-Host "Exit code: $($manifest.exit_code)"
 } catch {
     $manifest.error = $_.Exception.Message
