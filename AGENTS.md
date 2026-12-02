@@ -105,10 +105,29 @@ the layer started) and adds `victory.exe` and `victory.pdb` (our build, no game 
 `llvm-symbolizer --obj=victory.exe` (installed in the cloud container), addresses as image base 0x140000000 + rva
 if the executable keeps its preferred base. Clippy clean for Windows, release and diagnostics, in a scratch copy.
 
+## First CPU profile (2026-12-02, `faa5b65`, ZIP `squeegeeta-test-squeegeeta-20261202-085719`)
+
+Release build, 30-second windows 90-240 s, 6 symbolized (`llvm-symbolizer --obj=victory.exe`, base 0x140000000).
+Heavy frames over the run: median 72 ms (13.8 fps) at 4,200 draws, 55-58 ms (17 fps) under 3,200 draws.
+
+- CPU per window: about 8.5 of 12 hardware threads; the title's threads 3.5, the eight list threads 2.0-2.9, other
+  layer threads about 1.9, the submitting thread (`victory-submit`) only about 0.5.
+- The list threads are idle 67 % of their samples (waiting for work in `thin::start`): translation is not the wall,
+  eight threads are more than needed. The title's threads wait 84 % of their samples (in Windows, from their code).
+- The submitting thread is the critical path and mostly waits: 13 % in `AskedFirst::wait` (host.rs:7004, the
+  write-watch asking begun on `victory-ask`, which asks a few thousand ranges one after another with
+  `GetWriteWatch`), 9 % in `relay_wait` (host.rs:6897, flights landing whose writes it reads), 8 % in the
+  refreshes' wide wait (host.rs:10055), 4.5 % submit itself, 3.5 % `victory_safe_copy_at` reading title memory.
+- Experiment in place: `VICTORY_ASK_THREADS=<n>` (watch.rs `ask_runs`; 1 = as before) splits one `ask_ahead`'s
+  runs over n threads kept for it alone (not the shared wide pool: a caller holding pages there could take a job
+  that waits for them). Clippy clean for Windows, both builds; not run on Windows yet.
+- The user's short A/B of `VICTORY_THIN_THREADS` 4 vs 6 (12 heavy samples each) was noise; the user felt 4 better.
+
 ## Next steps
 
-1. Profile a release run (`-CpuProfile`), name the hottest functions of the list-translation threads (347 ms of CPU
-   a frame) and of the submitting thread, and cut those. Compare `VICTORY_THIN_THREADS` 4 and 6 with 8. Then cut the submitting thread's work: refreshes that copy
+1. Profiled A/B: `VICTORY_THIN_THREADS=4` against `VICTORY_THIN_THREADS=4,VICTORY_ASK_THREADS=3`; compare the
+   submitting thread's `AskedFirst::wait` share and the log's write-watch ms. Next on the submitting thread:
+   relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
 2. Merge foxhound's newer commits when they help; read them before moving the pin.
