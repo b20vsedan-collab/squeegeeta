@@ -1,128 +1,81 @@
-# cool_fox (CGBJ Runtime Continuation)
+# Squeegeeta
 
-[![CI](https://github.com/DoubleGhosty/cool_fox/actions/workflows/ci.yml/badge.svg)](https://github.com/DoubleGhosty/cool_fox/actions/workflows/ci.yml)
-[![PortWatch VI](https://img.shields.io/badge/PortWatch%20VI-91.5%25%20Playable-brightgreen)](https://portwatch-vi.xyz/#effort-cgbj)
+A personal fork of [VIctory](https://github.com/Marvisak/VIctory), the compatibility layer that runs the Xbox
+Series build of Grand Theft Auto VI natively on Windows from files you supply. It is tuned and tested on one PC:
+GeForce RTX 3080 12 GB, Ryzen 5 5600X, 64 GB RAM, Windows 11.
 
-Active community continuation and development branch of `cool_fox` (the CGBJ runtime, ranked **#1 / 91.5% Playable** on PortWatch VI).
+**This repository contains no game files, code or assets.** You need your own copy of the game, kept outside
+this folder. Not affiliated with or endorsed by the game's developer, publisher, Microsoft or NVIDIA.
 
-This build unites the cutting-edge optimizations from leading PortWatch projects (`avatarmanz`, `codec-d`, `DexNom`, `Belobug`, and community contributors) into a unified, verified runtime for both AMD Radeon and NVIDIA GeForce GPUs.
+## Where it stands (2026-12-02)
 
----
+| | |
+|---|---|
+| Boot, first-run screens, menus | work, about 30 fps |
+| Intro cutscene and prison prologue | drawn and controllable, **2 to 4 fps** at 2560x1440 (Series X profile) |
+| Goal | a steady 30 fps |
 
-## Key Features & Improvements
+Other public forks are much faster on similar PCs (16 to 30 fps, see [docs/fork-survey.md](docs/fork-survey.md)).
+The next step is to measure them on this PC with `scripts\Test-Fork.ps1` and decide whether to move this fork
+onto the fastest one.
 
-- **Pareto Memory Residency & 32 GB RAM Support:** Adaptive GPU memory residency limits, preventing WDDM paging exhaustion (`0x8007000E`) on mid-range and 32 GB systems.
-- **Shader LOD Slot Fix (PR #2):** Leaves unused LOD slots undefined in array texture coordinate queries, resolving DXIL validator errors on retail shaders.
-- **NVIDIA & Video Stream Synchronization (PR #6):** Synchronous flush for decoded video frame copies, eliminating stutter and repeated frames in opening videos during multithreaded recording (`VICTORY_THIN=1`), and constant ambient lighting (`VICTORY_AMBIENT=constant:0.8`).
-- **Wine / Proton & DXIL Robustness (PR #10):** Code-generated root signatures replacing fragile comment pragmas for vkd3d-shader, single-latch DXIL loop CFG normalization, and 256 MiB pipeline worker stack.
-- **Voxel Visibility Recovery:** Restores wave64 mask provenance when restored from scalar copies, enabling foliage and volumetric voxel visibility shaders to pass compilation.
-- **Custom Resolution & Scaling:** `VICTORY_OUTPUT=1920x1080` (or `2560x1440`) and `VICTORY_RENDER_SCALE=0.667..1.0` with the 4K backbuffer pool check bypass.
-- **Frame Rate Unlock:** `VICTORY_FRAME_INTERVAL_MS=16.667` (60 FPS) or `8.333` (120 FPS) while keeping game simulation clock strictly at 1.00x.
-- **Renderer Port 5 (Zero-Copy CBV):** `VICTORY_PORT_CBV=1` reads constant buffers as raw bytes in-place, eliminating ~22,000 buffer copies per frame.
+## Requirements
 
----
+Windows 10/11 x64, a CPU with AVX2, a Direct3D 12 GPU with shader model 6.6 and mesh shaders,
+[Rust](https://rustup.rs) (the pinned toolchain in `rust-toolchain.toml` installs itself), and Visual Studio
+Build Tools with *Desktop development with C++*.
 
-## How to Run
+## Run it
 
-You need Windows 10/11 x64, a CPU with AVX2, a Direct3D 12 GPU with shader model 6.6 and mesh shaders, Rust (1.98+), MSVC build tools, and your own legal Xbox Series dump of the game.
-
-### Build from Source
+From PowerShell in the checkout:
 
 ```powershell
-git clone https://github.com/DoubleGhosty/cool_fox.git
-cd cool_fox
 cargo build --release --locked -p victory
+$env:VICTORY_GAME_DIR = 'D:\GTA6'; .\Play-VIctory.cmd
 ```
 
-### Launch
+`Play-VIctory.cmd` holds the settings this fork is played with (each line says why). Shaders are translated
+the first time a pipeline needs them and kept in the cache (`%LOCALAPPDATA%\VIctory\cache-pareto`), so the
+first run of a new build stutters while it fills.
+
+## Test a build and send the logs
 
 ```powershell
-$env:VICTORY_GAME_DIR = 'D:\Games\MyDump'
-.\Play-VIctory.cmd
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork squeegeeta
 ```
 
-For 4GB / 8GB VRAM laptops or low-memory systems, you can also launch with:
+It builds, starts the game, and when you close it writes one ZIP to the Desktop with the run's logs, a row per
+frame (`frames.csv`), GPU and CPU samples, crash reports and your one-line note. `-Fork foxhound` or
+`-Fork mandy` run those forks at pinned, reviewed commits with the same settings, for comparison.
+`scripts\Capture-Performance.ps1` is the older capture script.
 
-```powershell
-.\Play-VIctory-4GB.cmd
-```
+## Repository
 
----
+| Where | What |
+|---|---|
+| `crates/`, `apps/victory` | the layer (see [docs/architecture.md](docs/architecture.md)) |
+| `Play-VIctory.cmd`, `Play-VIctory-4GB.cmd` | launchers with this fork's settings |
+| `scripts/` | test and capture scripts |
+| `AGENTS.md` | working notes: what was tried on this PC and what happened |
+| [docs/fork-survey.md](docs/fork-survey.md) | the other public forks, compared |
+| [docs/asset-policy.md](docs/asset-policy.md) | what may never be committed (rule #1) |
+| `docs/inherited/` | notes that came with merged forks, measured on other people's PCs |
 
-## Upstream & Acknowledgements
-
-- **codec-d / CGBJ:** Original `cool_fox` runtime and pareto residency architecture.
-- **AvatarManz (VIctory-7900XTX):** Multi-threaded command list recording, framerate unlocking, and renderer ports.
-- **DexNom:** Wave64 lowering, scalar recovery, and shader structure passes.
-- **Belobug:** Ambient lighting and integer target blend protections.
-- **Marvisak & fxceless:** Foundational VIctory compatibility layer.
-
-**Legal notice:** This repository contains no copyrighted game code, assets, or executables. All code is licensed under GPL-3.0-or-later.
-copy victory.example.toml victory.toml      # then set your paths, outside this folder
-cargo build --locked --profile diag -p victory --features diagnostics
-scripts\play.ps1 -Exe <path of your copy's executable>
-```
-
-`scripts\play.ps1 -Safe` leaves out the newest, faster ways; try it first when
-something is wrong. `-RayTracing` turns the title's ray-traced indirect light on.
-
-Before the first run, ahead of time (both can be stopped and go on later):
-
-```powershell
-target\diag\victory.exe shaders <the shader archives>   # every shader translated, minutes
-target\diag\victory.exe warm --used                     # pipelines earlier runs drew with, for a new driver or build
-```
-
-Commands, debugging switches and upstream's own description:
-[docs/README-fxceless.md](docs/README-fxceless.md). Every `VICTORY_...` switch is
-described in a comment where it is read.
-
-## What is different here
-
-In short; the reasons and the measurements are in [docs/findings.md](docs/findings.md).
-
-- **List calls are written down, not carried out, on the title's threads**
-  (`VICTORY_THIN`): eight threads of ours translate them.
-- **Submissions are prepared by a thread of ours and joined**
-  (`VICTORY_ASYNC_SUBMIT`, `VICTORY_JOIN_PARTS`), with what can be spread over
-  threads spread: refreshes, compares (AVX2), descriptor records, landings.
-- **What shaders wrote comes back beside the write guards**, by the dwords that
-  changed, on a thread of its own (`VICTORY_RELAY`, `VICTORY_LAND`).
-- **Buffer fills that need bytes still on the card are done on the card**
-  (`VICTORY_CARD_STEPS`) instead of waiting for it.
-- **The title's writes are caught more cheaply**: one view opened at a fault,
-  blocks that rest, places in the title's code that look before they write.
-- **Textures go up on a copy queue of their own** and a slot shows one only after
-  its upload ran, which also ended a device loss that came every 15 minutes or so.
-- **Boats float**: textures that shaders write and the title's CPU reads go back
-  to title memory (from fxceless and Geckomacabre, on by default here).
-- **Frame record and replay** with per-pass times and shader variants compared
-  turn by turn ([docs/replay.md](docs/replay.md)).
+Every `VICTORY_...` switch is described in a comment where the code reads it.
 
 ## Credits
 
-This is a tree of other people's work with more on top. The history is kept, and
-commits taken from elsewhere name the commit and its author.
+This is a tree of other people's work. The history is kept, and commits taken from elsewhere name their source.
 
-- **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and its
-  contributors: the loader, the runtime services, the Direct3D 12 back end and
-  the shader recompiler.
-- **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)**: the fork
-  this one started from, and the people whose pull requests it carries.
-- **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray tracing fixes,
-  cube gradients, sparse textures.
-- **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**:
-  the ambient light idea, pipeline workers, and work by romainhedouin.
-- **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**.
-- **[myokex/victory-amd](https://github.com/myokex/victory-amd)**: the guard over
-  every view of a page (with Spexivus, joroyt and tightfall), and Joshua Odom's
-  reads into title memory.
-- **Geckomacabre** and **cxy0072019-sketch**: the texture read-back.
-- **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was read for how the same
-  title behaves under another layer; no code of it is here.
-- This fork's changes were made with [Claude Code](https://claude.com/claude-code).
+- [VIctory](https://github.com/Marvisak/VIctory) by Marvisak and its contributors: the loader, runtime services,
+  Direct3D 12 back end and shader recompiler.
+- [fxceless/victory-fork](https://github.com/fxceless/victory-fork), [DoubleGhosty/cool_fox](https://github.com/DoubleGhosty/cool_fox)
+  and codec-d's cool_fox, [avatarmanz/VIctory-7900XTX](https://github.com/avatarmanz/VIctory-7900XTX),
+  [DexNom/VIctory](https://github.com/DexNom/VIctory), [Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD),
+  [myokex/victory-amd](https://github.com/myokex/victory-amd), [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound),
+  and the people whose pull requests they carry.
 
 ## License
 
-GPL-3.0-or-later, as VIctory. See [LICENSE](LICENSE); the one file that is not
-covered is named in [docs/asset-policy.md](docs/asset-policy.md).
+GPL-3.0-or-later, as VIctory. See [LICENSE](LICENSE); the one file it does not cover is named in
+[docs/asset-policy.md](docs/asset-policy.md).

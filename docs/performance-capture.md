@@ -23,6 +23,8 @@ For a repeatable bad draw or an isolated GPU timing question, the existing repla
 
 ## NVIDIA reference comparison
 
+> **Unavailable since 2026-12-02:** trustno1-coder/VIctory-NVIDIA is no longer on GitHub, so `-NvidiaReference` stops with a message. Compare against other forks with `scripts\Test-Fork.ps1 -Fork foxhound` or `-Fork mandy` (see [fork-survey.md](fork-survey.md)).
+
 On the RTX 3080, run the capture script with `-NvidiaReference -GameResolution 2560x1440`. It builds VIctory-NVIDIA release `v2026.11.28.03` from the pinned source, fetches DLSS with the fork's own command if missing, and launches its public Series X profile at 1440p with DLSS Quality and frame generation disabled. The first launch may build shaders and show first-run setup. The fork keeps separate cache and game data under `%LOCALAPPDATA%\squeegeeta\nvidia-reference`.
 
 Close the game after the same in-engine intro section used in prior 4K captures. The upstream fork reports rendered FPS, frame time, and draw counts in periodic host log lines. Compare those windows with Squeegeeta's host log lines, which use the same units. Check startup output, cache activity, and comparable draw loads before interpreting the difference. Treat the first reference run as qualification if pipeline creation is still active in the measured section.

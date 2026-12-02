@@ -60,6 +60,8 @@ function Start-GpuSampler {
 }
 
 function Get-NvidiaReference([string]$Root) {
+    # trustno1-coder/VIctory-NVIDIA left GitHub (checked 2026-12-02); compare with Test-Fork.ps1 -Fork foxhound or mandy.
+    throw 'The pinned NVIDIA reference is no longer on GitHub. Use scripts\Test-Fork.ps1 -Fork foxhound or -Fork mandy to compare.'
     $revision = 'f4608f0c5d139e0da4f9a47ecfd4be833d264a39'
     $source = Join-Path $Root $revision
     if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) {

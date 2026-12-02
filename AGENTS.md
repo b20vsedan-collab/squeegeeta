@@ -6,6 +6,15 @@ Read this file at the start of each task. Update it in the same change whenever 
 
 When a bug is isolated, trace the failure to the shared code path and audit other callers and variants for the same faulty assumption. For rendering bugs, check resource creation, views, pipeline setup, copies, and both console profiles as relevant. Fix the common behavior where possible and verify the original failure plus representative sibling cases. Keep shader skips as diagnostic controls. Record the scope of the fix and any cases that still need Windows testing.
 
+## Current direction (2026-12-02)
+
+- Goal: GTA VI at a steady 30 rendered fps on the RTX 3080. Current: 2-4 fps in the intro at 1440p.
+- Forks of the VIctory-NVIDIA line report 15-30 fps on comparable cards, including about 15 fps from an RTX 3080 user on foxhound ([docs/fork-survey.md](docs/fork-survey.md)). Single-commit ports into this tree have not moved the RTX 3080 frame rate.
+- Next step: the user runs `scripts\Test-Fork.ps1 -Fork squeegeeta`, `-Fork foxhound` and `-Fork mandy` on the same intro stretch and uploads the three ZIPs. If one fork is clearly faster here, rebase Squeegeeta onto it rather than porting more commits.
+- Logs: every test run goes through `scripts\Test-Fork.ps1`, which zips logs, per-frame CSV (squeegeeta), GPU/CPU samples, crash reports and the user's note to the Desktop. Ask for that ZIP instead of screenshots.
+- Docs that describe other people's PCs moved to `docs/inherited/`.
+- `Capture-Performance.ps1 -NvidiaReference` no longer works: trustno1-coder/VIctory-NVIDIA left GitHub.
+
 ## Target and workflow
 
 - Squeegeeta is a VIctory fork for Windows x64 and Direct3D 12. The target PC has an NVIDIA GeForce RTX 3080 12 GB, Ryzen 5 5600X, and 64 GB RAM. The installed GeForce Game Ready Driver is 621.40 (released November 24, 2026). The crash log reports Windows 10.0.26200.

@@ -1,0 +1,249 @@
+<#
+Runs one build of the layer (this checkout, or another fork at a reviewed commit) on your copy of the title,
+then puts everything needed to review the run into one ZIP on your Desktop.
+
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork squeegeeta
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork foxhound
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork mandy
+
+-Fork        squeegeeta (this checkout), foxhound or mandy (cloned beside this checkout, pinned below)
+-GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
+-Settings    fair (default): every fork at the same settings, Series X profile, 2560x1440 rendered and shown,
+             no DLSS, no frame generation, so the frame rates compare. own: the fork's own launcher defaults.
+
+Each fork keeps its own cache and saves under %LOCALAPPDATA%\squeegeeta-test\<fork> (squeegeeta keeps its usual
+ones), so the first start of a fork translates its shaders (minutes) and shows the first-run screens again.
+Play the same stretch each time (the in-engine intro), then close the game. The script then asks for a short note
+on what you saw and writes the ZIP. Only logs are collected: nothing from the game's files, and no saves.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateSet('squeegeeta', 'foxhound', 'mandy')][string]$Fork,
+    [string]$GameDir = 'D:\GTA6',
+    [ValidateSet('fair', 'own')][string]$Settings = 'fair'
+)
+
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'This script runs on Windows.' }
+
+# Forks at the commits that were read before running them here. Moving a pin means reading the new commits first.
+$pins = @{
+    foxhound = @{ Url = 'https://github.com/readmet3xt-lab/foxhound.git'; Commit = '94c3c5f31748dbe11f7632b6f1e608f6c956a9f9' }
+    mandy    = @{ Url = 'https://github.com/ProjectLeonida/mandy.git'; Commit = '4b67b070459544b34c5d4a21847684562cf0b065' }
+}
+
+$here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$game = (Resolve-Path -LiteralPath $GameDir).Path
+$titleExe = Join-Path $game 'game_scarlett_master.exe'
+if (-not (Test-Path -LiteralPath $titleExe)) { throw "No game_scarlett_master.exe in $game. Pass -GameDir." }
+
+$started = Get-Date
+$stamp = $started.ToString('yyyyMMdd-HHmmss')
+$work = Join-Path ([IO.Path]::GetTempPath()) "squeegeeta-test-$Fork-$stamp"
+New-Item -ItemType Directory -Force $work | Out-Null
+$zip = Join-Path ([Environment]::GetFolderPath('Desktop')) "squeegeeta-test-$Fork-$stamp.zip"
+$manifest = [ordered]@{ fork = $Fork; settings = $Settings; started = $started.ToString('o') }
+$testRoot = Join-Path $env:LOCALAPPDATA "squeegeeta-test\$Fork"
+$logDirs = @()    # folders whose new files of any log kind are collected
+$dataDirs = @()   # folders whose new *.log files only are collected (saves live there too)
+
+function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan }
+
+function Invoke-Native([string]$File, [string[]]$Arguments) {
+    # Windows PowerShell turns a native program's error output into a failure under 'Stop'; the exit code decides.
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & $File @Arguments | Out-Host } finally { $ErrorActionPreference = $old }
+    if ($LASTEXITCODE -ne 0) { throw "$File $($Arguments -join ' ') failed ($LASTEXITCODE)" }
+}
+
+# The checkout to run: this one, or the fork's at its pinned commit beside it.
+function Get-Checkout {
+    if ($Fork -eq 'squeegeeta') { return $here }
+    $pin = $pins[$Fork]
+    $dir = Join-Path (Split-Path $here -Parent) "fork-$Fork"
+    if (-not (Test-Path (Join-Path $dir '.git'))) {
+        Write-Step "Downloading $Fork (once)"
+        Invoke-Native 'git' @('clone', '--quiet', '--filter=blob:none', '--no-checkout', $pin.Url, $dir)
+    }
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $current = (& git -C $dir rev-parse --quiet --verify HEAD 2>$null)
+    $ErrorActionPreference = $old
+    # A fresh clone has no files checked out yet; both forks have a README.md at their root.
+    if (($current -ne $pin.Commit) -or (-not (Test-Path (Join-Path $dir 'README.md')))) {
+        Invoke-Native 'git' @('-C', $dir, 'fetch', '--quiet', 'origin', $pin.Commit)
+        Invoke-Native 'git' @('-C', $dir, 'checkout', '--quiet', '--force', '--detach', $pin.Commit)
+    }
+    return $dir
+}
+
+function Invoke-Build([string]$Dir) {
+    Write-Step "Building $Fork (minutes the first time, seconds after)"
+    Push-Location $Dir
+    try { Invoke-Native 'cargo' @('build', '--locked', '--release', '-p', 'victory') } finally { Pop-Location }
+}
+
+function Start-Samplers {
+    $list = @()
+    $smi = (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $smiPath = if ($smi) { $smi.Source } else { Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe' }
+    if (Test-Path -LiteralPath $smiPath) {
+        $fields = 'timestamp,utilization.gpu,utilization.memory,memory.used,memory.total,clocks.current.graphics,temperature.gpu,power.draw'
+        $list += Start-Process -FilePath $smiPath -ArgumentList "--query-gpu=$fields --format=csv,nounits --loop=1" `
+            -RedirectStandardOutput (Join-Path $work 'gpu.csv') -RedirectStandardError (Join-Path $work 'gpu-sampler.err') `
+            -WindowStyle Hidden -PassThru
+    }
+    try {
+        $counters = '"\Processor(_Total)\% Processor Time" "\Memory\Available MBytes" "\Memory\% Committed Bytes In Use"'
+        $list += Start-Process -FilePath 'typeperf.exe' -ArgumentList "$counters -si 1 -o `"$(Join-Path $work 'cpu.csv')`" -y" `
+            -WindowStyle Hidden -PassThru
+    } catch { }
+    return $list
+}
+
+function Stop-Samplers($List) {
+    foreach ($p in $List) { try { if (-not $p.HasExited) { $p.Kill() } } catch { } }
+}
+
+function Copy-Shared([IO.FileInfo]$File, [string]$To) {
+    # Open for reading while another process may still hold the file. Very long logs keep their first and last 32 MB.
+    $s = [IO.File]::Open($File.FullName, 'Open', 'Read', 'ReadWrite')
+    try {
+        $d = [IO.File]::Create($To)
+        try {
+            if ($File.Length -le 64MB) { $s.CopyTo($d); return }
+            $buf = New-Object byte[] (32MB)
+            $r = $s.Read($buf, 0, $buf.Length); $d.Write($buf, 0, $r)
+            $mark = [Text.Encoding]::ASCII.GetBytes("`r`n[... middle of the log left out ...]`r`n"); $d.Write($mark, 0, $mark.Length)
+            $s.Position = $File.Length - 32MB
+            $r = $s.Read($buf, 0, $buf.Length); $d.Write($buf, 0, $r)
+        } finally { $d.Dispose() }
+    } finally { $s.Dispose() }
+}
+
+# Copies what the run wrote (changed since the start) from the folders the forks write their logs to.
+function Save-Logs {
+    $n = 0
+    $picked = @()
+    foreach ($dir in $logDirs) {
+        if ($dir -and (Test-Path -LiteralPath $dir)) {
+            $picked += Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -ge $started -and $_.Extension -in '.log', '.txt', '.csv', '.json' }
+        }
+    }
+    foreach ($dir in $dataDirs) {
+        if ($dir -and (Test-Path -LiteralPath $dir)) {
+            $picked += Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -ge $started }
+        }
+    }
+    foreach ($f in $picked) {
+        $n++
+        $name = '{0:D2}-{1}' -f $n, $f.Name
+        if ($f.Name -eq 'crashes.log') { $name = '{0:D2}-crashes-{1}.log' -f $n, $f.Directory.Name }
+        try { Copy-Shared $f (Join-Path $work $name) } catch { Write-Warning "Could not copy $($f.FullName): $($_.Exception.Message)" }
+    }
+}
+
+try {
+    $dir = Get-Checkout
+    $manifest.checkout = $dir
+    $manifest.commit = (& git -C $dir rev-parse HEAD)
+    $manifest.dirty = [bool](& git -C $dir status --porcelain --untracked-files=no)
+
+    # What each fork needs: build, launch command, log folders. "fair" puts all three at 1440p native, no DLSS.
+    $console = Join-Path $work 'console.log'
+    $envSet = @{}
+    switch ($Fork) {
+        'squeegeeta' {
+            Invoke-Build $dir
+            $exe = Join-Path $dir 'target\release\victory.exe'
+            $launchFile = $env:ComSpec
+            $launchArgs = "/d /s /c `"`"$(Join-Path $dir 'Play-VIctory.cmd')`" > `"$console`" 2>&1`""
+            $envSet.VICTORY_GAME_DIR = $game
+            $envSet.VICTORY_RUNNER = $exe
+            $envSet.VICTORY_PERF_DIR = $work   # frames.csv and windows.csv: one row per present and per window
+            if ($Settings -eq 'fair') { $envSet.VICTORY_OUTPUT = '2560x1440' }
+            $envSet.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::host::prepare=info,victory_gpu::land=info,victory_gpu::tiles=info,victory_gpu::residency=info,victory_gpu::pipeline=info,victory_gpu::texture=info,victory_gpu::queue=info,victory_gpu::descriptor=info'
+            $cache = if ($env:VICTORY_CACHE_DIR) { $env:VICTORY_CACHE_DIR } else { Join-Path $env:LOCALAPPDATA 'VIctory\cache-pareto' }
+            $data = if ($env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'victory\data' }
+            $dataDirs += $data
+        }
+        'foxhound' {
+            Invoke-Build $dir
+            $exe = Join-Path $dir 'target\release\victory.exe'
+            $cache = Join-Path $testRoot 'cache'; $data = Join-Path $testRoot 'data'
+            $envSet.VICTORY_CACHE_DIR = $cache
+            $envSet.VICTORY_DATA_DIR = $data
+            $fair = if ($Settings -eq 'fair') { ' -Res 1440 -Dlss off' } else { '' }
+            # Its launcher writes the run's own log to %LOCALAPPDATA%\victory\logs\foxhound-*.log.
+            $launchFile = 'powershell.exe'
+            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dir 'scripts\play-foxhound.ps1')`" -Exe `"$titleExe`"$fair"
+            $logDirs += Join-Path $env:LOCALAPPDATA 'victory\logs'
+            $dataDirs += $data
+        }
+        'mandy' {
+            # Its launcher builds its runtime (d3d12\, diagnostics profile) itself: -Rebuild runs that build every
+            # start (seconds when nothing changed). -Log writes the run's log to %LOCALAPPDATA%\Leonida\logs.
+            $exe = Join-Path $dir 'd3d12\target\diag\leonida.exe'
+            $cache = Join-Path $testRoot 'cache-2'; $data = Join-Path $testRoot 'data'
+            $fair = if ($Settings -eq 'fair') { ' -Resolution 1440 -NoDlss -NoFrameGen' } else { '' }
+            $launchFile = 'powershell.exe'
+            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dir 'scripts\play-d3d12.ps1')`" -Game `"$game`" -Data `"$testRoot`" -Log -Rebuild$fair"
+            $logDirs += Join-Path $env:LOCALAPPDATA 'Leonida\logs'
+            $dataDirs += $data
+        }
+    }
+    $manifest.cache_dir = $cache
+    $manifest.data_dir = $data
+    $manifest.launch = "$launchFile $launchArgs"
+    $manifest.environment = $envSet
+
+    $manifest.gpu = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion))" })
+    $manifest.cpu = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name), $($_.NumberOfCores) cores, $($_.NumberOfLogicalProcessors) threads" })
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    if ($os) { $manifest.os = "$($os.Caption) $($os.Version), RAM $([math]::Round($os.TotalVisibleMemorySize / 1MB, 1)) GB" }
+    $manifest.title_exe_bytes = (Get-Item $titleExe).Length
+    $manifest.title_exe_modified = (Get-Item $titleExe).LastWriteTimeUtc.ToString('o')
+
+    # Leftover VICTORY_/LEONIDA_ settings in this window would change the run: they are left out of it.
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $launchFile
+    $psi.Arguments = $launchArgs
+    $psi.WorkingDirectory = $dir
+    $psi.UseShellExecute = $false
+    foreach ($k in @($psi.EnvironmentVariables.Keys)) {
+        if ($k -match '^(VICTORY|LEONIDA)_') { $psi.EnvironmentVariables.Remove($k) }
+    }
+    foreach ($k in $envSet.Keys) { $psi.EnvironmentVariables[$k] = [string]$envSet[$k] }
+    $psi.EnvironmentVariables['NO_COLOR'] = '1'
+
+    Write-Step "Starting $Fork ($Settings settings)"
+    Write-Host 'The first start of a fork translates its shaders first (several minutes): that is not a hang.'
+    Write-Host 'Play the in-engine intro (the same stretch every time), then close the game window.'
+    if ($Fork -eq 'squeegeeta') { Write-Host "Live log: $console" }
+    $samplers = Start-Samplers
+    $manifest.launched = (Get-Date).ToString('o')
+    $proc = [Diagnostics.Process]::Start($psi)
+    try {
+        $proc.WaitForExit()
+        $manifest.exit_code = $proc.ExitCode
+    } finally {
+        $manifest.ended = (Get-Date).ToString('o')
+        Stop-Samplers $samplers
+        $proc.Dispose()
+    }
+    if (Test-Path $exe) { $manifest.executable_sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash }
+    Write-Host "Exit code: $($manifest.exit_code)"
+} catch {
+    $manifest.error = $_.Exception.Message
+    Write-Warning $manifest.error
+} finally {
+    Save-Logs
+    Write-Host ''
+    $manifest.note = Read-Host 'In a line: how far did you get, roughly what FPS did the title bar show, anything broken? (Enter to skip)'
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $work 'run.json') -Encoding UTF8
+    if (Test-Path $zip) { Remove-Item $zip }
+    Compress-Archive -Path (Join-Path $work '*') -DestinationPath $zip -CompressionLevel Optimal
+    Write-Host ''
+    Write-Host "Logs: $zip" -ForegroundColor Green
+}
