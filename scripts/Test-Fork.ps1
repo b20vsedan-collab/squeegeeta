@@ -11,8 +11,11 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 -Settings    fair (default): every fork at the same settings, Series X profile, 2560x1440 rendered and shown,
              no DLSS, no frame generation, so the frame rates compare. own: the fork's own launcher defaults.
 
-Each fork keeps its own cache and saves under %LOCALAPPDATA%\squeegeeta-test\<fork> (squeegeeta keeps its usual
-ones), so the first start of a fork translates its shaders (minutes) and shows the first-run screens again.
+Each fork keeps its own cache and saves under %LOCALAPPDATA%\squeegeeta-test\<fork> (squeegeeta uses the ones
+Capture-Performance.ps1 always used, %LOCALAPPDATA%\squeegeeta\doubleghosty), so the first start of a fork
+translates its shaders (minutes) and shows the first-run screens again, and its first trip through the intro makes
+pipelines while it plays (slow, parts of the picture missing). Time the second run, not the first.
+At the account prompt with no controller found, click in the game window and press Enter (A).
 Play the same stretch each time (the in-engine intro), then close the game. The script then asks for a short note
 on what you saw and writes the ZIP. Only logs are collected: nothing from the game's files, and no saves.
 #>
@@ -164,8 +167,19 @@ try {
             $envSet.VICTORY_PERF_DIR = $work   # frames.csv and windows.csv: one row per present and per window
             if ($Settings -eq 'fair') { $envSet.VICTORY_OUTPUT = '2560x1440' }
             $envSet.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::host::prepare=info,victory_gpu::land=info,victory_gpu::tiles=info,victory_gpu::residency=info,victory_gpu::pipeline=info,victory_gpu::texture=info,victory_gpu::queue=info,victory_gpu::descriptor=info'
-            $cache = if ($env:VICTORY_CACHE_DIR) { $env:VICTORY_CACHE_DIR } else { Join-Path $env:LOCALAPPDATA 'VIctory\cache-pareto' }
-            $data = if ($env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'victory\data' }
+            # The warmed cache, saves and buffer settings of Capture-Performance.ps1, which every earlier RTX 3080
+            # measurement used. Play-VIctory.cmd's own default cache (VIctory\cache-pareto) was empty here, and a
+            # run on it spent its minutes making pipelines with the screen black (2026-12-01).
+            $root = Join-Path $env:LOCALAPPDATA 'squeegeeta\doubleghosty'
+            $cache = if ($env:VICTORY_CACHE_DIR) { $env:VICTORY_CACHE_DIR } else { Join-Path $root 'cache' }
+            $data = if ($env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR } else { Join-Path $root 'data' }
+            $envSet.VICTORY_CACHE_DIR = $cache
+            $envSet.VICTORY_DATA_DIR = $data
+            $envSet.VICTORY_SNAPSHOT_STREAM = '1'
+            $envSet.VICTORY_CARD_BUFFERS_MIN_KB = '1024'
+            $envSet.VICTORY_CARD_BUFFERS_MB = '640'
+            $envSet.VICTORY_CARD_BUFFERS_LARGE_RESERVE_MB = '128'
+            $envSet.VICTORY_CARD_HASH_TREE = '0'
             $dataDirs += $data
         }
         'foxhound' {
