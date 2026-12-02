@@ -65,9 +65,22 @@ the warm-up's bad and slow lists, and warm-done counts per fingerprint (run.json
 Type-checked for Windows on Linux in a scratch copy with blake3/pure and mimalloc swapped for the system heap
 (both need MSVC); not built or run on Windows yet.
 
+## Run of 2026-12-02 at `17c62a5` (ZIP `squeegeeta-test-squeegeeta-20261201-193322`)
+
+- The warm-up made all 88,566 known pipelines for the new fingerprint in 1,937 s (22 without a host pipeline, none
+  crashed; median 3 ms each, p99 3.8 s, longest 43 s). During play "being made" stayed 0: nothing was compiled in game.
+- The user waited about 21 minutes on the start screen (13 draws/frame), then about 90 s of the intro. Heavy frames
+  (4,200-6,600 draws): 67-89 ms, 11-15 fps, against 96-108 ms before. 42-76 ms preparing, about 1 MB copied back.
+- Still 300-600 draws a frame dropped "without a host pipeline (0 being made)". Their reasons were counted only in
+  diagnostics builds; `pipeline::note_drop` now counts them in every build, and the release 5-second line names the
+  eight most frequent (`dropped N/frame without a host pipeline: <reason>`). Clippy clean for Windows (release and
+  diagnostics, `-D warnings`) in a scratch copy; not built on Windows yet.
+- The next run is also the test of whether a rebuild at the same path keeps the driver's cache: the warm-up will
+  take itself as done; if pipelines are "being made" during play, the fingerprint needs the executable's identity.
+
 ## Next steps
 
-1. Performance on the 5600X: find where the 60 ms of preparation goes (`victory_gpu::host` lines), and what the
-   300+ dropped draws are (refused pipelines). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
+1. Read the dropped-draw reasons from the next run and fix the largest group. Then the 5600X: find where the
+   40-75 ms of preparation goes (`victory_gpu::host` lines). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
 2. Merge foxhound's newer commits when they help; read them before moving the pin.
