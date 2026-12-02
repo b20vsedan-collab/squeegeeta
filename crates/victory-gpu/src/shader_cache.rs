@@ -105,6 +105,13 @@ fn build() -> [u8; 32] {
         }
         // And which clean-up passes ran over the translated code.
         bytes.extend_from_slice(&victory_shader::emit::shader_opt().to_le_bytes());
+        // And which programs keep their LDS unbounded ([`lds_exempt`]).
+        bytes.extend_from_slice(b"VICTORY_LDS_BOUNDS_EXEMPT=");
+        for hash in lds_exempt() {
+            bytes.extend_from_slice(hash.as_bytes());
+            bytes.push(b',');
+        }
+        bytes.push(0);
         bytes
     });
     let mut hash = blake3::Hasher::new();
@@ -132,10 +139,48 @@ pub fn precompile(container: &[u8]) -> Result<bool, String> {
     Ok(MISSES.load(Ordering::Relaxed) == misses)
 }
 
+/// The programs that use group-shared memory past the size their header gives: the face
+/// network's operations and the two programs that rebuild a face's normals from its blend
+/// shapes. With the LDS bound (`VICTORY_LDS_BOUNDS`, on) their results were zeros and of the
+/// faces only eyes, teeth and hair were drawn (Squeegeeta, RTX 3080, the prison, 2026-12-02).
+/// Named as the log names shaders (BLAKE3 of the container, 16 hex digits). The list is
+/// trustno1-coder/VIctory-NVIDIA 9eb44fa6 (Victorywillbeours222, GPL-3.0), as carried by
+/// ProjectLeonida/mandy `FACE_PROGRAMS`.
+const FACE_PROGRAMS: [&str; 25] = [
+    "38a65783327c30b6", "60c4f9d76c3aed89", "3eed5349508763fb", "25c0eac2493ca478",
+    "f8425d3c03df62a0", "44679bc29abcf17a", "d603b4c3b6505026", "3931481a3e2ff49f",
+    "7031554d409c394f", "e72489e94f2e167a", "e52a6557e730c889", "c41ee78453b1eed8",
+    "fcbb2e25040a325b", "24a83bd1f400880f", "6b1ec09dad51d662", "95efe597345a9e17",
+    "e45172602f6280b6", "0709e8356abd9082", "e4576c6eca0f8ce3", "6831220e1ed5878f",
+    "433e7b2c5496ceea", "7de0f9db96ddd295", "3d65925d7cd4a39a", "7ae4af7c4309b836",
+    "e4a7e088c7780ce8",
+];
+
+/// The programs translated without the LDS bound: `VICTORY_LDS_BOUNDS_EXEMPT=<hash>,...`;
+/// unset, [`FACE_PROGRAMS`]; `0`, none. Part of the cache's key ([`build`]).
+fn lds_exempt() -> &'static [String] {
+    static LIST: OnceLock<Vec<String>> = OnceLock::new();
+    LIST.get_or_init(|| match std::env::var("VICTORY_LDS_BOUNDS_EXEMPT") {
+        Ok(v) if v.trim() == "0" => Vec::new(),
+        Ok(v) => v.split(',').map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect(),
+        Err(_) => FACE_PROGRAMS.iter().map(|h| (*h).to_owned()).collect(),
+    })
+}
+
+/// Whether the program of this hash (as the log names it) keeps its LDS unbounded: the faces'
+/// programs, whose pipelines are also made at first use and waited for (`pipeline::make`).
+pub(crate) fn lds_exempt_program(hash: &str) -> bool {
+    lds_exempt().iter().any(|h| h == hash)
+}
+
 /// The translation of a console shader container, from the cache when
 /// there is one.
 pub(crate) fn host_shader(container: &[u8]) -> Result<HostShader, String> {
-    let translate = |c: &[u8]| victory_shader::emit::translate(c).map_err(|e| e.to_string());
+    let unbounded = !lds_exempt().is_empty() && lds_exempt_program(&blake3::hash(container).to_hex()[..16]);
+    let translate = |c: &[u8]| {
+        victory_shader::emit::with_lds_unbounded(unbounded, || victory_shader::emit::translate(c))
+            .map_err(|e| e.to_string())
+    };
     let shader = match CACHE.get() {
         Some(cache) => cached(cache, &build(), container, translate),
         None => translate(container),

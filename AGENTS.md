@@ -161,6 +161,28 @@ disk cache kept the old pipelines after 88,572 new ones is unknown (pipelines "b
 it did not). Before taking a foxhound update again: run the launcher's shader pass on it and compare the "do not
 translate" count with 224, and read the "no DXIL part" cases.
 
+## Faces (2026-12-02, ZIP `squeegeeta-test-squeegeeta-20261202-115404`)
+
+The rollback run was the fastest yet (heavy frames 64 ms, 15.6 fps, DLSS Quality) but nobody had a face: eyes,
+teeth, hair and glasses only (user's screenshot, prison cell). Two causes, both fixed in this change:
+- The translator bounds every program's LDS to its header's size (`VICTORY_LDS_BOUNDS`, on), and the face programs
+  use more than that: bounded, their results are zeros. `shader_cache.rs` now exempts the 25 face programs
+  (`FACE_PROGRAMS`, VIctory-NVIDIA 9eb44fa6 via mandy; same hash scheme as ours, one of them seen in our logs);
+  `VICTORY_LDS_BOUNDS_EXEMPT=<hashes>|0` overrides. The list is in the translator's cache key, so every shader is
+  translated again once and the warm-up runs again in full (fingerprint changes). The flag is a scoped thread-local
+  (`victory_shader::emit::with_lds_unbounded`, unit test `the_lds_bound_is_lifted_for_one_translation_only`).
+- At world entry 3,267 draws a frame were dropped as "being made" (0 in the earlier good runs): the driver's disk
+  cache had lost much of the old build's pipelines after the update's 88,572 new ones, though `warm-done.txt` said
+  made. Face pipelines (any pipeline with a face program) are now made at first use and waited for whole
+  (`pipeline/make.rs`, after foxhound a8f6c5a), so a cold cache cannot cost a face for the scene. The full warm-up
+  this change forces rebuilds the rest. NVIDIA Control Panel's Shader Cache Size should be raised (Unlimited or
+  100 GB) so the driver keeps them.
+- The launcher's shader pass scans the whole folder above the title's exe (`D:\GTA6`), which now holds the forks'
+  checkouts and NVIDIA's Streamline: the "malformed shader: no DXIL part" failures (2 before Streamline, 59, then
+  203-239) are those files, not the title's. The 7dbcdcb rollback note above blamed them wrongly; the update was
+  still slower and the rollback still stands.
+victory-shader lib tests 206 passed; Clippy clean for Windows, release and diagnostics, in a scratch copy.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -174,7 +196,7 @@ translate" count with 224, and read the "no DXIL part" cases.
 
 ## Next steps
 
-1. Confirm the rollback is back at about 72 ms with everything drawn. On the submitting thread:
+1. Confirm faces are drawn after the full warm-up, at about 64 ms. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.

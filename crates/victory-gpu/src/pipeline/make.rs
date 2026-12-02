@@ -47,6 +47,11 @@ pub(crate) struct Pending {
     screen: bool,
     /// Confirmed first-scene / bake producer prepared early even on a cold cache.
     scene_input: bool,
+    /// Holds a face program ([`crate::shader_cache::lds_exempt_program`]): the title runs each
+    /// once per head, so one that is not made in the frame's wait budget loses that face for the
+    /// scene. Made at its first use and waited for whole. After foxhound a8f6c5a (pull request
+    /// 378 by Excaliburcccc).
+    face: bool,
     /// Why this pipeline is intentionally skipped (e.g. RT resolve without BVH).
     left_out: Option<&'static str>,
 }
@@ -141,6 +146,7 @@ impl Pending {
         }
         key.update(graphics.as_ref().map(|g| g.describe()).unwrap_or_default().as_bytes());
         let scene_input = scene_input(&shaders);
+        let face = shaders.iter().any(|s| crate::shader_cache::lds_exempt_program(&s.hash));
         let screen = (graphics.as_ref().is_some_and(|g| g.screen_pass())
             && shaders.iter().all(|s| s.stage != "mesh"))
             || scene_input;
@@ -148,6 +154,7 @@ impl Pending {
         Pending {
             screen,
             scene_input,
+            face,
             left_out,
             shaders,
             graphics,
@@ -303,8 +310,13 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         super::library::note_used(&p.key);
     }
     if p.made.get().is_none() {
-        start(p, REQUESTED);
-        wait(p, crate::frame::current());
+        if p.face {
+            // Made here (or a worker's making joined), whatever the frame's budget.
+            now(p);
+        } else {
+            start(p, REQUESTED);
+            wait(p, crate::frame::current());
+        }
     }
     p.made.get()?.as_ref()
 }

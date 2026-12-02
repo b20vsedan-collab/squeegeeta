@@ -604,7 +604,27 @@ pub(super) fn loop_branches(p: &Program, st: &Structured) -> HashSet<usize> {
 /// Whether accesses outside a program's own shared memory are done as the console does them
 /// (reads give 0, writes are dropped; `VICTORY_LDS_BOUNDS=0`: taken as inside, as before).
 fn lds_bounds() -> bool {
-    !std::env::var("VICTORY_LDS_BOUNDS").is_ok_and(|v| v.trim() == "0")
+    !std::env::var("VICTORY_LDS_BOUNDS").is_ok_and(|v| v.trim() == "0") && !LDS_UNBOUNDED.get()
+}
+
+thread_local! {
+    /// Set by [`with_lds_unbounded`] for one translation on this thread.
+    static LDS_UNBOUNDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` (a translation) with LDS accesses taken as inside the program's shared memory when
+/// `unbounded`: for the programs that use more than their header says (the faces', which bounded
+/// give zeros, so that only eyes and teeth are drawn). The flag is this thread's and is put back
+/// afterwards, also on a panic.
+pub fn with_lds_unbounded<T>(unbounded: bool, f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LDS_UNBOUNDED.set(self.0);
+        }
+    }
+    let _restore = Restore(LDS_UNBOUNDED.replace(unbounded));
+    f()
 }
 
 /// Whether a refusal is of code that needs every lane of the wave where it stands (two host
@@ -14286,5 +14306,24 @@ mod tests {
         assert!(f10(0x3FF).is_nan());
         // A 16-bit float is a half already, sign included.
         assert_eq!(half(0xBC00 << half_shift(16)), -1.0);
+    }
+}
+
+#[cfg(test)]
+mod lds_unbounded_tests {
+    use super::{lds_bounds, with_lds_unbounded};
+
+    #[test]
+    fn the_lds_bound_is_lifted_for_one_translation_only() {
+        if std::env::var("VICTORY_LDS_BOUNDS").is_ok() {
+            return;
+        }
+        assert!(lds_bounds());
+        assert!(with_lds_unbounded(true, || !lds_bounds()));
+        assert!(lds_bounds(), "put back after the translation");
+        assert!(with_lds_unbounded(false, lds_bounds));
+        let caught = std::panic::catch_unwind(|| with_lds_unbounded(true, || panic!("a translation that panics")));
+        assert!(caught.is_err());
+        assert!(lds_bounds(), "put back after a panic too");
     }
 }
