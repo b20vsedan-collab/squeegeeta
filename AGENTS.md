@@ -39,15 +39,20 @@ The user: foxhound "over 10 fps and all textures were clean and smooth and prese
 submitting thread's preparation is about 60 of the 96 ms. Foxhound still drops about 300-360 draws a frame "without
 a host pipeline (0 being made)" and leaves out about 600 ray-tracing passes on purpose.
 
+This tree, `fa284c5` (foxhound plus docs and scripts), matched foxhound on its second, warm run (ZIP
+`squeegeeta-test-squeegeeta-20261201-191523`): 98-108 ms (9-10 fps) at 5,200-6,700 draws, 60-100 ms preparing,
+about 1 MB copied back. Its first run was slow (about 3 fps) because the new executable's pipelines were still
+being made during the intro: after any new build, warm up once and time the second run. It became
+`rtx3080-baseline` on 2026-12-02 through a merge that keeps this tree and records the previous engine's history as
+its second parent.
+
 Start screen ("PLAYER (A)"): on 2026-12-01 no build saw the wired Xbox pad until it was replugged. The user reports
 it does not recur on later starts and suspects Windows, not the layer. Replugging, or Enter with the window focused,
 gets past it. Investigate only if it comes back.
 
 ## Next steps
 
-1. User confirms `foxhound-base` (this branch) runs as foxhound did with `Test-Fork.ps1 -Fork squeegeeta`; then it
-   replaces `rtx3080-baseline` and the old branch is kept as `squeegeeta-legacy`.
-2. Performance on the 5600X: find where the 60 ms of preparation goes (`victory_gpu::host` lines), and what the
+1. Performance on the 5600X: find where the 60 ms of preparation goes (`victory_gpu::host` lines), and what the
    300+ dropped draws are (refused pipelines). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
-3. Merge foxhound's newer commits when they help; read them before moving the pin.
+2. Merge foxhound's newer commits when they help; read them before moving the pin.
