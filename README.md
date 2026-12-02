@@ -1,3 +1,19 @@
+# Squeegeeta
+
+This is a personal fork of [foxhound](https://github.com/readmet3xt-lab/foxhound) (at `94c3c5f`), tuned and tested
+on one PC: GeForce RTX 3080 12 GB, Ryzen 5 5600X, 64 GB RAM. Everything below the line is foxhound's own README.
+Notes for whoever works on this fork are in [AGENTS.md](AGENTS.md); other forks compared in
+[docs/fork-survey.md](docs/fork-survey.md). The engine this fork used before 2026-12-02 is on the branch
+`squeegeeta-legacy`.
+
+Test a build and collect its logs (from PowerShell in the checkout; the ZIP lands on the Desktop):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork squeegeeta
+```
+
+---
+
 # foxhound
 
 A fork of an open-source compatibility layer (see *Credits*) that runs an Xbox Series title
