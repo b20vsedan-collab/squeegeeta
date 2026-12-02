@@ -149,6 +149,17 @@ runs DLSS Super Resolution (works on RTX 30) with NVIDIA's Streamline SDK found 
   and `VICTORY_THIN_THREADS=4` in `play-foxhound.ps1`. Clippy clean for Windows, both builds. The translator
   changed upstream: the next start translates shaders again and warms up all pipelines (about 30 min, once).
 
+## Bigger levers (2026-12-02)
+
+- FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
+  with AMD's signed `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_framegeneration_dx12.dll` in
+  `VICTORY_FIDELITYFX_DIR`. `scripts/Get-FidelityFX.ps1` fetches them from AMD's FidelityFX SDK v2.4.0 and checks the
+  SHA-256 Leila pins (verified in the cloud 2026-12-02: E2191D3C..., E6843252...). `Test-Fork.ps1 -FsrFrameGen`.
+  Shows about twice the frames; the game still reacts at the rendered rate. Untested on the PC.
+- Not yet tried: the Series S profile (fewer draws would cut the CPU side, which grows with draws); mandy's
+  `LEONIDA_SIM_MAX_STEP_MS` (the title's game step stops at 1/15 s a frame, so below 15 fps the world runs slower
+  than the clock; `d3d12/crates/leonida-loader/src/hooks.rs` in ProjectLeonida/mandy, GPL-3.0).
+
 ## Next steps
 
 1. Measure the foxhound update (DLSS Quality, same scenes) against 72 ms. On the submitting thread:

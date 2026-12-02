@@ -11,6 +11,7 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 -GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
 -Dlss        DLSS mode for squeegeeta/foxhound (default quality; off without NVIDIA's Streamline SDK under -Streamline)
              (default D:\GTA6\streamline)
+-FsrFrameGen FSR 3 frame generation (AMD's DLLs from scripts\Get-FidelityFX.ps1 in -FidelityFx, default D:\GTA6\fidelityfx)
 -CpuProfile  sample the layer's CPU time (30-second windows; play at least two minutes past loading)
 -Set         extra settings for this run, 'NAME=value,NAME=value' (squeegeeta and foxhound only)
 -Settings    fair (default): every fork at the same settings, Series X profile, 2560x1440 rendered and shown,
@@ -38,7 +39,11 @@ param(
     # DLSS for squeegeeta and foxhound (overrides 'fair''s off): off, dlaa, quality, balanced, performance. Needs
     # NVIDIA's Streamline SDK unpacked under -Streamline (the folder holding sl.interposer.dll is found in it).
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
-    [string]$Streamline = 'D:\GTA6\streamline'
+    [string]$Streamline = 'D:\GTA6\streamline',
+    # FSR 3 frame generation (one frame generated between each two rendered; RTX 30 has no DLSS frame generation).
+    # Needs AMD's DLLs in -FidelityFx: scripts\Get-FidelityFX.ps1 fetches and checks them.
+    [switch]$FsrFrameGen,
+    [string]$FidelityFx = 'D:\GTA6\fidelityfx'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -256,6 +261,14 @@ try {
                 $windows = for ($t = 60; $t -lt 1800; $t += 30) { '{0},{1},20,{2}' -f $t, ($t + 30), (Join-Path $work ('profile-{0:D4}.txt' -f $t)) }
                 $pairs += "VICTORY_PROFILE='$($windows -join ';')'"
                 $manifest.profile = 'VICTORY_PROFILE: 30 s windows from 60 s, every 20 ms'
+            }
+            if ($FsrFrameGen) {
+                if (-not (Test-Path -LiteralPath (Join-Path $FidelityFx 'amd_fidelityfx_framegeneration_dx12.dll'))) {
+                    throw "-FsrFrameGen needs AMD's DLLs in ${FidelityFx}; run scripts\Get-FidelityFX.ps1 first."
+                }
+                $pairs += "VICTORY_FSR_FRAMEGEN='1'"
+                $pairs += "VICTORY_FIDELITYFX_DIR='$FidelityFx'"
+                $manifest.fsr_frame_generation = $FidelityFx
             }
             if ($pairs) { $fair += " -More @{$($pairs -join ';')}" }
             # Its launcher writes the run's own log to %LOCALAPPDATA%\victory\logs\foxhound-*.log.
