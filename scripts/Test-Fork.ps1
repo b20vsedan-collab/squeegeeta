@@ -12,6 +12,7 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 -Dlss        DLSS mode for squeegeeta/foxhound (default quality; off without NVIDIA's Streamline SDK under -Streamline)
              (default D:\GTA6\streamline)
 -FsrFrameGen FSR 3 frame generation (AMD's DLLs from scripts\Get-FidelityFX.ps1 in -FidelityFx, default D:\GTA6\fidelityfx)
+-Diag        diagnostics build with per-pipeline GPU timing (slow run; first start warms pipelines up for it)
 -CpuProfile  sample the layer's CPU time (30-second windows; play at least two minutes past loading)
 -Set         extra settings for this run, 'NAME=value,NAME=value' (squeegeeta and foxhound only)
 -Settings    fair (default): every fork at the same settings, Series X profile, 2560x1440 rendered and shown,
@@ -43,6 +44,10 @@ param(
     # FSR 3 frame generation (one frame generated between each two rendered; RTX 30 has no DLSS frame generation).
     # Needs AMD's DLLs in -FidelityFx: scripts\Get-FidelityFX.ps1 fetches and checks them.
     [switch]$FsrFrameGen,
+    # The diagnostics build (target\diag) with every command on the card timed and summed by pipeline
+    # (VICTORY_GPU_TIMING, VICTORY_D3D12_DRED): the frame rate of such a run means nothing, the sums do. Its own
+    # executable, so its first start warms all pipelines up.
+    [switch]$Diag,
     [string]$FidelityFx = 'D:\GTA6\fidelityfx'
 )
 
@@ -105,7 +110,10 @@ function Get-Checkout {
 function Invoke-Build([string]$Dir) {
     Write-Step "Building $Fork (minutes the first time, seconds after)"
     Push-Location $Dir
-    try { Invoke-Native 'cargo' @('build', '--locked', '--release', '-p', 'victory') } finally { Pop-Location }
+    try {
+        if ($Diag) { Invoke-Native 'cargo' @('build', '--locked', '--profile', 'diag', '-p', 'victory', '--features', 'diagnostics') }
+        else { Invoke-Native 'cargo' @('build', '--locked', '--release', '-p', 'victory') }
+    } finally { Pop-Location }
 }
 
 function Start-Samplers {
@@ -227,7 +235,7 @@ try {
             # Squeegeeta is foxhound plus this fork's changes since 2026-12-02: same launcher, and the same cache
             # and saves as the foxhound runs, so what those translated and made is used again.
             Invoke-Build $dir
-            $exe = Join-Path $dir 'target\release\victory.exe'
+            $exe = Join-Path $dir $(if ($Diag) { 'target\diag\victory.exe' } else { 'target\release\victory.exe' })
             $foxRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\foxhound'
             $cache = Join-Path $foxRoot 'cache'; $data = Join-Path $foxRoot 'data'
             $envSet.VICTORY_CACHE_DIR = $cache
@@ -271,6 +279,12 @@ try {
                 $pairs += "VICTORY_FSR_FRAMEGEN='1'"
                 $pairs += "VICTORY_FIDELITYFX_DIR='$FidelityFx'"
                 $manifest.fsr_frame_generation = $FidelityFx
+            }
+            if ($Diag) {
+                $pairs += "VICTORY_GPU_TIMING='1'"
+                $pairs += "VICTORY_D3D12_DRED='1'"
+                $fair += ' -Build diag'
+                $manifest.diagnostics = 'diag build, VICTORY_GPU_TIMING=1, VICTORY_D3D12_DRED=1'
             }
             if ($pairs) { $fair += " -More @{$($pairs -join ';')}" }
             # Its launcher writes the run's own log to %LOCALAPPDATA%\victory\logs\foxhound-*.log.

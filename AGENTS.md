@@ -231,6 +231,22 @@ frames 69-71 ms (about 14 fps) against 72, at 4,900 draws; the card 97 % busy an
 what the CPU saved (constants read over PCIe). The user found it better overall. Now on by default in
 `play-foxhound.ps1`. Next: whether the card's time is resolution-bound (DLSS Balanced) or the PCIe reads.
 
+## The card is stalled, not busy (2026-12-02, ZIPs `...-152016` port 1, `...-153046` DLSS Balanced)
+
+- DLSS Balanced with port 1: 72 ms, as Quality (69-71); the card 93 % busy. The user saw lighting break further
+  into the game (Balanced or the farther progress: unknown). Quality stays the default.
+- nvidia-smi over the heavy parts of both the port 1 run and the run before it: graphics clock 2,010 MHz (full),
+  utilization 100 %, but about 165 W drawn of the 3080's 320-350: the card waits (PCIe reads, chains of small
+  dependent work), it does not run out of shading. Port 1 added about 20 ms of card time a frame (47 -> 67 ms busy).
+- Foxhound after `94c3c5f` moved the title's knowledge (executable patches such as native 1440p, shader roles,
+  leave-outs, bake shaders) into a title profile kept outside its repository; without one those features are off.
+  That, not the "no DXIL part" count, is the likeliest reason its `7dbcdcb` ran worse here. Updates from foxhound
+  now come by single commits, ported onto our base.
+- `Test-Fork.ps1 -Diag`: the diagnostics build (`target\diag`), `VICTORY_GPU_TIMING=1` and `VICTORY_D3D12_DRED=1`:
+  every command on the card timed and summed by pipeline (copystat, the 5-second lines). Timing runs each list on
+  its own and waits for it, so the frame rate means nothing there; the per-pipeline sums do. Its executable is
+  another path, so its first start warms every pipeline up.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -244,8 +260,8 @@ what the CPU saved (constants read over PCIe). The user found it better overall.
 
 ## Next steps
 
-1. DLSS Balanced with port 1 against Quality's 69-71 ms (is the card's time resolution-bound?). CPU-side work below
-   matters again only once the card has room. On the submitting thread:
+1. `-Diag` run: which pipelines take the card's time; then cut those (badly translated programs, passes that can
+   be left out, the PCIe reads of port 1). CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
