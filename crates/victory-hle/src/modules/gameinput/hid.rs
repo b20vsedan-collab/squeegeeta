@@ -236,6 +236,25 @@ pub(super) fn rumble(kind: Kind, bt: bool, left: u8, right: u8, seq: u8) -> Vec<
     data
 }
 
+/// Keep the HID device already assigned to this host slot. Otherwise take the
+/// first unassigned device. Store the slot on the device so removing a reader
+/// from the list cannot transfer its slot to the next device.
+#[cfg(any(windows, test))]
+fn claim_slot<'a>(owners: impl Iterator<Item = &'a mut Option<usize>>, slot: usize) -> Option<usize> {
+    let mut first_free = None;
+    for (index, owner) in owners.enumerate() {
+        if *owner == Some(slot) {
+            return Some(index);
+        }
+        if owner.is_none() && first_free.is_none() {
+            first_free = Some((index, owner));
+        }
+    }
+    let (index, owner) = first_free?;
+    *owner = Some(slot);
+    Some(index)
+}
+
 /// The pads' device side: enumeration, one reader thread per pad, rumble.
 #[cfg(windows)]
 pub(super) mod devices {
@@ -248,7 +267,8 @@ pub(super) mod devices {
         SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
     };
     use windows_sys::Win32::Devices::HumanInterfaceDevice::{
-        GUID_DEVINTERFACE_HID, HIDD_ATTRIBUTES, HidD_GetAttributes, HidD_GetFeature, HidD_SetOutputReport,
+        GUID_DEVINTERFACE_HID, HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData, HidD_GetAttributes,
+        HidD_GetFeature, HidD_GetPreparsedData, HidD_SetOutputReport, HidP_GetCaps,
     };
     use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
@@ -256,7 +276,7 @@ pub(super) mod devices {
     };
     use windows_sys::Win32::System::IO::CancelIoEx;
 
-    use super::{Kind, PadState, bluetooth_path, kind, parse, rumble};
+    use super::{Kind, PadState, bluetooth_path, claim_slot, kind, parse, rumble};
 
     /// How often to look for pads plugged in or taken out.
     const ENUM_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -268,6 +288,7 @@ pub(super) mod devices {
     /// writes to. The thread owns the reading loop; the handle stays open
     /// until the thread has been cancelled and joined.
     struct Pad {
+        slot: Option<usize>,
         kind: Kind,
         bt: bool,
         path: String,
@@ -277,6 +298,54 @@ pub(super) mod devices {
         alive: Arc<AtomicBool>,
         reader: Option<std::thread::JoinHandle<()>>,
         seq: u8,
+        /// The length Windows wants of an output report to this device (0: not known).
+        output_len: usize,
+    }
+
+    /// The lengths Windows gives this device's input, feature and output
+    /// reports (its top-level collection's), 0 for one that could not be
+    /// read. Over Bluetooth they are longer than the pad's own reports (547
+    /// bytes for a DualShock 4), and Windows refuses a read into a shorter
+    /// buffer: with a fixed 128-byte buffer the reader left at its first read
+    /// and the pad was found anew every second without giving a reading.
+    fn report_lengths(handle: HANDLE) -> (usize, usize, usize) {
+        let mut data = 0;
+        // SAFETY: our open handle and a writable out value.
+        if !unsafe { HidD_GetPreparsedData(handle, &mut data) } {
+            return (0, 0, 0);
+        }
+        let mut caps = HIDP_CAPS::default();
+        // SAFETY: the data obtained above, released after its last use.
+        let status = unsafe { HidP_GetCaps(data, &mut caps) };
+        // SAFETY: the data HidD_GetPreparsedData gave, not used after this.
+        unsafe { HidD_FreePreparsedData(data) };
+        if status != HIDP_STATUS_SUCCESS {
+            return (0, 0, 0);
+        }
+        (
+            usize::from(caps.InputReportByteLength),
+            usize::from(caps.FeatureReportByteLength),
+            usize::from(caps.OutputReportByteLength),
+        )
+    }
+
+    /// Whether a pad is connected over Bluetooth: its device path says so
+    /// (`bluetooth_path`: `BTHENUM` or the Bluetooth HID service's GUID), or
+    /// its input reports are longer than the 64 bytes these pads send over
+    /// USB, which catches a Bluetooth path of another form. Only for the Sony
+    /// pads `open` keeps (their USB reports are 64 bytes): another device with
+    /// longer reports is never asked.
+    pub(super) fn bluetooth(path: &str, input_len: usize) -> bool {
+        bluetooth_path(path) || input_len > 64
+    }
+
+    /// `report` as long as Windows wants an output report to be (zeros
+    /// after the pad's own bytes, the Bluetooth CRC stays where it is).
+    pub(super) fn padded(mut report: Vec<u8>, output_len: usize) -> Vec<u8> {
+        if report.len() < output_len {
+            report.resize(output_len, 0);
+        }
+        report
     }
 
     impl Drop for Pad {
@@ -303,7 +372,8 @@ pub(super) mod devices {
         /// take the slots XInput leaves free, in enumeration order.
         pub(in crate::modules::gameinput) fn pad(&mut self, slot: usize) -> Option<PadState> {
             self.enumerate();
-            let pad = self.pads.get(slot)?;
+            let index = claim_slot(self.pads.iter_mut().map(|pad| &mut pad.slot), slot)?;
+            let pad = &self.pads[index];
             let state = pad.state.lock().unwrap_or_else(|e| e.into_inner());
             let (state, at) = state.as_ref()?;
             if at.elapsed().as_millis() > STALE_MS {
@@ -312,11 +382,20 @@ pub(super) mod devices {
             Some(*state)
         }
 
+        /// An XInput device has taken this slot; the HID device can move to a free one.
+        pub(in crate::modules::gameinput) fn release_slot(&mut self, slot: usize) {
+            if let Some(pad) = self.pads.iter_mut().find(|pad| pad.slot == Some(slot)) {
+                pad.slot = None;
+            }
+        }
+
         /// Motor speeds (0 to 255 each) to the pad in `slot`.
         pub(in crate::modules::gameinput) fn rumble(&mut self, slot: usize, left: u8, right: u8) {
-            self.enumerate();
-            let Some(pad) = self.pads.get_mut(slot) else { return };
-            let data = rumble(pad.kind, pad.bt, left, right, pad.seq);
+            let Some(pad) = self.pads.iter_mut().find(|pad| pad.slot == Some(slot)) else { return };
+            if !pad.alive.load(Ordering::Relaxed) {
+                return;
+            }
+            let data = padded(rumble(pad.kind, pad.bt, left, right, pad.seq), pad.output_len);
             pad.seq = (pad.seq + 1) & 0xF;
             // SAFETY: our handle and a report of the pad's own size.
             let ok = unsafe { HidD_SetOutputReport(pad.handle as HANDLE, data.as_ptr().cast(), data.len() as u32) };
@@ -355,7 +434,15 @@ pub(super) mod devices {
                     continue;
                 }
                 if let Some(pad) = open(&path) {
-                    tracing::info!(path = %path, kind = ?pad.kind, bt = pad.bt, "a Sony pad on raw HID");
+                    // Said once a path a run: a pad whose reader stops is opened again at the next
+                    // look, once a second, and was logged each time (issue #419).
+                    static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+                    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+                    if !said.contains(&path) {
+                        said.push(path.clone());
+                        tracing::info!(path = %path, kind = ?pad.kind, bt = pad.bt, "a Sony pad on raw HID");
+                    }
+                    drop(said);
                     self.pads.push(pad);
                 }
             }
@@ -411,7 +498,8 @@ pub(super) mod devices {
             unsafe { CloseHandle(handle) };
             return None;
         };
-        let bt = bluetooth_path(path);
+        let (input_len, feature_len, output_len) = report_lengths(handle);
+        let bt = bluetooth(path, input_len);
         if bt {
             // The feature read that switches the pad to its full reports:
             // 0x05 (41 bytes) for the DualShock, 0x20 (64) for the DualSense.
@@ -419,6 +507,8 @@ pub(super) mod devices {
                 Kind::Ds4 => (0x05u8, 41usize),
                 Kind::DualSense => (0x20, 64),
             };
+            // (As long as Windows says this device's feature reports are, where it says.)
+            let len = len.max(feature_len);
             let mut feature = vec![0u8; len];
             feature[0] = id;
             // SAFETY: our handle and a feature buffer of the report's size.
@@ -427,8 +517,8 @@ pub(super) mod devices {
             }
             // An output report too: the DualShock's sets the 4 ms poll, the
             // DualSense's starts its Bluetooth reporting.
-            let init = rumble(kind, true, 0, 0, 0);
-            // SAFETY: our handle and a report of the pad's own size.
+            let init = padded(rumble(kind, true, 0, 0, 0), output_len);
+            // SAFETY: our handle and a report of the size Windows wants.
             unsafe { HidD_SetOutputReport(handle, init.as_ptr().cast(), init.len() as u32) };
         }
         let state = Arc::new(Mutex::new(None));
@@ -438,7 +528,9 @@ pub(super) mod devices {
             let handle_num = handle as usize;
             let spawned = std::thread::Builder::new().name("hid-pad".into()).spawn(move || {
                 let handle = handle_num as HANDLE;
-                let mut buf = [0u8; 128];
+                // As long as this device's input reports are for Windows (547 bytes for a
+                // DualShock 4 on Bluetooth): a read into less is refused.
+                let mut buf = vec![0u8; input_len.max(128)];
                 while alive.load(Ordering::Relaxed) {
                     let mut got = 0u32;
                     // SAFETY: our handle and buffer; blocks until a report.
@@ -461,13 +553,33 @@ pub(super) mod devices {
                 }
             }
         };
-        Some(Pad { kind, bt, path: path.to_string(), handle: handle as usize, state, alive, reader: Some(reader), seq: 0 })
+        Some(Pad { slot: None, kind, bt, path: path.to_string(), handle: handle as usize, state, alive, reader: Some(reader), seq: 0, output_len })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hid_pads_keep_their_host_slots_when_the_device_list_changes() {
+        let mut owners = vec![None, None];
+        // XInput owns slot 0. Both Sony devices must still be found.
+        assert_eq!(claim_slot(owners.iter_mut(), 1), Some(0));
+        assert_eq!(claim_slot(owners.iter_mut(), 2), Some(1));
+        assert_eq!(claim_slot(owners.iter_mut(), 3), None);
+        // XInput takes slot 1. Slot 2 still belongs to the second pad, even
+        // though the first pad is free. Reassign the displaced pad to slot 3.
+        owners[0] = None;
+        assert_eq!(claim_slot(owners.iter_mut(), 2), Some(1));
+        assert_eq!(claim_slot(owners.iter_mut(), 3), Some(0));
+        // Unplug the first device and plug in a new one. The survivor keeps
+        // its slot even though its index in the HID device list changed.
+        owners.remove(0);
+        owners.push(None);
+        assert_eq!(claim_slot(owners.iter_mut(), 3), Some(1));
+        assert_eq!(owners, [Some(2), Some(3)]);
+    }
 
     /// The CRC-32 of the standard check string.
     #[test]
@@ -663,5 +775,56 @@ mod tests {
         assert_eq!(parse(Kind::Ds4, true, &[]), None);
         assert_eq!(parse(Kind::Ds4, true, &[0x02; 64]), None);
         assert_eq!(parse(Kind::DualSense, true, &[0x31; 78]), None); // CRC all zeros
+    }
+
+    /// The path Windows 11 gives a DualShock 4 paired over Bluetooth has the
+    /// Bluetooth HID service's GUID and no `BTHENUM`; a USB path has neither,
+    /// and tells by the length of its input reports.
+    #[cfg(windows)]
+    #[test]
+    fn a_paired_pad_is_known_as_bluetooth() {
+        let paired = r"\\?\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&09cc#example";
+        assert!(devices::bluetooth(paired, 547));
+        assert!(devices::bluetooth(paired, 0));
+        assert!(devices::bluetooth(r"\\?\hid#bthenum#x", 0));
+        let usb = r"\\?\hid#vid_054c&pid_09cc&mi_03#example";
+        assert!(!devices::bluetooth(usb, 64));
+        assert!(!devices::bluetooth(usb, 0));
+        assert!(devices::bluetooth(usb, 547));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn output_reports_are_padded_to_what_windows_wants() {
+        let report = rumble(Kind::Ds4, true, 1, 2, 0);
+        let n = report.len();
+        let padded = devices::padded(report.clone(), 547);
+        assert_eq!(padded.len(), 547);
+        assert_eq!(&padded[..n], &report[..]);
+        assert!(padded[n..].iter().all(|&b| b == 0));
+        assert_eq!(devices::padded(report.clone(), 0), report);
+    }
+
+    /// Needs a Sony pad connected: prints what it reads of it for ten seconds.
+    /// `cargo test -p victory-hle --lib connected_sony_pads -- --ignored --nocapture`
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs a pad"]
+    fn connected_sony_pads() {
+        let mut pads = devices::Pads::default();
+        let mut seen = 0;
+        for _ in 0..100 {
+            if let Some(state) = pads.pad(0) {
+                seen += 1;
+                if seen % 10 == 1 {
+                    println!(
+                        "pad 0: buttons {:#06x} lt {:.2} rt {:.2} left ({:.2}, {:.2}) right ({:.2}, {:.2})",
+                        state.buttons, state.left_trigger, state.right_trigger, state.left_x, state.left_y, state.right_x, state.right_y
+                    );
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(seen > 0, "no reading from a Sony pad in ten seconds");
     }
 }

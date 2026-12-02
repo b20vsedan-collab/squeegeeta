@@ -9,7 +9,7 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 -Fork        squeegeeta (this checkout), foxhound, mandy or legacy (the Squeegeeta engine before the move onto
              foxhound), the last three cloned beside this checkout at the commits pinned below
 -GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
--Dlss        DLSS mode for squeegeeta/foxhound (default off); needs NVIDIA's Streamline SDK under -Streamline
+-Dlss        DLSS mode for squeegeeta/foxhound (default quality; off without NVIDIA's Streamline SDK under -Streamline)
              (default D:\GTA6\streamline)
 -CpuProfile  sample the layer's CPU time (30-second windows; play at least two minutes past loading)
 -Set         extra settings for this run, 'NAME=value,NAME=value' (squeegeeta and foxhound only)
@@ -37,7 +37,7 @@ param(
     [switch]$CpuProfile,
     # DLSS for squeegeeta and foxhound (overrides 'fair''s off): off, dlaa, quality, balanced, performance. Needs
     # NVIDIA's Streamline SDK unpacked under -Streamline (the folder holding sl.interposer.dll is found in it).
-    [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'off',
+    [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [string]$Streamline = 'D:\GTA6\streamline'
 )
 
@@ -231,10 +231,15 @@ try {
             if ($Dlss -ne 'off') {
                 $sl = Get-ChildItem -LiteralPath $Streamline -Recurse -Filter 'sl.interposer.dll' -ErrorAction SilentlyContinue |
                     Where-Object { $_.DirectoryName -notmatch '\\(debug|development)\\?' } | Select-Object -First 1
-                if (-not $sl) { throw "-Dlss $Dlss needs NVIDIA's Streamline SDK unpacked under $Streamline (no sl.interposer.dll found)." }
-                $envSet.VICTORY_STREAMLINE_DIR = $sl.DirectoryName
-                $manifest.dlss = $Dlss
+                if ($sl) {
+                    $envSet.VICTORY_STREAMLINE_DIR = $sl.DirectoryName
+                } else {
+                    Write-Warning "No NVIDIA Streamline SDK under $Streamline (no sl.interposer.dll): running without DLSS."
+                    $fair = $fair -replace '-Dlss \w+', '-Dlss off'
+                    $Dlss = 'off'
+                }
             }
+            $manifest.dlss = $Dlss
             $pairs = @()
             if ($Set) {
                 foreach ($item in ($Set -split ',')) {

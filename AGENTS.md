@@ -7,8 +7,11 @@ unresolved failures, and the next concrete step.
 ## What this is
 
 Squeegeeta runs the Xbox Series build of GTA VI on one Windows PC. Since 2026-12-02 it is
-[readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) at `94c3c5f` (GPL-3.0-or-later, a VIctory fork
-tuned for NVIDIA RTX) plus the commits on top of it here. The engine before that, a VIctory/cool_fox merge, is kept
+[readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) (GPL-3.0-or-later, a VIctory fork tuned for
+NVIDIA RTX) plus the commits on top of it here; last brought up to foxhound `7dbcdcb` (2026-12-02). Foxhound
+rewrote its history after `94c3c5f`, so updates are applied as the diff between its old and new commits
+(`git diff --binary <old> <new> | git apply -3 --index`), not merged; then compare our code with theirs
+(`git diff <new> -- crates apps`) and drop our changes they made too. The engine before that, a VIctory/cool_fox merge, is kept
 on the branch `squeegeeta-legacy` (`5ce0e0c`); its AGENTS.md holds the run history of November 2026.
 `README.md` below the Squeegeeta section is foxhound's own and describes foxhound's releases and launcher.
 
@@ -132,9 +135,23 @@ side gets. `play-foxhound.ps1` now runs 4 list threads (`VICTORY_THIN_THREADS=4`
 runs DLSS Super Resolution (works on RTX 30) with NVIDIA's Streamline SDK found under `-Streamline` (default
 `D:\GTA6\streamline`); next: DLSS quality/balanced/performance against off, same scenes.
 
+## DLSS and foxhound update (2026-12-02)
+
+- Same scenes, heavy frames: native 1440p 95-100 ms; DLSS Quality 72 ms (about 14 fps, card about 47 ms busy, idle
+  20 ms behind the submitting thread); DLSS Performance 74 ms and looked worse (user). The card's remaining work is
+  mostly not resolution-bound, and the CPU side is the wall again. `Test-Fork.ps1` now defaults to `-Dlss quality`
+  (off, with a warning, when no Streamline is found).
+- Submitting thread in DLSS Quality heavy frames: 57.6 ms; 31.8 in the lists' steps (18.8 refreshes, 7,546 a frame in
+  40 flushes, 6,683 known to copy nothing), 10.9 asking the write watch, 6.1 copies in the card's memory.
+- Applied foxhound `94c3c5f..7dbcdcb` (565 commits). Foxhound made two of our changes itself the same day: the
+  warm-up fingerprint with the executable's path, and the release log's drop reasons; ours were dropped for theirs.
+  Our code difference from foxhound is now only the sampling profiler in release builds (loader `lib.rs`, `run.rs`)
+  and `VICTORY_THIN_THREADS=4` in `play-foxhound.ps1`. Clippy clean for Windows, both builds. The translator
+  changed upstream: the next start translates shaders again and warms up all pipelines (about 30 min, once).
+
 ## Next steps
 
-1. DLSS modes against off (card time). On the submitting thread:
+1. Measure the foxhound update (DLSS Quality, same scenes) against 72 ms. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
