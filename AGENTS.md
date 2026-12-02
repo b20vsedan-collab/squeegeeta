@@ -8,7 +8,8 @@ unresolved failures, and the next concrete step.
 
 Squeegeeta runs the Xbox Series build of GTA VI on one Windows PC. Since 2026-12-02 it is
 [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) (GPL-3.0-or-later, a VIctory fork tuned for
-NVIDIA RTX) plus the commits on top of it here; last brought up to foxhound `7dbcdcb` (2026-12-02). Foxhound
+NVIDIA RTX) plus the commits on top of it here; the code is foxhound `94c3c5f` with our changes (the update to
+foxhound `7dbcdcb` was tried and rolled back the same day, see below). Foxhound
 rewrote its history after `94c3c5f`, so updates are applied as the diff between its old and new commits
 (`git diff --binary <old> <new> | git apply -3 --index`), not merged; then compare our code with theirs
 (`git diff <new> -- crates apps`) and drop our changes they made too. The engine before that, a VIctory/cool_fox merge, is kept
@@ -149,6 +150,17 @@ runs DLSS Super Resolution (works on RTX 30) with NVIDIA's Streamline SDK found 
   and `VICTORY_THIN_THREADS=4` in `play-foxhound.ps1`. Clippy clean for Windows, both builds. The translator
   changed upstream: the next start translates shaders again and warms up all pipelines (about 30 min, once).
 
+## Foxhound `7dbcdcb` rolled back (2026-12-02, ZIP `squeegeeta-test-squeegeeta-20261202-105407`)
+
+Its translator left 469 shaders untranslated against 224 before, 239 of them "malformed shader: no DXIL part"
+(2 before): their draws are lost, and the user saw textures missing. The run was slower (heavy frames about
+104 ms against 72, few samples) and looked worse. Our shader code was byte for byte foxhound's, so the regression is
+upstream's. The code is back at `49efb19` (foxhound `94c3c5f` plus ours); scripts and notes kept. The old
+translator's shader cache and warm-up fingerprint (`6d846bb8eaad7cdf`) are still on the PC; whether the driver's
+disk cache kept the old pipelines after 88,572 new ones is unknown (pipelines "being made" during play would say
+it did not). Before taking a foxhound update again: run the launcher's shader pass on it and compare the "do not
+translate" count with 224, and read the "no DXIL part" cases.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -162,7 +174,7 @@ runs DLSS Super Resolution (works on RTX 30) with NVIDIA's Streamline SDK found 
 
 ## Next steps
 
-1. Measure the foxhound update (DLSS Quality, same scenes) against 72 ms. On the submitting thread:
+1. Confirm the rollback is back at about 72 ms with everything drawn. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.

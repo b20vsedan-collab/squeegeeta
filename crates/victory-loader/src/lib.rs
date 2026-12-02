@@ -25,7 +25,6 @@
 mod console_insn;
 mod crash;
 pub mod frame_rate;
-pub mod patch_groups;
 pub mod prepare;
 pub(crate) mod publish;
 pub mod resolve;

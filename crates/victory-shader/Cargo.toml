@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 thiserror.workspace = true
-victory-profile.workspace = true
 zlib-rs.workspace = true
 
 [features]
