@@ -183,6 +183,14 @@ teeth, hair and glasses only (user's screenshot, prison cell). Two causes, both 
   still slower and the rollback still stands.
 victory-shader lib tests 206 passed; Clippy clean for Windows, release and diagnostics, in a scratch copy.
 
+## Faces confirmed (2026-12-02, `42f21fe`, ZIP `squeegeeta-test-squeegeeta-20261202-123049`)
+
+Faces drawn (user). NVIDIA Shader Cache Size was set to Unlimited before the previous run; the full warm-up (new
+translation fingerprint) took 379 s instead of 1,937-2,333 (88,572 made, median 3.2 ms each), the driver keeping
+its compiled code. Heavy frames 72 ms (13.8 fps) at a median 5,716 draws, DLSS Quality; at most 10 draws a frame
+"being made"; the card 66 % busy, idle 21 ms behind the submitting thread. `Test-Fork.ps1 -FsrFrameGen` now fetches
+AMD's DLLs itself (through `Get-FidelityFX.ps1`) when they are missing.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -196,7 +204,7 @@ victory-shader lib tests 206 passed; Clippy clean for Windows, release and diagn
 
 ## Next steps
 
-1. Confirm faces are drawn after the full warm-up, at about 64 ms. On the submitting thread:
+1. FSR 3 frame generation run (`-FsrFrameGen`): shown fps, smoothness, artifacts. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.

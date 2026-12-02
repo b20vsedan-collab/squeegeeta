@@ -264,7 +264,9 @@ try {
             }
             if ($FsrFrameGen) {
                 if (-not (Test-Path -LiteralPath (Join-Path $FidelityFx 'amd_fidelityfx_framegeneration_dx12.dll'))) {
-                    throw "-FsrFrameGen needs AMD's DLLs in ${FidelityFx}; run scripts\Get-FidelityFX.ps1 first."
+                    # AMD's DLLs fetched once, each kept only if its SHA-256 is the pinned one.
+                    Write-Step "Fetching AMD's FidelityFX frame generation DLLs (once)"
+                    & (Join-Path $here 'scripts\Get-FidelityFX.ps1') -To $FidelityFx
                 }
                 $pairs += "VICTORY_FSR_FRAMEGEN='1'"
                 $pairs += "VICTORY_FIDELITYFX_DIR='$FidelityFx'"
