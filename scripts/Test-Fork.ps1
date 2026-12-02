@@ -218,7 +218,7 @@ try {
             # Through Tee-Object: what the launcher prints (the warm-up's counts and times) shows here and goes
             # into the ZIP as console.log.
             $launchFile = 'powershell.exe'
-            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$(Join-Path $dir 'scripts\play-foxhound.ps1')' -Exe '$titleExe'$fair *>&1 | Tee-Object -FilePath '$console'`"
+            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$(Join-Path $dir 'scripts\play-foxhound.ps1')' -Exe '$titleExe'$fair *>&1 | Tee-Object -FilePath '$console'`""
             $logDirs += Join-Path $env:LOCALAPPDATA 'victory\logs'
             $dataDirs += $data
         }
