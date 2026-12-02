@@ -209,6 +209,20 @@ unsafe with `VICTORY_LATE_WAIT`, which the launcher's settings use. `VICTORY_INP
 PC's driver allows on memory of its own and takes a census of the title memory that could be opened (logs "in place
 probe" at start, 30 s and 150 s; changes nothing). Run it before any work on stage 2.
 
+## In-place probe result (2026-12-02, `3e3380c`, ZIP `squeegeeta-test-squeegeeta-20261202-134547`)
+
+The RTX 3080's driver allows it all: ID3D12Device3 and Device13; `OpenExistingHeapFromAddress` and `...1` ok; the
+GPU reads and writes title bytes in place, the CPU sees GPU writes; a committed section opens (a reserved one, as
+the page pool is made today, is refused). The card copies 64 MB out of such a heap in 3.9 ms, as from today's
+shared buffers. Census at 150 s: 4,099 title buffers of 1,068 MB, of them 3,961 (388 MB) private memory committed
+whole (openable), 116 (232 MB) one run of a view, 22 (447 MB) scattered view pages; the page pool's three sections
+(710, 185, 6,236 MB) reserved. The user found the run looked better than the last (DLSS Quality, same build).
+Stage 2 (`VICTORY_INPLACE=2`) is documented unsafe with late wait, which the launcher uses and which is what lets
+the CPU run ahead. First test instead: renderer port 1 (`VICTORY_PORT_CONSTANTS=1`, `port.rs`), the title's 32-bit
+graphics heap (185 MB, the constants ring and the skinning buffer) in place, made for late wait. Foxhound measured
+it slower overall on its GPU-bound PC (frame 34.3 -> 37.2 ms, submitting thread 31.5 -> 27.5, constant fills
+4,693 -> 68 a frame); this PC's card idles 21 ms a frame behind the submitting thread, so it may gain here.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -222,7 +236,7 @@ probe" at start, 30 s and 150 s; changes nothing). Run it before any work on sta
 
 ## Next steps
 
-1. In-place probe run (`-Set 'VICTORY_INPLACE_PROBE=1'`, 3+ minutes in game). On the submitting thread:
+1. Port 1 run (`-Set 'VICTORY_PORT_CONSTANTS=1'`) against 72 ms. Then stage 2 for buffers the GPU only reads. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
