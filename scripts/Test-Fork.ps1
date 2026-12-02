@@ -9,6 +9,7 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 -Fork        squeegeeta (this checkout), foxhound, mandy or legacy (the Squeegeeta engine before the move onto
              foxhound), the last three cloned beside this checkout at the commits pinned below
 -GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
+-Set         extra settings for this run, 'NAME=value,NAME=value' (squeegeeta and foxhound only)
 -Settings    fair (default): every fork at the same settings, Series X profile, 2560x1440 rendered and shown,
              no DLSS, no frame generation, so the frame rates compare. own: the fork's own launcher defaults.
 
@@ -24,7 +25,10 @@ on what you saw and writes the ZIP. Only logs are collected: nothing from the ga
 param(
     [Parameter(Mandatory)][ValidateSet('squeegeeta', 'foxhound', 'mandy', 'legacy')][string]$Fork,
     [string]$GameDir = 'D:\GTA6',
-    [ValidateSet('fair', 'own')][string]$Settings = 'fair'
+    [ValidateSet('fair', 'own')][string]$Settings = 'fair',
+    # Extra VICTORY_ settings for this run (squeegeeta and foxhound), e.g. -Set 'VICTORY_THIN_THREADS=4'
+    # or -Set 'VICTORY_THIN_THREADS=4,VICTORY_X=1'. They are recorded in run.json.
+    [string]$Set = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -214,6 +218,18 @@ try {
             $envSet.VICTORY_CACHE_DIR = $cache
             $envSet.VICTORY_DATA_DIR = $data
             $fair = if ($Settings -eq 'fair') { ' -Res 1440 -Dlss off' } else { '' }
+            if ($Set) {
+                $pairs = @()
+                foreach ($item in ($Set -split ',')) {
+                    $kv = $item.Trim() -split '=', 2
+                    if ($kv.Count -ne 2 -or $kv[0] -notmatch '^VICTORY_[A-Z0-9_]+$' -or $kv[1] -notmatch '^[A-Za-z0-9_.:-]*$') {
+                        throw "-Set takes NAME=value pairs separated by commas, names starting VICTORY_: '$item'"
+                    }
+                    $pairs += "$($kv[0])='$($kv[1])'"
+                }
+                $fair += " -More @{$($pairs -join ';')}"
+                $manifest.extra_settings = $Set
+            }
             # Its launcher writes the run's own log to %LOCALAPPDATA%\victory\logs\foxhound-*.log.
             # Through Tee-Object: what the launcher prints (the warm-up's counts and times) shows here and goes
             # into the ZIP as console.log.

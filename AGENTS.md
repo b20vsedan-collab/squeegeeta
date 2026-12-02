@@ -78,9 +78,26 @@ Type-checked for Windows on Linux in a scratch copy with blake3/pure and mimallo
 - The next run is also the test of whether a rebuild at the same path keeps the driver's cache: the warm-up will
   take itself as done; if pipelines are "being made" during play, the fingerprint needs the executable's identity.
 
+## Run of 2026-12-02 at `8e930a0` (ZIP `squeegeeta-test-squeegeeta-20261202-084501`)
+
+- Rebuild at the same path: the warm-up took itself as done (0 to make) and nothing was made in game ("being made"
+  0 all run). The driver's cache survives a rebuild at the same path: updates need no new warm-up; a new folder or
+  a new driver does.
+- Every dropped draw is on purpose: 440-710 a frame "shades ray-tracing hits without BVH" (the title's ray-traced
+  passes, ray tracing being off) and about 2 named in `VICTORY_LEAVE_OUT` (decal heap defragmentation, heat haze).
+  No missing-picture bug behind the drop count.
+- Heavy window (5,165 draws, 89.5 ms/frame, 11.2 fps): the PC's CPU 89 % busy over all 12 threads (typeperf), the
+  card 76 % (nvidia-smi), the card idle 22 ms a frame behind the submitting thread. The submitting thread 77 ms:
+  15.7 asking the write watch, 36.0 in the lists' steps (21.4 refreshes, 7,435 of 8,531 known to copy nothing),
+  13.5 copies in the card's memory. The eight list-translation threads (`VICTORY_THIN`) 347 ms of CPU a frame
+  (42,698 calls), about four of the twelve hardware threads. Descriptor records 25.5 ms. The 5600X is saturated:
+  gains have to come from less CPU work, not more threads.
+- `Test-Fork.ps1 -Set 'VICTORY_X=v,...'` passes extra settings to the launcher (recorded in run.json). First
+  experiment: `VICTORY_THIN_THREADS` (default 8) at 4 and 6, against this run.
+
 ## Next steps
 
-1. Read the dropped-draw reasons from the next run and fix the largest group. Then the 5600X: find where the
-   40-75 ms of preparation goes (`victory_gpu::host` lines). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
+1. Compare `VICTORY_THIN_THREADS` 4 and 6 with 8. Then cut the submitting thread's work: refreshes that copy
+   nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
 2. Merge foxhound's newer commits when they help; read them before moving the pin.
