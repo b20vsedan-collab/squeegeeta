@@ -820,6 +820,11 @@ pub(crate) mod host;
 pub mod known;
 #[cfg(windows)]
 mod library;
+
+/// The folder the pipeline library is kept in (the cache folder), once set.
+pub(crate) fn cache_folder() -> Option<std::path::PathBuf> {
+    library::folder()
+}
 #[cfg(windows)]
 mod make;
 #[cfg(windows)]

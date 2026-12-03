@@ -24,6 +24,9 @@ use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 use crate::host::{HostList, host};
 use crate::watch::PAGE;
 
+mod from_title;
+pub(crate) use from_title::log as from_title_log;
+
 struct Copied {
     pages: Vec<u64>,
     /// Two ranges of title memory taken whole, the last one and the longest,
@@ -142,6 +145,8 @@ struct Card {
     me: std::sync::OnceLock<std::sync::Weak<Shadow>>,
     /// The buffers' bytes (the title buffer's, rounded up to 64 KiB).
     size: u64,
+    /// What the title writes, straight from title memory ([`from_title`]).
+    from_title: from_title::FromTitle,
 }
 
 /// Whether the host copies of big title buffers are in the card's own
@@ -682,8 +687,15 @@ impl SentRuns {
 /// that send knows the card did not hold these bytes yet
 /// ([`Shadow::card_merge_relay`]). Notes of sends that every fetch still to
 /// be merged came after are dropped.
-pub(crate) fn card_dirty(sent_as: u64) -> Vec<(Arc<Shadow>, Vec<(usize, usize)>)> {
+///
+/// Second: what goes up straight from title memory ([`from_title`]), each
+/// copy with its source, the source's bytes ahead of the copy's first, and
+/// the offsets; a copy there is in the first list too (with no ranges, if
+/// nothing goes up from its CPU side).
+#[allow(clippy::type_complexity)]
+pub(crate) fn card_dirty(sent_as: u64) -> (Vec<(Arc<Shadow>, Vec<(usize, usize)>)>, Vec<(Arc<Shadow>, ID3D12Resource, u64, Vec<(usize, usize)>)>) {
     let mut out: Vec<(Arc<Shadow>, Vec<(usize, usize)>)> = Vec::new();
+    let mut from_title = Vec::new();
     let mut touched = std::mem::take(&mut *TOUCHED.lock().unwrap_or_else(|e| e.into_inner()));
     touched.sort_unstable_by_key(|weak| weak.as_ptr() as usize);
     touched.dedup_by(|a, b| a.ptr_eq(b));
@@ -707,11 +719,15 @@ pub(crate) fn card_dirty(sent_as: u64) -> Vec<(Arc<Shadow>, Vec<(usize, usize)>)
                 ranges
             })
             .unwrap_or_default();
-        if !ranges.is_empty() {
+        let fast = shadow.title_src_take();
+        if !ranges.is_empty() || fast.is_some() {
+            if let Some((source, bias, runs)) = fast {
+                from_title.push((shadow.clone(), source, bias, runs));
+            }
             out.push((shadow, ranges));
         }
     }
-    out
+    (out, from_title)
 }
 
 /// Diagnostics (`crate::host::upcheck`, nothing in the air): copies whose
@@ -4752,10 +4768,11 @@ impl Shadow {
                 note_stale(1);
                 return true;
             };
-            let stale: Vec<usize> = {
+            let mut stale: Vec<usize> = {
                 let copied = self.copied.lock().unwrap_or_else(|e| e.into_inner());
                 stale_pages_in(base, &copied.pages, a, e, &written)
             };
+            self.title_src_under(a, e, &mut stale, now);
             if stale.is_empty() {
                 continue;
             }
@@ -5069,6 +5086,7 @@ impl Shadow {
                 Some(self.plan_stale(from, to, now, written))
             });
             if let Some(runs) = planned {
+                let runs = self.title_src_route(runs);
                 let copied = self.take_all(runs);
                 self.refresh_check(from, to);
                 #[cfg(feature = "diagnostics")]
@@ -5442,6 +5460,7 @@ impl Shadow {
 
     /// Offsets `[from, to)` go up again whole, as the CPU's side has them.
     pub(crate) fn resend(&self, from: usize, to: usize) {
+        self.title_src_resend(from, to);
         self.card_changed(from, to);
     }
 
@@ -5666,6 +5685,11 @@ impl Shadow {
         if self.card.is_none() || at + gpu.len() > self.len as usize {
             return 0;
         }
+        if self.title_src_written(at, at + gpu.len()) {
+            let written = self.title_src_card_bytes(at, gpu, title);
+            self.card_changed(at, at + gpu.len());
+            return written;
+        }
         // SAFETY: inside the mapping (checked above); only the submitting
         // thread writes it.
         let old = unsafe { std::slice::from_raw_parts_mut(self.data.add(at), gpu.len()) };
@@ -5705,6 +5729,28 @@ impl Shadow {
         written
     }
 
+    /// [`from_title`]: shaders wrote offsets `[at, at + gpu.len())`, which
+    /// had gone up from title memory, so the CPU side is not what the card
+    /// held there. The card's bytes `gpu` are taken whole: into the CPU side,
+    /// and into title memory where it holds others. `title` is scratch
+    /// memory. Returns the bytes written to title memory.
+    fn title_src_card_bytes(&self, at: usize, gpu: &[u8], title: &mut Vec<u8>) -> usize {
+        if at + gpu.len() > self.len as usize {
+            return 0;
+        }
+        // SAFETY: inside the mapping (checked above); the callers hold what
+        // keeps the refreshes out of a range shaders were given.
+        let held = unsafe { std::slice::from_raw_parts_mut(self.data.add(at), gpu.len()) };
+        held.copy_from_slice(gpu);
+        title.clear();
+        title.resize(gpu.len(), 0);
+        let start = self.start as usize;
+        if !crate::host::read_into((start + at) as *const u8, title) || title.as_slice() == gpu {
+            return 0;
+        }
+        put_changed(start + at, title, gpu)
+    }
+
     /// [`relay`], for a copy in the card's memory: `gpu` is what the
     /// card's side held at offset `at` on when a fetch sent after send
     /// `fetched_after` (`crate::host`'s order of the queue) ran, in a piece
@@ -5732,6 +5778,9 @@ impl Shadow {
             return 0;
         }
         let _side = self.before.lock().unwrap_or_else(|e| e.into_inner());
+        if self.title_src_written(at, at + gpu.len()) {
+            return self.title_src_card_bytes(at, gpu, title);
+        }
         // SAFETY: inside the mapping (checked above). The offsets are in a
         // range declared and not done with, which no refresh writes; what
         // does write it (the title's bytes put in under shader writes)
@@ -5787,6 +5836,7 @@ impl Shadow {
                 touched: Default::default(),
                 me: std::sync::OnceLock::new(),
                 size: len.next_multiple_of(PIECE as u64),
+                from_title: Default::default(),
             });
         }
         let shadow = Arc::new(shadow);
@@ -5852,6 +5902,16 @@ impl Shadow {
         let mut put = 0;
         for &(lo, hi, now) in pieces {
             if lo >= hi || hi > self.len as usize {
+                continue;
+            }
+            if self.title_src_written(lo, hi) {
+                // SAFETY: the caller's: the fetched bytes of the piece.
+                let gpu = unsafe { std::slice::from_raw_parts(now as *const u8, hi - lo) };
+                let merged = self.title_src_card_bytes(lo, gpu, &mut Vec::new()) as u64;
+                if merged > 0 {
+                    self.note_landing(lo, hi);
+                }
+                put += merged;
                 continue;
             }
             let slice: &[(usize, usize)] = if skip.is_empty() {
@@ -5951,6 +6011,7 @@ mod land_tests {
                 touched: Default::default(),
                 me: std::sync::OnceLock::new(),
             size: len as u64,
+            from_title: Default::default(),
         });
         Some(shadow)
     }
@@ -6399,6 +6460,7 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
                 touched: Default::default(),
                 me: std::sync::OnceLock::new(),
                     size,
+                    from_title: Default::default(),
                 };
                 (on_card, Some(card))
             }
@@ -6629,6 +6691,7 @@ pub(crate) fn by_address(start: u64, len: u64) -> Option<Arc<Shadow>> {
         touched: Default::default(),
         me: std::sync::OnceLock::new(),
         size: len,
+        from_title: Default::default(),
     });
     let shadow = Arc::new(shadow);
     carded(&shadow);
@@ -6720,6 +6783,7 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
                 touched: Default::default(),
                 me: std::sync::OnceLock::new(),
                 size: len,
+                from_title: Default::default(),
             };
             (on_card, Some(card))
         }

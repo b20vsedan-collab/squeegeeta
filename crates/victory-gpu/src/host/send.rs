@@ -436,8 +436,8 @@ pub(super) fn take(host: &Host, dirty: &[(std::sync::Arc<Shadow>, Vec<(usize, us
 }
 
 impl Own {
-    /// Records the sends into `list`; the copies that `looked` says are in
-    /// `COPY_DEST`, the others in the common state. Those with a "before" are
+    /// Records the sends into `list`; the copies that `looked` or
+    /// `from_title` says are in `COPY_DEST`, the others in the common state. Those with a "before" are
     /// left readable by compute shaders.
     ///
     /// # Safety
@@ -448,6 +448,7 @@ impl Own {
         list: &ID3D12GraphicsCommandList,
         dirty: &[(std::sync::Arc<Shadow>, Vec<(usize, usize)>)],
         looked: impl Fn(&Shadow) -> bool,
+        from_title: impl Fn(&Shadow) -> bool,
     ) {
         let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         let write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -458,7 +459,10 @@ impl Own {
                 // SAFETY: the caller's; live buffers, ranges inside them.
                 unsafe { list.CopyBufferRegion(&shadow.buffer, a as u64, &self.memory.buffer, from, n as u64) };
             }
-            let mut state = (looked(shadow) || !copy.runs.is_empty()).then_some(dest);
+            // (What went up from title memory, ahead of these, left it in
+            // `COPY_DEST`.)
+            let from_title = from_title(shadow);
+            let mut state = (looked(shadow) || from_title || !copy.runs.is_empty()).then_some(dest);
             if copy.pairs.1 > 0 {
                 if let Some(was) = state {
                     first.push(transition(&shadow.buffer, was, write));
@@ -468,7 +472,7 @@ impl Own {
             let hashed = shadow.card_has_before();
             if let Some(was) = state
                 && hashed
-                && (!copy.runs.is_empty() || copy.pairs.1 > 0)
+                && (!copy.runs.is_empty() || copy.pairs.1 > 0 || from_title)
             {
                 last.push(transition(&shadow.buffer, was, read));
             }

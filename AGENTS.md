@@ -327,6 +327,25 @@ with the CPU's side (no read into a scratch page first; a few ms), or the card d
 from the title's memory opened in place (copy written parts to the card, compare there): most of the 23 ms off the
 CPU, but `Card::staging` is the reference the relay's merges compare with, so it is a redesign of that copy.
 
+## The heap's refresh on the card (2026-12-03, `VICTORY_CARD_FROM_TITLE=1`, off by default)
+
+The user chose the large change. `crates/victory-gpu/src/shadow/from_title.rs`: for a copy in the card's memory of
+64 MB or more on a 64 KiB line (the 174 MB heap), the title memory under it is opened as a host heap through a view
+of ours (`port::place_in`, as port 1 does, but the card keeps its copy), and the page parts the title wrote go up by
+`CopyBufferRegion` from there in the send list ahead of the submission (`Host::card_record`, first, then rehashed
+like any sent range): no CPU read, compare or send-take for them. Only for 64 KiB pieces no merge ever found shader
+writes in: a merge that finds some marks the piece slow (CPU way) for good, appended to `card-shader-pages.txt` in
+the cache folder and read at the next start; for the first 60 s (`VICTORY_CARD_FROM_TITLE_AFTER`) every piece goes
+the CPU way so the shader-written ones are learned first. A piece that went up from title memory has a stale CPU
+side: a merge that finds shader writes there takes the card's bytes whole for title memory and the CPU side
+(`title_src_card_bytes`, in `card_merge`, `card_merge_relay`, `land_card`); a resend or a lost source takes it again
+whole from title memory first. Refreshes under flights (`merge_under_writes`) route their fast pieces the same way.
+The card reads title memory when the list runs (as port 1 and the console). The 5-second log line "copies in the
+card's memory from title memory per frame" gives MB, runs, pieces taken again, pieces found shader-written after
+going up so. Clippy clean for Windows, release and diagnostics; not run yet. Test: Series S, port 1 off, the switch
+on, against ZIP `...-170757` (68 ms heavy, refreshes 23 ms, send-take about 6 ms, card idle 23 ms). Watch for
+flicker, popping or broken geometry after the first minute.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -340,7 +359,8 @@ CPU, but `Card::staging` is the reference the relay's merges compare with, so it
 
 ## Next steps
 
-0. Decide with the user: the heap's refresh on the card (large, risky, highest ceiling) or smaller CPU steps.
+0. Test `VICTORY_CARD_FROM_TITLE=1` (Series S, port 1 off; section above). If pictures break, the log's "found
+   written by shaders after going up so" count and `card-shader-pages.txt` say whether the learning missed pieces.
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
    with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy

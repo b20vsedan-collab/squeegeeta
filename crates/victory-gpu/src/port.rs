@@ -247,6 +247,13 @@ fn bounds(regions: &[Region]) {
     BOUNDS[1].store(hi, Ordering::Relaxed);
 }
 
+/// Whether a region was ever forgotten because the title mapped other pages
+/// there (what goes up from title memory, `crate::shadow::from_title_on`,
+/// stops then).
+pub(crate) fn forgotten() -> bool {
+    STATS[7].load(Ordering::Relaxed) > 0
+}
+
 /// The title maps other pages at `[at, at + len)`: the regions over it are
 /// forgotten (what is placed in them is let go by the caller).
 pub(crate) fn forget(at: usize, len: usize) {

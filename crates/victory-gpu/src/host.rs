@@ -3490,6 +3490,8 @@ struct CardTake {
     looked: Vec<crate::picked::Range>,
     sent_as: u64,
     dirty: Vec<(std::sync::Arc<crate::shadow::Shadow>, Vec<(usize, usize)>)>,
+    /// What goes up straight from title memory (`crate::shadow::card_dirty`).
+    from_title: Vec<(std::sync::Arc<crate::shadow::Shadow>, ID3D12Resource, u64, Vec<(usize, usize)>)>,
     whole: Vec<std::sync::Arc<crate::shadow::Shadow>>,
     own: Option<send::Own>,
 }
@@ -4674,6 +4676,7 @@ fn late_line(frames: f64) {
                 t[3] / 1000.0,
             );
         }
+        crate::shadow::from_title_log(frames);
         let t: Vec<f64> = torn::STATS.iter().map(|r| r.swap(0, Ordering::Relaxed) as f64 / frames).collect();
         if t[0] > 0.0 {
             tracing::info!(
@@ -5348,7 +5351,7 @@ impl Host {
             None => 0,
         };
         let gathering = crate::timeline::span("copies in the card's memory: what changed");
-        let mut dirty = crate::shadow::card_dirty(sent_as);
+        let (mut dirty, from_title) = crate::shadow::card_dirty(sent_as);
         gathering.end();
         if declared.is_empty() && dirty.is_empty() && looked.is_empty() {
             return None;
@@ -5382,6 +5385,7 @@ impl Host {
             looked,
             sent_as,
             dirty,
+            from_title,
             whole,
             own,
         })
@@ -5397,9 +5401,11 @@ impl Host {
             looked,
             sent_as,
             dirty,
+            from_title,
             whole,
             own,
         } = take;
+        let fast = |shadow: &crate::shadow::Shadow| from_title.iter().any(|f| std::ptr::eq(&*f.0, shadow));
         let mut work = CARD_WORK.lock().unwrap_or_else(|e| e.into_inner());
         let work = work.as_mut()?;
         let mut used: Vec<(bool, Prelude)> = Vec::new();
@@ -5425,8 +5431,19 @@ impl Host {
                     // card do them one after the other.
                     let mut sent = Vec::new();
                     let mut transitioned = Vec::new();
+                    // What goes up straight from title memory, first: the
+                    // sends from the CPU sides behind it are of other
+                    // pieces, or newer (`crate::shadow::from_title`).
+                    for (shadow, source, bias, runs) in &from_title {
+                        for &(a, b) in runs {
+                            list.CopyBufferRegion(&shadow.buffer, a as u64, source, bias + a as u64, (b - a) as u64);
+                        }
+                        let bytes: u64 = runs.iter().map(|&(a, b)| (b - a) as u64).sum();
+                        crate::shadow::CARD_STATS[0].fetch_add(bytes, Ordering::Relaxed);
+                        crate::shadow::CARD_STATS[1].fetch_add(runs.len() as u64, Ordering::Relaxed);
+                    }
                     if let Some(own) = &own {
-                        own.record(self, list, &dirty, |shadow| looks.as_ref().is_some_and(|l| l.hold(shadow)));
+                        own.record(self, list, &dirty, |shadow| looks.as_ref().is_some_and(|l| l.hold(shadow)), fast);
                     }
                     for (shadow, ranges) in &dirty {
                         let Some((staging, before, _)) = shadow.card_sides() else {
@@ -5442,7 +5459,7 @@ impl Host {
                         crate::shadow::CARD_STATS[1].fetch_add(ranges.len() as u64, Ordering::Relaxed);
                         #[cfg(feature = "diagnostics")]
                         traffic::moved(traffic::UP, shadow.span(), ranges.iter().copied());
-                        if own.is_none() && before.is_some() && !ranges.is_empty() {
+                        if own.is_none() && before.is_some() && (!ranges.is_empty() || fast(shadow)) {
                             let raw = shadow.buffer.as_raw();
                             if !transitioned.contains(&raw) {
                                 transitioned.push(raw);
@@ -5462,7 +5479,26 @@ impl Host {
                     let differs_gpu = work.differs.0.GetGPUVirtualAddress();
                     let jobs_gpu = work.jobs.0.GetGPUVirtualAddress();
                     let jobs_cap = (work.jobs.2 / 8) as u32;
-                    for (shadow, ranges) in &dirty {
+                    // The pieces sent up are hashed again, those that went up
+                    // from title memory too.
+                    let with_title: Vec<(Arc<crate::shadow::Shadow>, Vec<(usize, usize)>)>;
+                    let hashed = if from_title.is_empty() {
+                        &dirty
+                    } else {
+                        with_title = dirty
+                            .iter()
+                            .map(|(shadow, ranges)| {
+                                let mut ranges = ranges.clone();
+                                for f in from_title.iter().filter(|f| Arc::ptr_eq(&f.0, shadow)) {
+                                    ranges.extend(f.3.iter().copied());
+                                    ranges.sort_unstable();
+                                }
+                                (shadow.clone(), ranges)
+                            })
+                            .collect();
+                        &with_title
+                    };
+                    for (shadow, ranges) in hashed {
                         let is_whole = whole.iter().any(|s| Arc::ptr_eq(s, shadow));
                         if !is_whole && ranges.is_empty() {
                             continue;
