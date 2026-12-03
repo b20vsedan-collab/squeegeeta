@@ -370,6 +370,25 @@ Change: a piece found shader-written takes its aligned 1 MB block with it (`VICT
 1024), also for pieces read from `card-shader-pages.txt`; each new piece is logged with its address ("found written
 by shaders", first 64); `Test-Fork.ps1` puts `card-shader-pages.txt` into the ZIP. Clippy clean, both builds.
 
+## Forks checked again (2026-12-03)
+
+- foxhound: nothing after `7dbcdcb` (`next` is behind `main`; PRs #104 and #107 are November's).
+- mandy (369 new commits to `d15e048a7`): renderer ports from Belobug/VIctory-Belobug-AMD (that repository is not
+  reachable from here). Port 2 (`LEONIDA_PORT_DESCRIPTORS`, `port_descriptors.rs` 667 lines plus
+  `leonida-loader/descriptor_sites.rs` and a wrap of the title's `memcpy`/`memmove` imports): six stores in the
+  title's frame allocator are patched to mark the descriptor slots they write, so the heap sync reads only those
+  instead of every slot on the write-watched pages, with a write-watch fallback every few frames. On by default in
+  mandy's play-nvidia. Here the heap-sync thread spends 12.9 ms a frame in play (about 600 pages, 586,000 slots;
+  run `...-174223`), off the submitting thread's path (it waits 0.01 ms) but on a CPU 92 % busy. Port 5
+  (`LEONIDA_PORT_CBV`, constants read as raw bytes in place) needs port 1 on and a new translation: not for the
+  port-1-off setup. Port 6 (guards' lock shared, refreshes planned beside the submitting thread) and port 7's
+  journal parts: not in our tree. Also "Uncap D3D12 rendering and use measured simulation steps" (`ab3bf6ece`).
+- XSEmu (110): a new core of its own; `20925590` (`VICTORY_LEAN_SUBMIT`: the sending thread also records
+  preludes and refused askings; 5 of 42 ms there) is the one on a VIctory-shaped host.
+- NVIctory (24): a few large bundled commits ("shadow sync, descriptors", "small UAV fast path, copy queue
+  batching", "WORLD_ACTIVE throttling"), not separable without reading them whole.
+- Leila: nothing new.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -385,6 +404,7 @@ by shaders", first 64); `Test-Fork.ps1` puts `card-shader-pages.txt` into the ZI
 
 0. Same run again with the 1 MB spread: do the NPC-contact flickers stay? The ZIP's `card-shader-pages.txt` and the
    log's addresses say where shaders write. If gone, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the default.
+   Then port mandy's renderer port 2 (descriptor marks, section above) behind a switch.
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
    with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
