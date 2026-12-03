@@ -437,6 +437,13 @@ slow. Fixed: the pieces are kept as the copy's size and the piece's offset, in a
 (the old one is no longer read). No BAR use in our build showed in the log. The user:
 ours "looks better, has better fidelity, less missing textures, but lower fps" than Darner.
 
+## Ours again, learning file fixed (2026-12-03, `93c4574`, ZIP `squeegeeta-test-squeegeeta-20261202-205319`)
+
+BAR on, Series S, port 1 off, from-title. Frames under 120 ms by draws: 2,500-3,500 48 ms (prep 39.9), 3,500-4,500
+60 (47.0), 4,500-5,500 74 (47.4, 5 samples), over 5,500 84 (62.6); three hitches. 28.7 MB a frame from title
+memory; 12.8 pieces found shader-written after going up so; 17 learned pieces now. Darner with BAR: 41/50/57/83,
+preparing 28-37. The user: ours "visually better than darner still, probably slightly slower".
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
