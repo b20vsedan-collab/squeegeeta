@@ -389,6 +389,22 @@ by shaders", first 64); `Test-Fork.ps1` puts `card-shader-pages.txt` into the ZI
   batching", "WORLD_ACTIVE throttling"), not separable without reading them whole.
 - Leila: nothing new.
 
+## Darner (2026-12-03)
+
+The user pointed at https://codefloe.com/TrustNo1/Darner (GPL-3.0; trustno1's successor to VIctory-NVIDIA, same
+lineage with `DARNER_` switches; 306 commits from 2026-12-01, `de8d420`, clones fine from here into
+`/home/user/forks/Darner`). Its `docs/findings.md` measures 24-25 fps in steady 5,050-draw play on an RTX 3080
+10 GB (driver 621.14), Series X, DLSS Performance, warm pipelines: submit-thread preparing 35-40 ms against our
+50 ms. Also: its F1 menu, presets (MEDIUM = Series S 720p DLSS Quality), "CONSTANTS HEAP IN PLACE" (port 1) on by
+default except on RTX 30 (measured slower there, as here), ReBAR uses (`DARNER_WINDOWS_BAR_MB`, `DARNER_WC_BAR`,
+`DARNER_SCRATCH_CARD` -29 % submit time), a graphics-heap card twin that needs Resizable BAR, FSR 3 frame
+generation for RTX 30. Whether this PC has Resizable BAR is unknown: our runs never ask (`mapped_card_memory`
+logs "card memory the CPU maps" only when a BAR path is on). `Test-Fork.ps1 -Fork darner` clones it at the pin
+beside the checkout (whole clone: codefloe gives branches, not single commits), builds `-p darner`, and starts its
+`scripts\play-nvidia.ps1 -NoMenu -Res 1440 -Dlss <mode> [-SeriesS]` with `DARNER_STREAMLINE_DIR` from `-Streamline`;
+`-Set` takes `DARNER_` pairs there. Logs from `%LOCALAPPDATA%\darner\logs`. Its first start makes every shader
+first. Same question as with foxhound on 2026-12-02: if it is faster here as it comes, it may be the better base.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -402,7 +418,8 @@ by shaders", first 64); `Test-Fork.ps1` puts `card-shader-pages.txt` into the ZI
 
 ## Next steps
 
-0. Same run again with the 1 MB spread: do the NPC-contact flickers stay? The ZIP's `card-shader-pages.txt` and the
+0. Darner as it comes (`-Fork darner -SeriesS`, DLSS Quality) against our 55 ms Series S run; then decide the base.
+   Same run again with the 1 MB spread: do the NPC-contact flickers stay? The ZIP's `card-shader-pages.txt` and the
    log's addresses say where shaders write. If gone, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the default.
    Then port mandy's renderer port 2 (descriptor marks, section above) behind a switch.
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,

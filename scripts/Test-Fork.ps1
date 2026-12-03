@@ -5,9 +5,11 @@ then puts everything needed to review the run into one ZIP on your Desktop.
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork squeegeeta
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork foxhound
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork mandy
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork darner -SeriesS
 
--Fork        squeegeeta (this checkout), foxhound, mandy or legacy (the Squeegeeta engine before the move onto
-             foxhound), the last three cloned beside this checkout at the commits pinned below
+-Fork        squeegeeta (this checkout), foxhound, mandy, darner (TrustNo1's Darner on codefloe, VIctory-NVIDIA's
+             successor) or legacy (the Squeegeeta engine before the move onto foxhound), the others cloned beside
+             this checkout at the commits pinned below
 -GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
 -Dlss        DLSS mode for squeegeeta/foxhound (default quality; off without NVIDIA's Streamline SDK under -Streamline)
              (default D:\GTA6\streamline)
@@ -29,7 +31,7 @@ on what you saw and writes the ZIP. Only logs are collected: nothing from the ga
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('squeegeeta', 'foxhound', 'mandy', 'legacy')][string]$Fork,
+    [Parameter(Mandatory)][ValidateSet('squeegeeta', 'foxhound', 'mandy', 'darner', 'legacy')][string]$Fork,
     [string]$GameDir = 'D:\GTA6',
     [ValidateSet('fair', 'own')][string]$Settings = 'fair',
     # Extra VICTORY_ settings for this run (squeegeeta and foxhound), e.g. -Set 'VICTORY_THIN_THREADS=4'
@@ -62,6 +64,8 @@ if ($env:OS -ne 'Windows_NT') { throw 'This script runs on Windows.' }
 $pins = @{
     foxhound = @{ Url = 'https://github.com/readmet3xt-lab/foxhound.git'; Commit = '94c3c5f31748dbe11f7632b6f1e608f6c956a9f9' }
     mandy    = @{ Url = 'https://github.com/ProjectLeonida/mandy.git'; Commit = '4b67b070459544b34c5d4a21847684562cf0b065' }
+    # Read 2026-12-03 (its notes: 24-25 fps in 5,000-draw play on an RTX 3080 10 GB, DLSS Performance, Series X).
+    darner   = @{ Url = 'https://codefloe.com/TrustNo1/Darner.git'; Commit = 'de8d4200653806ef26af3999f703efc05b0d5b6e'; All = $true }
     # The Squeegeeta engine before the move onto foxhound (2026-12-02), from this repository.
     legacy   = @{ Url = ''; Commit = '5ce0e0c5b915d572d570eaa70b3e658dc33c6e37' }
 }
@@ -98,14 +102,17 @@ function Get-Checkout {
     $dir = Join-Path (Split-Path $here -Parent) "fork-$Fork"
     if (-not (Test-Path (Join-Path $dir '.git'))) {
         Write-Step "Downloading $Fork (once)"
-        Invoke-Native 'git' @('clone', '--quiet', '--filter=blob:none', '--no-checkout', $pin.Url, $dir)
+        if ($pin.All) { Invoke-Native 'git' @('clone', '--quiet', '--no-checkout', $pin.Url, $dir) }
+        else { Invoke-Native 'git' @('clone', '--quiet', '--filter=blob:none', '--no-checkout', $pin.Url, $dir) }
     }
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $current = (& git -C $dir rev-parse --quiet --verify HEAD 2>$null)
     $ErrorActionPreference = $old
     # A fresh clone has no files checked out yet; both forks have a README.md at their root.
     if (($current -ne $pin.Commit) -or (-not (Test-Path (Join-Path $dir 'README.md')))) {
-        Invoke-Native 'git' @('-C', $dir, 'fetch', '--quiet', 'origin', $pin.Commit)
+        # (A server that hands out only its branches: everything, then the commit.)
+        if ($pin.All) { Invoke-Native 'git' @('-C', $dir, 'fetch', '--quiet', 'origin') }
+        else { Invoke-Native 'git' @('-C', $dir, 'fetch', '--quiet', 'origin', $pin.Commit) }
         Invoke-Native 'git' @('-C', $dir, 'checkout', '--quiet', '--force', '--detach', $pin.Commit)
     }
     return $dir
@@ -115,8 +122,9 @@ function Invoke-Build([string]$Dir) {
     Write-Step "Building $Fork (minutes the first time, seconds after)"
     Push-Location $Dir
     try {
-        if ($Diag) { Invoke-Native 'cargo' @('build', '--locked', '--profile', 'diag', '-p', 'victory', '--features', 'diagnostics') }
-        else { Invoke-Native 'cargo' @('build', '--locked', '--release', '-p', 'victory') }
+        $package = if ($Fork -eq 'darner') { 'darner' } else { 'victory' }
+        if ($Diag) { Invoke-Native 'cargo' @('build', '--locked', '--profile', 'diag', '-p', $package, '--features', 'diagnostics') }
+        else { Invoke-Native 'cargo' @('build', '--locked', '--release', '-p', $package) }
     } finally { Pop-Location }
 }
 
@@ -299,6 +307,41 @@ try {
             $launchFile = 'powershell.exe'
             $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$(Join-Path $dir 'scripts\play-foxhound.ps1')' -Exe '$titleExe'$fair *>&1 | Tee-Object -FilePath '$console'`""
             $logDirs += Join-Path $env:LOCALAPPDATA 'victory\logs'
+            $dataDirs += $data
+        }
+        'darner' {
+            # Its own launcher (scripts\play-nvidia.ps1) with -NoMenu, so what its F1 menu saved does not change the
+            # run. Its first start of a new build translates and makes every shader before the game's first frame
+            # (it says so in its window): long the first time, once. Cache, saves and logs under
+            # %LOCALAPPDATA%\darner, its default (no saves of the other forks there: the first-run screens again).
+            Invoke-Build $dir
+            $exe = Join-Path $dir $(if ($Diag) { 'target\diag\darner.exe' } else { 'target\release\darner.exe' })
+            $darnerHome = Join-Path $env:LOCALAPPDATA 'darner'
+            $cache = Join-Path $darnerHome 'cache'; $data = Join-Path $darnerHome 'data'
+            $fair = " -NoMenu -Res 1440 -Dlss $Dlss"
+            if ($SeriesS) { $fair += ' -SeriesS'; $manifest.console = 'series-s' }
+            if ($Diag) { $fair += ' -Build diag' }
+            if ($Dlss -ne 'off') {
+                $sl = Get-ChildItem -LiteralPath $Streamline -Recurse -Filter 'sl.interposer.dll' -ErrorAction SilentlyContinue |
+                    Where-Object { $_.DirectoryName -notmatch '\\(debug|development)\\?' } | Select-Object -First 1
+                if ($sl) { $envSet.DARNER_STREAMLINE_DIR = $sl.DirectoryName }
+            }
+            $manifest.dlss = $Dlss
+            if ($Set) {
+                $pairs = @()
+                foreach ($item in ($Set -split ',')) {
+                    $kv = $item.Trim() -split '=', 2
+                    if ($kv.Count -ne 2 -or $kv[0] -notmatch '^DARNER_[A-Z0-9_]+$' -or $kv[1] -notmatch '^[A-Za-z0-9_.:-]*$') {
+                        throw "-Set for darner takes NAME=value pairs separated by commas, names starting DARNER_: '$item'"
+                    }
+                    $pairs += "$($kv[0])='$($kv[1])'"
+                }
+                $fair += " -More @{$($pairs -join ';')}"
+                $manifest.extra_settings = $Set
+            }
+            $launchFile = 'powershell.exe'
+            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$(Join-Path $dir 'scripts\play-nvidia.ps1')' -Exe '$titleExe'$fair *>&1 | Tee-Object -FilePath '$console'`""
+            $logDirs += Join-Path $darnerHome 'logs'
             $dataDirs += $data
         }
         'mandy' {
