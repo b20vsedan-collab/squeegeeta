@@ -305,6 +305,15 @@ felt it smoother for a while. The ports stay (harmless); port 1 stays on by defa
   upscales to 1920x1080 output. Pipelines it makes that the Series X runs did not are made in play the first time
   and recorded for the next warm-up.
 
+## Series S run (2026-12-03, `763542a`, ZIP `squeegeeta-test-squeegeeta-20261202-165821`, port 1 on, DLSS Quality)
+
+Heavy frames (3,200+ draws, median 4,583) 72 ms (14.0 fps), as Series X (69-72 at 4,900-5,700); frames of
+1,000-3,200 draws 51 ms (19.8 fps). The card 88 % busy (idle 8 ms a frame, 6.7 behind the submitting thread) at
+about 197 W and full clocks: still stalled, not shading-bound, so 720p inside saved it little. At most 12 draws a
+frame "being made" on this first Series S run. The user: runs best, least texture loss, plainly lower quality; the
+interface the right size (with native 1440p it is drawn for 4K and too big); eyes looked odd (eyelashes at 720p?).
+Next: Series S with port 1 off, where the CPU side (fewer draws) is the wall and the card has room.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -318,8 +327,7 @@ felt it smoother for a while. The ports stay (harmless); port 1 stays on by defa
 
 ## Next steps
 
-0. Series S profile run (`-SeriesS`, port 1 on, DLSS Quality) against the Series X 69-72 ms heavy frames:
-   draws a frame, frame time, card busy and idle, and how it looks to the user.
+0. Series S with port 1 off (`-SeriesS -Set 'VICTORY_PORT_CONSTANTS=0'`) against the Series S port 1 run above.
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
    with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
