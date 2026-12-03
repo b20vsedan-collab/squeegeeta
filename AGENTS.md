@@ -425,6 +425,17 @@ Six frames over 150 ms (the first a hitch while the PC was still starting, the u
 behind the submitting thread. The user: "way better fps ... after it was smooth". Our build has not run with BAR
 on yet (its card copies' sides are made in mapped card memory when it is there, `card_room_for`): that run decides.
 
+## Ours with Resizable BAR on (2026-12-03, `43ebc12`, ZIP `squeegeeta-test-squeegeeta-20261202-203625`)
+
+Series S, port 1 off, `VICTORY_CARD_FROM_TITLE=1`, DLSS Quality. Frames under 120 ms by draws: 2,500-3,500 50 ms
+(prep 41.8), 3,500-4,500 69 (56.7), 4,500-5,500 64 (54.6), over 5,500 70 (49.9): slower than our BAR-off run
+(54/56) and than Darner with BAR (41/50/57). One hitch. Card idle 26 ms behind the submitting thread. Heavy
+frames: refreshes 20.8 ms (16.3 before), asking 12.6 (9.6); only 23.9 MB a frame went up from title memory (31.7).
+Cause found: `card-shader-pages.txt` keeps **title addresses**, and the heap is at another address each run
+(`0x16d60000` before, around `0x21000000` here): 388 stale addresses, each widened to 1 MB, made unrelated pieces
+slow. The file must keep offsets in the copy (or be per run). No BAR use in our build showed in the log. The user:
+ours "looks better, has better fidelity, less missing textures, but lower fps" than Darner.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
