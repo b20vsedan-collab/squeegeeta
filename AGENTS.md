@@ -103,9 +103,18 @@ Unusable here. Alternatives not tried: `DARNER_KEEP_SHOWN=2` or `3` (keep the sl
 dimension; 3 also hurries the slot's upload), which covers only part of the stand-ins (in the baseline run, of
 78,392 shown, 54,231 slots had shown nothing before).
 
+## Baseline attempt (2026-12-03, `2e2d3dc`, ZIP `squeegeeta-test-squeegeeta-20261202-232414`)
+
+Only about 85 s in the world (loading took most of the 5.5 minutes), at a heavier spot: 8,200-10,600 draws, frames
+69-85 ms (about 72 ms, 14 fps), preparing 38-50 ms (submitting thread 52 ms: lists' steps 24.9, refreshes 11.1,
+copies in the card's memory 8.4, submission lock 5.6, asking 5.7). Card 75 % busy (about 54 ms), idle 10.5 ms
+behind the submitting thread and 8 ms waiting for the title. At ~10,000 draws both sides are near their wall.
+The user: "flickering persists". `Test-Fork.ps1 -CpuProfile` now works for squeegeeta and darner too
+(`DARNER_PROFILE`, same schedule as foxhound's; the ZIP's `victory.exe`/`victory.pdb` are then darner's).
+
 ## Next steps
 
-1. A full baseline in the new scene (5 minutes in the world, no `-Set`), as the earlier one was short and not warm.
-2. Then the submitting thread's largest parts (lists' steps 21 ms, copies in the card's memory 8.5, the submission
-   lock 5.6, asking 5.5) and Darner's own switches marked as faster but off; mandy's port 2 if Darner has none.
-   The distant flashes: `DARNER_KEEP_SHOWN=3`, or more texture upload time a pass, later.
+1. A longer run with the profiler (`-Fork squeegeeta -SeriesS -CpuProfile`, 5 minutes in the world): baseline and
+   where the submitting thread and the title's threads spend it.
+2. Then the submitting thread's largest parts and Darner's own switches marked as faster but off; mandy's port 2
+   if Darner has none. The distant flashes: `DARNER_KEEP_SHOWN=3`, or more texture upload time a pass, later.

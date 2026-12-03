@@ -329,8 +329,8 @@ try {
                 if ($sl) { $envSet.DARNER_STREAMLINE_DIR = $sl.DirectoryName }
             }
             $manifest.dlss = $Dlss
+            $pairs = @()
             if ($Set) {
-                $pairs = @()
                 foreach ($item in ($Set -split ',')) {
                     $kv = $item.Trim() -split '=', 2
                     if ($kv.Count -ne 2 -or $kv[0] -notmatch '^DARNER_[A-Z0-9_]+$' -or $kv[1] -notmatch '^[A-Za-z0-9_.:-]*$') {
@@ -338,9 +338,15 @@ try {
                     }
                     $pairs += "$($kv[0])='$($kv[1])'"
                 }
-                $fair += " -More @{$($pairs -join ';')}"
                 $manifest.extra_settings = $Set
             }
+            if ($CpuProfile) {
+                # Darner's sampler has the same schedule as foxhound's (crates\darner-loader\src\profile.rs).
+                $windows = for ($t = 60; $t -lt 1800; $t += 30) { '{0},{1},20,{2}' -f $t, ($t + 30), (Join-Path $work ('profile-{0:D4}.txt' -f $t)) }
+                $pairs += "DARNER_PROFILE='$($windows -join ';')'"
+                $manifest.profile = 'DARNER_PROFILE: 30 s windows from 60 s, every 20 ms'
+            }
+            if ($pairs) { $fair += " -More @{$($pairs -join ';')}" }
             $launchFile = 'powershell.exe'
             $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$(Join-Path $dir 'scripts\play-nvidia.ps1')' -Exe '$titleExe'$fair *>&1 | Tee-Object -FilePath '$console'`""
             $logDirs += Join-Path $darnerHome 'logs'
