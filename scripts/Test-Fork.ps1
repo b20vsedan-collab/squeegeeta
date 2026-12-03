@@ -12,6 +12,7 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 -Dlss        DLSS mode for squeegeeta/foxhound (default quality; off without NVIDIA's Streamline SDK under -Streamline)
              (default D:\GTA6\streamline)
 -FsrFrameGen FSR 3 frame generation (AMD's DLLs from scripts\Get-FidelityFX.ps1 in -FidelityFx, default D:\GTA6\fidelityfx)
+-SeriesS     the Series S profile (1280x720 inside, lighter scenes), squeegeeta/foxhound; DLSS upscales to 1080p
 -Diag        diagnostics build with per-pipeline GPU timing (slow run; first start warms pipelines up for it)
 -CpuProfile  sample the layer's CPU time (30-second windows; play at least two minutes past loading)
 -Set         extra settings for this run, 'NAME=value,NAME=value' (squeegeeta and foxhound only)
@@ -48,6 +49,9 @@ param(
     # (VICTORY_GPU_TIMING, VICTORY_D3D12_DRED): the frame rate of such a run means nothing, the sums do. Its own
     # executable, so its first start warms all pipelines up.
     [switch]$Diag,
+    # The title's Series S profile (play-foxhound.ps1 -SeriesS): 1280x720 inside and the console's lighter settings,
+    # fewer draws for the CPU side and less for the card. -Res is ignored with it.
+    [switch]$SeriesS,
     [string]$FidelityFx = 'D:\GTA6\fidelityfx'
 )
 
@@ -253,6 +257,7 @@ try {
                 }
             }
             $manifest.dlss = $Dlss
+            if ($SeriesS) { $fair += ' -SeriesS'; $manifest.console = 'series-s' }
             $pairs = @()
             if ($Set) {
                 foreach ($item in ($Set -split ',')) {

@@ -291,6 +291,20 @@ region), so the skip has nothing to skip in these scenes. Submitting thread in h
 61.2 -> 63.9 ms; refreshes 19.9 -> 22.2, asking 11.8 -> 11.9, copies in the card's memory 6.3 -> 6.9. The user
 felt it smoother for a while. The ports stay (harmless); port 1 stays on by default.
 
+## Where the refreshes go, and the Series S profile (2026-12-03)
+
+- Port 1 off (diagnostics run `...-163535`): of the submitting thread's refreshes (about 22 ms a frame in release),
+  about 10 ms are one copy, the 174 MB graphics heap (`0x352a0000+0xae00000`), refreshed 14.4 times a frame (once
+  every second submission), about 0.7 ms each, copying the few MB the title wrote since. Each of the ~55 refresh
+  flushes a frame waits for its slowest item, and that is this one. Its pages are 64 KiB (2,784): the walk is cheap;
+  the time is the copying itself. Port 1 removes exactly this, and costs the card the PCIe reads (see above).
+- Foxhound's README reports a median of 27.9 fps on the **Series S profile** (RTX 4070, Ryzen 5 5600X, DLSS Quality
+  and DLSS frame generation; dips to 16-22 in the heaviest shots). That profile (`play-foxhound.ps1 -SeriesS`,
+  `--console series-s`) renders 1280x720 inside with the console's lighter settings: fewer draws for the CPU side and
+  less for the card. Never run here. `Test-Fork.ps1 -SeriesS` passes it (run.json `console`); DLSS Quality
+  upscales to 1920x1080 output. Pipelines it makes that the Series X runs did not are made in play the first time
+  and recorded for the next warm-up.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -304,6 +318,8 @@ felt it smoother for a while. The ports stay (harmless); port 1 stays on by defa
 
 ## Next steps
 
+0. Series S profile run (`-SeriesS`, port 1 on, DLSS Quality) against the Series X 69-72 ms heavy frames:
+   draws a frame, frame time, card busy and idle, and how it looks to the user.
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
    with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
