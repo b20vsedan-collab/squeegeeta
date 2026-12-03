@@ -266,6 +266,23 @@ up, relay fetches back, and the card-step fills of constants that depend on flig
 frame). The culling passes' PCIe cost comes from the same absence of a copy. A copy for the culling views brings
 all that coherence back; no copy keeps them on PCIe. Port 1 stays on (the user prefers it).
 
+## Foxhound commits ported (2026-12-03)
+
+Cherry-picked from foxhound `7dbcdcb`'s history (`git cherry-pick -x`, the commits keep their message and source):
+- `d435205` write-watch askings joined within 512 KiB instead of 8 MiB (measured upstream: a call 0.3 us, a MiB
+  walked 0.5-1.1 us); `VICTORY_ASK_NEAR=0` restores 8 MiB. Clean.
+- The read-only skip series `a22f620`, `70abcab`, `20ee694`, `1cbf91b`, `d060d17`, `146119b`, `0ad96e4`: title
+  memory the title asked for with a read-only GPU protection is left out of declared shader writes (no snapshot,
+  compare, copy back or settle), with a guard that checks one range in 64 and turns the skip off if it ever sees a
+  write. On by default (`VICTORY_GPU_RO_SKIP=0`, `VICTORY_GPU_RO_GUARD=0` turn them off). Upstream: waits for
+  flights 13-18 ms a frame indoors -> 0.2. Conflicts resolved by hand (README ours; `lib.rs` export of
+  `card_may_have_written` dropped, not in this tree; the merge's unused words-kept helpers removed).
+- `9e0ed15` (card steps wait only for their copies' flights; upstream 17.5 -> 5.2 ms a frame) does not apply: it
+  rests on about 380 lines of later `card_steps.rs` changes. Not ported.
+Clippy clean for Windows, release and diagnostics. Not run on Windows yet. These cut the coherence work of title
+buffers that have copies, so they matter most with port 1 off (the CPU-limited setup, card 47 ms): first test is
+`-Set 'VICTORY_PORT_CONSTANTS=0'` against the 72 ms / card idle 21 ms of ZIP `...-123049`.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -279,8 +296,8 @@ all that coherence back; no copy keeps them on PCIe. Port 1 stays on (the user p
 
 ## Next steps
 
-1. Port 1 split dropped (see GPU timing). Open: the user's choice between stability and visuals at about 14 fps,
-   or longer engine work. CPU-side work below matters again only once the card has room. On the submitting thread:
+1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
+   with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
