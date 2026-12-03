@@ -346,6 +346,14 @@ going up so. Clippy clean for Windows, release and diagnostics; not run yet. Tes
 on, against ZIP `...-170757` (68 ms heavy, refreshes 23 ms, send-take about 6 ms, card idle 23 ms). Watch for
 flicker, popping or broken geometry after the first minute.
 
+## First from-title run (2026-12-03, `5f1de5a`, ZIP `squeegeeta-test-squeegeeta-20261202-172831`)
+
+Nothing went up from title memory: both sources were refused, the heap (`0x16d60000`, 182,452,224 bytes) "not one
+stretch of a section: Scattered", a 64 MB copy at `0x9cf310000` "None". With port 1 on, xmem gives the title's
+32-bit graphics pages their section's slices in address order as they are mapped (`arrange`); that ran only for
+`VICTORY_PORT_CONSTANTS=1`. Now it runs for `VICTORY_CARD_FROM_TITLE=1` too (`xmem.rs` `port_on`). The run itself
+(the CPU way throughout): heavy frames 64 ms at 4,517 draws (other scenes than `...-170757`), card idle 22 ms.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`

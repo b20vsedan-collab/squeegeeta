@@ -1182,9 +1182,14 @@ pub(crate) fn lift_thread() {
 }
 
 /// Renderer port 1 (`VICTORY_PORT_CONSTANTS=1`; the GPU side's half is
-/// `victory_gpu`'s `port`): read here for xmem's part, [`arrange`].
+/// `victory_gpu`'s `port`), or the card's copy of that memory taking what
+/// the title writes straight from it (`VICTORY_CARD_FROM_TITLE=1`,
+/// `victory_gpu`'s `shadow::from_title`): both open the memory as one
+/// stretch of its section, which [`arrange`] makes it.
 fn port_on() -> bool {
-    static ON: LazyLock<bool> = LazyLock::new(|| std::env::var("VICTORY_PORT_CONSTANTS").is_ok_and(|v| v.trim() == "1"));
+    static ON: LazyLock<bool> = LazyLock::new(|| {
+        ["VICTORY_PORT_CONSTANTS", "VICTORY_CARD_FROM_TITLE"].iter().any(|k| std::env::var(k).is_ok_and(|v| v.trim() == "1"))
+    });
     *ON
 }
 
