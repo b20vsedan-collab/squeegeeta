@@ -85,9 +85,19 @@ the CPU writes the changed 4 KiB parts straight into it, shaders use the twin, n
 did, done better. (It relies on shaders' writes in the heap never being needed by the CPU, and on the CPU not
 writing a 4 KiB part shaders wrote: watch for the NPC-contact flicker seen with ours.)
 
+## Baseline in the new scene (2026-12-03, `aa06ed2`, ZIP `squeegeeta-test-squeegeeta-20261202-215818`)
+
+Second start, 5.5 minutes, still up to 730 pipelines being made at once in places (not fully warm). Frames under
+120 ms: 4,500-5,500 draws 54 ms (10 samples, prep 36.7), 5,500+ 70 ms (4); one hitch. Submitting thread in heavy
+frames 46.5 ms (as the first run). Card 75 % busy, idle 10.5 ms behind it. The user: "some flickering in the
+distance as i moved ... a brief flash like textures loading or unloading". The log: 6,175 textures picked by index
+waiting for upload, "neutral shown 78,392" (the gray stand-in, white on lit surfaces, until a texture's upload
+runs), no evictions, the card at 9.5 of 10.8 GB. `DARNER_NO_NEUTRAL` (off by default; `descriptor/noneutral.rs`):
+1 shows instead the upload ahead of the draw, a tiny CPU-made copy of the right texture, or what the slot showed.
+
 ## Next steps
 
-1. Second run in the new scene (`-Fork squeegeeta -SeriesS`): the baseline for everything after. The user's note
-   on textures and faces.
-2. Then the submitting thread's largest parts above (lists' steps, copies in the card's memory, the submission
-   lock) and Darner's own switches marked as faster but off; mandy's port 2 if Darner has no equivalent.
+1. `-Set 'DARNER_NO_NEUTRAL=1'`: do the distant flashes go? Its cost line ("textures meanwhile", tiny copies a
+   minute, ms) says what it costs. If they go and it is cheap, make it a default in our launcher settings.
+2. Then the submitting thread's largest parts (lists' steps 21 ms, copies in the card's memory 8.5, the submission
+   lock 5.6, asking 5.5) and Darner's own switches marked as faster but off; mandy's port 2 if Darner has none.
