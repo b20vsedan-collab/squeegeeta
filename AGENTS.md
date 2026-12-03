@@ -405,6 +405,16 @@ beside the checkout (whole clone: codefloe gives branches, not single commits), 
 `-Set` takes `DARNER_` pairs there. Logs from `%LOCALAPPDATA%\darner\logs`. Its first start makes every shader
 first. Same question as with foxhound on 2026-12-02: if it is faster here as it comes, it may be the better base.
 
+## Darner's first run here (2026-12-03, `de8d420`, ZIP `squeegeeta-test-darner-20261202-201107`)
+
+Series S, DLSS Quality, `-NoMenu`, first start of the build (no preload, pipelines made in play). **This PC has
+Resizable BAR off**: Darner logs "card memory the CPU maps supported=false" and warns (BIOS Above 4G Decoding and
+Re-Size BAR); its graphics-heap card twin and card scratch need it. Steady frames at 4,400-5,500 draws 52-57 ms
+(as ours with `VICTORY_CARD_FROM_TITLE`, 55 ms), 2,800-3,100 draws 47-50 ms; preparing 35-44 ms. Several
+1.4-3.8 s frames: "a pass over the screen was waited for ms=3173" (pipelines being made on this first start).
+The user: "fps was better in some areas, worse in others". Next: the user turns Resizable BAR on (checking first
+that Windows boots in UEFI mode, since the BIOS needs CSM off for it), then Darner's second (warm) run.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -418,7 +428,7 @@ first. Same question as with foxhound on 2026-12-02: if it is faster here as it 
 
 ## Next steps
 
-0. Darner as it comes (`-Fork darner -SeriesS`, DLSS Quality) against our 55 ms Series S run; then decide the base.
+0. Resizable BAR on (user, BIOS), then Darner's second run (`-Fork darner -SeriesS`) against our 55 ms; decide the base.
    Same run again with the 1 MB spread: do the NPC-contact flickers stay? The ZIP's `card-shader-pages.txt` and the
    log's addresses say where shaders write. If gone, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the default.
    Then port mandy's renderer port 2 (descriptor marks, section above) behind a switch.
