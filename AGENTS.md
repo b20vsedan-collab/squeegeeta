@@ -69,9 +69,25 @@ better ... less missing textures". The user chose Darner as the base plus our fi
 - Mandy's renderer port 2 (descriptor marks; heap sync was 12.9 ms a frame of a helper thread on foxhound) and
   mandy's measured simulation steps: candidates; check whether Darner has equivalents first.
 
+## First run of this base (2026-12-03, `aa06ed2`, ZIP `squeegeeta-test-squeegeeta-20261202-211013`)
+
+A new test scene: the user now starts from a save past the prologue (the prologue's numbers above are not
+comparable with it). First start of this build path (pipelines made in play, up to 2,093 at once; 7 frames over
+150 ms). Frames under 120 ms: 3,500-4,500 draws 52 ms (19 fps, 31 samples), 5,500+ 60 ms (28 samples); submitting
+thread in heavy frames 45.9 ms: lists' steps 20.8 (refreshes 8.9, fills 3.4), copies in the card's memory 7.8,
+asking 5.6, waiting for the submission lock 5.7, sending 2.7. Card 65 % busy, idle 15 ms behind the submitting
+thread.
+
+**The card-side refresh port is dropped:** Darner's play defaults turn on `DARNER_HEAP_TWIN=1` (`heap_twin.rs`):
+with Resizable BAR the title's graphics heap is private write-watched memory with a twin in mapped card memory,
+the CPU writes the changed 4 KiB parts straight into it, shaders use the twin, nothing is compared. Here about
+0.3 ms a frame on the submitting thread plus 5.8 ms on its own thread in heavy play: what `VICTORY_CARD_FROM_TITLE`
+did, done better. (It relies on shaders' writes in the heap never being needed by the CPU, and on the CPU not
+writing a 4 KiB part shaders wrote: watch for the NPC-contact flicker seen with ours.)
+
 ## Next steps
 
-1. First run of this base as `-Fork squeegeeta -SeriesS` (a new build path: shaders made at the start), then a
-   second for timing; look at missing textures against foxhound-base (the user's main complaint about Darner).
-2. Port the card-side refresh onto Darner's `shadow.rs` behind `DARNER_CARD_FROM_TITLE` (off), with the fixes
-   above; test it against the plain base.
+1. Second run in the new scene (`-Fork squeegeeta -SeriesS`): the baseline for everything after. The user's note
+   on textures and faces.
+2. Then the submitting thread's largest parts above (lists' steps, copies in the card's memory, the submission
+   lock) and Darner's own switches marked as faster but off; mandy's port 2 if Darner has no equivalent.
