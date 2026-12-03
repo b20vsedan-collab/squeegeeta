@@ -141,9 +141,14 @@ RTX 4090 and carry device-removal risk. A CPU with more cache or cores (a drop-i
 is the hardware lever. `Test-Fork.ps1 -FsrFrameGen` now runs Darner's FSR 3 frame generation (2x) for darner and
 squeegeeta (`-FrameGen -FgType fsr`, `DARNER_FIDELITYFX_DIR` from `-FidelityFx`, fetched by Get-FidelityFX.ps1).
 
+## Darner's FSR 3 frame generation works here (2026-12-03, `a45fe51`, ZIP `squeegeeta-test-squeegeeta-20261203-103905`)
+
+`-FsrFrameGen`: AMD's signed DLLs loaded, "FSR 3 frame generation: 98-137 presents with it on" a 5-second line,
+0 failed; 11 minutes, no crash (foxhound's crashed entering the world). Rendered frames (73 lines in the world):
+5,000-7,000 draws 69 ms, 7,000-9,000 86, 9,000+ 88 (baseline without: 70, 77, 81): it costs about 0-9 ms of
+rendered frame; about twice as many frames shown (roughly 23-29 a second). No note from the user.
+
 ## Next steps
 
-1. Darner's FSR 3 frame generation (`-Fork squeegeeta -SeriesS -FsrFrameGen`): foxhound's crashed entering the world
-   here; Darner's is another implementation. Shown frames about twice the rendered; the game reacts at the rendered
-   rate.
+1. The user's verdict on frame generation (smoothness, smearing, input feel); if wanted, make it our default.
 2. The distant flashes: `DARNER_KEEP_SHOWN=3`. The #311 descriptor switches as one A/B if the user wants a few ms.
