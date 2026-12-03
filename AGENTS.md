@@ -95,9 +95,17 @@ waiting for upload, "neutral shown 78,392" (the gray stand-in, white on lit surf
 runs), no evictions, the card at 9.5 of 10.8 GB. `DARNER_NO_NEUTRAL` (off by default; `descriptor/noneutral.rs`):
 1 shows instead the upload ahead of the draw, a tiny CPU-made copy of the right texture, or what the slot showed.
 
+## `DARNER_NO_NEUTRAL=1` dropped (2026-12-03, ZIP `squeegeeta-test-squeegeeta-20261202-230532`)
+
+About 2 fps in the world (334-763 ms frames at 4,000-10,800 draws), nothing being made: its tiny copies of the
+right textures, detiled on the CPU, were made 9,799 a minute and cost 300,611 ms in all (the longest 78 ms).
+Unusable here. Alternatives not tried: `DARNER_KEEP_SHOWN=2` or `3` (keep the slot's earlier texture of the same
+dimension; 3 also hurries the slot's upload), which covers only part of the stand-ins (in the baseline run, of
+78,392 shown, 54,231 slots had shown nothing before).
+
 ## Next steps
 
-1. `-Set 'DARNER_NO_NEUTRAL=1'`: do the distant flashes go? Its cost line ("textures meanwhile", tiny copies a
-   minute, ms) says what it costs. If they go and it is cheap, make it a default in our launcher settings.
+1. A full baseline in the new scene (5 minutes in the world, no `-Set`), as the earlier one was short and not warm.
 2. Then the submitting thread's largest parts (lists' steps 21 ms, copies in the card's memory 8.5, the submission
    lock 5.6, asking 5.5) and Darner's own switches marked as faster but off; mandy's port 2 if Darner has none.
+   The distant flashes: `DARNER_KEEP_SHOWN=3`, or more texture upload time a pass, later.
