@@ -354,6 +354,17 @@ stretch of a section: Scattered", a 64 MB copy at `0x9cf310000` "None". With por
 `VICTORY_PORT_CONSTANTS=1`. Now it runs for `VICTORY_CARD_FROM_TITLE=1` too (`xmem.rs` `port_on`). The run itself
 (the CPU way throughout): heavy frames 64 ms at 4,517 draws (other scenes than `...-170757`), card idle 22 ms.
 
+## From-title works (2026-12-03, `ba6b700`, ZIP `squeegeeta-test-squeegeeta-20261202-174223`)
+
+Series S, port 1 off, `VICTORY_CARD_FROM_TITLE=1`, DLSS Quality; 21 minutes, no crash. The heap's source opened
+(the 64 MB copy at high memory still refused, as expected). In play about 31 MB a frame in about 490 runs went up
+straight from title memory. Heavy frames (3,200+ draws, median 4,417, 78 five-second lines) **55 ms (18.3 fps)**
+against 64-68 ms in the two runs before; card 71 % busy, idle 15 ms behind the submitting thread. Submitting
+thread in heavy frames 49.8 ms (was 61.8): refreshes 16.3 (23.0), send-take 3.0 ms for 17.9 MB (6.4 for 43),
+copies in the card's memory 4.2 (7.4), fills 5.5 (7.5), asking 9.6 (10.5). 17.7 pieces over the whole run were
+found shader-written after going up from title memory (at most 7 in a 5-second line; card's bytes taken for them),
+now in `card-shader-pages.txt` for the next start. No note from the user on the picture yet.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -367,8 +378,8 @@ stretch of a section: Scattered", a 64 MB copy at `0x9cf310000` "None". With por
 
 ## Next steps
 
-0. Test `VICTORY_CARD_FROM_TITLE=1` (Series S, port 1 off; section above). If pictures break, the log's "found
-   written by shaders after going up so" count and `card-shader-pages.txt` say whether the learning missed pieces.
+0. Ask the user how the from-title run looked; if right, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the
+   launcher's default (and Series S the test default if the user wants it).
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
    with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
