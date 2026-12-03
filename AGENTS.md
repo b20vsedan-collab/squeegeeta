@@ -258,8 +258,13 @@ heavy blocks: about 60 ms of card time a frame in about 6,700 commands (4,100-4,
 (`card_steps.rs` notes), which port 1 puts in the PC's memory, so every access crosses PCIe. Several indirect draws
 reading that heap also cost 2-4x more with port 1. The user found the port-1-off run worse (textures late): the CPU
 wall again. The constants ring the CPU writes (port 1's gain) and the culling passes' records (its cost) are in the
-same 174 MB title buffer, which port 1 places as one buffer: splitting them means two copies of one memory kept
-coherent under late wait, the hard part of this layer. Not started; the user decides.
+same 174 MB title buffer, which port 1 places as one buffer.
+A split was proposed and then dropped before any code: port 1's CPU saving is not the constant fills (draw.rs
+still fills every constant view per draw into list scratch, in place or not; descriptor/host.rs: "A constant
+buffer's bytes are copied for each draw") but the coherence of that buffer's copy: write-watch asking, refreshes
+up, relay fetches back, and the card-step fills of constants that depend on flights (`card_steps` 4,838 -> 65 a
+frame). The culling passes' PCIe cost comes from the same absence of a copy. A copy for the culling views brings
+all that coherence back; no copy keeps them on PCIe. Port 1 stays on (the user prefers it).
 
 ## Bigger levers (2026-12-02)
 
@@ -274,7 +279,8 @@ coherent under late wait, the hard part of this layer. Not started; the user dec
 
 ## Next steps
 
-1. Port 1 split (constants in place, the culling passes' heap on the card), if the user wants that engineering. CPU-side work below matters again only once the card has room. On the submitting thread:
+1. Port 1 split dropped (see GPU timing). Open: the user's choice between stability and visuals at about 14 fps,
+   or longer engine work. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
