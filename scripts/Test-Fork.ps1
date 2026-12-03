@@ -421,6 +421,20 @@ try {
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $work 'run.json') -Encoding UTF8
     if (Test-Path $zip) { Remove-Item $zip }
     Compress-Archive -Path (Join-Path $work '*') -DestinationPath $zip -CompressionLevel Optimal
+    # Over the 30 MB an upload to the assistant takes: parts of 25 MB beside it (.part0, .part1, ...), each sent
+    # on its own and joined again on the other side.
+    if ((Get-Item $zip).Length -gt 28MB) {
+        $in = [IO.File]::OpenRead($zip)
+        try {
+            $buf = New-Object byte[] (25MB); $part = 0
+            while (($read = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+                $out = [IO.File]::Create("$zip.part$part")
+                try { $out.Write($buf, 0, $read) } finally { $out.Dispose() }
+                $part++
+            }
+        } finally { $in.Dispose() }
+        Write-Host "The ZIP is over 28 MB: send its $part parts ($zip.part0 ...) one after another instead." -ForegroundColor Yellow
+    }
     Write-Host ''
     Write-Host "Logs: $zip" -ForegroundColor Green
 }
