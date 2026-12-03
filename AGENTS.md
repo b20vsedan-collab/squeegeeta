@@ -283,6 +283,14 @@ Clippy clean for Windows, release and diagnostics. Not run on Windows yet. These
 buffers that have copies, so they matter most with port 1 off (the CPU-limited setup, card 47 ms): first test is
 `-Set 'VICTORY_PORT_CONSTANTS=0'` against the 72 ms / card idle 21 ms of ZIP `...-123049`.
 
+## Ports measured (2026-12-03, `64ae560`, ZIP `squeegeeta-test-squeegeeta-20261202-164705`, port 1 off)
+
+No gain: heavy frames 74 ms (13.4 fps) at 5,770 draws against 72-73 before at 5,711; card idle 17.5 ms behind the
+submitting thread. The guard: 0 declared ranges touched read-only memory (the title noted one 10 MB read-only
+region), so the skip has nothing to skip in these scenes. Submitting thread in heavy frames, before -> after:
+61.2 -> 63.9 ms; refreshes 19.9 -> 22.2, asking 11.8 -> 11.9, copies in the card's memory 6.3 -> 6.9. The user
+felt it smoother for a while. The ports stay (harmless); port 1 stays on by default.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
