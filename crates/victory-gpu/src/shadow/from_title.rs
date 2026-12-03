@@ -74,6 +74,26 @@ fn after() -> std::time::Duration {
     )
 }
 
+/// Pieces made slow together (`VICTORY_CARD_FROM_TITLE_SPREAD_KB`, 1024):
+/// a piece found shader-written takes the aligned block around it with it.
+/// The first run (2026-12-03) found 18 pieces late, and the user saw
+/// flicker and objects popping where the player's character touched
+/// another: what shaders write lies in stretches (skinning, collision),
+/// not in single pieces.
+fn spread() -> usize {
+    static SPREAD: OnceLock<usize> = OnceLock::new();
+    *SPREAD.get_or_init(|| {
+        let kb = std::env::var("VICTORY_CARD_FROM_TITLE_SPREAD_KB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1024);
+        (kb * 1024 / PAGE).max(1)
+    })
+}
+
+/// Pieces `[p0, p1)` widened to [`spread`]'s blocks, cut to `n` pieces.
+fn widened(p0: usize, p1: usize, n: usize) -> (usize, usize) {
+    let s = spread();
+    ((p0 / s) * s, p1.div_ceil(s).saturating_mul(s).min(n))
+}
+
 static START: OnceLock<std::time::Instant> = OnceLock::new();
 
 /// Since the last line: bytes and runs that went up from title memory,
@@ -97,6 +117,9 @@ pub(super) struct FromTitle {
     /// Offsets of the copy to go up from title memory with the next send.
     fast: Mutex<Vec<(usize, usize)>>,
 }
+
+/// Pieces found shader-written that were said in the log.
+static LOGGED: AtomicU64 = AtomicU64::new(0);
 
 /// Title addresses of 64 KiB pieces shaders were seen to write, as read from
 /// and added to `card-shader-pages.txt`.
@@ -204,7 +227,9 @@ impl Shadow {
             pieces.resize(n, 0);
             with_learned(|set| {
                 for &address in set.range(first * PAGE..(first + n) * PAGE) {
-                    pieces[address / PAGE - first] = SLOW;
+                    let p = address / PAGE - first;
+                    let (a, b) = widened(p, p + 1, n);
+                    pieces[a..b].fill(SLOW);
                 }
             });
         }
@@ -379,7 +404,17 @@ impl Shadow {
         let mut new = Vec::new();
         {
             let mut pieces = self.title_src_pieces(card);
-            for p in p0..p1.min(pieces.len()) {
+            let n = pieces.len();
+            // The block around them goes the CPU's way too. A piece of it
+            // that went up from title memory keeps that mark: the next
+            // refresh of it takes it again whole, a merge the card's bytes.
+            let (w0, w1) = widened(p0, p1, n);
+            for p in w0..w1 {
+                if p < p0 || p >= p1 {
+                    pieces[p] |= SLOW;
+                }
+            }
+            for p in p0..p1.min(n) {
                 was_fast |= pieces[p] & FAST != 0;
                 if pieces[p] & SLOW == 0 {
                     new.push((first + p) * PAGE);
@@ -387,8 +422,17 @@ impl Shadow {
                 pieces[p] = SLOW;
             }
         }
-        for address in new {
+        for &address in &new {
             learn(address);
+            let n = LOGGED.fetch_add(1, Ordering::Relaxed);
+            if n < 64 {
+                tracing::info!(
+                    address = format_args!("{address:#x}"),
+                    after_going_up_so = was_fast,
+                    "a piece of a copy in the card's memory found written by shaders: the CPU's way from now on \
+                     (VICTORY_CARD_FROM_TITLE)"
+                );
+            }
         }
         if was_fast {
             let end = (self.start + self.len) as usize;

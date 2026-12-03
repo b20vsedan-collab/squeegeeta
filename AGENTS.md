@@ -363,7 +363,12 @@ against 64-68 ms in the two runs before; card 71 % busy, idle 15 ms behind the s
 thread in heavy frames 49.8 ms (was 61.8): refreshes 16.3 (23.0), send-take 3.0 ms for 17.9 MB (6.4 for 43),
 copies in the card's memory 4.2 (7.4), fills 5.5 (7.5), asking 9.6 (10.5). 17.7 pieces over the whole run were
 found shader-written after going up from title memory (at most 7 in a 5-second line; card's bytes taken for them),
-now in `card-shader-pages.txt` for the next start. No note from the user on the picture yet.
+now in `card-shader-pages.txt` for the next start. The user: "a few flickers and pop ins whenever i clipped another
+NPC with my character" (the run before did not say so). Read as shader writes in pieces not yet known as such (a
+touch starts collision or cloth work in new places), sent over by the title's bytes before the merge found them.
+Change: a piece found shader-written takes its aligned 1 MB block with it (`VICTORY_CARD_FROM_TITLE_SPREAD_KB`,
+1024), also for pieces read from `card-shader-pages.txt`; each new piece is logged with its address ("found written
+by shaders", first 64); `Test-Fork.ps1` puts `card-shader-pages.txt` into the ZIP. Clippy clean, both builds.
 
 ## Bigger levers (2026-12-02)
 
@@ -378,8 +383,8 @@ now in `card-shader-pages.txt` for the next start. No note from the user on the 
 
 ## Next steps
 
-0. Ask the user how the from-title run looked; if right, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the
-   launcher's default (and Series S the test default if the user wants it).
+0. Same run again with the 1 MB spread: do the NPC-contact flickers stay? The ZIP's `card-shader-pages.txt` and the
+   log's addresses say where shaders write. If gone, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the default.
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
    with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
