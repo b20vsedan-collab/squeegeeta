@@ -146,9 +146,10 @@ squeegeeta (`-FrameGen -FgType fsr`, `DARNER_FIDELITYFX_DIR` from `-FidelityFx`,
 `-FsrFrameGen`: AMD's signed DLLs loaded, "FSR 3 frame generation: 98-137 presents with it on" a 5-second line,
 0 failed; 11 minutes, no crash (foxhound's crashed entering the world). Rendered frames (73 lines in the world):
 5,000-7,000 draws 69 ms, 7,000-9,000 86, 9,000+ 88 (baseline without: 70, 77, 81): it costs about 0-9 ms of
-rendered frame; about twice as many frames shown (roughly 23-29 a second). No note from the user.
+rendered frame; about twice as many frames shown (roughly 23-29 a second). The user: "it felt about the same,
+still flashing and lag": not made a default.
 
 ## Next steps
 
-1. The user's verdict on frame generation (smoothness, smearing, input feel); if wanted, make it our default.
-2. The distant flashes: `DARNER_KEEP_SHOWN=3`. The #311 descriptor switches as one A/B if the user wants a few ms.
+1. The distant flashes: `DARNER_KEEP_SHOWN=3` (without frame generation).
+2. The #311 descriptor switches as one A/B if the user wants a few ms.
