@@ -247,6 +247,20 @@ what the CPU saved (constants read over PCIe). The user found it better overall.
   its own and waits for it, so the frame rate means nothing there; the per-pipeline sums do. Its executable is
   another path, so its first start warms every pipeline up.
 
+## GPU timing: port 1's cost is the culling passes (2026-12-03, ZIPs `...-154905` port 1, `...-163523` without)
+
+Diagnostics build, `VICTORY_GPU_TIMING=1` (each list run alone, so frame times mean nothing; per-pipeline sums do),
+heavy blocks: about 60 ms of card time a frame in about 6,700 commands (4,100-4,700 indirect, 1,800 dispatches),
+1,054 kinds, a long tail. With port 1 the top item is compute `17af15c4015cb4b6`, the title's **prop culling** pass
+(`draw.rs` walls census: tree 55679a05..., grass 9209777e..., prop 17af15c4..., prop_nocull fdd56d97..., slod
+1c4b3c05...): 6.06 ms a frame in about 2 dispatches; grass 1.84. Without port 1 neither reaches the listed top
+(under 0.3 ms): these passes read and write, with atomics, through one view of the title's whole 174 MB heap
+(`card_steps.rs` notes), which port 1 puts in the PC's memory, so every access crosses PCIe. Several indirect draws
+reading that heap also cost 2-4x more with port 1. The user found the port-1-off run worse (textures late): the CPU
+wall again. The constants ring the CPU writes (port 1's gain) and the culling passes' records (its cost) are in the
+same 174 MB title buffer, which port 1 places as one buffer: splitting them means two copies of one memory kept
+coherent under late wait, the hard part of this layer. Not started; the user decides.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -260,8 +274,7 @@ what the CPU saved (constants read over PCIe). The user found it better overall.
 
 ## Next steps
 
-1. `-Diag` run: which pipelines take the card's time; then cut those (badly translated programs, passes that can
-   be left out, the PCIe reads of port 1). CPU-side work below matters again only once the card has room. On the submitting thread:
+1. Port 1 split (constants in place, the culling passes' heap on the card), if the user wants that engineering. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
    nothing (87 %), the write-watch asking (16 ms), descriptor records (25 ms). Try FSR 3 frame generation for RTX 30 later; it shows frames, it does
    not make the game react faster.
