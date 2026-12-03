@@ -314,6 +314,19 @@ frame "being made" on this first Series S run. The user: runs best, least textur
 interface the right size (with native 1440p it is drawn for 4K and too big); eyes looked odd (eyelashes at 720p?).
 Next: Series S with port 1 off, where the CPU side (fewer draws) is the wall and the card has room.
 
+## Series S, port 1 off (2026-12-03, ZIP `squeegeeta-test-squeegeeta-20261202-170757`, DLSS Quality)
+
+Heavy frames 68 ms (14.7 fps) at a median 5,178 draws (port 1 on: 72 at 4,583); 1,000-3,200 draws 70 ms (few
+samples, other scenes). The card 63 % busy (about 43 ms), idle 23 ms a frame behind the submitting thread: the CPU
+side is the wall again. The user: ran better and looked better than port 1 on. Submitting thread in heavy frames
+61.8 ms: refreshes 23.0, asking 10.5, fills 7.5, copies in the card's memory 7.4. The refreshes read 60-75 MB of
+title memory a frame at about 2 GB/s, and 43 MB of it really changed ("sent up per frame (VICTORY_SEND_OWN): 43.0
+MB"): the title rewrites its constants ring that much. Sending whole pages instead of changed dwords is no way out
+(`send_changed` notes: geometry exploded). Remaining levers on this side: a fused fault-safe compare of title memory
+with the CPU's side (no read into a scratch page first; a few ms), or the card doing the heap's refresh itself
+from the title's memory opened in place (copy written parts to the card, compare there): most of the 23 ms off the
+CPU, but `Card::staging` is the reference the relay's merges compare with, so it is a redesign of that copy.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -327,7 +340,7 @@ Next: Series S with port 1 off, where the CPU side (fewer draws) is the wall and
 
 ## Next steps
 
-0. Series S with port 1 off (`-SeriesS -Set 'VICTORY_PORT_CONSTANTS=0'`) against the Series S port 1 run above.
+0. Decide with the user: the heap's refresh on the card (large, risky, highest ceiling) or smaller CPU steps.
 1. The user chose more FPS. Port 1 off has the higher ceiling (card 47 ms against 67): cut the CPU side there,
    with foxhound's commits ported one by one (above). Test the ports with port 1 off. CPU-side work below matters again only once the card has room. On the submitting thread:
    relay waits (9 %) and the refreshes' wait (8 %). Then cut the submitting thread's work: refreshes that copy
