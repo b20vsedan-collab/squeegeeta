@@ -415,6 +415,16 @@ Re-Size BAR); its graphics-heap card twin and card scratch need it. Steady frame
 The user: "fps was better in some areas, worse in others". Next: the user turns Resizable BAR on (checking first
 that Windows boots in UEFI mode, since the BIOS needs CSM off for it), then Darner's second (warm) run.
 
+## Resizable BAR on; Darner's second run (2026-12-03, ZIP `squeegeeta-test-darner-20261202-202655`)
+
+The user turned Resizable BAR on in the BIOS ("card memory the CPU maps supported=true"). Darner `de8d420`, Series
+S, DLSS Quality, warm: frames under 120 ms by draws: 2,500-3,500 **41 ms (24 fps)**, preparing 28.5; 3,500-4,500
+50 ms (32.2); 4,500-5,500 57 ms (37.1); over 5,500 83 ms (42.6). Its first run (BAR off): 49, 57, 57, 67 ms. Ours
+with `VICTORY_CARD_FROM_TITLE` (BAR off, `...-174223`): 54 ms at 3,500-4,500 and 56 at 4,500-5,500, preparing 43-44.
+Six frames over 150 ms (the first a hitch while the PC was still starting, the user says). Card 62 % busy, idle 15 ms
+behind the submitting thread. The user: "way better fps ... after it was smooth". Our build has not run with BAR
+on yet (its card copies' sides are made in mapped card memory when it is there, `card_room_for`): that run decides.
+
 ## Bigger levers (2026-12-02)
 
 - FSR 3 frame generation (foxhound `streamline/fsr.rs`, port of VIctory-NVIDIA 29d8dbf7): `VICTORY_FSR_FRAMEGEN=1`
@@ -428,7 +438,8 @@ that Windows boots in UEFI mode, since the BIOS needs CSM off for it), then Darn
 
 ## Next steps
 
-0. Resizable BAR on (user, BIOS), then Darner's second run (`-Fork darner -SeriesS`) against our 55 ms; decide the base.
+0. Ours with Resizable BAR on (`-SeriesS -Set 'VICTORY_PORT_CONSTANTS=0,VICTORY_CARD_FROM_TITLE=1'`) against
+   Darner's 41/50/57 ms; then decide the base (Darner plus our from-title change, or ours).
    Same run again with the 1 MB spread: do the NPC-contact flickers stay? The ZIP's `card-shader-pages.txt` and the
    log's addresses say where shaders write. If gone, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the default.
    Then port mandy's renderer port 2 (descriptor marks, section above) behind a switch.
