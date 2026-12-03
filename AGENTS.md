@@ -114,9 +114,10 @@ The user: "flickering persists". `Test-Fork.ps1 -CpuProfile` now works for squee
 
 ## Baseline in the new scene, 7 minutes (2026-12-03, `57b8115`, ZIP `squeegeeta-test-squeegeeta-20261203-081516`)
 
-85 five-second lines in the world, frames under 150 ms by draws: 1,000-3,000 46 ms (22 fps), 3,000-5,000 55,
-5,000-7,000 63, 7,000-9,000 69, 9,000+ 72 (prep 37-45 throughout); 3 hitches; card 72 % busy, idle 12.5 ms behind
-the submitting thread. **No profile was written**: Darner compiles its sampler (`profile`, `stacks`) and the
+108 five-second lines in the world, frames under 150 ms by draws: 1,000-3,000 53 ms (7 lines, prep 32),
+3,000-5,000 61 (6, prep 35), 5,000-7,000 70 (31, prep 41), 7,000-9,000 77 (38, prep 41), 9,000+ 81 (20, prep 47);
+6 hitches over 150 ms; at most 10 pipelines being made. Card 60 % busy, idle 17.4 ms a frame behind the submitting
+thread and 12.2 ms waiting for the title (the title's own threads hold the frame too). **No profile was written**: Darner compiles its sampler (`profile`, `stacks`) and the
 unwind it uses (`crash::unwind_copy`) only into diagnostics builds. Now in every Windows build and started in
 release from `run.rs` (`profile_on_schedule(|| 0)`), as on foxhound. Clippy clean for Windows, release and
 diagnostics, `-D warnings` (scratch copy with blake3 `pure` and `std::alloc::System` for mimalloc). The ZIP was
