@@ -112,9 +112,19 @@ behind the submitting thread and 8 ms waiting for the title. At ~10,000 draws bo
 The user: "flickering persists". `Test-Fork.ps1 -CpuProfile` now works for squeegeeta and darner too
 (`DARNER_PROFILE`, same schedule as foxhound's; the ZIP's `victory.exe`/`victory.pdb` are then darner's).
 
+## Baseline in the new scene, 7 minutes (2026-12-03, `57b8115`, ZIP `squeegeeta-test-squeegeeta-20261203-081516`)
+
+85 five-second lines in the world, frames under 150 ms by draws: 1,000-3,000 46 ms (22 fps), 3,000-5,000 55,
+5,000-7,000 63, 7,000-9,000 69, 9,000+ 72 (prep 37-45 throughout); 3 hitches; card 72 % busy, idle 12.5 ms behind
+the submitting thread. **No profile was written**: Darner compiles its sampler (`profile`, `stacks`) and the
+unwind it uses (`crash::unwind_copy`) only into diagnostics builds. Now in every Windows build and started in
+release from `run.rs` (`profile_on_schedule(|| 0)`), as on foxhound. Clippy clean for Windows, release and
+diagnostics, `-D warnings` (scratch copy with blake3 `pure` and `std::alloc::System` for mimalloc). The ZIP was
+40 MB (darner.exe and its PDB): `Test-Fork.ps1` now also writes 25 MB parts when over 28 MB.
+
 ## Next steps
 
-1. A longer run with the profiler (`-Fork squeegeeta -SeriesS -CpuProfile`, 5 minutes in the world): baseline and
-   where the submitting thread and the title's threads spend it.
+1. The profile run again (`-Fork squeegeeta -SeriesS -CpuProfile`); symbolize with the ZIP's `victory.exe`/`.pdb`
+   (darner's, by the script's naming).
 2. Then the submitting thread's largest parts and Darner's own switches marked as faster but off; mandy's port 2
    if Darner has none. The distant flashes: `DARNER_KEEP_SHOWN=3`, or more texture upload time a pass, later.

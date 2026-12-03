@@ -39,14 +39,17 @@ pub mod prepare;
 pub(crate) mod publish;
 pub mod resolve;
 pub mod scenes;
-#[cfg(all(windows, feature = "diagnostics"))]
+// (In every build: `DARNER_PROFILE`'s schedule samples a release run too, Squeegeeta's `Test-Fork.ps1
+// -CpuProfile`; idle unless set.)
+#[cfg(windows)]
 mod profile;
 // (Built for the tests in every build: its counting and naming are checked
 // without the diagnostics feature too.)
 #[cfg(all(windows, any(test, feature = "diagnostics")))]
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 mod sampler;
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 mod stacks;
 #[cfg(windows)]
 mod threads;
@@ -69,7 +72,7 @@ pub use prepare::{PrepareError, PreparedImage, prepare};
 pub use resolve::{ImportResolver, Provenance, Resolution};
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use stacks::{dump_stacks, dump_stacks_on_schedule};
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
 pub use profile::profile_on_schedule;
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use sampler::sample_on_request;

@@ -838,6 +838,9 @@ pub fn run(
     unsafe { darner_hle::mousehook::install(image.base()) };
     #[cfg(feature = "diagnostics")]
     diagnostics(&image, &cfg);
+    // The sampling profiler without the diagnostics (`DARNER_PROFILE`'s schedule; no frame phases there).
+    #[cfg(all(windows, not(feature = "diagnostics")))]
+    darner_loader::profile_on_schedule(|| 0);
     // In every build, so a release run can be timed on the game clock.
     timers(image.base(), image.info().size_of_image as usize);
     // The capture is diagnostics only: a run set up for it on a plain build
