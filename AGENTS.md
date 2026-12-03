@@ -149,7 +149,16 @@ squeegeeta (`-FrameGen -FgType fsr`, `DARNER_FIDELITYFX_DIR` from `-FidelityFx`,
 rendered frame; about twice as many frames shown (roughly 23-29 a second). The user: "it felt about the same,
 still flashing and lag": not made a default.
 
+## `DARNER_KEEP_SHOWN=3` kept (2026-12-03, `bd0e001`, ZIP `squeegeeta-test-squeegeeta-20261203-122450`)
+
+The user: "seems less hitchy, trees still flicker sometimes". One frame over 150 ms in 54 lines (5-6 before).
+391,579 slots kept what they showed meanwhile; the gray stand-in still showed 128,876 times (slots that showed
+nothing before). Frames: 3,000-5,000 draws 56 ms (38 lines); fewer heavy samples. Textures waiting rose to 11,127
+late in the run with the card near full. Now a default in `scripts/play-nvidia.ps1` (our settings line, marked).
+Darner's `DARNER_TEXTURE_CATCHUP_FULL=1` (off, "for roads or trees that show late or white when driving fast on a
+full card", #300) is the next one for the trees.
+
 ## Next steps
 
-1. The distant flashes: `DARNER_KEEP_SHOWN=3` (without frame generation).
+1. `-Set 'DARNER_TEXTURE_CATCHUP_FULL=1'` against the trees' flicker.
 2. The #311 descriptor switches as one A/B if the user wants a few ms.
