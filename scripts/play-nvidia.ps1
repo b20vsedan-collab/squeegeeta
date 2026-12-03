@@ -137,9 +137,6 @@ $settings = @{
     # Textures: pool with no blocks made ahead, 24 ms a pass with catch-up, levels not on demand (as play mode, #205)
     DARNER_TEXTURE_POOL = '1'; DARNER_RIPE_BLOCKS = '0'; DARNER_TEXTURE_NO_WAIT = '1'; DARNER_TEXTURE_CATCHUP = '1'
     DARNER_TEXTURE_STAGE_MS = '24'; DARNER_LEVELS_ON_DEMAND = '0'
-    # Squeegeeta (RTX 3080, 2026-12-03): a slot written with another texture keeps the one it showed until the new
-    # one's upload has run, and that upload is hurried (fewer gray flashes; the user found it less hitchy).
-    DARNER_KEEP_SHOWN = '3'
     # DARNER_POOL_SMALL at its default (textures of 64 KiB and less at 4 KiB multiples in the pool): the 64 KiB
     # placement was for device losses on an AMD card. On the RTX 5070 Ti the same ~18,000 textures took 1.52 GB
     # instead of 2.24 and the pool's blocks 2.8 GB instead of 3.9; no device loss in six minutes.

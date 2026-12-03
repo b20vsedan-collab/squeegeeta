@@ -73,7 +73,8 @@ const SETTINGS: &[(&str, &str)] = &[
     // a slot written with another texture shows what it showed until the new one's upload has
     // run, not the neutral stand-in (discussion #4669, PR #4602); cam-city60: stand-in shown
     // 77,554 times a minute at the old default, 0 at 2, same fps
-    ("DARNER_KEEP_SHOWN", "2"),
+    // Squeegeeta (RTX 3080, 2026-12-03): 3, the slot's upload hurried as well (the user: less hitchy).
+    ("DARNER_KEEP_SHOWN", "3"),
     // Windows (views of title memory outside buffers) are held page by page: only 64 KiB pages
     // that hold something take memory, and the CPU writes them in place. Downtown fly-through,
     // RTX 5070, 2026-12-01: commit 29.4-29.6 GB against 33.3 GB, same fps and card time.

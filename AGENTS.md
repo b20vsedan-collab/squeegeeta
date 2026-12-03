@@ -154,11 +154,19 @@ still flashing and lag": not made a default.
 The user: "seems less hitchy, trees still flicker sometimes". One frame over 150 ms in 54 lines (5-6 before).
 391,579 slots kept what they showed meanwhile; the gray stand-in still showed 128,876 times (slots that showed
 nothing before). Frames: 3,000-5,000 draws 56 ms (38 lines); fewer heavy samples. Textures waiting rose to 11,127
-late in the run with the card near full. Now a default in `scripts/play-nvidia.ps1` (our settings line, marked).
+late in the run with the card near full. Now a default: `apps/darner/src/play.rs` SETTINGS (`darner play-defaults`,
+which play-nvidia.ps1 applies over its own lines, so a line there was overwritten with Darner's 2 in the next run).
 Darner's `DARNER_TEXTURE_CATCHUP_FULL=1` (off, "for roads or trees that show late or white when driving fast on a
 full card", #300) is the next one for the trees.
 
+## `DARNER_TEXTURE_CATCHUP_FULL=1` not kept (2026-12-03, `7b67cb7`, ZIP `squeegeeta-test-squeegeeta-20261203-124206`)
+
+Short (15 lines in the world, 7,000-10,000 draws: 90-94 ms, prep 55-57, against 77-81 in the baseline); textures
+waiting up to 27,898; stand-in still 124,820 times. KEEP_SHOWN was 2 in this run (the play-nvidia line lost to the
+play defaults, fixed above). The user: "felt slightly better, trees still flicker randomly". Slower in heavy
+frames, trees unchanged: not made a default.
+
 ## Next steps
 
-1. `-Set 'DARNER_TEXTURE_CATCHUP_FULL=1'` against the trees' flicker.
+1. A run with the defaults (KEEP_SHOWN=3 now really on): the trees' flicker and hitches as the user sees them.
 2. The #311 descriptor switches as one A/B if the user wants a few ms.
