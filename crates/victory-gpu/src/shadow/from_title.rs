@@ -21,7 +21,7 @@
 //! not have yet, and a whole part sent up goes over them. So this is done
 //! only for the 64 KiB pieces no shader was ever seen to write: a piece a
 //! merge finds written ([`Shadow::from_title_written`]) is slow from then on,
-//! and remembered across runs (`card-shader-pages.txt` beside the pipeline
+//! and remembered across runs (`card-shader-pieces.txt` beside the pipeline
 //! library). For the first [`after`] seconds every piece is slow-path, so
 //! that what shaders write is seen before anything goes up from title memory.
 //!
@@ -121,29 +121,38 @@ pub(super) struct FromTitle {
 /// Pieces found shader-written that were said in the log.
 static LOGGED: AtomicU64 = AtomicU64::new(0);
 
-/// Title addresses of 64 KiB pieces shaders were seen to write, as read from
-/// and added to `card-shader-pages.txt`.
-static LEARNED: Mutex<Option<std::collections::BTreeSet<usize>>> = Mutex::new(None);
+/// 64 KiB pieces shaders were seen to write: the copy's size and the piece's
+/// offset in it, as read from and added to `card-shader-pieces.txt`. Not the
+/// title address: the heap lies elsewhere in every run (`0x16d60000` in one,
+/// about `0x21000000` the next), and the first file (`card-shader-pages.txt`,
+/// addresses) marked unrelated pieces slow in the next run (2026-12-03).
+static LEARNED: Mutex<Option<std::collections::BTreeSet<(u64, usize)>>> = Mutex::new(None);
 
 fn learned_file() -> Option<std::path::PathBuf> {
-    crate::pipeline::cache_folder().map(|dir| dir.join("card-shader-pages.txt"))
+    crate::pipeline::cache_folder().map(|dir| dir.join("card-shader-pieces.txt"))
 }
 
-fn with_learned<T>(f: impl FnOnce(&mut std::collections::BTreeSet<usize>) -> T) -> T {
+fn with_learned<T>(f: impl FnOnce(&mut std::collections::BTreeSet<(u64, usize)>) -> T) -> T {
     let mut learned = LEARNED.lock().unwrap_or_else(|e| e.into_inner());
     let set = learned.get_or_insert_with(|| {
         let text = learned_file().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
-        text.lines().filter_map(|l| usize::from_str_radix(l.trim().trim_start_matches("0x"), 16).ok()).collect()
+        let hex = |w: &str| u64::from_str_radix(w.trim_start_matches("0x"), 16).ok();
+        text.lines()
+            .filter_map(|l| {
+                let mut words = l.split_whitespace();
+                Some((hex(words.next()?)?, hex(words.next()?)? as usize))
+            })
+            .collect()
     });
     f(set)
 }
 
-fn learn(address: usize) {
-    let new = with_learned(|set| set.insert(address));
+fn learn(len: u64, offset: usize) {
+    let new = with_learned(|set| set.insert((len, offset)));
     if new && let Some(file) = learned_file() {
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-            let _ = writeln!(f, "{address:#x}");
+            let _ = writeln!(f, "{len:#x} {offset:#x}");
         }
     }
 }
@@ -223,13 +232,16 @@ impl Shadow {
     fn title_src_pieces<'a>(&self, card: &'a super::Card) -> std::sync::MutexGuard<'a, Vec<u8>> {
         let mut pieces = card.from_title.pieces.lock().unwrap_or_else(|e| e.into_inner());
         if pieces.is_empty() {
-            let (first, n) = self.title_src_span();
+            let (_, n) = self.title_src_span();
             pieces.resize(n, 0);
+            let len = self.len;
             with_learned(|set| {
-                for &address in set.range(first * PAGE..(first + n) * PAGE) {
-                    let p = address / PAGE - first;
-                    let (a, b) = widened(p, p + 1, n);
-                    pieces[a..b].fill(SLOW);
+                for &(_, offset) in set.range((len, 0)..=(len, usize::MAX)) {
+                    let p = offset / PAGE;
+                    if p < n {
+                        let (a, b) = widened(p, p + 1, n);
+                        pieces[a..b].fill(SLOW);
+                    }
                 }
             });
         }
@@ -423,7 +435,7 @@ impl Shadow {
             }
         }
         for &address in &new {
-            learn(address);
+            learn(self.len, address - first * PAGE);
             let n = LOGGED.fetch_add(1, Ordering::Relaxed);
             if n < 64 {
                 tracing::info!(

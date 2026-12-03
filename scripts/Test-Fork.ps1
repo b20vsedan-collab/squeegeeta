@@ -187,7 +187,7 @@ function Save-Logs {
     # shaders write in big copies (VICTORY_CARD_FROM_TITLE).
     if ($cache) {
         $pipes = Join-Path $cache 'pipelines'
-        foreach ($name in 'warm-bad.txt', 'slow-pipelines.txt', 'early-pipelines.txt', 'card-shader-pages.txt') {
+        foreach ($name in 'warm-bad.txt', 'slow-pipelines.txt', 'early-pipelines.txt', 'card-shader-pieces.txt') {
             $p = Join-Path $pipes $name
             if (Test-Path -LiteralPath $p) { $picked += Get-Item -LiteralPath $p }
         }

@@ -433,7 +433,8 @@ Series S, port 1 off, `VICTORY_CARD_FROM_TITLE=1`, DLSS Quality. Frames under 12
 frames: refreshes 20.8 ms (16.3 before), asking 12.6 (9.6); only 23.9 MB a frame went up from title memory (31.7).
 Cause found: `card-shader-pages.txt` keeps **title addresses**, and the heap is at another address each run
 (`0x16d60000` before, around `0x21000000` here): 388 stale addresses, each widened to 1 MB, made unrelated pieces
-slow. The file must keep offsets in the copy (or be per run). No BAR use in our build showed in the log. The user:
+slow. Fixed: the pieces are kept as the copy's size and the piece's offset, in a new file `card-shader-pieces.txt`
+(the old one is no longer read). No BAR use in our build showed in the log. The user:
 ours "looks better, has better fidelity, less missing textures, but lower fps" than Darner.
 
 ## Bigger levers (2026-12-02)
@@ -449,7 +450,7 @@ ours "looks better, has better fidelity, less missing textures, but lower fps" t
 
 ## Next steps
 
-0. Ours with Resizable BAR on (`-SeriesS -Set 'VICTORY_PORT_CONSTANTS=0,VICTORY_CARD_FROM_TITLE=1'`) against
+0. The user chose one more round of both: ours again with the fixed learning file (BAR on, same `-Set`), against
    Darner's 41/50/57 ms; then decide the base (Darner plus our from-title change, or ours).
    Same run again with the 1 MB spread: do the NPC-contact flickers stay? The ZIP's `card-shader-pages.txt` and the
    log's addresses say where shaders write. If gone, make `VICTORY_CARD_FROM_TITLE=1` with port 1 off the default.
