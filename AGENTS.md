@@ -123,9 +123,27 @@ release from `run.rs` (`profile_on_schedule(|| 0)`), as on foxhound. Clippy clea
 diagnostics, `-D warnings` (scratch copy with blake3 `pure` and `std::alloc::System` for mimalloc). The ZIP was
 40 MB (darner.exe and its PDB): `Test-Fork.ps1` now also writes 25 MB parts when over 28 MB.
 
+## First CPU profile on Darner (2026-12-03, `9b8dbf0`, ZIP `squeegeeta-test-squeegeeta-20261203-091801`)
+
+Seven minutes, windows 240-330 s (4,000-5,500 draws, 54-66 ms frames) and 360-420 s (5,400-6,800 draws, 71-106 ms).
+Symbolize: the PDB must be beside the exe under its own name (`darner.pdb`; the ZIP has it as `victory.pdb`), and
+the frames are `darner.exe+rva` (scratchpad `tools/prof_d.py`). CPU in use: 8.8 of 12 hardware threads.
+- The title's own threads: 3.2-3.5 cores; 79 % of their samples are waits entered from the title's code straight
+  into Windows (its own job system), 17 % its own code, about 2 % our audio (Opus decode, APU). Not ours to cut.
+- The six list-translation threads (`darner-list-*`): 2.3-2.5 cores, idle 60 % of samples (waiting for lists):
+  `translate_on` 39 %, `draw::State::bind` 28 %, `tables` 23 %, `execute_indirect` 23 %, `prepare_for` 21 %.
+- The submitting thread (`darner-submit`): only 0.5 cores, idle 26 % (waiting for work in `Lane::serve`); its work
+  is `send_late` 68 %, refreshes 16 %, `card_record` 9 %, write-watch asking 7 %.
+The submitting thread is no longer the wall: the frame is the title's frame loop plus the translation of its
+lists, on a CPU about three-quarters busy, with the card 60-75 % busy. Darner's own off-by-default descriptor
+speedups (#311: `DARNER_LIST_VIEWS_FRAME`, `DARNER_FAST_LIST_VIEWS`, `DARNER_DIRECT_DYNAMIC_CBV`) measured -1 ms on an
+RTX 4090 and carry device-removal risk. A CPU with more cache or cores (a drop-in AM4 Ryzen 7 5700X3D/5800X3D)
+is the hardware lever. `Test-Fork.ps1 -FsrFrameGen` now runs Darner's FSR 3 frame generation (2x) for darner and
+squeegeeta (`-FrameGen -FgType fsr`, `DARNER_FIDELITYFX_DIR` from `-FidelityFx`, fetched by Get-FidelityFX.ps1).
+
 ## Next steps
 
-1. The profile run again (`-Fork squeegeeta -SeriesS -CpuProfile`); symbolize with the ZIP's `victory.exe`/`.pdb`
-   (darner's, by the script's naming).
-2. Then the submitting thread's largest parts and Darner's own switches marked as faster but off; mandy's port 2
-   if Darner has none. The distant flashes: `DARNER_KEEP_SHOWN=3`, or more texture upload time a pass, later.
+1. Darner's FSR 3 frame generation (`-Fork squeegeeta -SeriesS -FsrFrameGen`): foxhound's crashed entering the world
+   here; Darner's is another implementation. Shown frames about twice the rendered; the game reacts at the rendered
+   rate.
+2. The distant flashes: `DARNER_KEEP_SHOWN=3`. The #311 descriptor switches as one A/B if the user wants a few ms.

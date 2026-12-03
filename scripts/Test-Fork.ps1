@@ -346,6 +346,17 @@ try {
                 $pairs += "DARNER_PROFILE='$($windows -join ';')'"
                 $manifest.profile = 'DARNER_PROFILE: 30 s windows from 60 s, every 20 ms'
             }
+            if ($FsrFrameGen) {
+                # Darner's own FSR 3 frame generation (2x; RTX 30 has no DLSS frame generation), with AMD's signed DLLs
+                # (the same two files and hashes as its get-amd-fsr.ps1).
+                if (-not (Test-Path -LiteralPath (Join-Path $FidelityFx 'amd_fidelityfx_framegeneration_dx12.dll'))) {
+                    Write-Step "Fetching AMD's FidelityFX frame generation DLLs (once)"
+                    & (Join-Path $here 'scripts\Get-FidelityFX.ps1') -To $FidelityFx
+                }
+                $envSet.DARNER_FIDELITYFX_DIR = $FidelityFx
+                $fair += ' -FrameGen -FgType fsr'
+                $manifest.fsr_frame_generation = $FidelityFx
+            }
             if ($pairs) { $fair += " -More @{$($pairs -join ';')}" }
             $launchFile = 'powershell.exe'
             $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$(Join-Path $dir 'scripts\play-nvidia.ps1')' -Exe '$titleExe'$fair *>&1 | Tee-Object -FilePath '$console'`""
