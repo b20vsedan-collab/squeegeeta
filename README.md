@@ -1,3 +1,20 @@
+# Squeegeeta
+
+This is a personal fork of [Darner](https://codefloe.com/TrustNo1/Darner) (TrustNo1's successor to VIctory-NVIDIA,
+GPL-3.0, at `de8d420`), tuned and tested on one PC: GeForce RTX 3080 12 GB, Ryzen 5 5600X, 64 GB RAM, Resizable
+BAR on. Everything below the line is Darner's own README. Notes for whoever works on this fork are in
+[AGENTS.md](AGENTS.md) (Darner's own are in [docs/darner-AGENTS.md](docs/darner-AGENTS.md)); other forks compared
+in [docs/fork-survey.md](docs/fork-survey.md). The engine before 2026-12-03 (foxhound plus ours) is on the branch
+`squeegeeta-foxhound`, the one before 2026-12-02 on `squeegeeta-legacy`.
+
+Test a build and collect its logs (from PowerShell in the checkout; the ZIP lands on the Desktop):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork squeegeeta -SeriesS
+```
+
+---
+
 <p align="center"><img src="docs/darner-logo.png" alt="Darner" width="260"></p>
 
 # Darner
