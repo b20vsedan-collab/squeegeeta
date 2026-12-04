@@ -166,7 +166,16 @@ waiting up to 27,898; stand-in still 124,820 times. KEEP_SHOWN was 2 in this run
 play defaults, fixed above). The user: "felt slightly better, trees still flicker randomly". Slower in heavy
 frames, trees unchanged: not made a default.
 
+## Defaults run with KEEP_SHOWN=3 (2026-12-04, `7159071`, ZIP `squeegeeta-test-squeegeeta-20261203-161631`)
+
+KEEP_SHOWN=3 really on. 42 lines in the world: 3,000-5,000 draws 69 ms (7 lines), 5,000-7,000 83 (20), 7,000-9,000
+78 (7); 4 frames over 150 ms; stand-in still shown 203,257 times; up to 30,274 textures waiting. Against the
+7-minute baseline (KEEP_SHOWN=2, `...-081516`): 61 / 70 / 77 ms, 6 hitches in 108 lines, stand-in 175,646, waiting
+26,025. Short and in other places: no clear gain or loss; the -Set run of 3 had felt less hitchy to the user. No
+note this time. The stand-ins come from a texture backlog of 26,000-30,000 with the card near full (9.5 of 10.8
+GB): the trees' flicker is upload throughput and card room, not the slot rule.
+
 ## Next steps
 
-1. A run with the defaults (KEEP_SHOWN=3 now really on): the trees' flicker and hitches as the user sees them.
+1. The user's impression of this run; if no better, set KEEP_SHOWN back to Darner's 2.
 2. The #311 descriptor switches as one A/B if the user wants a few ms.
