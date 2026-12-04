@@ -177,5 +177,8 @@ GB): the trees' flicker is upload throughput and card room, not the slot rule.
 
 ## Next steps
 
-1. The user's impression of this run; if no better, set KEEP_SHOWN back to Darner's 2.
-2. The #311 descriptor switches as one A/B if the user wants a few ms.
+1. The user: "felt about the same in general, maybe a little more responsive, trees flickered randomly still":
+   KEEP_SHOWN=3 stays (twice felt a little better). Next: the #311 descriptor switches as one A/B
+   (`DARNER_LIST_VIEWS_FRAME=1,DARNER_FAST_LIST_VIEWS=1,DARNER_DIRECT_DYNAMIC_CBV=1`; upstream -1 ms on an RTX 4090;
+   `FAST_LIST_VIEWS` can remove the device or show a stale picture: drop it first if the run fails).
+2. The trees: texture backlog and card room (not the slot rule); look at Darner's texture room and upload settings.
