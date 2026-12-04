@@ -8,7 +8,8 @@ then puts everything needed to review the run into one ZIP on your Desktop.
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork darner -SeriesS
 
 -Fork        squeegeeta (this checkout: Darner plus this fork's changes since 2026-12-03), darner (TrustNo1's Darner
-             on codefloe as it comes), foxhound-base (this fork on foxhound, before 2026-12-03), foxhound, mandy or
+             as it comes), sandbar (SandBar-developer/VIctory-SandBar: VIctory-NVIDIA with the title's memory in the
+             card's memory over Resizable BAR), foxhound-base (this fork on foxhound, before 2026-12-03), foxhound, mandy or
              legacy (this fork before 2026-12-02), the others cloned beside this checkout at the commits pinned below
 -GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
 -Dlss        DLSS mode for squeegeeta/foxhound (default quality; off without NVIDIA's Streamline SDK under -Streamline)
@@ -31,7 +32,7 @@ on what you saw and writes the ZIP. Only logs are collected: nothing from the ga
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('squeegeeta', 'darner', 'foxhound-base', 'foxhound', 'mandy', 'legacy')][string]$Fork,
+    [Parameter(Mandatory)][ValidateSet('squeegeeta', 'darner', 'sandbar', 'foxhound-base', 'foxhound', 'mandy', 'legacy')][string]$Fork,
     [string]$GameDir = 'D:\GTA6',
     [ValidateSet('fair', 'own')][string]$Settings = 'fair',
     # Extra VICTORY_ settings for this run (squeegeeta and foxhound), e.g. -Set 'VICTORY_THIN_THREADS=4'
@@ -65,7 +66,10 @@ $pins = @{
     foxhound = @{ Url = 'https://github.com/readmet3xt-lab/foxhound.git'; Commit = '94c3c5f31748dbe11f7632b6f1e608f6c956a9f9' }
     mandy    = @{ Url = 'https://github.com/ProjectLeonida/mandy.git'; Commit = '4b67b070459544b34c5d4a21847684562cf0b065' }
     # Read 2026-12-03 (its notes: 24-25 fps in 5,000-draw play on an RTX 3080 10 GB, DLSS Performance, Series X).
-    darner   = @{ Url = 'https://codefloe.com/TrustNo1/Darner.git'; Commit = 'de8d4200653806ef26af3999f703efc05b0d5b6e'; All = $true }
+    darner   = @{ Url = 'https://git.gtahub.st/TrustNo1/Darner.git'; Commit = 'de8d4200653806ef26af3999f703efc05b0d5b6e'; All = $true }
+    # Read 2026-12-04 (its README: RTX 3080 10 GB with Resizable BAR, Ryzen 9 7900X3D: Series S 28.9 fps standing,
+    # Series X DLSS Quality 23-24 fps).
+    sandbar  = @{ Url = 'https://github.com/SandBar-developer/VIctory-SandBar.git'; Commit = '6f0c7751176e31814b5ec02c4062897757b88941' }
     # This fork on foxhound, before the move onto Darner (2026-12-03), from this repository.
     'foxhound-base' = @{ Url = ''; Commit = '98785d29c9808cd0dff4e4c8a28995240e0a454a' }
     # The Squeegeeta engine before the move onto foxhound (2026-12-02), from this repository.
@@ -311,14 +315,19 @@ try {
             $logDirs += Join-Path $env:LOCALAPPDATA 'victory\logs'
             $dataDirs += $data
         }
-        { $_ -in 'squeegeeta', 'darner' } {
+        { $_ -in 'squeegeeta', 'darner', 'sandbar' } {
+            # SandBar is the same launcher under VICTORY_ names, its exe victory.exe; its home (cache, saves, logs) a
+            # folder of its own so foxhound's %LOCALAPPDATA%\victory is left alone.
+            $P = if ($Fork -eq 'sandbar') { 'VICTORY' } else { 'DARNER' }
+            $exeName = if ($Fork -eq 'sandbar') { 'victory.exe' } else { 'darner.exe' }
             # Its own launcher (scripts\play-nvidia.ps1) with -NoMenu, so what its F1 menu saved does not change the
             # run. Its first start of a new build translates and makes every shader before the game's first frame
             # (it says so in its window): long the first time, once. Cache, saves and logs under
             # %LOCALAPPDATA%\darner, its default (no saves of the other forks there: the first-run screens again).
             Invoke-Build $dir
-            $exe = Join-Path $dir $(if ($Diag) { 'target\diag\darner.exe' } else { 'target\release\darner.exe' })
-            $darnerHome = Join-Path $env:LOCALAPPDATA 'darner'
+            $exe = Join-Path $dir $(if ($Diag) { "target\diag\$exeName" } else { "target\release\$exeName" })
+            $darnerHome = if ($Fork -eq 'sandbar') { $testRoot } else { Join-Path $env:LOCALAPPDATA 'darner' }
+            if ($Fork -eq 'sandbar') { $envSet.VICTORY_HOME = $darnerHome }
             $cache = Join-Path $darnerHome 'cache'; $data = Join-Path $darnerHome 'data'
             $fair = " -NoMenu -Res 1440 -Dlss $Dlss"
             if ($SeriesS) { $fair += ' -SeriesS'; $manifest.console = 'series-s' }
@@ -326,15 +335,15 @@ try {
             if ($Dlss -ne 'off') {
                 $sl = Get-ChildItem -LiteralPath $Streamline -Recurse -Filter 'sl.interposer.dll' -ErrorAction SilentlyContinue |
                     Where-Object { $_.DirectoryName -notmatch '\\(debug|development)\\?' } | Select-Object -First 1
-                if ($sl) { $envSet.DARNER_STREAMLINE_DIR = $sl.DirectoryName }
+                if ($sl) { $envSet["${P}_STREAMLINE_DIR"] = $sl.DirectoryName }
             }
             $manifest.dlss = $Dlss
             $pairs = @()
             if ($Set) {
                 foreach ($item in ($Set -split ',')) {
                     $kv = $item.Trim() -split '=', 2
-                    if ($kv.Count -ne 2 -or $kv[0] -notmatch '^DARNER_[A-Z0-9_]+$' -or $kv[1] -notmatch '^[A-Za-z0-9_.:-]*$') {
-                        throw "-Set for darner takes NAME=value pairs separated by commas, names starting DARNER_: '$item'"
+                    if ($kv.Count -ne 2 -or $kv[0] -notmatch "^${P}_[A-Z0-9_]+$" -or $kv[1] -notmatch '^[A-Za-z0-9_.:-]*$') {
+                        throw "-Set for $Fork takes NAME=value pairs separated by commas, names starting ${P}_: '$item'"
                     }
                     $pairs += "$($kv[0])='$($kv[1])'"
                 }
@@ -343,8 +352,8 @@ try {
             if ($CpuProfile) {
                 # Darner's sampler has the same schedule as foxhound's (crates\darner-loader\src\profile.rs).
                 $windows = for ($t = 60; $t -lt 1800; $t += 30) { '{0},{1},20,{2}' -f $t, ($t + 30), (Join-Path $work ('profile-{0:D4}.txt' -f $t)) }
-                $pairs += "DARNER_PROFILE='$($windows -join ';')'"
-                $manifest.profile = 'DARNER_PROFILE: 30 s windows from 60 s, every 20 ms'
+                $pairs += "${P}_PROFILE='$($windows -join ';')'"
+                $manifest.profile = "${P}_PROFILE: 30 s windows from 60 s, every 20 ms"
             }
             if ($FsrFrameGen) {
                 # Darner's own FSR 3 frame generation (2x; RTX 30 has no DLSS frame generation), with AMD's signed DLLs
@@ -353,7 +362,7 @@ try {
                     Write-Step "Fetching AMD's FidelityFX frame generation DLLs (once)"
                     & (Join-Path $here 'scripts\Get-FidelityFX.ps1') -To $FidelityFx
                 }
-                $envSet.DARNER_FIDELITYFX_DIR = $FidelityFx
+                $envSet["${P}_FIDELITYFX_DIR"] = $FidelityFx
                 $fair += ' -FrameGen -FgType fsr'
                 $manifest.fsr_frame_generation = $FidelityFx
             }

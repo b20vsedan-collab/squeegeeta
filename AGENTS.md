@@ -175,10 +175,27 @@ KEEP_SHOWN=3 really on. 42 lines in the world: 3,000-5,000 draws 69 ms (7 lines)
 note this time. The stand-ins come from a texture backlog of 26,000-30,000 with the card near full (9.5 of 10.8
 GB): the trees' flicker is upload throughput and card room, not the slot rule.
 
+## Forks again (2026-12-04)
+
+- **Darner moved**: codefloe answers 404; its author's home is now https://git.gtahub.st/TrustNo1/Darner.git (the
+  community mirror; it continues our `de8d420` history, 197 commits to `57dea7f`, 2026-12-03). Test-Fork's pin URL
+  points there. New there: a profile-guided optimisation build (`scripts\pgo.ps1`: instrument, play with
+  `DARNER_EXIT_AFTER_WORLD_S`, rebuild; the last step 45-70 min on one core; no measured gain stated), a "fast"
+  build profile that play-nvidia.ps1 now builds by default (no LTO), off-by-default `DARNER_TAKE_BLOCKS`,
+  `DARNER_FAST_GUARD`, `DARNER_ASYNC_PRELUDES`, FSR 4, many fixes. Not merged yet.
+- **SandBar** (github.com/SandBar-developer/VIctory-SandBar, GPL-3.0-or-later, VIctory-NVIDIA continued with
+  foxhound's work, `VICTORY_*` names, releases v0.3.1): its memory model places the title's memory in the card's
+  memory over Resizable BAR (needs Windows 11 24H2+, which this PC has, and BAR, now on). Its README: RTX 3080 10 GB
+  with BAR and a Ryzen 9 7900X3D, Series S 1280x720 standing 28.9 fps, Series X DLSS Quality 23-24 fps, card about
+  84 % busy. Latest commits place its threads beside the title's by core and cache. `Test-Fork.ps1 -Fork sandbar`
+  builds `-p victory` at `6f0c775` beside the checkout and runs its play-nvidia.ps1 with its home in
+  `%LOCALAPPDATA%\squeegeeta-test\sandbar` (`VICTORY_HOME`).
+- XSEmu's launcher keeps a catalog of runners (`runners/catalog.json`): also Kelvaroq, PercyScarlett, XValkyrie,
+  OpenScarlett, VIctory-LITE, the Whiplash forks, VIctory 7900 XTX. foxhound 0.8.4 (30 commits: title profile,
+  game speed at low frame rates); mandy, NVIctory, Leila: nothing new.
+
 ## Next steps
 
-1. The user: "felt about the same in general, maybe a little more responsive, trees flickered randomly still":
-   KEEP_SHOWN=3 stays (twice felt a little better). Next: the #311 descriptor switches as one A/B
-   (`DARNER_LIST_VIEWS_FRAME=1,DARNER_FAST_LIST_VIEWS=1,DARNER_DIRECT_DYNAMIC_CBV=1`; upstream -1 ms on an RTX 4090;
-   `FAST_LIST_VIEWS` can remove the device or show a stale picture: drop it first if the run fails).
-2. The trees: texture backlog and card room (not the slot rule); look at Darner's texture room and upload settings.
+1. SandBar as it comes (`-Fork sandbar -SeriesS`), first start (shaders) then a timed second, against this base's
+   baseline (5,000-7,000 draws 70 ms, 7,000-9,000 77). If it wins clearly, it may be the next base, as Darner was.
+2. Darner's 197 new commits: merge into this base (it continues our history); PGO as a build option.
