@@ -1,0 +1,451 @@
+<#
+Squeegeeta's settings window and launcher (larp underneath).
+
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Squeegeeta.ps1
+
+Choices are kept in %LOCALAPPDATA%\squeegeeta\settings.json. Play builds larp.exe if it is not built yet, fetches
+larp's runtime folder once (its release ZIP: NVIDIA's and AMD's DLLs and larp's replacement shaders, no game files)
+and starts the game with the choices as LARP_* settings. The audio output device is Windows' own per-application
+choice (the Volume mixer's "Output device"), set for larp.exe when it starts; Windows also remembers it.
+Logs: %LOCALAPPDATA%\squeegeeta\logs. Saves and caches: %LOCALAPPDATA%\squeegeeta-test\larp (as Test-Fork's runs).
+#>
+[CmdletBinding()]
+param(
+    # Start the game with the saved settings at once, without the window (for a desktop shortcut "Play").
+    [switch]$Play
+)
+$ErrorActionPreference = 'Stop'
+$here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$home_ = Join-Path $env:LOCALAPPDATA 'squeegeeta'
+$settingsFile = Join-Path $home_ 'settings.json'
+$larpRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'
+$larpExe = Join-Path $here 'target\release\larp.exe'
+# larp's release that the runtime folder comes from (the same as Test-Fork's pin).
+$larpTag = 'v1.2.2'
+New-Item -ItemType Directory -Force $home_, (Join-Path $home_ 'logs') | Out-Null
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class SqAudio
+{
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, uint context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out uint state);
+    }
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PropertyKey { public Guid fmtid; public uint pid; }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    struct PropVariant
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr pointer;
+    }
+
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumerator { }
+
+    /// Active playback devices: id, then name.
+    public static List<string[]> RenderDevices()
+    {
+        var list = new List<string[]>();
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        IMMDeviceCollection devices;
+        // eRender, DEVICE_STATE_ACTIVE
+        if (enumerator.EnumAudioEndpoints(0, 1, out devices) != 0) return list;
+        uint count;
+        devices.GetCount(out count);
+        var friendlyName = new PropertyKey { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
+        for (uint i = 0; i < count; i++)
+        {
+            IMMDevice device;
+            if (devices.Item(i, out device) != 0) continue;
+            string id;
+            device.GetId(out id);
+            string name = id;
+            IPropertyStore store;
+            if (device.OpenPropertyStore(0, out store) == 0)
+            {
+                PropVariant value;
+                if (store.GetValue(ref friendlyName, out value) == 0)
+                {
+                    if (value.vt == 31 && value.pointer != IntPtr.Zero) name = Marshal.PtrToStringUni(value.pointer);
+                    PropVariantClear(ref value);
+                }
+            }
+            list.Add(new[] { id, name });
+        }
+        return list;
+    }
+
+    // Windows' per-application default endpoints (the Volume mixer's "Output device"), through the internal
+    // Windows.Media.Internal.AudioPolicyConfig factory, as EarTrumpet uses it.
+    [DllImport("combase.dll")] static extern int WindowsCreateString([MarshalAs(UnmanagedType.LPWStr)] string text, int length, out IntPtr hstring);
+    [DllImport("combase.dll")] static extern int WindowsDeleteString(IntPtr hstring);
+    [DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr classId, ref Guid iid, out IntPtr factory);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    delegate int SetPersisted(IntPtr self, uint processId, int flow, int role, IntPtr deviceId);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    delegate int ClearAll(IntPtr self);
+
+    static IntPtr Factory()
+    {
+        // The interface's identity changed with Windows build 21390.
+        var iid = Environment.OSVersion.Version.Build >= 21390
+            ? new Guid("ab3d4648-e242-459f-b02f-541c70306324")
+            : new Guid("2a59116d-6c4f-45e0-a74f-707e3fef9258");
+        IntPtr classId;
+        const string name = "Windows.Media.Internal.AudioPolicyConfig";
+        Marshal.ThrowExceptionForHR(WindowsCreateString(name, name.Length, out classId));
+        try
+        {
+            IntPtr factory;
+            Marshal.ThrowExceptionForHR(RoGetActivationFactory(classId, ref iid, out factory));
+            return factory;
+        }
+        finally { WindowsDeleteString(classId); }
+    }
+
+    static T Method<T>(IntPtr factory, int slot)
+    {
+        IntPtr table = Marshal.ReadIntPtr(factory);
+        return (T)(object)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table, slot * IntPtr.Size), typeof(T));
+    }
+
+    // IInspectable's six slots, then: the volume-context and ringer events (4), volume group gain and mute,
+    // the current context, the ringer state (9), the chat application ones (6), then
+    // SetPersistedDefaultAudioEndpoint at 25.
+    const int SetPersistedSlot = 25;
+
+    /// Sends process `pid`'s playback (console and multimedia roles) to the device with MMDevice id `deviceId`;
+    /// an empty id gives the process back to Windows' default. Returns the HRESULT of the last call.
+    public static int SetProcessOutput(uint pid, string deviceId)
+    {
+        IntPtr factory = Factory();
+        try
+        {
+            var set = Method<SetPersisted>(factory, SetPersistedSlot);
+            IntPtr hstring = IntPtr.Zero;
+            if (!string.IsNullOrEmpty(deviceId))
+            {
+                // The device interface path of a playback endpoint.
+                string path = @"\\?\SWD#MMDEVAPI#" + deviceId + "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
+                Marshal.ThrowExceptionForHR(WindowsCreateString(path, path.Length, out hstring));
+            }
+            try
+            {
+                int hr = 0;
+                // eRender; eConsole, eMultimedia
+                for (int role = 0; role <= 1; role++) { hr = set(factory, pid, 0, role, hstring); if (hr != 0) break; }
+                return hr;
+            }
+            finally { if (hstring != IntPtr.Zero) WindowsDeleteString(hstring); }
+        }
+        finally { Marshal.Release(factory); }
+    }
+}
+
+public class SqItem
+{
+    public string Text;
+    public string Value;
+    public SqItem(string text, string value) { Text = text; Value = value; }
+    public override string ToString() { return Text; }
+}
+
+public static class SqWindow
+{
+    delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+
+    /// The visible top-level windows of process `pid` with no owner; returns how many it maximized.
+    public static int Maximize(uint pid)
+    {
+        int done = 0;
+        EnumWindows((hwnd, l) =>
+        {
+            uint owner;
+            GetWindowThreadProcessId(hwnd, out owner);
+            // GW_OWNER: 4; SW_MAXIMIZE: 3
+            if (owner == pid && IsWindowVisible(hwnd) && GetWindow(hwnd, 4) == IntPtr.Zero) { ShowWindow(hwnd, 3); done++; }
+            return true;
+        }, IntPtr.Zero);
+        return done;
+    }
+}
+'@
+
+# ---- Settings ----------------------------------------------------------------------------------------------------
+
+$defaults = [ordered]@{
+    Console = 'series-s'          # series-s | series-x
+    Upscaler = 'dlss'             # dlss | fsr | off
+    Quality = 'quality'           # dlaa | quality | balanced | performance | ultra
+    Display = 'borderless'        # windowed | maximized | borderless
+    Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
+    FrameRate = ''                # '' (the title's) | 30 | 40 | 60
+    Controls = 'auto'             # auto | mnk | pad
+    AudioDeviceId = ''            # '' = Windows' default device
+    AudioDeviceName = ''
+}
+
+function Read-Settings {
+    $s = [ordered]@{}
+    foreach ($k in $defaults.Keys) { $s[$k] = $defaults[$k] }
+    if (Test-Path -LiteralPath $settingsFile) {
+        try {
+            $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+            foreach ($p in $saved.PSObject.Properties) { if ($s.Contains($p.Name)) { $s[$p.Name] = [string]$p.Value } }
+        } catch { Write-Warning "settings.json could not be read; using the defaults: $($_.Exception.Message)" }
+    }
+    return $s
+}
+
+function Save-Settings($s) {
+    ([pscustomobject]$s) | ConvertTo-Json | Set-Content -LiteralPath $settingsFile -Encoding UTF8
+}
+
+# ---- Playing ------------------------------------------------------------------------------------------------------
+
+function Get-GameExe {
+    $file = Join-Path $here 'game-path.txt'
+    foreach ($candidate in @((Get-Content -LiteralPath $file -ErrorAction SilentlyContinue | Select-Object -First 1), 'D:\GTA6\game_scarlett_master.exe')) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate)) { return (Resolve-Path -LiteralPath $candidate).Path }
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    $pick = New-Object System.Windows.Forms.OpenFileDialog
+    $pick.Title = 'Find your game_scarlett_master.exe'
+    $pick.Filter = 'game_scarlett_master.exe|game_scarlett_master.exe|Programs (*.exe)|*.exe'
+    if ($pick.ShowDialog() -ne 'OK') { throw 'No game picked.' }
+    Set-Content -LiteralPath $file -Value $pick.FileName
+    return $pick.FileName
+}
+
+function Get-LarpRuntime {
+    $bin = Get-ChildItem -LiteralPath (Join-Path $larpRoot 'runtime') -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($bin) { return $bin }
+    $api = 'https://api.github.com/repos/gamingwithhomie/larp/releases'
+    $releases = @()
+    try { $releases += Invoke-RestMethod -UseBasicParsing "$api/tags/$larpTag" } catch { }
+    $releases += Invoke-RestMethod -UseBasicParsing "$api`?per_page=30"
+    $asset = $null
+    foreach ($r in $releases) {
+        $asset = $r.assets | Where-Object { $_.name -like '*.zip' -and $_.name -match 'full' -and $_.name -notmatch 'amd|linux|proton|update' } |
+            Select-Object -First 1
+        if ($asset) { break }
+    }
+    if (-not $asset) { throw "No full Windows package among larp's releases." }
+    New-Item -ItemType Directory -Force $larpRoot | Out-Null
+    $zip = Join-Path $larpRoot $asset.name
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip
+    if ($asset.digest -match '^sha256:([0-9a-f]{64})$' -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $Matches[1].ToUpper()) {
+        Remove-Item -LiteralPath $zip
+        throw "larp's package does not match GitHub's SHA-256."
+    }
+    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $larpRoot 'runtime') -Force
+    return Get-ChildItem -LiteralPath (Join-Path $larpRoot 'runtime') -Recurse -Directory -Filter 'shader-replace' | Select-Object -First 1
+}
+
+function Start-Game($s, [scriptblock]$Say) {
+    if (-not (Test-Path -LiteralPath $larpExe)) {
+        & $Say 'Building larp.exe (minutes, once)...'
+        Push-Location $here
+        try { & cargo build --release --locked -p larp; if ($LASTEXITCODE -ne 0) { throw 'The build failed (see the PowerShell window).' } }
+        finally { Pop-Location }
+    }
+    & $Say 'Getting larp''s runtime folder (once)...'
+    $bin = Get-LarpRuntime
+    $binDir = $bin.Parent.FullName
+    $game = Get-GameExe
+    $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $larpRoot 'data'
+    New-Item -ItemType Directory -Force $cache, $data | Out-Null
+
+    $env_ = @{
+        LARP_GAME_DIR = Split-Path -Parent $game
+        LARP_CACHE_DIR = $cache
+        LARP_DATA_DIR = $data
+        LARP_DLSS_PATH = Join-Path $binDir 'dlss'
+        LARP_FSR_PATH = Join-Path $binDir 'fsr'
+        LARP_SHADER_REPLACE = $bin.FullName
+        LARP_CONTROLS = $s.Controls
+        LARP_DISPLAY_MODE = $(if ($s.Display -eq 'borderless') { 'borderless' } else { 'windowed' })
+    }
+    $env_.LARP_UPSCALER = $s.Upscaler
+    $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
+    if ($s.Upscaler -ne 'off' -and $scale) { $env_.LARP_UPSCALER_SCALE = $scale }
+    if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
+    if ($s.FrameRate) { $env_.LARP_FRAME_RATE = $s.FrameRate }
+
+    $log = Join-Path $home_ ('logs\play-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:ComSpec
+    $psi.Arguments = "/d /s /c `"`"$larpExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""
+    $psi.WorkingDirectory = $here
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -like 'LARP_*') { $psi.EnvironmentVariables.Remove($k) } }
+    foreach ($k in $env_.Keys) { $psi.EnvironmentVariables[$k] = [string]$env_[$k] }
+    $started = Get-Date
+    & $Say 'Starting the game (the first start of a build makes every shader first)...'
+    $shell = [Diagnostics.Process]::Start($psi)
+
+    # larp.exe itself (under cmd): its process id for the audio device and the window.
+    $larp = $null
+    for ($i = 0; $i -lt 100 -and -not $larp; $i++) {
+        Start-Sleep -Milliseconds 100
+        $larp = Get-Process larp -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $started.AddSeconds(-2) } | Select-Object -First 1
+    }
+    if (-not $larp) { & $Say "larp.exe did not start; see $log"; return }
+    try {
+        $hr = [SqAudio]::SetProcessOutput([uint32]$larp.Id, $s.AudioDeviceId)
+        $what = $(if ($s.AudioDeviceId) { $s.AudioDeviceName } else { "Windows' default device" })
+        if ($hr -eq 0) { & $Say "Sound goes to: $what" } else { & $Say ("The audio device could not be set (0x{0:X8})." -f $hr) }
+    } catch { & $Say "The audio device could not be set: $($_.Exception.Message)" }
+    if ($s.Display -eq 'maximized') {
+        # The title makes its window on its own thread, after the shaders: look for it a few minutes.
+        for ($i = 0; $i -lt 1200; $i++) {
+            if ($shell.HasExited) { break }
+            if ([SqWindow]::Maximize([uint32]$larp.Id) -gt 0) { & $Say 'Window maximized.'; break }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    & $Say "Running. Log: $log"
+}
+
+# ---- Without the window: play with the saved settings ------------------------------------------------------------
+
+if ($Play) {
+    Start-Game (Read-Settings) { param($t) Write-Host $t }
+    return
+}
+
+# ---- The window --------------------------------------------------------------------------------------------------
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$settings = Read-Settings
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Squeegeeta'
+$form.ClientSize = New-Object System.Drawing.Size(460, 430)
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.StartPosition = 'CenterScreen'
+
+$y = 15
+function Add-Choice([string]$Label, [object[]]$Items, [string]$Current) {
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $Label; $l.Location = New-Object System.Drawing.Point(15, ($script:y + 3)); $l.Size = New-Object System.Drawing.Size(140, 20)
+    $c = New-Object System.Windows.Forms.ComboBox
+    $c.DropDownStyle = 'DropDownList'; $c.Location = New-Object System.Drawing.Point(160, $script:y); $c.Size = New-Object System.Drawing.Size(280, 22)
+    foreach ($item in $Items) { [void]$c.Items.Add($item) }
+    $c.SelectedIndex = 0
+    for ($i = 0; $i -lt $c.Items.Count; $i++) { if ($c.Items[$i].Value -eq $Current) { $c.SelectedIndex = $i } }
+    $form.Controls.Add($l); $form.Controls.Add($c)
+    $script:y += 34
+    return $c
+}
+function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) }
+
+$audioItems = @(Item "Windows' default device" '')
+try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
+$audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
+$console = Add-Choice 'Console profile' @((Item 'Series S (lighter, faster)' 'series-s'), (Item 'Series X (sharper, heavier)' 'series-x')) $settings.Console
+$display = Add-Choice 'Display' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Windowed' 'windowed'), (Item 'Windowed (maximized)' 'maximized')) $settings.Display
+$resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920x1080' '1080p'), (Item '2560x1440' '1440p'), (Item '3840x2160' '4k')) $settings.Resolution
+$upscaler = Add-Choice 'Upscaler' @((Item 'DLSS' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
+$quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality
+$fps = Add-Choice 'Frame rate cap' @((Item "The game's own" ''), (Item '30' '30'), (Item '40' '40'), (Item '60' '60')) $settings.FrameRate
+$controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
+
+$status = New-Object System.Windows.Forms.Label
+$status.Location = New-Object System.Drawing.Point(15, ($y + 52)); $status.Size = New-Object System.Drawing.Size(430, 60)
+$status.Text = 'Pick your settings, then Play.'
+$form.Controls.Add($status)
+$say = { param($t) $status.Text = $t; [System.Windows.Forms.Application]::DoEvents() }
+
+function Get-Chosen {
+    $s = Read-Settings
+    $s.AudioDeviceId = $audio.SelectedItem.Value
+    $s.AudioDeviceName = $(if ($audio.SelectedItem.Value) { $audio.SelectedItem.Text } else { '' })
+    $s.Console = $console.SelectedItem.Value
+    $s.Display = $display.SelectedItem.Value
+    $s.Resolution = $resolution.SelectedItem.Value
+    $s.Upscaler = $upscaler.SelectedItem.Value
+    $s.Quality = $quality.SelectedItem.Value
+    $s.FrameRate = $fps.SelectedItem.Value
+    $s.Controls = $controls.SelectedItem.Value
+    return $s
+}
+
+function Add-Button([string]$Text, [int]$X, [scriptblock]$Click) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $Text; $b.Location = New-Object System.Drawing.Point($X, ($script:y + 10)); $b.Size = New-Object System.Drawing.Size(100, 30)
+    $b.Add_Click($Click)
+    $form.Controls.Add($b)
+}
+Add-Button 'Play' 15 {
+    $s = Get-Chosen; Save-Settings $s
+    try { Start-Game $s $say } catch { & $say "Could not start: $($_.Exception.Message)" }
+}
+Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
+Add-Button 'Shader fix' 235 {
+    # larp's NVIDIA shader-heap setting for larp.exe (2 GB): once, as administrator.
+    if (-not (Test-Path -LiteralPath $larpExe)) { & $say 'Play once first: larp.exe is not built yet.'; return }
+    try {
+        Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048' -Verb RunAs -Wait
+        & $say 'NVIDIA shader heap set to 2048 MB for larp.exe.'
+    } catch { & $say "Not done: $($_.Exception.Message)" }
+}
+Add-Button 'Shortcut' 345 {
+    $shell = New-Object -ComObject WScript.Shell
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    $link = $shell.CreateShortcut((Join-Path $desktop 'Squeegeeta.lnk'))
+    $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+    $link.WorkingDirectory = $here
+    $link.IconLocation = $(if (Test-Path -LiteralPath $larpExe) { "$larpExe,0" } else { "$env:SystemRoot\System32\shell32.dll,137" })
+    $link.Save()
+    & $say 'A "Squeegeeta" shortcut is on your desktop.'
+}
+
+[void]$form.ShowDialog()

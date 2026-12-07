@@ -1,3 +1,20 @@
+# Squeegeeta
+
+This is a personal fork of [larp](https://github.com/gamingwithhomie/larp) (the community fork of CNF's larp, a
+VIctory-line layer, GPL-3.0-or-later, at v1.2.2 `3a4c0c7`), tuned and tested on one PC: GeForce RTX 3080 12 GB,
+Ryzen 5 5600X, 64 GB RAM, Resizable BAR on. Everything below the line is larp's own README. Notes for whoever works
+on this fork are in [AGENTS.md](AGENTS.md) (larp's own in [docs/larp-AGENTS.md](docs/larp-AGENTS.md)); other forks
+compared in [docs/fork-survey.md](docs/fork-survey.md). Earlier engines: branches `squeegeeta-darner` (Darner, to
+2026-12-07), `squeegeeta-foxhound` (to 2026-12-03), `squeegeeta-legacy` (November 2026).
+
+Test a build and collect its logs (from PowerShell in the checkout; the ZIP lands on the Desktop):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Fork.ps1 -Fork squeegeeta -SeriesS
+```
+
+---
+
 # larp (Community Enhanced Fork)
 
 [![CI](https://github.com/gamingwithhomie/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/gamingwithhomie/larp/actions/workflows/ci.yml)

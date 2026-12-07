@@ -1,32 +1,73 @@
-# AGENTS.md — Contributor & AI Agent Rules for `larpcity/larp`
+# Squeegeeta agent handoff
 
-Keep work focused, verified, and lightweight. All AI agents (Claude Code, Codex, Cursor, Copilot, custom harnesses) and contributors must follow these rules before creating issues, opening PRs, or posting reviews.
+Read this file at the start of each task. Update it in the same change whenever you modify the repository. Keep it
+brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
+unresolved failures, and the next concrete step.
 
-## 1. Hard Invariants (Never Violate)
-- **PR #376 PSO blob scoping (`crates/larp-gpu/src/pipeline/blobs.rs`):** Never weaken native Windows per-adapter / per-driver / per-PIX scoping. `legacy_windows_blobs_are_ignored_and_incomplete_identity_reuses_only_memory` must pass.
-- **Platform gating (`CONTRIBUTING.md` Rule 2):** AMD-only and Linux/Wine-only workarounds must be gated behind `is_amd()` / `on_wine()` or target `amd-test` / `linux-test` — never break Windows NVIDIA `main`.
-- **No binaries or copyrighted assets:** Never commit `.exe`, `.dll`, `.pdb`, `.zip`, game dumps, proprietary SDKs, or trademarked game titles.
-- **Pure LF on `linux/*`:** Every `linux/*.sh` and `linux/*.env` file must be pure LF (`0` CR bytes) and pass `bash -n`.
-- **Valid `locales/*.json`:** Every locale file must parse as valid UTF-8 JSON (checked in Hygiene CI).
-- **Shader cache & milestones:**
-  - `Cache: NONE` (does not touch `crates/larp-shader/`, `shaders/`, `crates/larp-gpu/src/shader_cache.rs`, or blob keys) -> target the active `Cache: NONE` milestone.
-  - `Cache: PARTIAL` / `Cache: FULL` (touches `crates/larp-shader/`, `shaders/`, or `crates/larp-gpu/src/shader_cache.rs`) -> batch into the active `Cache: FULL` milestone. Any new `crates/larp-shader/src/` module outside `emit/by_hash/*.rs` and `emit/sites/table.rs` must be registered in `larp_shader::sources()` (`crates/larp-shader/src/lib.rs`) so stale translations are never silently reused.
+## What this is
 
-## 2. Issues & Bug Reports (NEVER Create Duplicates)
-- **Mandatory search before filing:** Before running `gh issue create` (or opening a new issue), **always search** open and recently closed issues (`gh issue list -R larpcity/larp --state all --search "<keywords>"`).
-- **Append to existing issues instead of opening a new one:** If a matching open issue already exists (same crash code, same GPU/driver symptom, or same feature), **post your hardware, build commit, and logs as a comment (`gh issue comment`) on that existing issue** — do NOT open a duplicate.
-- **Required fields for bug reports:** Exact LARP version/commit, GPU + driver, OS/Proton, profile (`series-s` / `series-x`), env vars/mods, and `bin\larp.exe zip-logs` (plus `LARP_D3D12_DRED=1` for `0x887A0005` / `0x887A0006` GPU hangs).
-- **Stay strictly on-topic:** No speculative threads, off-topic chat, or logless one-liners.
+Squeegeeta runs the Xbox Series build of GTA VI on one Windows PC. Since 2026-12-07 it is
+[gamingwithhomie/larp](https://github.com/gamingwithhomie/larp) (GPL-3.0-or-later; the community fork of CNF's larp,
+VIctory line; switches `LARP_*`, the app `larp.exe`, crates `larp-*`) at v1.2.2 `3a4c0c7`, plus the commits on top of
+it here. The base commit is a merge whose first parent is larp's `3a4c0c7` and whose second is this fork's previous
+history. larp's own rules are in `docs/larp-AGENTS.md`: they are for larp's repository (its issues, PRs and
+milestones), not this one; nothing is posted there from here. larp updates: `git fetch` from
+https://github.com/gamingwithhomie/larp.git works from the cloud container; read new commits before taking them, or
+run them first as `-Fork larp` at a new pin. larp's Cargo profile is thin LTO.
 
-## 3. Opening Pull Requests
-- **Check existing PRs first:** Search open PRs (`gh pr list -R larpcity/larp --search "<keywords>"`) before opening a competing PR; contribute to or reference existing work where possible.
-- **One focused change per PR:** No unrelated refactors, formatting sweeps, or mega-PR bundles.
-- **Before / After evidence required for `perf`, `shader`, and `gpu` PRs:** Include measured numbers (`larp translate --jobs 8 <path>` wall time — note `translate` requires an explicit `<path>`, with no `LARP_GAME_DIR` fallback — DXIL byte delta, FPS / frame-time p99, or VRAM/RAM delta). For `larp-shader/`, confirm both **wave32 (NVIDIA)** and **wave64 (AMD)** impact. For `larp-gpu/` / RT, check D3D12/Vulkan spec validity (Debug Layer / validation / DRED).
-- **Regression test required (code/bugfix PRs):** Add a unit test covering the fixed edge case or invariant (not required for pure `docs/`, `locales/*.json`, or `linux/*.sh` PRs).
-- **Honest verification:** Only check build/test/hardware boxes you actually ran.
+Earlier engines, on branches with their own AGENTS.md: `squeegeeta-darner` (Darner `de8d420` plus ours, 2026-12-03 to
+2026-12-07), `squeegeeta-foxhound` (foxhound `94c3c5f` plus ours, 2026-12-02 to 03), `squeegeeta-legacy` (November).
 
-## 4. Reviewing Pull Requests (Humans & Review Agents)
-- **Always read all existing reviews and comments first** so you never repeat already-raised points or miss fixes pushed in later commits.
-- **Verify against the exact PR head SHA** and real source lines — never guess line numbers or spec rules.
-- **Be concrete and concise:** Cite `file:line`, explain the exact bug/spec rule, and use `COMMENT` (not `APPROVE`) if runtime/hardware checks are still needed.
-- **Fork CI safety:** Never click "Approve and run" on a first-time fork PR modifying `.github/workflows/`, `**/build.rs`, or `**/Cargo.toml` without inspecting those changes first.
+## Target and workflow
+
+- Target PC: GeForce RTX 3080 12 GB (driver 621.40), Ryzen 5 5600X (6 cores, 12 threads), 64 GB RAM, Windows 11
+  build 26300, Resizable BAR on (since 2026-12-03). NVIDIA Shader Cache Size: Unlimited. larp's shader-heap driver
+  setting raised for `larp.exe` (`larp.exe nv-profile --mb 2048`, administrator, 2026-12-07): without it the first
+  larp run ended in a device removal.
+- The user's checkout is `D:\GTA6\Squeegeeta\squeegeeta`; the game is `D:\GTA6\game_scarlett_master.exe`. Game files,
+  caches and saves stay outside the checkout.
+- The user tests from PowerShell with one-line commands, one per code block (multi-line pastes arrive reversed),
+  and one test at a time: wait for the ZIP before giving the next. The user wants real progress, not a string of
+  small switch tests: look at the other forks for big steps first (`docs/fork-survey.md`, XSEmu's
+  `runners/catalog.json` lists the known runners).
+- `scripts\Test-Fork.ps1 -Fork squeegeeta -SeriesS` builds `-p larp` here and runs `larp.exe run <exe> --console
+  series-s --execute` with `LARP_*` paths; larp's runtime folder (bin\dlss, bin\fsr, bin\shader-replace: no game files)
+  comes once from its release ZIP (`larp-v1.2.2-windows-FULL.zip`) into `%LOCALAPPDATA%\squeegeeta-test\larp\runtime`,
+  shared with `-Fork larp` (same cache and saves). `LARP_UPSCALER_SCALE=0.667` (DLSS Quality's size; larp's own
+  default is 0.5). Its console log is UTF-16 with wrapped lines: decode, then join records on timestamps.
+- `scripts\Squeegeeta.ps1` is the user's settings window and launcher (below).
+- Cloud sessions are Linux: source work and portable checks only (`cargo clippy -p larp --target
+  x86_64-pc-windows-msvc`, with MSVC-only crates swapped in a scratch copy if they fail to build here).
+
+## Status (2026-12-07)
+
+Same PC, Series S, DLSS at Quality's size, warm pipelines, Resizable BAR on; median frame of the five-second lines
+under 150 ms by draws a frame:
+
+| Build | 1,000-3,000 | 3,000-5,000 | 5,000-7,000 | 7,000-9,000 | Preparing |
+|---|---|---|---|---|---|
+| **larp v1.2.2** (ZIP `squeegeeta-test-larp-20261206-205941`, shader heap raised) | **36 ms** | **43** | **48** | **59** | 4-9 ms |
+| larp, first run (`...-193730`, device removal at the end) | 40 | 48 | 58 | 63 | 5-9 ms |
+| Darner + ours (`squeegeeta-darner`, 7-min baseline) | 53 | 61 | 70 | 77 | 32-47 ms |
+
+No frame over 150 ms in either larp run; the card 63-77 % busy; hardware ray tracing on (larp turns it on whenever the
+card has DXR tier 1.1; no switch). The larp runs played the prologue (larp's own saves), the Darner one a later scene.
+The user: "holy way better", "almost playable even i wanted to keep going".
+
+## Settings window (2026-12-07, not yet run on the PC)
+
+`scripts\Squeegeeta.ps1`: a Windows Forms window that keeps its choices in `%LOCALAPPDATA%\squeegeeta\settings.json`
+and plays: console (Series S/X), upscaler and its scale, display mode, frame rate cap, controls, and the **audio
+output device**. The title plays to Windows' default device (larp passes its audio to Windows); the window sets
+Windows' per-application output (the Volume mixer's "Output device" for `larp.exe`) through Windows' internal
+`IAudioPolicyConfig` (`Windows.Media.Internal.AudioPolicyConfig`, as EarTrumpet does; the IID differs before build
+21390), for the running process at start, which Windows also remembers for later starts. Buttons: Save, Play,
+Shader-heap fix (administrator), desktop shortcut. Play builds `larp.exe` if missing and uses the same runtime folder
+and home as Test-Fork.
+
+## Next steps
+
+1. The user runs the settings window (shortcut) and plays: does the audio go to the chosen device, and do the
+   choices reach the game? Fix what does not.
+2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
+   title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
