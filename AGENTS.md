@@ -78,8 +78,19 @@ folder and home as Test-Fork.
   `Desktop\squeegeeta-<time>.zip` (play log, larp's `crashes.log` and other logs written since the start, settings,
   env, exit code) with 25 MB parts when over 28 MB, as Test-Fork.
 
+## Speed (2026-12-07)
+
+Launcher run with sound and volume right (commit 07665e4, Series S, DLSS Quality, borderless): 40/47/49 ms at
+1-3k/3-5k/5-7k draws (about 21-25 fps), preparing 4.5-8 ms, card 55-78 % busy. So neither our preparing nor the card
+is the whole frame; the title's own loop is a large part.
+
+- Merged larp upstream to a8d0dee (64 commits after v1.2.2: descriptor spin budget, object fast paths, shader cache
+  miss coalescing, xasync use-after-free races, F9 overlay fixes, `tools/measure`). Clean merge; Windows clippy clean.
+- Launcher: frame generation (`LARP_FRAME_GENERATOR` fsr|mvfg with `LARP_FRAME_GENERATION` 2x/3x; DLSS's needs RTX
+  40+), FPS overlay (`LARP_PERF_OVERLAY`, default small, so fullscreen shows FPS), Reflex on|boost|off.
+
 ## Next steps
 
-1. The user tries the volume slider (log line `audio: the title's volume set`).
+1. The user plays on the merged build, first as before (FG off) to compare with the numbers above, then FSR 2x.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

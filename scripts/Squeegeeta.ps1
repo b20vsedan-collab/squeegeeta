@@ -226,6 +226,9 @@ $defaults = [ordered]@{
     AudioDeviceId = ''            # '' = Windows' default device
     AudioDeviceName = ''
     Volume = '100'                # the game's volume, percent (as its Volume mixer slider)
+    FrameGen = 'off'              # off | fsr-2x | fsr-3x | mvfg-2x (DLSS's needs an RTX 40 or newer)
+    Overlay = 'mini'              # off | mini | medium (larp's FPS panel; F9 toggles it in game)
+    Reflex = 'on'                 # on | boost | off
 }
 
 function Read-Settings {
@@ -325,6 +328,12 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.Upscaler -ne 'off' -and $scale) { $env_.LARP_UPSCALER_SCALE = $scale }
     if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
     if ($s.FrameRate) { $env_.LARP_FRAME_RATE = $s.FrameRate }
+    if ($s.FrameGen -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
+        $env_.LARP_FRAME_GENERATOR = $Matches[1]
+        $env_.LARP_FRAME_GENERATION = "$($Matches[2])x"
+    } else { $env_.LARP_FRAME_GENERATION = 'off' }
+    $env_.LARP_PERF_OVERLAY = $s.Overlay
+    $env_.LARP_REFLEX = $s.Reflex
 
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
@@ -462,7 +471,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 470)
+$form.ClientSize = New-Object System.Drawing.Size(460, 575)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -501,6 +510,9 @@ $resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920
 $upscaler = Add-Choice 'Upscaler' @((Item 'DLSS' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality
 $fps = Add-Choice 'Frame rate cap' @((Item "The game's own" ''), (Item '30' '30'), (Item '40' '40'), (Item '60' '60')) $settings.FrameRate
+$framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (any card)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen
+$overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
+$reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
 
 $status = New-Object System.Windows.Forms.Label
@@ -521,6 +533,9 @@ function Get-Chosen {
     $s.Quality = $quality.SelectedItem.Value
     $s.FrameRate = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
+    $s.FrameGen = $framegen.SelectedItem.Value
+    $s.Overlay = $overlay.SelectedItem.Value
+    $s.Reflex = $reflex.SelectedItem.Value
     return $s
 }
 
