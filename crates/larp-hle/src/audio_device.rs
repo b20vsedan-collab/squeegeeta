@@ -10,12 +10,16 @@
 //! the title runs. Windows' own per-app setting (Settings, Volume mixer)
 //! does not reach a stream opened on a device asked for by id, which is
 //! why the launcher's setting did nothing before this.
+//!
+//! `LARP_AUDIO_VOLUME` (0-100) sets the title's volume, as the Volume
+//! mixer's slider for it, on the device it gets: the process's default
+//! audio session there, set each time the title asks for its device.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Media::Audio::{IAudioSessionManager, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::core::{HRESULT, Interface};
 use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
@@ -35,6 +39,34 @@ static GET_DEVICE_FN: AtomicUsize = AtomicUsize::new(0);
 /// The chosen device's id, NUL-terminated UTF-16, and as text.
 static TARGET: OnceLock<(Vec<u16>, String)> = OnceLock::new();
 static ASKED: AtomicBool = AtomicBool::new(false);
+/// `LARP_AUDIO_VOLUME` as 0.0-1.0.
+static VOLUME: OnceLock<f32> = OnceLock::new();
+static VOLUME_SAID: AtomicBool = AtomicBool::new(false);
+
+/// Sets the process's default session volume on the device at `device`
+/// (an `IMMDevice` the caller holds) to `LARP_AUDIO_VOLUME`.
+unsafe fn apply_volume(device: *mut c_void) {
+    let Some(&level) = VOLUME.get() else { return };
+    if device.is_null() {
+        return;
+    }
+    // SAFETY: a live device the caller holds a reference to; COM calls with
+    // parameters built here.
+    let done = unsafe {
+        let Some(device) = IMMDevice::from_raw_borrowed(&device) else { return };
+        device
+            .Activate::<IAudioSessionManager>(CLSCTX_ALL, None)
+            .and_then(|m| m.GetSimpleAudioVolume(None, 0))
+            .and_then(|v| v.SetMasterVolume(level, std::ptr::null()))
+    };
+    match done {
+        Ok(()) if !VOLUME_SAID.swap(true, Ordering::Relaxed) => {
+            tracing::info!(percent = (level * 100.0).round(), "audio: the title's volume set (LARP_AUDIO_VOLUME)")
+        }
+        Ok(()) => {}
+        Err(e) => tracing::warn!(error = %e, "audio: the title's volume could not be set (LARP_AUDIO_VOLUME)"),
+    }
+}
 static FELL_BACK: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn get_default(this: *mut c_void, flow: i32, role: i32, out: *mut *mut c_void) -> HRESULT {
@@ -51,6 +83,8 @@ unsafe extern "system" fn get_default(this: *mut c_void, flow: i32, role: i32, o
                 tracing::info!(role, device = %text, "audio: the title's sound goes to the device chosen in the launcher (LARP_AUDIO_DEVICE)");
             }
             FELL_BACK.store(false, Ordering::Relaxed);
+            // SAFETY: the device just written to `out`.
+            unsafe { apply_volume(*out) };
             return hr;
         }
         if !FELL_BACK.swap(true, Ordering::Relaxed) {
@@ -60,7 +94,12 @@ unsafe extern "system" fn get_default(this: *mut c_void, flow: i32, role: i32, o
         tracing::info!(role, "audio: the title asked for the Windows default playback device");
     }
     // SAFETY: the original method with the caller's arguments.
-    unsafe { original(this, flow, role, out) }
+    let hr = unsafe { original(this, flow, role, out) };
+    if flow == RENDER && hr.is_ok() {
+        // SAFETY: the device just written to `out`.
+        unsafe { apply_volume(*out) };
+    }
+    hr
 }
 
 /// Replaces the enumerator's `GetDefaultAudioEndpoint` (see the module
@@ -72,6 +111,9 @@ pub fn install() {
     if !id.is_empty() {
         let wide = id.encode_utf16().chain(std::iter::once(0)).collect();
         let _ = TARGET.set((wide, id.to_string()));
+    }
+    if let Some(v) = std::env::var("LARP_AUDIO_VOLUME").ok().and_then(|v| v.trim().parse::<f32>().ok()) {
+        let _ = VOLUME.set(v.clamp(0.0, 100.0) / 100.0);
     }
     // On a thread of ours: COM's apartment on the title's threads stays theirs to choose.
     let done = std::thread::spawn(|| {

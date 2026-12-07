@@ -225,6 +225,7 @@ $defaults = [ordered]@{
     Controls = 'auto'             # auto | mnk | pad
     AudioDeviceId = ''            # '' = Windows' default device
     AudioDeviceName = ''
+    Volume = '100'                # the game's volume, percent (as its Volume mixer slider)
 }
 
 function Read-Settings {
@@ -317,6 +318,7 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_DISPLAY_MODE = $(if ($s.Display -eq 'borderless') { 'borderless' } else { 'windowed' })
         # Answered inside larp: the device the title's sound goes to (crates/larp-hle/src/audio_device.rs).
         LARP_AUDIO_DEVICE = $s.AudioDeviceId
+        LARP_AUDIO_VOLUME = $s.Volume
     }
     $env_.LARP_UPSCALER = $s.Upscaler
     $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
@@ -460,7 +462,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 430)
+$form.ClientSize = New-Object System.Drawing.Size(460, 470)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -483,6 +485,16 @@ function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) 
 $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
 $audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
+$volLabel = New-Object System.Windows.Forms.Label
+$volLabel.Location = New-Object System.Drawing.Point(15, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
+$volume = New-Object System.Windows.Forms.TrackBar
+$volume.Location = New-Object System.Drawing.Point(155, $y); $volume.Size = New-Object System.Drawing.Size(290, 34)
+$volume.Minimum = 0; $volume.Maximum = 100; $volume.TickFrequency = 10; $volume.SmallChange = 1; $volume.LargeChange = 5
+$v = 100; if ([int]::TryParse([string]$settings.Volume, [ref]$v)) { $volume.Value = [Math]::Max(0, [Math]::Min(100, $v)) }
+$volLabel.Text = "Game volume: $($volume.Value)%"
+$volume.Add_ValueChanged({ $volLabel.Text = "Game volume: $($volume.Value)%" })
+$form.Controls.Add($volLabel); $form.Controls.Add($volume)
+$y += 40
 $console = Add-Choice 'Console profile' @((Item 'Series S (lighter, faster)' 'series-s'), (Item 'Series X (sharper, heavier)' 'series-x')) $settings.Console
 $display = Add-Choice 'Display' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Windowed' 'windowed'), (Item 'Windowed (maximized)' 'maximized')) $settings.Display
 $resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920x1080' '1080p'), (Item '2560x1440' '1440p'), (Item '3840x2160' '4k')) $settings.Resolution
@@ -501,6 +513,7 @@ function Get-Chosen {
     $s = Read-Settings
     $s.AudioDeviceId = $audio.SelectedItem.Value
     $s.AudioDeviceName = $(if ($audio.SelectedItem.Value) { $audio.SelectedItem.Text } else { '' })
+    $s.Volume = [string]$volume.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value

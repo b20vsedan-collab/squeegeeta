@@ -70,6 +70,9 @@ folder and home as Test-Fork.
   start `audio:`: "the title's sound goes to the device chosen" means the title asked and got it; "asked for the
   Windows default" means no device was chosen; no line at all means the title opens its output another way
   (`ActivateAudioInterfaceAsync`?), which is the next thing to cover.
+- Second run: fixed; the log shows `audio: the title's sound goes to the device chosen`. Then a **volume slider**
+  (0-100 %): `LARP_AUDIO_VOLUME`, set in the same hook on the device the title gets, as the process's default
+  session volume (`IAudioSessionManager::GetSimpleAudioVolume(NULL)`, the Volume mixer's slider for it).
 - The first version also only wrote a play log: a crash left no ZIP. Now a timer watches `larp.exe`; when it ends
   (closed or crashed, also when the window was closed first) the launcher asks for a note and writes
   `Desktop\squeegeeta-<time>.zip` (play log, larp's `crashes.log` and other logs written since the start, settings,
@@ -77,7 +80,6 @@ folder and home as Test-Fork.
 
 ## Next steps
 
-1. The user plays from the launcher again: does `audio:` in the log show the chosen device, and is the sound
-   there? Does a crash leave a ZIP?
+1. The user tries the volume slider (log line `audio: the title's volume set`).
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
