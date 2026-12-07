@@ -213,7 +213,20 @@ GB): the trees' flicker is upload throughput and card room, not the slot rule.
   to 0.5). Its NVIDIA shader-heap profile (`larp.exe nv-profile --mb 2048`, administrator) is not set by the script.
 - foxhound, mandy, NVIctory: nothing new. XSEmu: launcher work. Leila: one commit.
 
+## larp's first run here (2026-12-07, v1.2.2 `3a4c0c7` built here, runtime `larp-v1.2.2-windows-FULL.zip`)
+
+ZIP `squeegeeta-test-larp-20261206-193730`. Series S, `LARP_UPSCALER_SCALE=0.667` (DLSS Quality's size), new saves
+(so the prologue, not the user's later scene). 75 minutes; 213 five-second lines in the world. Frames under 150 ms by
+draws: 1,000-3,000 **40 ms (25 fps)**, 3,000-5,000 48, 5,000-7,000 58, 7,000-9,000 63, 9,000+ 84; **preparing only
+5-9 ms** (Darner 32-47); no frame over 150 ms in the world; the card 58-71 % busy. With **hardware ray tracing on**:
+larp turns it on whenever the card has tier 1.1 (no switch; `bvh_builder` in `apps/larp/src/run.rs`). Its console log
+is UTF-16 (Tee-Object in Windows PowerShell) and wraps lines: decode, then join on timestamps. It ended in a device
+removal ("host GPU device removed ... 0x887A0005", no DRED) when the user killed someone in the prologue. larp's FAQ
+puts such losses first on NVIDIA's shader heap (driver setting `0x001ABC0F`, 512 MiB by default), raised for
+`larp.exe` by `larp.exe nv-profile --mb 2048` from an administrator PowerShell; not done here. The user: "holy way
+better i was actually able to almost enjoy the game".
+
 ## Next steps
 
-1. SandBar and larp as they come, each first start (shaders) then a timed second, against this base (5,000-7,000
-   draws 70 ms, 7,000-9,000 77). The faster one may become the next base.
+1. The user sets larp's shader heap (`nv-profile --mb 2048`, administrator), then larp again: does the device
+   removal come back? If larp holds, it becomes the base (as Darner did), with our Test-Fork and notes on top.
