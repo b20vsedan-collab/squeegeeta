@@ -50,11 +50,53 @@ struct TitleThreads {
     /// id -> (handle, kernel, user at the last line); ids looked at that are no title thread.
     known: HashMap<u32, (HANDLE, u64, u64)>,
     others: std::collections::HashSet<u32>,
+    /// Every thread of the process: id -> (handle, cycles at the last line,
+    /// what it is: its name, else where it started).
+    cycles: HashMap<u32, (HANDLE, u64, String)>,
+}
+
+/// The processor cycles a thread has used (`QueryThreadCycleTime`): exact,
+/// where `GetThreadTimes` counts whole clock ticks (~15.6 ms), which misreads
+/// threads that run in short bursts thousands of times a second.
+fn cycles(thread: HANDLE) -> u64 {
+    let mut c = 0u64;
+    // SAFETY: an open thread; writes `c`.
+    unsafe { windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(thread, &mut c) };
+    c
+}
+
+/// The processor's cycles per second, measured once over 200 ms.
+fn cycles_per_second() -> f64 {
+    static RATE: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *RATE.get_or_init(|| {
+        let mut a = 0u64;
+        let mut b = 0u64;
+        // SAFETY: plain counters of this thread.
+        unsafe {
+            let me = windows_sys::Win32::System::Threading::GetCurrentThread();
+            windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(me, &mut a);
+            let t = std::time::Instant::now();
+            while t.elapsed() < Duration::from_millis(200) {
+                std::hint::spin_loop();
+            }
+            windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(me, &mut b);
+            (b - a) as f64 / t.elapsed().as_secs_f64()
+        }
+    })
 }
 
 impl TitleThreads {
     fn look(&mut self) {
         for id in other_threads() {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.cycles.entry(id) {
+                // SAFETY: opens a thread of our own process; kept open while watched.
+                let handle = unsafe { OpenThread(THREAD_QUERY_INFORMATION, 0, id) };
+                if !handle.is_null() {
+                    let name = name_of(handle);
+                    let what = if name.is_empty() { locate(start_of(handle)) } else { name };
+                    e.insert((handle, cycles(handle), what));
+                }
+            }
             if self.known.contains_key(&id) || self.others.contains(&id) {
                 continue;
             }
@@ -84,6 +126,44 @@ impl TitleThreads {
             (*k0, *u0) = (k, u);
         }
         let cores = |t: u64| format!("{:.2}", t as f64 / 1e7 / span as f64);
+        // By cycles: every thread, the busiest named, and by group.
+        let rate = cycles_per_second() * span as f64;
+        let mut by: Vec<(u64, String, u32)> = self
+            .cycles
+            .iter_mut()
+            .map(|(id, (h, last, what))| {
+                let now = cycles(*h);
+                let used = now.saturating_sub(*last);
+                *last = now;
+                (used, what.clone(), *id)
+            })
+            .collect();
+        by.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
+        let group = |w: &str| -> &'static str {
+            if w.starts_with("larp-image") {
+                "title"
+            } else if w.starts_with("D3D") || w.starts_with("nv") {
+                "driver"
+            } else {
+                "larp and the rest"
+            }
+        };
+        let mut groups: HashMap<&'static str, u64> = HashMap::new();
+        for (used, what, _) in &by {
+            *groups.entry(group(what)).or_default() += used;
+        }
+        let top: Vec<String> = by
+            .iter()
+            .take(12)
+            .map(|(used, what, id)| format!("{id} {} {:.2}", what.chars().take(40).collect::<String>(), *used as f64 / rate))
+            .collect();
+        tracing::info!(
+            title = format!("{:.2}", groups.get("title").copied().unwrap_or(0) as f64 / rate),
+            driver = format!("{:.2}", groups.get("driver").copied().unwrap_or(0) as f64 / rate),
+            rest = format!("{:.2}", groups.get("larp and the rest").copied().unwrap_or(0) as f64 / rate),
+            "threads by processor cycles (cores) in the last {span} s; the busiest: {}",
+            top.join("; ")
+        );
         tracing::info!(
             threads = self.known.len(),
             kernel_cores = cores(kernel),
@@ -111,7 +191,8 @@ pub fn watch_driver_threads() {
         let mut known: HashMap<u32, (HANDLE, u64)> = HashMap::new();
         let mut seen: Vec<u32> = Vec::new();
         let mut round = 0u32;
-        let mut title = TitleThreads { known: HashMap::new(), others: std::collections::HashSet::new() };
+        let mut title =
+            TitleThreads { known: HashMap::new(), others: std::collections::HashSet::new(), cycles: HashMap::new() };
         loop {
             std::thread::sleep(LOOK);
             title.look();

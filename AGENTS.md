@@ -214,9 +214,17 @@ is the whole frame; the title's own loop is a large part.
   set handed to the system first; a flusher hands on a set left untaken for ~1-2 ms; CloseHandle drops the state.
   A unit test covers set/take, double set, timeout, cross-thread wake and hand-on (Windows only, not run here).
 
+- Batch 7 run (4ac48ce, 23 min, "only 2 hitches i saw", no hang): 37/42/53/52 ms (as batches 3-6). User-mode
+  events: ~160 events taken, ~45 % of waits and sets in user mode (12-15k/s), the rest through the system
+  (committed waiters), sets handed on ~0. `title threads:` by GetThreadTimes: **kernel 0.95 cores, user 7.35**:
+  the waiting was never the main cost; the profiler's "95 % of samples in NtWaitForSingleObject" contradicts the
+  user time. GetThreadTimes counts whole clock ticks (~15.6 ms) and misreads threads that run in short bursts.
+- Batch 8 (measurement only, keeps batch 7): every 30 s every thread of the process by `QueryThreadCycleTime`
+  (exact cycles, at a rate measured once): cores by group (title, driver, larp and the rest) and the 12 busiest
+  threads by name or start (`threads by processor cycles`).
+
 ## Next steps
 
-1. Batch 7 run: `title threads:` kernel vs user, `user-mode events` counts, fps. If the game hangs, the launcher row
-   back to Windows.
+1. Batch 8 run: which threads really use the processor (cycles), then the next process to replace by that.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
