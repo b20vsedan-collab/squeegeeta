@@ -1439,6 +1439,114 @@ pub fn wait_until_all_made() {
     }
 }
 
+/// Squeegeeta, `LARP_PREUSE`: the driver's real compile of a pipeline
+/// follows its first use, not its creation. In an open-world run (RTX 3080,
+/// Ryzen 5 5600X) the driver's compiler threads ("D3D Background Thread")
+/// were nearly idle in stretches where draws used no pipeline for the first
+/// time (30-700 ms of processor time in 30 s) and took 25-58 s in 30 s when
+/// they did, about 230 ms a newly used pipeline, though those pipelines had
+/// been made at the start: ~1.4 cores through play, and the hitches. With
+/// `hold`, every made pipeline (the compute ones, the drawn ones of earlier
+/// runs, quad mask variants, the world's load) is bound once on a command
+/// list of ours that is never run, while the title is still held at its
+/// menu, so that compiling is started there; `background` does it after the
+/// hold, beside the title; `off` (the default) not at all.
+const PREUSE_OFF: u8 = 0;
+const PREUSE_HOLD: u8 = 1;
+const PREUSE_BACKGROUND: u8 = 2;
+
+fn preuse_mode() -> u8 {
+    static MODE: OnceLock<u8> = OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("LARP_PREUSE").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "hold" | "1" | "on" => PREUSE_HOLD,
+        "background" | "2" => PREUSE_BACKGROUND,
+        _ => PREUSE_OFF,
+    })
+}
+
+/// Binds every made pipeline once (see [`preuse_mode`]), on a few threads
+/// of ours, each on a direct list of its own that is closed and never run.
+/// `show`: the count across the top meanwhile.
+fn preuse_all(show: bool) {
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_COMMAND_LIST_TYPE_DIRECT, ID3D12CommandAllocator, ID3D12GraphicsCommandList,
+    };
+    let Some(host) = crate::host::host() else { return };
+    let all: Vec<(bool, windows::Win32::Graphics::Direct3D12::ID3D12PipelineState, windows::Win32::Graphics::Direct3D12::ID3D12RootSignature)> = {
+        let shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        shared
+            .iter()
+            .flat_map(|m| m.values())
+            .filter_map(|p| p.made.get().and_then(Option::as_ref))
+            .map(|h| (h.compute, h.pso.clone(), h.root.clone()))
+            .collect()
+    };
+    let total = all.len() as u64;
+    if total == 0 {
+        return;
+    }
+    let started = Instant::now();
+    let done = AtomicU64::new(0);
+    let failed = AtomicU64::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+    let per = all.len().div_ceil(threads);
+    std::thread::scope(|scope| {
+        for chunk in all.chunks(per) {
+            let (done, failed, device) = (&done, &failed, &host.device);
+            scope.spawn(move || {
+                // SAFETY: objects of ours; the list records on its own
+                // allocator, is closed and reset here only, and never runs.
+                let result = unsafe {
+                    (|| -> windows::core::Result<()> {
+                        let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
+                        let list: ID3D12GraphicsCommandList =
+                            device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
+                        for (i, (compute, pso, root)) in chunk.iter().enumerate() {
+                            if *compute {
+                                list.SetComputeRootSignature(root);
+                            } else {
+                                list.SetGraphicsRootSignature(root);
+                            }
+                            list.SetPipelineState(pso);
+                            done.fetch_add(1, Ordering::Relaxed);
+                            if i % 256 == 255 {
+                                list.Close()?;
+                                allocator.Reset()?;
+                                list.Reset(&allocator, None)?;
+                            }
+                        }
+                        list.Close()
+                    })()
+                };
+                if result.is_err() {
+                    failed.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+        if show {
+            loop {
+                let n = done.load(Ordering::Relaxed);
+                crate::overlay::show_at_top(progress_panel(n, total, false));
+                if n >= total || started.elapsed() > Duration::from_secs(600) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    });
+    if show {
+        crate::overlay::hide_top();
+    }
+    tracing::info!(
+        pipelines = total,
+        ms = started.elapsed().as_millis() as u64,
+        threads,
+        failed_lists = failed.load(Ordering::Relaxed),
+        held = show,
+        "pipelines (LARP_PREUSE): every made pipeline bound once, so the driver compiles it now and not at its first draw"
+    );
+}
+
 /// Pipelines made of those ever queued (by workers and by title threads).
 static FINISHED: AtomicU64 = AtomicU64::new(0);
 
@@ -1496,6 +1604,10 @@ fn progress() {
             if waiting == 0 {
                 let since = *empty_since.get_or_insert_with(Instant::now);
                 if hold && LISTED_QUEUED.load(Ordering::Relaxed) && since.elapsed() >= HOLD_EMPTY {
+                    // Squeegeeta: every made pipeline bound once while the title is still held.
+                    if preuse_mode() == PREUSE_HOLD {
+                        preuse_all(true);
+                    }
                     note_hold_ended();
                     HOLD.store(false, Ordering::Relaxed);
                     tracing::info!(
@@ -1508,6 +1620,11 @@ fn progress() {
                     );
                     if preload_asked(std::env::var("LARP_PRELOAD").ok().as_deref()) {
                         preload_done(made);
+                    }
+                    if preuse_mode() == PREUSE_BACKGROUND {
+                        let _ = std::thread::Builder::new()
+                            .name("larp-preuse".into())
+                            .spawn(|| preuse_all(false));
                     }
                 }
                 if !HOLD.load(Ordering::Relaxed) {

@@ -154,9 +154,21 @@ is the whole frame; the title's own loop is a large part.
   - `pipelines: first used ...` beside each frame line: whether the driver's compiling (`driver compile:`) follows
     pipelines' first uses (then: use each once during the load hold, so the driver compiles there).
 
+- Batch 3 run (38f4fdc, 17 min, "felt a little better"): 34/41/46/58 ms at 2-4k/4-6k/6-9k/9k+ draws against
+  40/46/55/65 on 4000304 (unprofiled both): 13-15 % faster, card 69-76 % busy (was 56-70). From batches 1-2 (the
+  profiled batch-1 run hid it); quick polls answered nothing in play: polls ~35/s, **blocking waits 25,000-40,000/s**
+  (the kernel churn is real sleeps and wakes, not polls). `driver compile:` follows `first used`: 30-700 ms of
+  compile per 30 s where almost no pipeline was used for the first time (16:11-16:14), 25-58 s per 30 s where
+  ~200 were (~230 ms each), though they were made at the start: NVIDIA compiles at first use.
+- Batch 4: `LARP_PREUSE=hold|background|off` (`pipeline/make.rs` `preuse_all`; launcher row "Driver shader warm-up",
+  default hold): every made pipeline is bound once (root signature + SetPipelineState) on lists of ours, closed and
+  never run, on up to 8 threads, while the title is still held (or after, beside it). Log line `pipelines
+  (LARP_PREUSE): ...`. If binding does not start the driver's compile (only running would), the `driver compile:`
+  lines at the hold stay low and in play stay as before.
+
 ## Next steps
 
-1. Batch 3 run: `title waits:` (polls/s, share answered here) and the kernel share; `driver compile:` against
-   `first used`; fps against 40/46/55/65 ms.
+1. Batch 4 run: `driver compile:` at the hold and in play, and fps, against batch 3. Then the blocking waits
+   (25-40k/s): user-mode semaphores/events for the title's job system.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
