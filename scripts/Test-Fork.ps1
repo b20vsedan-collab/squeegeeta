@@ -385,9 +385,22 @@ try {
                 Select-Object -First 1
             if (-not $bin) {
                 Write-Step "Fetching larp's runtime folder from its $($pins.larp.Tag) release (once)"
-                $release = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/gamingwithhomie/larp/releases/tags/$($pins.larp.Tag)"
-                $asset = $release.assets | Where-Object { $_.name -like '*windows-nvidia-FULL.zip' } | Select-Object -First 1
-                if (-not $asset) { throw "larp $($pins.larp.Tag) has no windows-nvidia-FULL.zip" }
+                # The runtime folder (an UPDATE zip only replaces bin\larp.exe) from the pinned tag's release, else from the
+                # newest releases that carry a full Windows NVIDIA package; the names seen are listed when none fits.
+                $api = 'https://api.github.com/repos/gamingwithhomie/larp/releases'
+                $releases = @()
+                try { $releases += Invoke-RestMethod -UseBasicParsing "$api/tags/$($pins.larp.Tag)" } catch { }
+                $releases += Invoke-RestMethod -UseBasicParsing "$api`?per_page=30"
+                $fits = { param($n) $n -like '*.zip' -and $n -match 'full' -and $n -notmatch 'amd|linux|proton|update' }
+                $asset = $null
+                foreach ($r in $releases) {
+                    $asset = $r.assets | Where-Object { & $fits $_.name } | Select-Object -First 1
+                    if ($asset) { $manifest.larp_runtime = "$($r.tag_name) $($asset.name)"; break }
+                }
+                if (-not $asset) {
+                    $seen = ($releases | ForEach-Object { $_.assets } | ForEach-Object { $_.name } | Select-Object -Unique) -join ', '
+                    throw "no full Windows NVIDIA package among larp's releases; assets seen: $seen"
+                }
                 $zipPath = Join-Path $testRoot $asset.name
                 New-Item -ItemType Directory -Force $testRoot | Out-Null
                 Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zipPath
