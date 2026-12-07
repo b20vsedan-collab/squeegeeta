@@ -107,6 +107,12 @@ is the whole frame; the title's own loop is a large part.
   ("D3D Background Thread *") took (`driver compile:`), and `LARP_DRIVER_COMPILE_PRIORITY=low|idle` sets them below
   normal (lowest). Launcher row "Driver compiling", default low.
 
+- Other repos checked 2026-12-07: larp merged again to 54f922c (16 CPU-side perf commits: lock-free heapfeed,
+  regions and buffer-object paths, copy coalescing, WDDM residency priorities; `LARP_KEEP_WORLD_LOAD`, which the
+  launcher sets). Darner: larp ports and bench tooling. SandBar: title-thread placement by a cores model (on its
+  Victory base, not a drop-in). XSEmu: warm-up reads kept pipelines back once per executable and driver so the
+  driver's own cache holds them (#658) - fits the NVIDIA recompiles here, unconfirmed.
+
 ## Next steps
 
 1. Run with the driver threads lowered: the `driver compile:` lines say whether that work is the ~6,000 pipelines

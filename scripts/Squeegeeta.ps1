@@ -337,6 +337,8 @@ function Start-Game($s, [scriptblock]$Say) {
     $env_.LARP_PERF_OVERLAY = $s.Overlay
     $env_.LARP_REFLEX = $s.Reflex
     $env_.LARP_DRIVER_COMPILE_PRIORITY = $s.DriverCompile
+    # Keeps the pipelines the world's load makes, so its first frames do not make them again (larp #967; RAM).
+    $env_.LARP_KEEP_WORLD_LOAD = '1'
 
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
