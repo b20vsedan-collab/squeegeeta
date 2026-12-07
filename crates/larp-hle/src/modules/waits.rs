@@ -581,6 +581,15 @@ fn report_waits() {
                 let [s0, s1, s2, s3] = [0, 1, 2, 3].map(|i| SLEPT[i].swap(0, Ordering::Relaxed) / 30);
                 let [se, rs, rm, pe] = [0, 1, 2, 3].map(|i| SIGNAL_CALLS[i].swap(0, Ordering::Relaxed) / 30);
                 let [uw, kw, us, ks, fl] = [0, 1, 2, 3, 4].map(|i| USER[i].swap(0, Ordering::Relaxed) / 30);
+                let cycles = WAIT_CYCLES.swap(0, Ordering::Relaxed);
+                let timed = WAITS_TIMED.swap(0, Ordering::Relaxed);
+                tracing::info!(
+                    cycles_in_waits_per_s = cycles / 30,
+                    waits_per_s = timed / 30,
+                    cycles_per_wait = cycles.checked_div(timed).unwrap_or(0),
+                    "title waits: processor cycles the title's threads spent inside the system's waits (divide by the \
+                     cycle rate of `threads by processor cycles` for cores)"
+                );
                 if user_events() {
                     tracing::info!(
                         waits_in_user_mode = uw,
@@ -747,9 +756,39 @@ extern "system" fn CreateSemaphoreExW(
     h
 }
 
+/// Squeegeeta: processor cycles the title's threads spent inside the
+/// system's single-object waits (their own cycles, `QueryThreadCycleTime`,
+/// read before and after each), since the last line. Set against the
+/// threads' whole cycles (`threads by processor cycles`) it tells waiting
+/// that costs (the wait and wake paths themselves) from work or spinning in
+/// the title's code.
+static WAIT_CYCLES: AtomicU64 = AtomicU64::new(0);
+static WAITS_TIMED: AtomicU64 = AtomicU64::new(0);
+
+fn own_cycles() -> u64 {
+    let mut c = 0u64;
+    // SAFETY: this thread's pseudo-handle; writes `c`.
+    unsafe {
+        windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(
+            windows_sys::Win32::System::Threading::GetCurrentThread(),
+            &mut c,
+        )
+    };
+    c
+}
+
+/// A system wait with its cycles counted.
+fn timed(wait: impl FnOnce() -> u32) -> u32 {
+    let before = own_cycles();
+    let r = wait();
+    WAIT_CYCLES.fetch_add(own_cycles().saturating_sub(before), Ordering::Relaxed);
+    WAITS_TIMED.fetch_add(1, Ordering::Relaxed);
+    r
+}
+
 /// The title's WaitForSingleObject.
 extern "system" fn WaitForSingleObject(handle: HANDLE, timeout_ms: u32) -> u32 {
-    title_wait(handle, timeout_ms, |timeout| unsafe { host_wait_for_single_object(handle, timeout) })
+    title_wait(handle, timeout_ms, |timeout| timed(|| unsafe { host_wait_for_single_object(handle, timeout) }))
 }
 
 /// The title's WaitForSingleObjectEx; alertable waits go straight through.
@@ -761,7 +800,7 @@ extern "system" fn WaitForSingleObjectEx(handle: HANDLE, timeout_ms: u32, alerta
             host_wait_for_single_object_ex(handle, timeout, alertable)
         });
     }
-    title_wait(handle, timeout_ms, |timeout| unsafe { host_wait_for_single_object_ex(handle, timeout, 0) })
+    title_wait(handle, timeout_ms, |timeout| timed(|| unsafe { host_wait_for_single_object_ex(handle, timeout, 0) }))
 }
 
 extern "system" fn SetEvent(handle: HANDLE) -> i32 {

@@ -223,8 +223,16 @@ is the whole frame; the title's own loop is a large part.
   (exact cycles, at a rate measured once): cores by group (title, driver, larp and the rest) and the 12 busiest
   threads by name or start (`threads by processor cycles`).
 
+- Batch 8 run (79ad820, 19 min, "same-ish"): by cycles, title-started threads 8-9 logical processors of 12
+  (driver ~0.05-1.2 in bursts, larp and the rest ~0.3-1.1); the audio thread ~0.8-1.0; ~20 job workers (start
+  title+0x2215ea0) 0.38-0.45 each, nearly alike: busy-waiting in the title, or costly waits (VBS/HVCI?), not told
+  apart yet; the sampling profiler cannot see it (their samples sit in the system's wait).
+- Batch 9 (measurement): `title waits: processor cycles ... inside the system's waits` (QueryThreadCycleTime around
+  each single-object wait of the title) and `cycles_per_s` on the cycles line, to set against the workers' cycles.
+
 ## Next steps
 
-1. Batch 8 run: which threads really use the processor (cycles), then the next process to replace by that.
+1. Batch 9 run, and the user's VBS status (Win32_DeviceGuard VirtualizationBasedSecurityStatus, 2 = running): if
+   the cycles are in the waits, keep workers off the system's wait; if not, the title spins or works.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

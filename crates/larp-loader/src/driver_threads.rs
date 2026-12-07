@@ -161,6 +161,7 @@ impl TitleThreads {
             title = format!("{:.2}", groups.get("title").copied().unwrap_or(0) as f64 / rate),
             driver = format!("{:.2}", groups.get("driver").copied().unwrap_or(0) as f64 / rate),
             rest = format!("{:.2}", groups.get("larp and the rest").copied().unwrap_or(0) as f64 / rate),
+            cycles_per_s = cycles_per_second() as u64,
             "threads by processor cycles (cores) in the last {span} s; the busiest: {}",
             top.join("; ")
         );
