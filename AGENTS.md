@@ -95,13 +95,16 @@ is the whole frame; the title's own loop is a large part.
   `global_table_bound_gfx`/`heapfeed::written` locks, which serialize table rewrites for correctness). **NVIDIA's
   "D3D Background Thread" 0-3 ran `nvgpucomp64.dll` (the shader compiler) at ~1.7 cores the whole session**, and
   pipelines larp made "from blob" in play took 340-1516 ms in the driver (`from_blob_driver_ms`), i.e. compiled:
-  on NVIDIA a cached PSO blob only names an entry of the driver's own shader disk cache, which is missing them
-  (89,000 listed pipelines against the default cache size). Fix to try: NVIDIA Control Panel, Shader Cache Size
-  Unlimited; then a run fills it, and the next shows whether the background compile and the hitches go.
+  compiled. Not the cache size: the user's NVIDIA shader cache was already Unlimited. Blob loads in play by run:
+  the second larp run of 2026-12-07 (same larp.exe as the first) 2150 in 16.9 s (7.8 ms each, longest 168 ms);
+  today's runs, each on a newly built larp.exe, 69-90 ms each, longest 0.6-2.3 s. Likely the driver's cache does
+  not carry over to a rebuilt larp.exe, so every rebuild recompiles (and the ~6,000 pipelines loaded at the start
+  compile in the driver's background threads for minutes). Test: two runs on the same build.
 
 ## Next steps
 
-1. User sets the NVIDIA shader cache to Unlimited, plays once (fills the cache), then a profile run: compare the
-   D3D Background Threads' CPU and `from_blob_driver_ms` with the numbers above.
+1. A profile run on the same larp.exe as the first profile (no Rust change since b8e8936): compare the D3D
+   Background Threads' CPU and `from_blob_driver_ms`. If it is fast, rebuilds are the cause: change larp.exe
+   rarely, in batches.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
