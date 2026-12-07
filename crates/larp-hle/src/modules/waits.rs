@@ -3,12 +3,27 @@
 //! polls sleep where its render thread ends a frame and where one of its
 //! pools has run out, and only the place tells those apart.
 //!
+//! Squeegeeta, `LARP_QUICK_POLLS=1`: the title's polls of its objects
+//! (`WaitForSingleObject(Ex)` with a zero timeout, not alertable) are
+//! answered without a system call where nothing can have signalled the
+//! object since a real poll found it unsignalled: that poll was at most
+//! [`QUICK_WINDOW`] ago, and none of the title's `SetEvent`,
+//! `ReleaseSemaphore`, `ReleaseMutex` or `PulseEvent` on that handle has
+//! returned since. An object something else signals (the system's I/O, a
+//! timer, a thread's end, the layer itself) is seen at most that much later
+//! than the system would say. On the console such a poll costs next to
+//! nothing; here each was a system call: in an open-world profile (Ryzen 5
+//! 5600X) the title's job workers sat in `NtWaitForSingleObject` from two
+//! places, 93-97 % of their samples, and still took 12-23 % of a core each.
+//! Every 30 s the log counts the waits (`title waits:`).
+//!
 //! The optional `LARP_WAIT_SPIN_US` setting lets all title-imported non-alertable single-object waits poll briefly
 //! before blocking; it has no caller-RVA filter. It is off by default; see the FAQ before enabling it.
 #![allow(non_snake_case)]
 
 use std::hint::spin_loop;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HANDLE, WAIT_TIMEOUT};
@@ -146,30 +161,192 @@ fn wait_ex_with_spin(
     wait_with_spin(timeout_ms, spin_us, |timeout| wait(timeout, alertable))
 }
 
-/// The title's WaitForSingleObject, with the optional poll-before-block path.
-extern "system" fn WaitForSingleObject(handle: HANDLE, timeout_ms: u32) -> u32 {
-    wait_with_spin(timeout_ms, wait_spin_us(), |timeout| unsafe {
-        host_wait_for_single_object(handle, timeout)
+/// `LARP_QUICK_POLLS=1` (see the module's notes).
+fn quick_polls() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_QUICK_POLLS").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        if on {
+            tracing::info!(window_us = QUICK_WINDOW.as_micros() as u64, "title waits: polls answered without a system call where nothing can have signalled the object (LARP_QUICK_POLLS)");
+        }
+        on
     })
 }
 
-/// The title's WaitForSingleObjectEx; alertable waits are never polled.
+/// How long a real poll's "unsignalled" answers the title's next polls of
+/// that handle at most.
+const QUICK_WINDOW: Duration = Duration::from_micros(200);
+/// Handles kept: their value / 4 below this.
+const QUICK_SLOTS: usize = 1 << 16;
+
+/// Per handle (by its value / 4): signals the title made through our
+/// exports (counted after the system call returned); the count a real poll
+/// read before it found the object unsignalled (`u64::MAX`: none); when that
+/// poll was, in [`clock`] ticks.
+struct Quick {
+    sets: AtomicU64,
+    cleared_at: AtomicU64,
+    checked: AtomicU64,
+}
+
+static QUICK: [Quick; QUICK_SLOTS] = [const {
+    Quick { sets: AtomicU64::new(0), cleared_at: AtomicU64::new(u64::MAX), checked: AtomicU64::new(0) }
+}; QUICK_SLOTS];
+
+fn slot(handle: HANDLE) -> Option<&'static Quick> {
+    let h = handle as usize;
+    // Pseudo-handles (-1, -2, ...) and handles past the table: not kept.
+    (h != 0 && h.is_multiple_of(4)).then(|| QUICK.get(h / 4)).flatten()
+}
+
+/// Nanoseconds since the first call.
+fn clock() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+/// Since the last line: polls, polls answered here, real polls that found
+/// the object unsignalled, blocking waits (finite or infinite), alertable.
+static WAIT_COUNTS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+const POLLS: usize = 0;
+const ANSWERED: usize = 1;
+const REAL_UNSIGNALLED: usize = 2;
+const BLOCKING: usize = 3;
+const ALERTABLE: usize = 4;
+
+fn count(i: usize) {
+    WAIT_COUNTS[i].fetch_add(1, Ordering::Relaxed);
+}
+
+/// Every 30 s, the counts in the log.
+fn report_waits() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new().name("larp-wait-counts".into()).spawn(|| {
+            loop {
+                std::thread::sleep(Duration::from_secs(30));
+                let [p, a, u, b, al] = [POLLS, ANSWERED, REAL_UNSIGNALLED, BLOCKING, ALERTABLE]
+                    .map(|i| WAIT_COUNTS[i].swap(0, Ordering::Relaxed) / 30);
+                tracing::info!(
+                    polls_per_s = p,
+                    answered_here_per_s = a,
+                    real_polls_unsignalled_per_s = u,
+                    blocking_waits_per_s = b,
+                    alertable_per_s = al,
+                    quick = quick_polls(),
+                    "title waits: single-object waits of the title, per second"
+                );
+            }
+        });
+    });
+}
+
+/// A wait on `handle` for `timeout_ms`: polls go through [`slot`]'s rule,
+/// the rest to `wait`.
+#[inline]
+fn title_wait(handle: HANDLE, timeout_ms: u32, mut wait: impl FnMut(u32) -> u32) -> u32 {
+    if timeout_ms != 0 {
+        count(BLOCKING);
+        return wait_with_spin(timeout_ms, wait_spin_us(), wait);
+    }
+    count(POLLS);
+    let Some(q) = slot(handle).filter(|_| quick_polls()) else {
+        let r = wait(0);
+        if r == WAIT_TIMEOUT {
+            count(REAL_UNSIGNALLED);
+        }
+        return r;
+    };
+    quick_poll(q, || wait(0))
+}
+
+/// A poll by [`slot`]'s rule: answered here, or by `wait` (a real zero
+/// timeout wait), whose answer is noted.
+fn quick_poll(q: &Quick, wait: impl FnOnce() -> u32) -> u32 {
+    let sets = q.sets.load(Ordering::Acquire);
+    if q.cleared_at.load(Ordering::Acquire) == sets
+        && clock().saturating_sub(q.checked.load(Ordering::Relaxed)) < QUICK_WINDOW.as_nanos() as u64
+    {
+        count(ANSWERED);
+        return WAIT_TIMEOUT;
+    }
+    let now = clock();
+    let r = wait();
+    if r == WAIT_TIMEOUT {
+        count(REAL_UNSIGNALLED);
+        q.checked.store(now, Ordering::Relaxed);
+        q.cleared_at.store(sets, Ordering::Release);
+    } else {
+        q.cleared_at.store(u64::MAX, Ordering::Release);
+    }
+    r
+}
+
+/// The title signalled `handle` through us (after the system call).
+fn signalled(handle: HANDLE) {
+    if let Some(q) = slot(handle) {
+        q.sets.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+/// The title's WaitForSingleObject.
+extern "system" fn WaitForSingleObject(handle: HANDLE, timeout_ms: u32) -> u32 {
+    title_wait(handle, timeout_ms, |timeout| unsafe { host_wait_for_single_object(handle, timeout) })
+}
+
+/// The title's WaitForSingleObjectEx; alertable waits go straight through.
 extern "system" fn WaitForSingleObjectEx(handle: HANDLE, timeout_ms: u32, alertable: i32) -> u32 {
-    wait_ex_with_spin(
-        timeout_ms,
-        wait_spin_us(),
-        alertable,
-        |timeout, alertable| unsafe { host_wait_for_single_object_ex(handle, timeout, alertable) },
-    )
+    if alertable != 0 {
+        count(ALERTABLE);
+        return wait_ex_with_spin(timeout_ms, wait_spin_us(), alertable, |timeout, alertable| unsafe {
+            host_wait_for_single_object_ex(handle, timeout, alertable)
+        });
+    }
+    title_wait(handle, timeout_ms, |timeout| unsafe { host_wait_for_single_object_ex(handle, timeout, 0) })
+}
+
+extern "system" fn SetEvent(handle: HANDLE) -> i32 {
+    // SAFETY: the title's call, passed on.
+    let r = unsafe { windows_sys::Win32::System::Threading::SetEvent(handle) };
+    signalled(handle);
+    r
+}
+
+extern "system" fn PulseEvent(handle: HANDLE) -> i32 {
+    // SAFETY: the title's call, passed on.
+    let r = unsafe { windows_sys::Win32::System::Threading::PulseEvent(handle) };
+    signalled(handle);
+    r
+}
+
+extern "system" fn ReleaseSemaphore(handle: HANDLE, count: i32, previous: *mut i32) -> i32 {
+    // SAFETY: the title's call, passed on with its pointer.
+    let r = unsafe { windows_sys::Win32::System::Threading::ReleaseSemaphore(handle, count, previous) };
+    signalled(handle);
+    r
+}
+
+extern "system" fn ReleaseMutex(handle: HANDLE) -> i32 {
+    // SAFETY: the title's call, passed on.
+    let r = unsafe { windows_sys::Win32::System::Threading::ReleaseMutex(handle) };
+    signalled(handle);
+    r
 }
 
 pub(crate) fn module() -> HleModule {
     let mut exports = vec![hle_export!(Sleep)];
-    // Do not install wait hooks at all unless explicitly enabled. The default
-    // path therefore adds no per-wait branch or atomic read.
-    if wait_spin_us() != 0 {
+    // The wait hooks only when asked for: polls answered here, or polling
+    // before a block.
+    if wait_spin_us() != 0 || quick_polls() {
         exports.push(hle_export!(WaitForSingleObject));
         exports.push(hle_export!(WaitForSingleObjectEx));
+        report_waits();
+    }
+    if quick_polls() {
+        exports.push(hle_export!(SetEvent));
+        exports.push(hle_export!(PulseEvent));
+        exports.push(hle_export!(ReleaseSemaphore));
+        exports.push(hle_export!(ReleaseMutex));
     }
 
     HleModule {
@@ -186,6 +363,28 @@ mod tests {
     use windows_sys::Win32::System::Threading::{
         CreateEventW, CreateMutexW, ReleaseMutex, SetEvent,
     };
+
+    /// A poll answered here never hides a signal the title made through us,
+    /// and one made by anything else is seen once the window has passed.
+    #[test]
+    fn a_quick_poll_never_hides_a_signal_for_long() {
+        // SAFETY: plain object calls on an event of this test's own.
+        unsafe {
+            let event = CreateEventW(std::ptr::null(), 0, 0, std::ptr::null());
+            let q = slot(event).expect("a kept handle");
+            let poll = |h: HANDLE| quick_poll(q, || host_wait_for_single_object(h, 0));
+            assert_eq!(poll(event), WAIT_TIMEOUT);
+            // Through the title's export: seen at once.
+            super::SetEvent(event);
+            assert_eq!(poll(event), WAIT_OBJECT_0);
+            assert_eq!(poll(event), WAIT_TIMEOUT);
+            // Behind our back: seen after the window at the latest.
+            SetEvent(event);
+            std::thread::sleep(QUICK_WINDOW * 2);
+            assert_eq!(poll(event), WAIT_OBJECT_0);
+            CloseHandle(event);
+        }
+    }
 
     #[test]
     fn spin_setting_is_off_by_default_and_bounded() {

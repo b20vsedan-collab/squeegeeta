@@ -951,6 +951,7 @@ pub(crate) use blobs::{WindowsIdentity, set_windows_identity};
 mod created;
 pub(crate) mod host;
 mod make;
+pub(crate) use make::log_first_uses;
 pub(crate) mod samplers;
 
 /// Has the blobs' writer append to the lists of the title's creations

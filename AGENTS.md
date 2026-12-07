@@ -141,9 +141,22 @@ is the whole frame; the title's own loop is a large part.
   lock go; a range meeting a copy in flight waits for it and is taken under the lock (order of the same bytes kept);
   `send`/`take_for_send` wait for copies in flight before taking the queue (`Feed::settle`).
 
+- User: "stop finding excuses ... larp is thinking outside the box, making up new processes". Batch 3, processes
+  replaced rather than tuned:
+  - Quick polls (`LARP_QUICK_POLLS=1`, launcher row "Game thread polling", default on;
+    `crates/larp-hle/src/modules/waits.rs`): the title's job workers sat in `NtWaitForSingleObject` (via
+    `KERNELBASE+0x1427f`, from title+0x221c3c2 and +0x43c421e) 93-97 % of their samples yet took 12-23 % of a core
+    each: polls, a system call each here and nearly free on the console. A zero-timeout, non-alertable poll is now
+    answered "unsignalled" in user mode when a real poll found that handle unsignalled at most 200 us ago and none
+    of the title's SetEvent/PulseEvent/ReleaseSemaphore/ReleaseMutex (now ours, passed on) on it has returned
+    since; anything else signalling it is seen at most 200 us late. `title waits:` lines every 30 s count polls,
+    polls answered here, real unsignalled polls, blocking and alertable waits.
+  - `pipelines: first used ...` beside each frame line: whether the driver's compiling (`driver compile:`) follows
+    pipelines' first uses (then: use each once during the load hold, so the driver compiles there).
+
 ## Next steps
 
-1. Less work, not less waiting: the remaining larp costs are spread (1-3 % each: heap pass walk, descriptor
-   mirror, list recycle, audio decode). Frame generation is the large lever on this CPU.
+1. Batch 3 run: `title waits:` (polls/s, share answered here) and the kernel share; `driver compile:` against
+   `first used`; fps against 40/46/55/65 ms.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

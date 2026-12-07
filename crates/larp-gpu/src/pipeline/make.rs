@@ -525,6 +525,18 @@ const WAIT_BUDGET: Duration = Duration::from_millis(500);
 /// Pipelines queued and not made yet.
 static WAITING: AtomicU64 = AtomicU64::new(0);
 
+/// Squeegeeta: pipelines a draw or dispatch asked for the first time in
+/// this run, since the last frame line ([`log_first_uses`]).
+static FIRST_USES: AtomicU64 = AtomicU64::new(0);
+
+/// The frame line's companion: pipelines first used since the last one,
+/// beside the driver's compiler time (`driver compile:` lines), to tell
+/// whether that compiling follows first uses.
+pub(crate) fn log_first_uses() {
+    let n = FIRST_USES.swap(0, Ordering::Relaxed);
+    tracing::info!(first_used = n, "pipelines: first used by a draw or dispatch since the last line");
+}
+
 /// Pipelines queued and not made yet (for the frame line).
 pub(crate) fn waiting() -> u64 {
     WAITING.load(Ordering::Relaxed)
@@ -537,6 +549,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     if p.asked.load(Ordering::Relaxed) == u64::MAX
         && p.asked.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     {
+        FIRST_USES.fetch_add(1, Ordering::Relaxed);
         if let Some(base) = &p.base {
             // The next start makes the variant with its pipeline ([`listed`]).
             super::created::note_quad(&base.key);
