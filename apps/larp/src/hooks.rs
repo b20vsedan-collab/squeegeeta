@@ -1122,27 +1122,77 @@ pub fn reflex(blake3_hex: &str, base: usize) {
 
 /// The two functions that bind a global block's shared table, as they
 /// were; where the title's byte per block is and how many blocks there are;
-/// the lock one thread holds while a block's table is rewritten; first
-/// binds that took the lock, and those of them that found another thread
-/// holding it.
+/// the locks a thread holds while a block's table is rewritten (one per
+/// stripe of blocks); first binds that took a lock, those of them that found
+/// another thread holding it, and nested binds that gave up waiting.
 static GLOBAL_TABLE_BINDS: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 static GLOBAL_TABLE_WRITTEN: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
-static GLOBAL_TABLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-static GLOBAL_TABLE_COUNTS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+/// Squeegeeta: a lock per stripe of blocks, not one for all of them. One
+/// lock made every thread's first bind of any block wait for any other
+/// block's rewrite: in an open-world profile (RTX 3080, Ryzen 5 5600X) the
+/// recording threads spent 16.6 % of their busy time waiting here, about
+/// five threads behind each holder. A rewrite only has to keep other
+/// threads off its own block (the title runs different blocks' rewrites
+/// side by side, with no lock, on the console).
+const GLOBAL_TABLE_STRIPES: usize = 64;
+static GLOBAL_TABLE_LOCKS: [std::sync::Mutex<()>; GLOBAL_TABLE_STRIPES] =
+    [const { std::sync::Mutex::new(()) }; GLOBAL_TABLE_STRIPES];
+static GLOBAL_TABLE_COUNTS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+/// How long a nested bind (one inside another block's rewrite) waits for its
+/// block's lock before it goes on without it: two threads each inside a
+/// rewrite that binds the other's block would otherwise wait for good.
+const GLOBAL_TABLE_NESTED_WAIT: std::time::Duration = std::time::Duration::from_millis(4);
 thread_local! {
-    /// This thread is inside a bind that holds the lock (a block's setter
-    /// may bind another block).
-    static GLOBAL_TABLE_INSIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The stripes whose locks this thread holds, inside binds (a block's
+    /// setter may bind another block).
+    static GLOBAL_TABLE_HELD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The lock of `stripe`, waited for in full, or (`nested`) for at most
+/// [`GLOBAL_TABLE_NESTED_WAIT`]; `None` if a nested wait gave up.
+fn global_table_lock(stripe: usize, nested: bool) -> Option<std::sync::MutexGuard<'static, ()>> {
+    let lock = &GLOBAL_TABLE_LOCKS[stripe];
+    match lock.try_lock() {
+        Ok(held) => return Some(held),
+        Err(std::sync::TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => {}
+    }
+    let waited = GLOBAL_TABLE_COUNTS[1].fetch_add(1, Ordering::Relaxed) + 1;
+    if waited.is_power_of_two() {
+        tracing::debug!(
+            "global tables: a frame's first bind found another thread rewriting its block {waited} times so far, of {} \
+             first binds",
+            GLOBAL_TABLE_COUNTS[0].load(Ordering::Relaxed) + 1
+        );
+    }
+    if !nested {
+        return Some(lock.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+    let until = std::time::Instant::now() + GLOBAL_TABLE_NESTED_WAIT;
+    while std::time::Instant::now() < until {
+        std::thread::yield_now();
+        match lock.try_lock() {
+            Ok(held) => return Some(held),
+            Err(std::sync::TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {}
+        }
+    }
+    let gave_up = GLOBAL_TABLE_COUNTS[2].fetch_add(1, Ordering::Relaxed) + 1;
+    if gave_up.is_power_of_two() {
+        tracing::debug!("global tables: a nested bind went on without its block's lock {gave_up} times so far");
+    }
+    None
 }
 
 /// In place of `desc_global_table_bind_gfx_q(context, block)` and
 /// `desc_global_table_bind_compute_q(context, block)`: the function, with
-/// one thread at a time in it while the block's byte says its table is not
-/// written this frame. The first thread rewrites the table and sets the
-/// byte; the others wait, find the byte set and bind the address alone, so
-/// no thread rewrites a table that another already records draws from
-/// (`larp_game::hooks::GlobalTables`). A bind that finds the byte set
-/// takes no lock: the byte is set after the last entry is written.
+/// one thread at a time in it for a block (a stripe of blocks) while the
+/// block's byte says its table is not written this frame. The first thread
+/// rewrites the table and sets the byte; the others wait, find the byte set
+/// and bind the address alone, so no thread rewrites a table that another
+/// already records draws from (`larp_game::hooks::GlobalTables`). A bind
+/// that finds the byte set takes no lock: the byte is set after the last
+/// entry is written.
 ///
 /// The title takes no lock here: two threads that find the byte clear both
 /// rewrite the table, and a rewrite first writes the entry of the render
@@ -1159,28 +1209,18 @@ fn global_table_bound<const N: usize>(context: u64, block: u64) -> u64 {
     let written = index < GLOBAL_TABLE_WRITTEN[1].load(Ordering::Relaxed)
         // SAFETY: the title's array of a byte per block, in its image.
         && unsafe { ((GLOBAL_TABLE_WRITTEN[0].load(Ordering::Relaxed) + index) as *const u8).read_volatile() } & 1 != 0;
-    if written || GLOBAL_TABLE_INSIDE.get() {
+    let stripe = index % GLOBAL_TABLE_STRIPES;
+    let held_before = GLOBAL_TABLE_HELD.get();
+    if written || held_before & (1 << stripe) != 0 {
         return original(context, block);
     }
-    let held = match GLOBAL_TABLE_LOCK.try_lock() {
-        Ok(held) => held,
-        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => {
-            let waited = GLOBAL_TABLE_COUNTS[1].fetch_add(1, Ordering::Relaxed) + 1;
-            if waited.is_power_of_two() {
-                tracing::debug!(
-                    "global tables: a frame's first bind found another thread in one {waited} times so far, of {} \
-                     first binds",
-                    GLOBAL_TABLE_COUNTS[0].load(Ordering::Relaxed) + 1
-                );
-            }
-            GLOBAL_TABLE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-        }
-    };
+    let held = global_table_lock(stripe, held_before != 0);
     GLOBAL_TABLE_COUNTS[0].fetch_add(1, Ordering::Relaxed);
-    GLOBAL_TABLE_INSIDE.set(true);
+    if held.is_some() {
+        GLOBAL_TABLE_HELD.set(held_before | 1 << stripe);
+    }
     let result = original(context, block);
-    GLOBAL_TABLE_INSIDE.set(false);
+    GLOBAL_TABLE_HELD.set(held_before);
     drop(held);
     result
 }
