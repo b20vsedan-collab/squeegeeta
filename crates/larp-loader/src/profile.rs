@@ -72,6 +72,18 @@ pub fn profile_on_schedule(phase: fn() -> u32) {
     let start = Instant::now();
     let all: Vec<_> = list.split(';').filter_map(asked).collect();
     std::thread::spawn(move || {
+        // Above every thread it samples: on a full processor a sampler of
+        // normal priority runs only when a core frees, i.e. when a thread
+        // goes to wait, and finds threads in their waits far more often
+        // than they are (an open-world run: job workers at 0.4 of a core by
+        // cycles, 91-96 % of their samples in the system's wait).
+        // SAFETY: this thread's pseudo-handle.
+        unsafe {
+            windows_sys::Win32::System::Threading::SetThreadPriority(
+                windows_sys::Win32::System::Threading::GetCurrentThread(),
+                windows_sys::Win32::System::Threading::THREAD_PRIORITY_TIME_CRITICAL,
+            )
+        };
         for one in all {
             profile(one, start, phase);
         }

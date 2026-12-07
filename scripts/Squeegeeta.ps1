@@ -353,8 +353,8 @@ function Start-Game($s, [scriptblock]$Say) {
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
     $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
-    # From 2 minutes after the start (past the shaders and the save's loading) to 15, every 5 ms; saved every 15 s.
-    if ($s.Profile -eq 'True') { $env_.LARP_PROFILE = "120,900,5,$profileFile" }
+    # From 2 minutes after the start (past the shaders and the save's loading) to 15, every 10 ms; saved every 15 s.
+    if ($s.Profile -eq 'True') { $env_.LARP_PROFILE = "120,900,10,$profileFile" }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     $psi.Arguments = "/d /s /c `"`"$larpExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""

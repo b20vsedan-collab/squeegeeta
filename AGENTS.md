@@ -230,9 +230,14 @@ is the whole frame; the title's own loop is a large part.
 - Batch 9 (measurement): `title waits: processor cycles ... inside the system's waits` (QueryThreadCycleTime around
   each single-object wait of the title) and `cycles_per_s` on the cycles line, to set against the workers' cycles.
 
+- Batch 9 run (8077fd7, 17 min): cycles inside the title's single-object waits ~150-180 M/s at 3.69 G/s =
+  **0.05 cores** (~8,300 cycles, 2.2 us a wait, ~20k waits/s): waiting is cheap, no VBS cost. The title-started
+  threads' 8-9 logical processors are their code (the title's, or ours called from it). The sampling profiler was
+  biased: at normal priority on a full processor it ran only when a core freed, when a thread went to wait.
+- Batch 10: the profiler's thread runs at THREAD_PRIORITY_TIME_CRITICAL; the launcher samples every 10 ms.
+
 ## Next steps
 
-1. Batch 9 run, and the user's VBS status (Win32_DeviceGuard VirtualizationBasedSecurityStatus, 2 = running): if
-   the cycles are in the waits, keep workers off the system's wait; if not, the title spins or works.
+1. Profile run on batch 10: what the job workers run (title code by address, ours by name).
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
