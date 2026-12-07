@@ -3,10 +3,11 @@ Squeegeeta's settings window and launcher (larp underneath).
 
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Squeegeeta.ps1
 
-Choices are kept in %LOCALAPPDATA%\squeegeeta\settings.json. Play builds larp.exe if it is not built yet, fetches
+Choices are kept in %LOCALAPPDATA%\squeegeeta\settings.json. Play builds larp.exe (a no-op when up to date), fetches
 larp's runtime folder once (its release ZIP: NVIDIA's and AMD's DLLs and larp's replacement shaders, no game files)
-and starts the game with the choices as LARP_* settings. The audio output device is Windows' own per-application
-choice (the Volume mixer's "Output device"), set for larp.exe when it starts; Windows also remembers it.
+and starts the game with the choices as LARP_* settings. The audio output device goes to larp as LARP_AUDIO_DEVICE,
+which answers the title's question for the default playback device with it. When the game closes or crashes, the
+launcher asks for a note and writes Desktop\squeegeeta-<time>.zip (the log, larp's crash records, the settings).
 Logs: %LOCALAPPDATA%\squeegeeta\logs. Saves and caches: %LOCALAPPDATA%\squeegeeta-test\larp (as Test-Fork's runs).
 #>
 [CmdletBinding()]
@@ -285,12 +286,13 @@ function Get-LarpRuntime {
 }
 
 function Start-Game($s, [scriptblock]$Say) {
-    if (-not (Test-Path -LiteralPath $larpExe)) {
-        & $Say 'Building larp.exe (minutes, once)...'
+    # Built every time (seconds when nothing changed): a `git pull` with new larp code takes effect at the next Play.
+    if (Get-Command cargo -ErrorAction SilentlyContinue) {
+        & $Say 'Building larp.exe (minutes the first time and after an update)...'
         Push-Location $here
-        try { & cargo build --release --locked -p larp; if ($LASTEXITCODE -ne 0) { throw 'The build failed (see the PowerShell window).' } }
+        try { & cargo build --release --locked -p larp 2>&1 | Out-Host; if ($LASTEXITCODE -ne 0) { throw 'The build failed (see the PowerShell window).' } }
         finally { Pop-Location }
-    }
+    } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'larp.exe is not built and cargo (Rust) is not installed.' }
     & $Say 'Getting larp''s runtime folder (once)...'
     $bin = Get-LarpRuntime
     $binDir = $bin.Parent.FullName
@@ -307,6 +309,8 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_SHADER_REPLACE = $bin.FullName
         LARP_CONTROLS = $s.Controls
         LARP_DISPLAY_MODE = $(if ($s.Display -eq 'borderless') { 'borderless' } else { 'windowed' })
+        # Answered inside larp: the device the title's sound goes to (crates/larp-hle/src/audio_device.rs).
+        LARP_AUDIO_DEVICE = $s.AudioDeviceId
     }
     $env_.LARP_UPSCALER = $s.Upscaler
     $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
@@ -314,46 +318,130 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
     if ($s.FrameRate) { $env_.LARP_FRAME_RATE = $s.FrameRate }
 
-    $log = Join-Path $home_ ('logs\play-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+    $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
+    $log = Join-Path $home_ "logs\play-$stamp.log"
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     $psi.Arguments = "/d /s /c `"`"$larpExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""
     $psi.WorkingDirectory = $here
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
-    foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -like 'LARP_*') { $psi.EnvironmentVariables.Remove($k) } }
+    foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -match '^(VICTORY|LEONIDA|DARNER|LARP)_') { $psi.EnvironmentVariables.Remove($k) } }
     foreach ($k in $env_.Keys) { $psi.EnvironmentVariables[$k] = [string]$env_[$k] }
+    $psi.EnvironmentVariables['NO_COLOR'] = '1'
     $started = Get-Date
     & $Say 'Starting the game (the first start of a build makes every shader first)...'
     $shell = [Diagnostics.Process]::Start($psi)
 
-    # larp.exe itself (under cmd): its process id for the audio device and the window.
+    # larp.exe itself (under cmd): its process id for the window and its exit code.
     $larp = $null
     for ($i = 0; $i -lt 100 -and -not $larp; $i++) {
         Start-Sleep -Milliseconds 100
         $larp = Get-Process larp -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $started.AddSeconds(-2) } | Select-Object -First 1
     }
-    if (-not $larp) { & $Say "larp.exe did not start; see $log"; return }
-    try {
-        $hr = [SqAudio]::SetProcessOutput([uint32]$larp.Id, $s.AudioDeviceId)
-        $what = $(if ($s.AudioDeviceId) { $s.AudioDeviceName } else { "Windows' default device" })
-        if ($hr -eq 0) { & $Say "Sound goes to: $what" } else { & $Say ("The audio device could not be set (0x{0:X8})." -f $hr) }
-    } catch { & $Say "The audio device could not be set: $($_.Exception.Message)" }
-    if ($s.Display -eq 'maximized') {
-        # The title makes its window on its own thread, after the shaders: look for it a few minutes.
-        for ($i = 0; $i -lt 1200; $i++) {
-            if ($shell.HasExited) { break }
-            if ([SqWindow]::Maximize([uint32]$larp.Id) -gt 0) { & $Say 'Window maximized.'; break }
-            Start-Sleep -Milliseconds 500
-        }
+    # An earlier launcher set Windows' per-app device for larp.exe; that is given back to Windows here so only
+    # LARP_AUDIO_DEVICE decides.
+    if ($larp) {
+        # Its handle now, while it runs: the exit code can be read after it ended.
+        try { [void]$larp.Handle } catch { }
+        try { [void][SqAudio]::SetProcessOutput([uint32]$larp.Id, '') } catch { }
     }
-    & $Say "Running. Log: $log"
+    $what = $(if ($s.AudioDeviceId) { $s.AudioDeviceName } else { "Windows' default device" })
+    & $Say "Running. Sound: $what. When the game closes (or crashes) a ZIP of its logs goes to your desktop."
+    return [pscustomobject]@{
+        Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
+        Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
+        Env = $env_; Done = $false
+    }
+}
+
+# Once a second while the game runs: maximizes its window when it shows (Display "maximized"); true once it ended.
+function Step-Run($run) {
+    if ($run.Done) { return $true }
+    if ($run.Maximize -and -not $run.Maximized -and $run.Larp) {
+        try { if ([SqWindow]::Maximize([uint32]$run.Larp.Id) -gt 0) { $run.Maximized = $true } } catch { }
+    }
+    $ended = $run.Shell.HasExited
+    if ($run.Larp) { try { $ended = $ended -and $run.Larp.HasExited } catch { } }
+    return $ended
+}
+
+function Copy-Shared([IO.FileInfo]$File, [string]$To) {
+    # Read while another process may still hold the file. Very long logs keep their first and last 32 MB.
+    $in = [IO.File]::Open($File.FullName, 'Open', 'Read', 'ReadWrite')
+    try {
+        $out = [IO.File]::Create($To)
+        try {
+            if ($File.Length -le 64MB) { $in.CopyTo($out); return }
+            $buf = New-Object byte[] (32MB)
+            $r = $in.Read($buf, 0, $buf.Length); $out.Write($buf, 0, $r)
+            $mark = [Text.Encoding]::ASCII.GetBytes("`r`n[... middle of the log left out ...]`r`n"); $out.Write($mark, 0, $mark.Length)
+            $in.Position = $File.Length - 32MB
+            $r = $in.Read($buf, 0, $buf.Length); $out.Write($buf, 0, $r)
+        } finally { $out.Dispose() }
+    } finally { $in.Dispose() }
+}
+
+# After the game ended: its log, larp's crash records and what else it wrote since the start, the settings and a
+# note, in Desktop\squeegeeta-<stamp>.zip (parts of 25 MB beside it when over 28 MB). Returns the ZIP's path.
+function Save-Run($run, [string]$Note) {
+    $exit = $null
+    if ($run.Larp) { try { $exit = $run.Larp.ExitCode } catch { } }
+    if ($null -eq $exit) { try { $exit = $run.Shell.ExitCode } catch { } }
+    $work = Join-Path $home_ "runs\$($run.Stamp)"
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $n = 0
+    $files = @(Get-Item -LiteralPath $run.Log -ErrorAction SilentlyContinue)
+    foreach ($dir in $run.Data, $run.Cache) {
+        $files += Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -ge $run.Started.AddSeconds(-5) -and $_.Extension -in '.log', '.txt', '.ini', '.json' -and $_.Length -lt 256MB }
+    }
+    foreach ($f in $files) {
+        if (-not $f) { continue }
+        $n++
+        $name = '{0:D2}-{1}' -f $n, $f.Name
+        if ($f.Name -eq 'crashes.log') { $name = '{0:D2}-crashes-{1}.log' -f $n, $f.Directory.Name }
+        try { Copy-Shared $f (Join-Path $work $name) } catch { }
+    }
+    $commit = ''
+    if (Get-Command git -ErrorAction SilentlyContinue) { $commit = [string](& git -C $here rev-parse HEAD 2>$null) }
+    [ordered]@{
+        launcher = 'Squeegeeta.ps1'
+        commit = $commit
+        started = $run.Started.ToString('o')
+        ended = (Get-Date).ToString('o')
+        exit_code = $exit
+        exit_code_hex = $(if ($null -ne $exit) { '0x{0:X8}' -f [int]$exit } else { $null })
+        settings = $run.Settings
+        env = $run.Env
+        note = $Note
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $work 'run.json') -Encoding UTF8
+    $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) "squeegeeta-$($run.Stamp).zip"
+    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
+    Compress-Archive -Path (Join-Path $work '*') -DestinationPath $zip -CompressionLevel Optimal
+    if ((Get-Item -LiteralPath $zip).Length -gt 28MB) {
+        $in = [IO.File]::OpenRead($zip)
+        try {
+            $buf = New-Object byte[] (25MB); $part = 0
+            while (($read = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+                $out = [IO.File]::Create("$zip.part$part")
+                try { $out.Write($buf, 0, $read) } finally { $out.Dispose() }
+                $part++
+            }
+        } finally { $in.Dispose() }
+    }
+    return $zip
 }
 
 # ---- Without the window: play with the saved settings ------------------------------------------------------------
 
 if ($Play) {
-    Start-Game (Read-Settings) { param($t) Write-Host $t }
+    $run = Start-Game (Read-Settings) { param($t) Write-Host $t }
+    while (-not (Step-Run $run)) { Start-Sleep -Seconds 1 }
+    Write-Host "The game ended. Log: $($run.Log)"
+    $note = Read-Host 'In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (Enter to skip)'
+    $zip = Save-Run $run $note
+    Write-Host "Logs: $zip" -ForegroundColor Green
     return
 }
 
@@ -423,9 +511,25 @@ function Add-Button([string]$Text, [int]$X, [scriptblock]$Click) {
     $b.Add_Click($Click)
     $form.Controls.Add($b)
 }
+$script:run = $null
+$watch = New-Object System.Windows.Forms.Timer
+$watch.Interval = 1000
+$watch.Add_Tick({
+    if (-not $script:run -or -not (Step-Run $script:run)) { return }
+    $watch.Stop()
+    $r = $script:run; $script:run = $null; $r.Done = $true
+    $form.Activate()
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $note = [Microsoft.VisualBasic.Interaction]::InputBox(
+        'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',
+        'Squeegeeta', '')
+    & $say 'Zipping the logs...'
+    try { $zip = Save-Run $r $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message). Log: $($r.Log)" }
+})
 Add-Button 'Play' 15 {
+    if ($script:run) { & $say 'The game is already running.'; return }
     $s = Get-Chosen; Save-Settings $s
-    try { Start-Game $s $say } catch { & $say "Could not start: $($_.Exception.Message)" }
+    try { $script:run = Start-Game $s $say; $watch.Start() } catch { & $say "Could not start: $($_.Exception.Message)" }
 }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
 Add-Button 'Shader fix' 235 {
@@ -449,3 +553,15 @@ Add-Button 'Shortcut' 345 {
 }
 
 [void]$form.ShowDialog()
+
+# The window was closed while the game still runs: wait for it, then the note and the ZIP all the same.
+if ($script:run -and -not $script:run.Done) {
+    $watch.Stop()
+    while (-not (Step-Run $script:run)) { Start-Sleep -Seconds 1 }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $note = [Microsoft.VisualBasic.Interaction]::InputBox(
+        'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',
+        'Squeegeeta', '')
+    $zip = Save-Run $script:run $note
+    [void][System.Windows.Forms.MessageBox]::Show("Logs: $zip", 'Squeegeeta')
+}

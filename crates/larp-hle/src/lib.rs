@@ -29,6 +29,7 @@ macro_rules! assert_layout {
 }
 
 pub mod firstperson;
+pub mod audio_device;
 mod host;
 pub mod mousehook;
 pub mod modules;

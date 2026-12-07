@@ -54,20 +54,30 @@ No frame over 150 ms in either larp run; the card 63-77 % busy; hardware ray tra
 card has DXR tier 1.1; no switch). The larp runs played the prologue (larp's own saves), the Darner one a later scene.
 The user: "holy way better", "almost playable even i wanted to keep going".
 
-## Settings window (2026-12-07, not yet run on the PC)
+## Settings window (2026-12-07)
 
 `scripts\Squeegeeta.ps1`: a Windows Forms window that keeps its choices in `%LOCALAPPDATA%\squeegeeta\settings.json`
-and plays: console (Series S/X), upscaler and its scale, display mode, frame rate cap, controls, and the **audio
-output device**. The title plays to Windows' default device (larp passes its audio to Windows); the window sets
-Windows' per-application output (the Volume mixer's "Output device" for `larp.exe`) through Windows' internal
-`IAudioPolicyConfig` (`Windows.Media.Internal.AudioPolicyConfig`, as EarTrumpet does; the IID differs before build
-21390), for the running process at start, which Windows also remembers for later starts. Buttons: Save, Play,
-Shader-heap fix (administrator), desktop shortcut. Play builds `larp.exe` if missing and uses the same runtime folder
-and home as Test-Fork.
+and plays: console (Series S/X), upscaler and its scale, display mode (borderless, windowed, windowed maximized by
+the launcher), frame rate cap, controls, and the **audio output device**. Buttons: Save, Play, Shader-heap fix
+(administrator), desktop shortcut. Play runs `cargo build -p larp` (a no-op when up to date) and uses the same runtime
+folder and home as Test-Fork.
+
+- First run on the PC: the choices reached the game, but the **sound stayed on the Windows default**. The first
+  version set Windows' per-app output (`AudioPolicyConfig`, as EarTrumpet) for `larp.exe`; that did nothing. Now the
+  device id goes to larp as `LARP_AUDIO_DEVICE`, and `crates/larp-hle/src/audio_device.rs` replaces
+  `IMMDeviceEnumerator::GetDefaultAudioEndpoint` (slot 4 of mmdevapi's shared method table, before the title runs)
+  to answer playback with `GetDevice(id)`, falling back to the default when the device is unplugged. Its log lines
+  start `audio:`: "the title's sound goes to the device chosen" means the title asked and got it; "asked for the
+  Windows default" means no device was chosen; no line at all means the title opens its output another way
+  (`ActivateAudioInterfaceAsync`?), which is the next thing to cover.
+- The first version also only wrote a play log: a crash left no ZIP. Now a timer watches `larp.exe`; when it ends
+  (closed or crashed, also when the window was closed first) the launcher asks for a note and writes
+  `Desktop\squeegeeta-<time>.zip` (play log, larp's `crashes.log` and other logs written since the start, settings,
+  env, exit code) with 25 MB parts when over 28 MB, as Test-Fork.
 
 ## Next steps
 
-1. The user runs the settings window (shortcut) and plays: does the audio go to the chosen device, and do the
-   choices reach the game? Fix what does not.
+1. The user plays from the launcher again: does `audio:` in the log show the chosen device, and is the sound
+   there? Does a crash leave a ZIP?
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
