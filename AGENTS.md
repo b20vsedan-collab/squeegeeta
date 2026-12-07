@@ -236,8 +236,18 @@ is the whole frame; the title's own loop is a large part.
   biased: at normal priority on a full processor it ran only when a core freed, when a thread went to wait.
 - Batch 10: the profiler's thread runs at THREAD_PRIORITY_TIME_CRITICAL; the launcher samples every 10 ms.
 
+- Batch 10 profile (8850c69, time-critical sampler): the job workers' samples now show title code 14-19 % (was
+  4-6 %). Their title code is spread thin: the hottest 4 KB page 2.3 % of their busy samples, the top call chain
+  1 %: real work over many systems, not a spin loop. Ours on them: draw recording (bind/stage_lists ~7 %), in-place
+  copies 2 %, and `Instant::now` 1.6 % from the signal spin. So the title's own simulation fills the 6 cores.
+- Batch 11 (launcher only): "Game detail (CPU)" writes the title's own settings into
+  `data\7952987A\settings.ini` `[untested]` (larp-game/src/settings.rs; values by their choice names): lighter =
+  object_detail_distance 0.75, grass_lod 0.5, small_cull_threshold 1, rt_dynamic_shadows off, particle and grass
+  shadows off/low, hair, water and wave simulation low; lightest adds 0.5 / 0.25 / 2, particles, trees, imposters,
+  fur low. Default lighter. Signal spin off by default (setting renamed SignalSpin2).
+
 ## Next steps
 
-1. Profile run on batch 10: what the job workers run (title code by address, ours by name).
+1. Batch 11 run on lighter (no larp rebuild): fps and draws against 37/42/53/52 ms; then lightest if wanted.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

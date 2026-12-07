@@ -231,7 +231,8 @@ $defaults = [ordered]@{
     Reflex = 'on'                 # on | boost | off
     Preuse = 'hold'               # hold | background | off: bind every made pipeline once so the driver compiles it early
     UserEvents = '1'              # 1 | 0: the game's wake-up events kept in user mode (fewer system calls)
-    SignalSpin = '20'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
+    GameDetail = 'lighter'        # '' (the game's own) | lighter | lightest: the game's detail settings that drive CPU work
+    SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
@@ -295,6 +296,43 @@ function Get-LarpRuntime {
     return Get-ChildItem -LiteralPath (Join-Path $larpRoot 'runtime') -Recurse -Directory -Filter 'shader-replace' | Select-Object -First 1
 }
 
+# The game's own detail settings that drive its CPU work, in larp's settings file ([untested] page of the F10
+# menu; larp-game/src/settings.rs): every value lowers detail against the console's. '' leaves the game's own.
+$detailKeys = 'object_detail_distance', 'grass_lod', 'small_cull_threshold', 'rt_dynamic_shadows', 'shadow_particle_shadows',
+    'shadow_grass_shadows', 'hair_simulation_quality', 'water_simulation_quality', 'particle_quality', 'tree_quality',
+    'imposter_quality', 'water_surface_wave_sim_quality', 'fur_display_quality'
+$detailPresets = @{
+    lighter = [ordered]@{
+        object_detail_distance = '0.75'; grass_lod = '0.5'; small_cull_threshold = '1'; rt_dynamic_shadows = 'off'
+        shadow_particle_shadows = 'off'; shadow_grass_shadows = 'low'; hair_simulation_quality = 'low'
+        water_simulation_quality = 'low'; water_surface_wave_sim_quality = 'low'
+    }
+    lightest = [ordered]@{
+        object_detail_distance = '0.5'; grass_lod = '0.25'; small_cull_threshold = '2'; rt_dynamic_shadows = 'off'
+        shadow_particle_shadows = 'off'; shadow_grass_shadows = 'low'; hair_simulation_quality = 'low'
+        water_simulation_quality = 'low'; water_surface_wave_sim_quality = 'low'; particle_quality = 'low'
+        tree_quality = 'low'; imposter_quality = 'low'; fur_display_quality = 'low'
+    }
+}
+
+function Set-GameDetail([string]$Data, [string]$Preset) {
+    $dir = Join-Path $Data '7952987A'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir 'settings.ini'
+    $lines = @()
+    if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file) }
+    # Our keys out of every section; the rest kept as it was.
+    $kept = @($lines | Where-Object { $_ -notmatch ('^\s*(' + ($detailKeys -join '|') + ')\s*=') })
+    $values = $detailPresets[$Preset]
+    if ($values) {
+        $at = [Array]::FindIndex([string[]]$kept, [Predicate[string]] { param($l) $l -match '^\s*\[untested\]' })
+        $add = @($values.Keys | ForEach-Object { "$_ = $($values[$_]) ; Squeegeeta launcher, game detail: $Preset" })
+        if ($at -ge 0) { $kept = @($kept[0..$at]) + $add + @($kept | Select-Object -Skip ($at + 1)) }
+        else { $kept = $kept + '' + '[untested]' + $add }
+    }
+    Set-Content -LiteralPath $file -Value $kept -Encoding UTF8
+}
+
 function Start-Game($s, [scriptblock]$Say) {
     # Built every time (seconds when nothing changed): a `git pull` with new larp code takes effect at the next Play.
     if (Get-Command cargo -ErrorAction SilentlyContinue) {
@@ -345,8 +383,9 @@ function Start-Game($s, [scriptblock]$Say) {
     $env_.LARP_KEEP_WORLD_LOAD = '1'
     $env_.LARP_QUICK_POLLS = $s.QuickPolls
     # The spin needs the wait hooks that LARP_QUICK_POLLS installs.
-    if ($s.SignalSpin -ne '0') { $env_.LARP_QUICK_POLLS = '1' }
-    $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin
+    if ($s.SignalSpin2 -ne '0') { $env_.LARP_QUICK_POLLS = '1' }
+    Set-GameDetail $data $s.GameDetail
+    $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
     $env_.LARP_USER_EVENTS = $s.UserEvents
     $env_.LARP_PREUSE = $s.Preuse
 
@@ -497,7 +536,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 780)
+$form.ClientSize = New-Object System.Drawing.Size(460, 815)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -541,7 +580,8 @@ $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detaile
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
 $preuse = Add-Choice 'Driver shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off (as before)' 'off')) $settings.Preuse
 $userEvents = Add-Choice 'Game wake-up events' @((Item 'In user mode (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.UserEvents
-$signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Catch before sleeping, 20 us (recommended)' '20'), (Item 'Catch before sleeping, 50 us' '50'), (Item 'Catch before sleeping, 10 us' '10'), (Item 'Sleep at once (as before)' '0')) $settings.SignalSpin
+$gameDetail = Add-Choice 'Game detail (CPU)' @((Item 'Lighter: less distant detail, grass, sims' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest'), (Item "The game's own" '')) $settings.GameDetail
+$signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Catch before sleeping, 20 us' '20'), (Item 'Catch before sleeping, 50 us' '50')) $settings.SignalSpin2
 $quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
 $driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
@@ -575,7 +615,8 @@ function Get-Chosen {
     $s.Reflex = $reflex.SelectedItem.Value
     $s.DriverCompile = $driverCompile.SelectedItem.Value
     $s.QuickPolls = $quickPolls.SelectedItem.Value
-    $s.SignalSpin = $signalSpin.SelectedItem.Value
+    $s.SignalSpin2 = $signalSpin.SelectedItem.Value
+    $s.GameDetail = $gameDetail.SelectedItem.Value
     $s.UserEvents = $userEvents.SelectedItem.Value
     $s.Preuse = $preuse.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
