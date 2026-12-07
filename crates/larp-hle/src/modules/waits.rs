@@ -21,9 +21,10 @@
 //! before blocking; it has no caller-RVA filter. It is off by default; see the FAQ before enabling it.
 #![allow(non_snake_case)]
 
+use std::ffi::c_void;
 use std::hint::spin_loop;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HANDLE, WAIT_TIMEOUT};
@@ -187,11 +188,37 @@ struct Quick {
     sets: AtomicU64,
     cleared_at: AtomicU64,
     checked: AtomicU64,
+    /// What the title created at this handle ([`KINDS`]), 0 if not seen.
+    kind: AtomicU8,
 }
 
 static QUICK: [Quick; QUICK_SLOTS] = [const {
-    Quick { sets: AtomicU64::new(0), cleared_at: AtomicU64::new(u64::MAX), checked: AtomicU64::new(0) }
+    Quick {
+        sets: AtomicU64::new(0),
+        cleared_at: AtomicU64::new(u64::MAX),
+        checked: AtomicU64::new(0),
+        kind: AtomicU8::new(0),
+    }
 }; QUICK_SLOTS];
+
+/// The kinds of object the title's blocking waits are counted by.
+const KINDS: [&str; 4] = ["other", "auto-reset event", "manual-reset event", "semaphore"];
+/// A blocking wait that came back within this was not slept.
+const AT_ONCE: Duration = Duration::from_micros(20);
+/// Per kind: blocking waits back at once, slept then woken, timed out;
+/// signals the title gave (counted at our exports).
+static BLOCKING_BY: [[AtomicU64; 4]; 4] = [const { [const { AtomicU64::new(0) }; 4] }; 4];
+
+fn kind_of(handle: HANDLE) -> usize {
+    slot(handle).map_or(0, |q| usize::from(q.kind.load(Ordering::Relaxed)))
+}
+
+fn created(handle: HANDLE, kind: u8) {
+    if let Some(q) = slot(handle) {
+        q.kind.store(kind, Ordering::Relaxed);
+        q.cleared_at.store(u64::MAX, Ordering::Release);
+    }
+}
 
 fn slot(handle: HANDLE) -> Option<&'static Quick> {
     let h = handle as usize;
@@ -227,6 +254,15 @@ fn report_waits() {
                 std::thread::sleep(Duration::from_secs(30));
                 let [p, a, u, b, al] = [POLLS, ANSWERED, REAL_UNSIGNALLED, BLOCKING, ALERTABLE]
                     .map(|i| WAIT_COUNTS[i].swap(0, Ordering::Relaxed) / 30);
+                let by: Vec<String> = KINDS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, k)| {
+                        let [a, b, c, d] = [0, 1, 2, 3].map(|j| BLOCKING_BY[i][j].swap(0, Ordering::Relaxed) / 30);
+                        format!("{k}: {a} at once, {b} slept, {c} timed out, {d} signals")
+                    })
+                    .collect();
+                tracing::info!("title waits by object, per second: {}", by.join("; "));
                 tracing::info!(
                     polls_per_s = p,
                     answered_here_per_s = a,
@@ -247,7 +283,11 @@ fn report_waits() {
 fn title_wait(handle: HANDLE, timeout_ms: u32, mut wait: impl FnMut(u32) -> u32) -> u32 {
     if timeout_ms != 0 {
         count(BLOCKING);
-        return wait_with_spin(timeout_ms, wait_spin_us(), wait);
+        let began = Instant::now();
+        let r = wait_with_spin(timeout_ms, wait_spin_us(), wait);
+        let how = if r == WAIT_TIMEOUT { 2 } else if began.elapsed() < AT_ONCE { 0 } else { 1 };
+        BLOCKING_BY[kind_of(handle)][how].fetch_add(1, Ordering::Relaxed);
+        return r;
     }
     count(POLLS);
     let Some(q) = slot(handle).filter(|_| quick_polls()) else {
@@ -287,6 +327,45 @@ fn signalled(handle: HANDLE) {
     if let Some(q) = slot(handle) {
         q.sets.fetch_add(1, Ordering::AcqRel);
     }
+    BLOCKING_BY[kind_of(handle)][3].fetch_add(1, Ordering::Relaxed);
+}
+
+extern "system" fn CreateEventW(attributes: *const c_void, manual: i32, initial: i32, name: *const u16) -> HANDLE {
+    // SAFETY: the title's call, passed on with its pointers.
+    let h = unsafe { windows_sys::Win32::System::Threading::CreateEventW(attributes.cast(), manual, initial, name) };
+    created(h, if manual != 0 { 2 } else { 1 });
+    h
+}
+
+extern "system" fn CreateEventExW(attributes: *const c_void, name: *const u16, flags: u32, access: u32) -> HANDLE {
+    // SAFETY: as above.
+    let h = unsafe { windows_sys::Win32::System::Threading::CreateEventExW(attributes.cast(), name, flags, access) };
+    // CREATE_EVENT_MANUAL_RESET
+    created(h, if flags & 1 != 0 { 2 } else { 1 });
+    h
+}
+
+extern "system" fn CreateSemaphoreW(attributes: *const c_void, initial: i32, maximum: i32, name: *const u16) -> HANDLE {
+    // SAFETY: as above.
+    let h = unsafe { windows_sys::Win32::System::Threading::CreateSemaphoreW(attributes.cast(), initial, maximum, name) };
+    created(h, 3);
+    h
+}
+
+extern "system" fn CreateSemaphoreExW(
+    attributes: *const c_void,
+    initial: i32,
+    maximum: i32,
+    name: *const u16,
+    flags: u32,
+    access: u32,
+) -> HANDLE {
+    // SAFETY: as above.
+    let h = unsafe {
+        windows_sys::Win32::System::Threading::CreateSemaphoreExW(attributes.cast(), initial, maximum, name, flags, access)
+    };
+    created(h, 3);
+    h
 }
 
 /// The title's WaitForSingleObject.
@@ -347,6 +426,10 @@ pub(crate) fn module() -> HleModule {
         exports.push(hle_export!(PulseEvent));
         exports.push(hle_export!(ReleaseSemaphore));
         exports.push(hle_export!(ReleaseMutex));
+        exports.push(hle_export!(CreateEventW));
+        exports.push(hle_export!(CreateEventExW));
+        exports.push(hle_export!(CreateSemaphoreW));
+        exports.push(hle_export!(CreateSemaphoreExW));
     }
 
     HleModule {

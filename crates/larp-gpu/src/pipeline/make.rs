@@ -1469,8 +1469,10 @@ fn preuse_mode() -> u8 {
 /// `show`: the count across the top meanwhile.
 fn preuse_all(show: bool) {
     use windows::Win32::Graphics::Direct3D12::{
-        D3D12_COMMAND_LIST_TYPE_DIRECT, ID3D12CommandAllocator, ID3D12GraphicsCommandList,
+        D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_DESC, D3D12_FENCE_FLAG_NONE, ID3D12CommandAllocator,
+        ID3D12CommandList, ID3D12CommandQueue, ID3D12Fence, ID3D12GraphicsCommandList,
     };
+    use windows::core::Interface;
     let Some(host) = crate::host::host() else { return };
     let all: Vec<(bool, windows::Win32::Graphics::Direct3D12::ID3D12PipelineState, windows::Win32::Graphics::Direct3D12::ID3D12RootSignature)> = {
         let shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -1490,17 +1492,44 @@ fn preuse_all(show: bool) {
     let failed = AtomicU64::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
     let per = all.len().div_ceil(threads);
+    // A queue of ours that runs the lists: they set state only (no draw, no
+    // dispatch, nothing read or written), which is where a driver that
+    // finishes a pipeline at its first submission does so.
+    let queue: Option<ID3D12CommandQueue> = unsafe {
+        host.device
+            .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() })
+            .ok()
+    };
+    let fence: Option<ID3D12Fence> = unsafe { host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).ok() };
+    let submitted = AtomicU64::new(0);
+    let fence_value = AtomicU64::new(0);
     std::thread::scope(|scope| {
         for chunk in all.chunks(per) {
-            let (done, failed, device) = (&done, &failed, &host.device);
+            let (done, failed, device, queue, fence, submitted, fence_value) =
+                (&done, &failed, &host.device, &queue, &fence, &submitted, &fence_value);
             scope.spawn(move || {
-                // SAFETY: objects of ours; the list records on its own
-                // allocator, is closed and reset here only, and never runs.
+                // SAFETY: objects of ours; each list records on its own
+                // allocator, sets state only, and is run once on our queue;
+                // its allocator is reset only after our fence says it ran.
                 let result = unsafe {
                     (|| -> windows::core::Result<()> {
                         let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
                         let list: ID3D12GraphicsCommandList =
                             device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
+                        let run = |list: &ID3D12GraphicsCommandList| -> windows::core::Result<()> {
+                            list.Close()?;
+                            let (Some(queue), Some(fence)) = (queue, fence) else { return Ok(()) };
+                            queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>()?)]);
+                            let value = fence_value.fetch_add(1, Ordering::Relaxed) + 1;
+                            queue.Signal(fence, value)?;
+                            submitted.fetch_add(1, Ordering::Relaxed);
+                            // Until it ran: the allocator is reset next.
+                            let event = windows::Win32::System::Threading::CreateEventW(None, false, false, None)?;
+                            fence.SetEventOnCompletion(value, event)?;
+                            windows::Win32::System::Threading::WaitForSingleObject(event, 60_000);
+                            let _ = windows::Win32::Foundation::CloseHandle(event);
+                            Ok(())
+                        };
                         for (i, (compute, pso, root)) in chunk.iter().enumerate() {
                             if *compute {
                                 list.SetComputeRootSignature(root);
@@ -1510,12 +1539,12 @@ fn preuse_all(show: bool) {
                             list.SetPipelineState(pso);
                             done.fetch_add(1, Ordering::Relaxed);
                             if i % 256 == 255 {
-                                list.Close()?;
+                                run(&list)?;
                                 allocator.Reset()?;
                                 list.Reset(&allocator, None)?;
                             }
                         }
-                        list.Close()
+                        run(&list)
                     })()
                 };
                 if result.is_err() {
@@ -1542,8 +1571,9 @@ fn preuse_all(show: bool) {
         ms = started.elapsed().as_millis() as u64,
         threads,
         failed_lists = failed.load(Ordering::Relaxed),
+        lists_run = submitted.load(Ordering::Relaxed),
         held = show,
-        "pipelines (LARP_PREUSE): every made pipeline bound once, so the driver compiles it now and not at its first draw"
+        "pipelines (LARP_PREUSE): every made pipeline bound once on lists run on a queue of ours, so the driver compiles it now and not at its first draw"
     );
 }
 

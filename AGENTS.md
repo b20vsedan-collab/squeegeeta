@@ -166,9 +166,18 @@ is the whole frame; the title's own loop is a large part.
   (LARP_PREUSE): ...`. If binding does not start the driver's compile (only running would), the `driver compile:`
   lines at the hold stay low and in play stay as before.
 
+- Batch 4 run (55438c4, 11 min, "about the same"): binding 6,660 made pipelines took 1 s at the hold and did not
+  start the driver's compile (it still follows first uses in play; 11 s of compile per 30 s against 18 on batch
+  3, route-dependent). 38/42/50/54 ms, as batch 3 within noise.
+- Batch 5: the warm-up's lists are run on a direct queue of ours (state only, no draw or dispatch; each waited for
+  on a fence before its allocator is reset; `lists_run` in the log line). The title's waits classified: the
+  title's CreateEventW/ExW and CreateSemaphoreW/ExW are ours (passed on) to note each handle's kind, and every 30 s
+  `title waits by object` counts per kind the blocking waits back within 20 us, slept then woken, timed out, and
+  the title's signals.
+
 ## Next steps
 
-1. Batch 4 run: `driver compile:` at the hold and in play, and fps, against batch 3. Then the blocking waits
-   (25-40k/s): user-mode semaphores/events for the title's job system.
+1. Batch 5 run: does running the lists move the compile to the menu; which objects the 25-40k blocking waits/s
+   are on and how many sleep. Then replace that waiting (user-mode semaphore/event for the job system).
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
