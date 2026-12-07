@@ -290,8 +290,14 @@ function Start-Game($s, [scriptblock]$Say) {
     if (Get-Command cargo -ErrorAction SilentlyContinue) {
         & $Say 'Building larp.exe (minutes the first time and after an update)...'
         Push-Location $here
-        try { & cargo build --release --locked -p larp 2>&1 | Out-Host; if ($LASTEXITCODE -ne 0) { throw 'The build failed (see the PowerShell window).' } }
-        finally { Pop-Location }
+        # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
+        $buildLog = Join-Path $home_ 'logs\build.log'
+        $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try {
+            & cargo build --release --locked -p larp 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog | Out-Host
+            $code = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $old; Pop-Location }
+        if ($code -ne 0) { throw "The build failed; see $buildLog" }
     } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'larp.exe is not built and cargo (Rust) is not installed.' }
     & $Say 'Getting larp''s runtime folder (once)...'
     $bin = Get-LarpRuntime
