@@ -1,0 +1,115 @@
+//! The graphics driver's shader compiler threads in this process
+//! (Squeegeeta): NVIDIA's are named "D3D Background Thread <n>".
+//!
+//! A profile of the open world on a 6-core PC (12 logical) showed four of
+//! them running NVIDIA's compiler (`nvgpucomp64.dll`) at about 1.7 cores
+//! for the whole session while the title's threads wanted every core. Every
+//! 30 s the log gets how much processor time they took since the last line
+//! (`driver compile:`), so it can be told whether that work ends after the
+//! start or goes on. `LARP_DRIVER_COMPILE_PRIORITY=low` (or `idle`) puts
+//! them below the title's threads (`below normal` or `lowest`), so the
+//! compiling takes what the title leaves; `normal` or unset leaves them.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows_sys::Win32::System::Threading::{
+    GetThreadPriority, GetThreadTimes, OpenThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    THREAD_PRIORITY_LOWEST, THREAD_QUERY_INFORMATION, THREAD_SET_INFORMATION,
+};
+
+use crate::stacks::{name_of, other_threads};
+
+/// How often new threads are looked for, and how often the log is written.
+const LOOK: Duration = Duration::from_secs(5);
+const SAY_EVERY: u32 = 6;
+
+fn cpu(thread: HANDLE) -> u64 {
+    // SAFETY: zeroed is a valid FILETIME, and the call writes them.
+    let mut t: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    let [a, b, c, d] = &mut t;
+    // SAFETY: an open thread; the pointers are to the structures above.
+    unsafe { GetThreadTimes(thread, a, b, c, d) };
+    let of = |f: &FILETIME| u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime);
+    of(&t[2]) + of(&t[3])
+}
+
+/// What `LARP_DRIVER_COMPILE_PRIORITY` asks for: a thread priority, or none.
+fn asked(value: Option<&str>) -> Option<i32> {
+    match value?.trim().to_ascii_lowercase().as_str() {
+        "low" | "below" | "below normal" => Some(THREAD_PRIORITY_BELOW_NORMAL),
+        "idle" | "lowest" => Some(THREAD_PRIORITY_LOWEST),
+        _ => None,
+    }
+}
+
+/// Starts the thread that watches (and, if asked, lowers) the driver's
+/// compiler threads. Call once, before the title runs.
+pub fn watch_driver_threads() {
+    let priority = asked(std::env::var("LARP_DRIVER_COMPILE_PRIORITY").ok().as_deref());
+    let _ = std::thread::Builder::new().name("larp-driver-watch".into()).spawn(move || {
+        // id -> (handle, processor time at the last line)
+        let mut known: HashMap<u32, (HANDLE, u64)> = HashMap::new();
+        let mut seen: Vec<u32> = Vec::new();
+        let mut round = 0u32;
+        loop {
+            std::thread::sleep(LOOK);
+            for id in other_threads() {
+                if known.contains_key(&id) || seen.contains(&id) {
+                    continue;
+                }
+                seen.push(id);
+                // SAFETY: opens a thread of our own process; kept open while watched.
+                let handle = unsafe { OpenThread(THREAD_QUERY_INFORMATION | THREAD_SET_INFORMATION, 0, id) };
+                if handle.is_null() {
+                    continue;
+                }
+                if !name_of(handle).starts_with("D3D Background Thread") {
+                    // SAFETY: opened above.
+                    unsafe { CloseHandle(handle) };
+                    continue;
+                }
+                if let Some(p) = priority {
+                    // SAFETY: an open thread of ours.
+                    let was = unsafe { GetThreadPriority(handle) };
+                    if was > p {
+                        // SAFETY: as above.
+                        unsafe { SetThreadPriority(handle, p) };
+                    }
+                }
+                known.insert(id, (handle, cpu(handle)));
+            }
+            round += 1;
+            if round.is_multiple_of(SAY_EVERY) && !known.is_empty() {
+                let mut ms = 0;
+                for (handle, last) in known.values_mut() {
+                    let now = cpu(*handle);
+                    ms += now.saturating_sub(*last) / 10_000;
+                    *last = now;
+                }
+                let span = (LOOK * SAY_EVERY).as_secs();
+                tracing::info!(
+                    threads = known.len(),
+                    cpu_ms = ms,
+                    cores = format!("{:.2}", ms as f64 / 1000.0 / span as f64),
+                    lowered = priority.is_some(),
+                    "driver compile: the graphics driver's compiler threads in the last {span} s"
+                );
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_priority_is_read_or_left() {
+        assert_eq!(asked(Some(" Low ")), Some(THREAD_PRIORITY_BELOW_NORMAL));
+        assert_eq!(asked(Some("idle")), Some(THREAD_PRIORITY_LOWEST));
+        assert_eq!(asked(Some("normal")), None);
+        assert_eq!(asked(None), None);
+    }
+}

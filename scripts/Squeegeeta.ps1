@@ -229,6 +229,7 @@ $defaults = [ordered]@{
     FrameGen = 'off'              # off | fsr-2x | fsr-3x | mvfg-2x (DLSS's needs an RTX 40 or newer)
     Overlay = 'mini'              # off | mini | medium (larp's FPS panel; F9 toggles it in game)
     Reflex = 'on'                 # on | boost | off
+    DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
 }
 
@@ -335,6 +336,7 @@ function Start-Game($s, [scriptblock]$Say) {
     } else { $env_.LARP_FRAME_GENERATION = 'off' }
     $env_.LARP_PERF_OVERLAY = $s.Overlay
     $env_.LARP_REFLEX = $s.Reflex
+    $env_.LARP_DRIVER_COMPILE_PRIORITY = $s.DriverCompile
 
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
@@ -483,7 +485,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 605)
+$form.ClientSize = New-Object System.Drawing.Size(460, 640)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -525,6 +527,7 @@ $fps = Add-Choice 'Frame rate cap' @((Item "The game's own" ''), (Item '30' '30'
 $framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen
 $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
+$driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
 
 $profileBox = New-Object System.Windows.Forms.CheckBox
@@ -554,6 +557,7 @@ function Get-Chosen {
     $s.FrameGen = $framegen.SelectedItem.Value
     $s.Overlay = $overlay.SelectedItem.Value
     $s.Reflex = $reflex.SelectedItem.Value
+    $s.DriverCompile = $driverCompile.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
     return $s
 }

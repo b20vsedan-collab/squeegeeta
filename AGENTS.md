@@ -101,10 +101,15 @@ is the whole frame; the title's own loop is a large part.
   not carry over to a rebuilt larp.exe, so every rebuild recompiles (and the ~6,000 pipelines loaded at the start
   compile in the driver's background threads for minutes). Test: two runs on the same build.
 
+- Second profile, same larp.exe as the first (12 min): the D3D Background Threads again 906 s of CPU, blob loads
+  in play 66 in 9.3 s, longest 1.7 s. So not the rebuild either; cause still unknown.
+- `crates/larp-loader/src/driver_threads.rs`: every 30 s the log says how much CPU the driver's compiler threads
+  ("D3D Background Thread *") took (`driver compile:`), and `LARP_DRIVER_COMPILE_PRIORITY=low|idle` sets them below
+  normal (lowest). Launcher row "Driver compiling", default low.
+
 ## Next steps
 
-1. A profile run on the same larp.exe as the first profile (no Rust change since b8e8936): compare the D3D
-   Background Threads' CPU and `from_blob_driver_ms`. If it is fast, rebuilds are the cause: change larp.exe
-   rarely, in batches.
+1. Run with the driver threads lowered: the `driver compile:` lines say whether that work is the ~6,000 pipelines
+   loaded at the start (falling off) or steady; fps against the profiles above (15-24 fps).
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

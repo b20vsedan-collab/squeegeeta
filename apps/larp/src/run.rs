@@ -220,6 +220,8 @@ pub fn run(
     larp_loader::report_crashes();
     // Squeegeeta: `LARP_PROFILE=<from>,<to>,<ms>,<file>` samples where the threads spend their time.
     larp_loader::profile_on_schedule(|| 0);
+    // Squeegeeta: the driver's compiler threads, logged every 30 s (`LARP_DRIVER_COMPILE_PRIORITY` lowers them).
+    larp_loader::watch_driver_threads();
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
     larp_hle::modules::kernel::report_host_aborts();
     larp_hle::runtime::use_console_timers();
