@@ -19,20 +19,78 @@ use windows_sys::Win32::System::Threading::{
     THREAD_PRIORITY_LOWEST, THREAD_QUERY_INFORMATION, THREAD_SET_INFORMATION,
 };
 
-use crate::stacks::{name_of, other_threads};
+use crate::crash::locate;
+use crate::stacks::{name_of, other_threads, start_of};
 
 /// How often new threads are looked for, and how often the log is written.
 const LOOK: Duration = Duration::from_secs(5);
 const SAY_EVERY: u32 = 6;
 
 fn cpu(thread: HANDLE) -> u64 {
+    let (kernel, user) = times(thread);
+    kernel + user
+}
+
+/// A thread's kernel and user processor time, 100 ns.
+fn times(thread: HANDLE) -> (u64, u64) {
     // SAFETY: zeroed is a valid FILETIME, and the call writes them.
     let mut t: [FILETIME; 4] = unsafe { std::mem::zeroed() };
     let [a, b, c, d] = &mut t;
     // SAFETY: an open thread; the pointers are to the structures above.
     unsafe { GetThreadTimes(thread, a, b, c, d) };
     let of = |f: &FILETIME| u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime);
-    of(&t[2]) + of(&t[3])
+    (of(&t[2]), of(&t[3]))
+}
+
+/// Squeegeeta: every 30 s, the processor time of the threads the title's
+/// image started, kernel and user apart (`title threads:`). In an
+/// open-world profile the title's job workers took ~31 % of a core each
+/// while 91-96 % of their samples stood in `NtWaitForSingleObject`.
+struct TitleThreads {
+    /// id -> (handle, kernel, user at the last line); ids looked at that are no title thread.
+    known: HashMap<u32, (HANDLE, u64, u64)>,
+    others: std::collections::HashSet<u32>,
+}
+
+impl TitleThreads {
+    fn look(&mut self) {
+        for id in other_threads() {
+            if self.known.contains_key(&id) || self.others.contains(&id) {
+                continue;
+            }
+            // SAFETY: opens a thread of our own process; kept open while watched.
+            let handle = unsafe { OpenThread(THREAD_QUERY_INFORMATION, 0, id) };
+            if handle.is_null() {
+                self.others.insert(id);
+                continue;
+            }
+            if !locate(start_of(handle)).starts_with("larp-image") {
+                // SAFETY: opened above.
+                unsafe { CloseHandle(handle) };
+                self.others.insert(id);
+                continue;
+            }
+            let (k, u) = times(handle);
+            self.known.insert(id, (handle, k, u));
+        }
+    }
+
+    fn say(&mut self, span: u64) {
+        let (mut kernel, mut user) = (0u64, 0u64);
+        for (handle, k0, u0) in self.known.values_mut() {
+            let (k, u) = times(*handle);
+            kernel += k.saturating_sub(*k0);
+            user += u.saturating_sub(*u0);
+            (*k0, *u0) = (k, u);
+        }
+        let cores = |t: u64| format!("{:.2}", t as f64 / 1e7 / span as f64);
+        tracing::info!(
+            threads = self.known.len(),
+            kernel_cores = cores(kernel),
+            user_cores = cores(user),
+            "title threads: the processor time of the threads the title started in the last {span} s, kernel and user"
+        );
+    }
 }
 
 /// What `LARP_DRIVER_COMPILE_PRIORITY` asks for: a thread priority, or none.
@@ -53,8 +111,10 @@ pub fn watch_driver_threads() {
         let mut known: HashMap<u32, (HANDLE, u64)> = HashMap::new();
         let mut seen: Vec<u32> = Vec::new();
         let mut round = 0u32;
+        let mut title = TitleThreads { known: HashMap::new(), others: std::collections::HashSet::new() };
         loop {
             std::thread::sleep(LOOK);
+            title.look();
             for id in other_threads() {
                 if known.contains_key(&id) || seen.contains(&id) {
                     continue;
@@ -81,6 +141,9 @@ pub fn watch_driver_threads() {
                 known.insert(id, (handle, cpu(handle)));
             }
             round += 1;
+            if round.is_multiple_of(SAY_EVERY) {
+                title.say((LOOK * SAY_EVERY).as_secs());
+            }
             if round.is_multiple_of(SAY_EVERY) && !known.is_empty() {
                 let mut ms = 0;
                 for (handle, last) in known.values_mut() {

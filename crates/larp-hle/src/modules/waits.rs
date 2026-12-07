@@ -24,10 +24,10 @@
 use std::ffi::c_void;
 use std::hint::spin_loop;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HANDLE, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{
     WaitForSingleObject as host_wait_for_single_object,
     WaitForSingleObjectEx as host_wait_for_single_object_ex,
@@ -190,6 +190,11 @@ struct Quick {
     checked: AtomicU64,
     /// What the title created at this handle ([`KINDS`]), 0 if not seen.
     kind: AtomicU8,
+    /// User-mode event state ([`adopted`]): whether it is one, and its count.
+    adopt: AtomicU8,
+    count: AtomicI64,
+    /// [`Quick::sets`] as the flusher last saw it.
+    flushed_sets: AtomicU64,
 }
 
 static QUICK: [Quick; QUICK_SLOTS] = [const {
@@ -198,8 +203,233 @@ static QUICK: [Quick; QUICK_SLOTS] = [const {
         cleared_at: AtomicU64::new(u64::MAX),
         checked: AtomicU64::new(0),
         kind: AtomicU8::new(0),
+        adopt: AtomicU8::new(0),
+        count: AtomicI64::new(0),
+        flushed_sets: AtomicU64::new(0),
     }
 }; QUICK_SLOTS];
+
+// ---- User-mode auto-reset events (Squeegeeta, `LARP_USER_EVENTS=1`) ------------------------------------------
+//
+// The title's job workers each wait on an auto-reset event it signals with
+// `SetEvent`, ~28,700 signals a second in an open-world run: ~15,600 waits a
+// second found the event already set and ~13,000 slept. Every one of those
+// was a system call on both sides, and the workers took ~31 % of a core each
+// while 91-96 % of their samples stood in `NtWaitForSingleObject`. Here the
+// event's state lives in user mode, as a count: 1 is set, 0 is clear, -n is
+// n waiters committed to the system's wait. A `SetEvent` with no waiter and
+// a wait on a set event touch no system call; the system's event is set
+// only to wake a committed waiter. Anything that waits on the event outside
+// the title's single-object waits (several objects at once, the layer, the
+// system) sees a signal at most a few milliseconds late: a flusher hands a
+// set state left untaken that long to the system's event.
+//
+// Only auto-reset events are taken (asked of the system, `NtQueryEvent`), at
+// their first wait or signal; a pending set of the system's at that moment
+// becomes the count's.
+
+const ADOPT_UNKNOWN: u8 = 0;
+const ADOPT_BUSY: u8 = 1;
+const ADOPT_ON: u8 = 2;
+const ADOPT_OFF: u8 = 3;
+
+fn user_events() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_USER_EVENTS").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        if on {
+            tracing::info!("title waits: the title's auto-reset events kept in user mode (LARP_USER_EVENTS)");
+        }
+        on
+    })
+}
+
+/// Since the last line: waits taken in user mode, waits that went to the
+/// system, sets kept in user mode, sets that woke a waiter through the
+/// system, sets handed to the system by the flusher or before another wait.
+static USER: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+/// Slots taken as user-mode events, for the flusher.
+static ADOPTED: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+
+/// The slot of `handle` if it is a user-mode event, taking it at first sight.
+fn adopted(handle: HANDLE) -> Option<&'static Quick> {
+    if !user_events() {
+        return None;
+    }
+    let q = slot(handle)?;
+    match q.adopt.load(Ordering::Acquire) {
+        ADOPT_ON => Some(q),
+        ADOPT_UNKNOWN => adopt(handle, q),
+        _ => None,
+    }
+}
+
+fn adopt(handle: HANDLE, q: &'static Quick) -> Option<&'static Quick> {
+    if q.adopt.compare_exchange(ADOPT_UNKNOWN, ADOPT_BUSY, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return (q.adopt.load(Ordering::Acquire) == ADOPT_ON).then_some(q);
+    }
+    let auto_reset = type_name(handle).as_deref() == Some("Event") && event_type(handle) == Some(1);
+    if !auto_reset {
+        q.adopt.store(ADOPT_OFF, Ordering::Release);
+        return None;
+    }
+    // A set the system holds now becomes the count's.
+    // SAFETY: a zero wait on the title's handle.
+    let was_set = unsafe { host_wait_for_single_object(handle, 0) } == WAIT_OBJECT_0;
+    q.count.store(i64::from(was_set), Ordering::Release);
+    q.flushed_sets.store(q.sets.load(Ordering::Acquire), Ordering::Relaxed);
+    ADOPTED.lock().unwrap_or_else(|e| e.into_inner()).push(handle as usize / 4);
+    q.adopt.store(ADOPT_ON, Ordering::Release);
+    flusher();
+    Some(q)
+}
+
+/// `NtQueryEvent`'s event type: 0 manual reset, 1 auto reset.
+fn event_type(handle: HANDLE) -> Option<u32> {
+    type Query = unsafe extern "system" fn(HANDLE, u32, *mut c_void, u32, *mut u32) -> i32;
+    static QUERY: OnceLock<Option<Query>> = OnceLock::new();
+    let query = (*QUERY.get_or_init(|| {
+        // SAFETY: ntdll is loaded in every process; a plain lookup.
+        unsafe {
+            let ntdll = windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+            windows_sys::Win32::System::LibraryLoader::GetProcAddress(ntdll, c"NtQueryEvent".as_ptr().cast())
+                .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Query>(f))
+        }
+    }))?;
+    // EVENT_BASIC_INFORMATION: the type, then the state.
+    let mut info = [0u32; 2];
+    let mut len = 0u32;
+    // SAFETY: our buffer and its size; EventBasicInformation = 0.
+    let status = unsafe { query(handle, 0, info.as_mut_ptr().cast(), 8, &mut len) };
+    (status >= 0).then_some(info[0])
+}
+
+/// The set state, if the count holds one, handed to the system's event
+/// (for a wait that is not ours, or one left untaken).
+fn push(handle: HANDLE, q: &Quick) {
+    if q.count.compare_exchange(1, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+        USER[4].fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the title's handle.
+        unsafe { windows_sys::Win32::System::Threading::SetEvent(handle) };
+    }
+}
+
+/// Every millisecond or so: a set left untaken since the last look goes to
+/// the system's event, so a waiter that is not ours sees it.
+fn flusher() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new().name("larp-event-flusher".into()).spawn(|| {
+            loop {
+                std::thread::sleep(Duration::from_millis(1));
+                let slots = ADOPTED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                for i in slots {
+                    let q = &QUICK[i];
+                    if q.adopt.load(Ordering::Acquire) != ADOPT_ON {
+                        continue;
+                    }
+                    let sets = q.sets.load(Ordering::Acquire);
+                    if q.count.load(Ordering::Acquire) == 1 && q.flushed_sets.load(Ordering::Relaxed) == sets {
+                        push((i * 4) as HANDLE, q);
+                    }
+                    q.flushed_sets.store(sets, Ordering::Relaxed);
+                }
+            }
+        });
+    });
+}
+
+/// `SetEvent` of a user-mode event.
+fn user_set(handle: HANDLE, q: &Quick) -> i32 {
+    q.sets.fetch_add(1, Ordering::AcqRel);
+    let mut c = q.count.load(Ordering::Acquire);
+    loop {
+        if c >= 1 {
+            USER[2].fetch_add(1, Ordering::Relaxed);
+            return 1;
+        }
+        match q.count.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => break,
+            Err(now) => c = now,
+        }
+    }
+    if c < 0 {
+        // A waiter is committed to the system's wait: wake one.
+        USER[3].fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the title's handle.
+        unsafe { windows_sys::Win32::System::Threading::SetEvent(handle) }
+    } else {
+        USER[2].fetch_add(1, Ordering::Relaxed);
+        1
+    }
+}
+
+/// A single-object wait on a user-mode event; `wait` is the system's.
+fn user_wait(q: &Quick, timeout_ms: u32, mut wait: impl FnMut(u32) -> u32) -> u32 {
+    let take = |q: &Quick| {
+        let mut c = q.count.load(Ordering::Acquire);
+        while c > 0 {
+            match q.count.compare_exchange_weak(c, c - 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return true,
+                Err(now) => c = now,
+            }
+        }
+        false
+    };
+    if take(q) {
+        USER[0].fetch_add(1, Ordering::Relaxed);
+        return WAIT_OBJECT_0;
+    }
+    if timeout_ms == 0 {
+        // A set someone else gave the system's event directly.
+        return wait(0);
+    }
+    let spin = signal_spin();
+    if !spin.is_zero() {
+        let until = Instant::now() + spin;
+        while Instant::now() < until {
+            if take(q) {
+                USER[0].fetch_add(1, Ordering::Relaxed);
+                SPINS[0].fetch_add(1, Ordering::Relaxed);
+                return WAIT_OBJECT_0;
+            }
+            spin_loop();
+        }
+        SPINS[1].fetch_add(1, Ordering::Relaxed);
+    }
+    if q.count.fetch_sub(1, Ordering::AcqRel) > 0 {
+        USER[0].fetch_add(1, Ordering::Relaxed);
+        return WAIT_OBJECT_0;
+    }
+    USER[1].fetch_add(1, Ordering::Relaxed);
+    let r = wait(timeout_ms);
+    if r != WAIT_TIMEOUT {
+        return r;
+    }
+    // Timed out: give the commitment back, unless a set already counted us
+    // in, in which case its system set is ours to take.
+    let mut c = q.count.load(Ordering::Acquire);
+    loop {
+        if c < 0 {
+            match q.count.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return WAIT_TIMEOUT,
+                Err(now) => c = now,
+            }
+        } else {
+            return wait(u32::MAX);
+        }
+    }
+}
+
+/// Before a wait that is not ours on `handles`: their user-mode set states
+/// handed to the system's events.
+fn push_all(handles: &[HANDLE]) {
+    for &h in handles {
+        if let Some(q) = adopted(h) {
+            push(h, q);
+        }
+    }
+}
 
 /// The kinds of object the title's blocking waits are counted by.
 const KINDS: [&str; 6] = [
@@ -350,6 +580,18 @@ fn report_waits() {
                 let [hit, miss] = [0, 1].map(|i| SPINS[i].swap(0, Ordering::Relaxed) / 30);
                 let [s0, s1, s2, s3] = [0, 1, 2, 3].map(|i| SLEPT[i].swap(0, Ordering::Relaxed) / 30);
                 let [se, rs, rm, pe] = [0, 1, 2, 3].map(|i| SIGNAL_CALLS[i].swap(0, Ordering::Relaxed) / 30);
+                let [uw, kw, us, ks, fl] = [0, 1, 2, 3, 4].map(|i| USER[i].swap(0, Ordering::Relaxed) / 30);
+                if user_events() {
+                    tracing::info!(
+                        waits_in_user_mode = uw,
+                        waits_to_the_system = kw,
+                        sets_in_user_mode = us,
+                        sets_waking_through_the_system = ks,
+                        sets_handed_on = fl,
+                        events = ADOPTED.lock().unwrap_or_else(|e| e.into_inner()).len(),
+                        "title waits, per second: user-mode events"
+                    );
+                }
                 tracing::info!(
                     spin_caught_signal = hit,
                     spin_missed = miss,
@@ -381,6 +623,10 @@ fn report_waits() {
 /// the rest to `wait`.
 #[inline]
 fn title_wait(handle: HANDLE, timeout_ms: u32, mut wait: impl FnMut(u32) -> u32) -> u32 {
+    if let Some(q) = adopted(handle) {
+        count(if timeout_ms == 0 { POLLS } else { BLOCKING });
+        return user_wait(q, timeout_ms, wait);
+    }
     if timeout_ms != 0 {
         count(BLOCKING);
         let kind = kind_of(handle);
@@ -510,6 +756,7 @@ extern "system" fn WaitForSingleObject(handle: HANDLE, timeout_ms: u32) -> u32 {
 extern "system" fn WaitForSingleObjectEx(handle: HANDLE, timeout_ms: u32, alertable: i32) -> u32 {
     if alertable != 0 {
         count(ALERTABLE);
+        push_all(&[handle]);
         return wait_ex_with_spin(timeout_ms, wait_spin_us(), alertable, |timeout, alertable| unsafe {
             host_wait_for_single_object_ex(handle, timeout, alertable)
         });
@@ -519,6 +766,10 @@ extern "system" fn WaitForSingleObjectEx(handle: HANDLE, timeout_ms: u32, alerta
 
 extern "system" fn SetEvent(handle: HANDLE) -> i32 {
     SIGNAL_CALLS[0].fetch_add(1, Ordering::Relaxed);
+    if let Some(q) = adopted(handle) {
+        BLOCKING_BY[kind_of(handle)][3].fetch_add(1, Ordering::Relaxed);
+        return user_set(handle, q);
+    }
     // SAFETY: the title's call, passed on.
     let r = unsafe { windows_sys::Win32::System::Threading::SetEvent(handle) };
     signalled(handle);
@@ -527,6 +778,9 @@ extern "system" fn SetEvent(handle: HANDLE) -> i32 {
 
 extern "system" fn PulseEvent(handle: HANDLE) -> i32 {
     SIGNAL_CALLS[3].fetch_add(1, Ordering::Relaxed);
+    if let Some(q) = adopted(handle) {
+        push(handle, q);
+    }
     // SAFETY: the title's call, passed on.
     let r = unsafe { windows_sys::Win32::System::Threading::PulseEvent(handle) };
     signalled(handle);
@@ -549,16 +803,85 @@ extern "system" fn ReleaseMutex(handle: HANDLE) -> i32 {
     r
 }
 
+extern "system" fn ResetEvent(handle: HANDLE) -> i32 {
+    if let Some(q) = adopted(handle) {
+        let _ = q.count.compare_exchange(1, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+    // SAFETY: the title's call, passed on.
+    unsafe { windows_sys::Win32::System::Threading::ResetEvent(handle) }
+}
+
+extern "system" fn CloseHandle(handle: HANDLE) -> i32 {
+    // The value may name another object next: no longer a user-mode event.
+    if let Some(q) = slot(handle) {
+        if q.adopt.load(Ordering::Acquire) == ADOPT_ON {
+            push(handle, q);
+            ADOPTED.lock().unwrap_or_else(|e| e.into_inner()).retain(|&i| i != handle as usize / 4);
+        }
+        q.adopt.store(ADOPT_UNKNOWN, Ordering::Release);
+        q.count.store(0, Ordering::Release);
+        q.kind.store(KIND_UNASKED, Ordering::Relaxed);
+        q.cleared_at.store(u64::MAX, Ordering::Release);
+    }
+    // SAFETY: the title's call, passed on.
+    unsafe { windows_sys::Win32::Foundation::CloseHandle(handle) }
+}
+
+extern "system" fn WaitForMultipleObjects(count: u32, handles: *const HANDLE, all: i32, timeout_ms: u32) -> u32 {
+    if !handles.is_null() {
+        // SAFETY: the title's array of `count` handles.
+        push_all(unsafe { std::slice::from_raw_parts(handles, count as usize) });
+    }
+    // SAFETY: the title's call, passed on.
+    unsafe { windows_sys::Win32::System::Threading::WaitForMultipleObjects(count, handles, all, timeout_ms) }
+}
+
+extern "system" fn WaitForMultipleObjectsEx(
+    count: u32,
+    handles: *const HANDLE,
+    all: i32,
+    timeout_ms: u32,
+    alertable: i32,
+) -> u32 {
+    if !handles.is_null() {
+        // SAFETY: as above.
+        push_all(unsafe { std::slice::from_raw_parts(handles, count as usize) });
+    }
+    // SAFETY: the title's call, passed on.
+    unsafe {
+        windows_sys::Win32::System::Threading::WaitForMultipleObjectsEx(count, handles, all, timeout_ms, alertable)
+    }
+}
+
+extern "system" fn SignalObjectAndWait(signal: HANDLE, wait: HANDLE, timeout_ms: u32, alertable: i32) -> u32 {
+    if let Some(q) = adopted(signal) {
+        // Set it as the title's SetEvent would, then let the system see it.
+        user_set(signal, q);
+        push(signal, q);
+    }
+    push_all(&[wait]);
+    // SAFETY: the title's call, passed on; a set of `signal` the count
+    // already handed on is set again, which an event allows.
+    unsafe { windows_sys::Win32::System::Threading::SignalObjectAndWait(signal, wait, timeout_ms, alertable) }
+}
+
 pub(crate) fn module() -> HleModule {
     let mut exports = vec![hle_export!(Sleep)];
     // The wait hooks only when asked for: polls answered here, or polling
     // before a block.
-    if wait_spin_us() != 0 || quick_polls() {
+    if wait_spin_us() != 0 || quick_polls() || user_events() {
         exports.push(hle_export!(WaitForSingleObject));
         exports.push(hle_export!(WaitForSingleObjectEx));
         report_waits();
     }
-    if quick_polls() {
+    if user_events() {
+        exports.push(hle_export!(ResetEvent));
+        exports.push(hle_export!(CloseHandle));
+        exports.push(hle_export!(WaitForMultipleObjects));
+        exports.push(hle_export!(WaitForMultipleObjectsEx));
+        exports.push(hle_export!(SignalObjectAndWait));
+    }
+    if quick_polls() || user_events() {
         exports.push(hle_export!(SetEvent));
         exports.push(hle_export!(PulseEvent));
         exports.push(hle_export!(ReleaseSemaphore));
@@ -583,6 +906,44 @@ mod tests {
     use windows_sys::Win32::System::Threading::{
         CreateEventW, CreateMutexW, ReleaseMutex, SetEvent,
     };
+
+    /// A user-mode event: a set is taken once, a timeout gives its
+    /// commitment back, a committed waiter on another thread is woken, and a
+    /// set handed on is seen by a plain system wait.
+    #[test]
+    fn a_user_mode_event_keeps_auto_reset_semantics() {
+        // SAFETY: plain object calls on an event of this test's own.
+        unsafe {
+            let event = CreateEventW(std::ptr::null(), 0, 0, std::ptr::null());
+            let q = slot(event).expect("a kept handle");
+            assert!(adopt(event, q).is_some(), "an auto-reset event is taken");
+            let sys = |t: u32| host_wait_for_single_object(event, t);
+            assert_eq!(user_wait(q, 0, sys), WAIT_TIMEOUT);
+            user_set(event, q);
+            user_set(event, q);
+            // Two sets of an auto-reset event are one.
+            assert_eq!(user_wait(q, 0, sys), WAIT_OBJECT_0);
+            assert_eq!(user_wait(q, 0, sys), WAIT_TIMEOUT);
+            assert_eq!(user_wait(q, 5, sys), WAIT_TIMEOUT);
+            assert_eq!(q.count.load(Ordering::Acquire), 0, "the timed-out waiter gave its commitment back");
+            let h = event as usize;
+            let waiter = std::thread::spawn(move || {
+                let q = slot(h as HANDLE).unwrap();
+                user_wait(q, 5_000, |t| host_wait_for_single_object(h as HANDLE, t))
+            });
+            while q.count.load(Ordering::Acquire) >= 0 {
+                std::thread::yield_now();
+            }
+            user_set(event, q);
+            assert_eq!(waiter.join().unwrap(), WAIT_OBJECT_0);
+            assert_eq!(q.count.load(Ordering::Acquire), 0);
+            user_set(event, q);
+            push(event, q);
+            assert_eq!(host_wait_for_single_object(event, 0), WAIT_OBJECT_0, "a set handed on is the system's");
+            assert_eq!(q.count.load(Ordering::Acquire), 0);
+            super::CloseHandle(event);
+        }
+    }
 
     /// A poll answered here never hides a signal the title made through us,
     /// and one made by anything else is seen once the window has passed.

@@ -200,8 +200,23 @@ is the whole frame; the title's own loop is a large part.
   for the system allocator: its C build needs MSVC). XSEmu: launcher/Linux work, warm-up builds what feeds the
   present first. Darner, SandBar, NVIctory, mandy, foxhound, Leila: nothing new.
 
+- Profile on the merged build (ae4df45, profiled, "same-ish"): 44/51/60/59 ms (profiled r_sq9 43/55/66/77). The
+  driver's compiler 0.19 cores (1.44 before the warm-up). 7.2 logical cores busy, 6.4 of them title threads; ~20
+  job workers (start title+0x2215ea0) at ~30 % of a core each with 91-96 % of samples in `NtWaitForSingleObject`
+  from title+0x221c3c2 through our WaitForSingleObject, 3-6 % in title code: the CPU goes into waiting and waking
+  (wait/wake round trips look far dearer than usual on this PC; Windows 11 build 26300, maybe VBS/HVCI). The
+  earlier correction ("0.2-0.4 cores") was wrong.
+- Batch 7: `title threads:` every 30 s (`driver_threads.rs`): the title-started threads' kernel and user cores.
+  `LARP_USER_EVENTS=1` (launcher row "Game wake-up events", default on; `waits.rs`): the title's auto-reset events
+  (NtQueryEvent type 1), taken at first wait or signal, keep their state as a count (1 set, 0 clear, -n committed
+  waiters): SetEvent with no waiter and a wait on a set event make no system call; the system's event is set only
+  to wake a committed waiter. Waits not ours (WaitForMultipleObjects(Ex), SignalObjectAndWait, alertable) get the
+  set handed to the system first; a flusher hands on a set left untaken for ~1-2 ms; CloseHandle drops the state.
+  A unit test covers set/take, double set, timeout, cross-thread wake and hand-on (Windows only, not run here).
+
 ## Next steps
 
-1. Profile run on the merged build (7c24b49 + ours): re-rank where the CPU goes (audio thread first).
+1. Batch 7 run: `title threads:` kernel vs user, `user-mode events` counts, fps. If the game hangs, the launcher row
+   back to Windows.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
