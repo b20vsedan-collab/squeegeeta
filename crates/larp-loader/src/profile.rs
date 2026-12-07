@@ -1,10 +1,9 @@
 //! Where the process's time goes: `LARP_PROFILE=<from>,<to>,<ms>,<file>`
-//! (Squeegeeta, ported from Darner's).
-//!
-//! samples the stacks of the busiest threads every `<ms>` milliseconds
-//! between two times (seconds), and writes them counted
-//! to `<file>` at the end (several of them, one after another, with `;`
-//! between); the seconds count from when larp starts the title. A thread
+//! (Squeegeeta, ported from Darner's) samples the stacks of the busiest
+//! threads every `<ms>` milliseconds between two times (seconds), and
+//! writes them counted to `<file>` every few seconds and at the end, so a
+//! game closed before `<to>` leaves what was sampled until then (several
+//! of them, one after another, with `;` between); the seconds count from when larp starts the title. A thread
 //! that waits is sampled like one that runs: its top frame says which
 //! (`ntdll`'s system calls).
 //!
@@ -30,6 +29,8 @@ use crate::stacks::{frames_of, name_of, other_threads, start_of};
 const BUSIEST: usize = 28;
 /// How often they are chosen anew.
 const CHOOSE: Duration = Duration::from_secs(1);
+/// How often what was sampled so far is written.
+const SAVE: Duration = Duration::from_secs(15);
 
 /// What `LARP_PROFILE` says: from, to, every, the file.
 fn asked(list: &str) -> Option<(Duration, Duration, Duration, String)> {
@@ -85,6 +86,7 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
     let mut counts: HashMap<(u32, u32, Vec<u64>), u64> = HashMap::new();
     let mut phases: HashMap<u32, u64> = HashMap::new();
     let mut choose_at = Instant::now();
+    let mut save_at = Instant::now() + SAVE;
     let mut rounds = 0u64;
     while start.elapsed() < to {
         let round = Instant::now();
@@ -104,6 +106,12 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
             }
         }
         rounds += 1;
+        if round >= save_at {
+            save_at = round + SAVE;
+            if let Err(e) = write(&file, &threads, &counts, &phases, rounds) {
+                eprintln!("larp: the profile was not written: {e}");
+            }
+        }
         std::thread::sleep(every.saturating_sub(round.elapsed()));
     }
     choose(&mut threads, &mut chosen);
@@ -111,6 +119,10 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
         eprintln!("larp: the profile was not written: {e}");
     } else {
         eprintln!("larp: the profile is in {file}");
+    }
+    for t in threads.values().filter(|t| !t.handle.is_null()) {
+        // SAFETY: opened by `choose`, and no longer used.
+        unsafe { CloseHandle(t.handle) };
     }
 }
 
@@ -159,10 +171,6 @@ fn write(
     let mut names: HashMap<u64, String> = HashMap::new();
     for (id, t) in threads {
         writeln!(out, "thread {id} {} {} {} {}", t.start, (t.now - t.first) / 10_000, t.samples, t.name)?;
-        if !t.handle.is_null() {
-            // SAFETY: opened by `choose`.
-            unsafe { CloseHandle(t.handle) };
-        }
     }
     for ((id, phase, frames), n) in counts {
         write!(out, "stack {id} {phase} {n} ")?;

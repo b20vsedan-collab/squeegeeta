@@ -99,7 +99,8 @@ is the whole frame; the title's own loop is a large part.
   54-59 % busy. The user wants real frame rate first (frame generation later).
 - `LARP_PROFILE=<from>,<to>,<ms>,<file>` (`crates/larp-loader/src/profile.rs`, Darner's sampler ported; the thread
   list moved to `stacks::other_threads`): the busiest 28 threads' stacks every `<ms>`, written as `thread`/`stack`
-  lines with `module+rva` frames. The launcher's checkbox records 150-270 s at 5 ms and puts the profile, `larp.exe`
+  lines with `module+rva` frames, rewritten every 15 s (the first run closed the game before 270 s and wrote
+  nothing). The launcher's checkbox records 120-900 s at 5 ms and puts the profile, `larp.exe`
   and `larp.pdb` in the ZIP. The scratchpad's `prof.py` reads that format (Darner's).
 
 ## Next steps

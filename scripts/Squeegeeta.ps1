@@ -339,8 +339,8 @@ function Start-Game($s, [scriptblock]$Say) {
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
     $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
-    # Two minutes from 2.5 minutes after the start (past the shaders and the save's loading), every 5 ms.
-    if ($s.Profile -eq 'True') { $env_.LARP_PROFILE = "150,270,5,$profileFile" }
+    # From 2 minutes after the start (past the shaders and the save's loading) to 15, every 5 ms; saved every 15 s.
+    if ($s.Profile -eq 'True') { $env_.LARP_PROFILE = "120,900,5,$profileFile" }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     $psi.Arguments = "/d /s /c `"`"$larpExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""
@@ -527,7 +527,7 @@ $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at f
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
 
 $profileBox = New-Object System.Windows.Forms.CheckBox
-$profileBox.Text = 'Record a CPU profile this run (minutes 2.5 to 4.5; for speed work)'
+$profileBox.Text = 'Record a CPU profile this run (from minute 2 on; for speed work)'
 $profileBox.Location = New-Object System.Drawing.Point(15, $y); $profileBox.Size = New-Object System.Drawing.Size(430, 22)
 $profileBox.Checked = ($settings.Profile -eq 'True')
 $form.Controls.Add($profileBox)
