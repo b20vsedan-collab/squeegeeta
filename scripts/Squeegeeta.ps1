@@ -429,7 +429,8 @@ function Save-Run($run, [string]$Note) {
         $n++
         $name = '{0:D2}-{1}' -f $n, $f.Name
         if ($f.Name -eq 'crashes.log') { $name = '{0:D2}-crashes-{1}.log' -f $n, $f.Directory.Name }
-        try { Copy-Shared $f (Join-Path $work $name) } catch { }
+        # The profile whole (it is written once more at the end, and packs small); logs keep their two ends.
+        try { if ($f.FullName -eq $run.Profile) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $work $name) } else { Copy-Shared $f (Join-Path $work $name) } } catch { }
     }
     $commit = ''
     if (Get-Command git -ErrorAction SilentlyContinue) { $commit = [string](& git -C $here rev-parse HEAD 2>$null) }

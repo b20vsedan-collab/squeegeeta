@@ -89,23 +89,19 @@ is the whole frame; the title's own loop is a large part.
 - Launcher: frame generation (`LARP_FRAME_GENERATOR` fsr|mvfg with `LARP_FRAME_GENERATION` 2x/3x; DLSS's needs RTX
   40+), FPS overlay (`LARP_PERF_OVERLAY`, default small, so fullscreen shows FPS), Reflex on|boost|off.
 
-## Next steps
-
-- Merged build, upscaler FSR by mistake (FG off), 2.5 min: 57-58 ms at 3-7k draws (16-20 fps), card 50 % busy:
-  FSR upscaling is slower than DLSS here. Launcher labels now say so.
-
-- FSR 2x frame generation on DLSS Quality (prologue-skip save, open world, 9 min): works, looks smoother, input as
-  before; the title's own frames 54/60/62/68 ms at 3-5k/5-7k/7-9k/9k+ draws (15-18 fps), preparing 8-12 ms, card
-  54-59 % busy. The user wants real frame rate first (frame generation later).
-- `LARP_PROFILE=<from>,<to>,<ms>,<file>` (`crates/larp-loader/src/profile.rs`, Darner's sampler ported; the thread
-  list moved to `stacks::other_threads`): the busiest 28 threads' stacks every `<ms>`, written as `thread`/`stack`
-  lines with `module+rva` frames, rewritten every 15 s (the first run closed the game before 270 s and wrote
-  nothing). The launcher's checkbox records 120-900 s at 5 ms and puts the profile, `larp.exe`
-  and `larp.pdb` in the ZIP. The scratchpad's `prof.py` reads that format (Darner's).
+- First profile (open world, ~9 min, 15-24 fps; the launcher trimmed the 67 MB profile to its two ends, now
+  copied whole): the process kept ~8.3 of the 12 logical cores busy. Game threads ~5.9 (job workers spend much of
+  it entering and leaving waits; render threads are ~35 % larp recording, ~17 % NVIDIA's driver, ~5-10 % blocked on
+  `global_table_bound_gfx`/`heapfeed::written` locks, which serialize table rewrites for correctness). **NVIDIA's
+  "D3D Background Thread" 0-3 ran `nvgpucomp64.dll` (the shader compiler) at ~1.7 cores the whole session**, and
+  pipelines larp made "from blob" in play took 340-1516 ms in the driver (`from_blob_driver_ms`), i.e. compiled:
+  on NVIDIA a cached PSO blob only names an entry of the driver's own shader disk cache, which is missing them
+  (89,000 listed pipelines against the default cache size). Fix to try: NVIDIA Control Panel, Shader Cache Size
+  Unlimited; then a run fills it, and the next shows whether the background compile and the hitches go.
 
 ## Next steps
 
-1. Profile run in the open world (prologue-skip save): which threads hold the frame (the title's render/update
-   threads, larp's preparing, waits) and what larp code is hot; then fix that.
+1. User sets the NVIDIA shader cache to Unlimited, plays once (fills the cache), then a profile run: compare the
+   D3D Background Threads' CPU and `from_blob_driver_ms` with the numbers above.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
