@@ -129,8 +129,21 @@ is the whole frame; the title's own loop is a large part.
   (`draw.rs` `by_watch` x `meets`, ~1.2 %), the in-place copies (`safecopy`, bandwidth), Opus decoding on the
   title's audio thread (the busiest thread, ~70 % of a core, a quarter of it `opus_pure`).
 
+- Batch 1 run (profiled, 6 min, "ran the sameish"): render threads' lock waits 18 % -> 14 % of busy time, the
+  global tables' share 16.6 % -> ~5 %; the rest moved to `heapfeed::written` (over half of what is left). Frame
+  times unchanged (43/55/66 ms at 2-4k/4-6k/6-9k draws; profiled r_sq7 43/49/64). Why: the CPU is full. Profiled
+  runs average 7.8-8.5 of 12 logical processors busy (6 cores with SMT), so a thread that stops waiting competes
+  for the same cores. By CPU time (r_sq7, approximate): kernel (waits entered and left, mostly the title's job
+  workers) ~2.1 cores, title code ~1.7, NVIDIA's compiler ~1.4, larp graphics ~1-1.5, NVIDIA driver ~0.65, larp
+  audio (XMA + Opus) ~0.5, dstorage inflate small. No DXR state objects (larp's RT is compute); the compiler's
+  pipelines are ordinary ones. Waits need less work, not less waiting.
+- Batch 2: `heapfeed::written` queues a range's slot under the lock and takes its bytes (>= 256) after letting the
+  lock go; a range meeting a copy in flight waits for it and is taken under the lock (order of the same bytes kept);
+  `send`/`take_for_send` wait for copies in flight before taking the queue (`Feed::settle`).
+
 ## Next steps
 
-1. Profile run on batch 1: the render threads' `lock_contended` share against 18 %, and fps against 40/46/55/65 ms.
+1. Less work, not less waiting: the remaining larp costs are spread (1-3 % each: heap pass walk, descriptor
+   mirror, list recycle, audio decode). Frame generation is the large lever on this CPU.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

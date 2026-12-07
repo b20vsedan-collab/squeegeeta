@@ -218,6 +218,13 @@ struct Heap {
 struct Feed {
     heap: Option<Heap>,
     queued: Vec<Queued>,
+    /// Squeegeeta: copies queued whose bytes are being taken with the lock
+    /// let go ([`written`]), by their title range `[from, to)`, each with
+    /// the flag its taker sets when done (no lock needed for that). A
+    /// submission waits for all of them before it sends the queue; a range
+    /// that meets one of them waits for it and is taken under the lock, so
+    /// a later copy of the same bytes still holds later bytes.
+    in_flight: Vec<(usize, usize, Arc<AtomicBool>)>,
     staging: Staging,
     /// The ranges the card alone writes, `[from, to)`, sorted and apart
     /// ([`cards_own`]).
@@ -238,6 +245,7 @@ struct Feed {
 static FEED: Mutex<Feed> = Mutex::new(Feed {
     heap: None,
     queued: Vec::new(),
+    in_flight: Vec::new(),
     staging: Staging::new("upload memory of the fed graphics heap", uploads_made),
     cards_own: Vec::new(),
     #[cfg(feature = "diagnostics")]
@@ -323,8 +331,8 @@ fn take(src: usize, dst: *mut u8, len: usize) {
         return;
     }
     count(FAULTED, 1);
-    // SAFETY: `dst` is mapped upload memory of `len` bytes, written only
-    // by this thread under the feed's lock.
+    // SAFETY: `dst` is mapped upload memory of `len` bytes, cut for this
+    // copy alone and written only by this thread.
     let into = unsafe { std::slice::from_raw_parts_mut(dst, len) };
     if !crate::host::read_title(src as *const u8, into) {
         into.fill(0);
@@ -358,7 +366,88 @@ fn can_coalesce_span(
     }
 }
 
+/// Squeegeeta: ranges at least this long have their bytes taken with the
+/// feed's lock let go ([`written`]). Every render thread announces its
+/// writes here, and the copy of the bytes held the one lock: in an
+/// open-world profile (RTX 3080, Ryzen 5 5600X) the recording threads
+/// waited here for about 16 % of their busy time once the global tables'
+/// lock was split.
+const TAKE_UNLOCKED: usize = 256;
+
+/// A copy whose slot is queued and whose bytes are taken with the lock let
+/// go: title bytes at `src`, `len` of them, into `dst`; `done` set after.
+struct Deferred {
+    src: usize,
+    dst: *mut u8,
+    len: usize,
+    done: Arc<AtomicBool>,
+}
+
+impl Deferred {
+    fn run(self) {
+        take(self.src, self.dst, self.len);
+        self.done.store(true, Ordering::Release);
+    }
+}
+
 impl Feed {
+    /// Waits for every copy taken with the lock let go; called with the
+    /// lock held, before the queue is sent (their takers need no lock to
+    /// finish).
+    fn settle(&mut self) {
+        for (_, _, done) in self.in_flight.drain(..) {
+            while !done.load(Ordering::Acquire) {
+                std::hint::spin_loop();
+            }
+        }
+    }
+
+    /// Drops finished copies from [`Feed::in_flight`], and waits for those
+    /// that meet `[from, to)`: whether any did.
+    fn wait_meeting(&mut self, from: usize, to: usize) -> bool {
+        let mut met = false;
+        self.in_flight.retain(|(a, b, done)| {
+            if done.load(Ordering::Acquire) {
+                return false;
+            }
+            if *a < to && from < *b {
+                met = true;
+                while !done.load(Ordering::Acquire) {
+                    std::hint::spin_loop();
+                }
+                return false;
+            }
+            true
+        });
+        met
+    }
+
+    /// As [`Feed::queue`], but a range of [`TAKE_UNLOCKED`] bytes or more
+    /// that meets no copy in flight has its slot queued here and its bytes
+    /// taken by the caller with the lock let go ([`Deferred::run`]).
+    fn queue_deferred(
+        &mut self,
+        start: usize,
+        from: usize,
+        to: usize,
+        made: &mut Option<Made>,
+    ) -> Result<Option<Deferred>, Want> {
+        #[cfg(feature = "diagnostics")]
+        if self.model.is_some() {
+            return self.queue(start, from, to, made).map(|()| None);
+        }
+        let met = self.wait_meeting(from, to);
+        if met || to - from < TAKE_UNLOCKED {
+            return self.queue(start, from, to, made).map(|()| None);
+        }
+        let len = (to - from) as u64;
+        let Piece { buffer, offset, data, arena } = self.staging.cut_from(len, made)?;
+        self.push_queued(buffer, offset, arena, (from - start) as u64, len);
+        let done = Arc::new(AtomicBool::new(false));
+        self.in_flight.push((from, to, done.clone()));
+        Ok(Some(Deferred { src: from, dst: data, len: to - from, done }))
+    }
+
     /// Appends a queued copy, coalescing with the previous entry when both
     /// come from the same staging arena and touch contiguously in both upload
     /// offset and card-buffer destination.
@@ -660,12 +749,14 @@ pub fn written(address: usize, len: usize, event: Event) {
         let (start, from, to) = (heap.start, at.max(heap.start), end.min(heap.end));
         // The range that wants upload memory, and where it begins.
         let mut wanted: Option<(Want, usize)> = None;
+        let mut deferred: Vec<Deferred> = Vec::new();
         if from < to {
             let pieces = outside(from, to, &feed.cards_own);
             let mut kept = 0;
             for (a, b) in pieces {
-                match feed.queue(start, a, b, &mut made) {
-                    Ok(()) => {
+                match feed.queue_deferred(start, a, b, &mut made) {
+                    Ok(later) => {
+                        deferred.extend(later);
                         kept += b - a;
                         count(2 * event as usize, 1);
                         count(2 * event as usize + 1, (b - a) as u64);
@@ -693,6 +784,10 @@ pub fn written(address: usize, len: usize, event: Event) {
         }
         drop(feed);
         count(HELD_US, held.elapsed().as_micros() as u64);
+        // Their slots are queued; their bytes are taken now, with no lock.
+        for d in deferred {
+            d.run();
+        }
         // Made for a range that came out otherwise: dropped unlocked.
         drop(made.take());
         let Some((want, a)) = wanted else { return };
@@ -1772,6 +1867,7 @@ fn take_queued_pieces<T>(
 pub(crate) fn take_for_send(number: u64) -> Option<(Vec<Queued>, ID3D12Resource)> {
     let (queued, buffer) = {
         let mut feed = feed();
+        feed.settle();
         QUEUED.store(false, Ordering::Release);
         if feed.queued.is_empty() {
             return None;
@@ -1794,6 +1890,7 @@ pub(crate) fn take_for_send(number: u64) -> Option<(Vec<Queued>, ID3D12Resource)
 pub(crate) fn send(host: &crate::host::Host, number: u64) {
     let (queued, buffer) = {
         let mut feed = feed();
+        feed.settle();
         QUEUED.store(false, Ordering::Release);
         if feed.queued.is_empty() {
             return;
