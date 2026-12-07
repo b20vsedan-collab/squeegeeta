@@ -91,6 +91,9 @@ is the whole frame; the title's own loop is a large part.
 
 ## Next steps
 
+- Merged build, upscaler FSR by mistake (FG off), 2.5 min: 57-58 ms at 3-7k draws (16-20 fps), card 50 % busy:
+  FSR upscaling is slower than DLSS here. Launcher labels now say so.
+
 1. The user plays on the merged build, first as before (FG off) to compare with the numbers above, then FSR 2x.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
