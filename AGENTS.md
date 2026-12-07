@@ -175,9 +175,20 @@ is the whole frame; the title's own loop is a large part.
   `title waits by object` counts per kind the blocking waits back within 20 us, slept then woken, timed out, and
   the title's signals.
 
+- Batch 5 run (8e8f357, 8 min, "about the same fps, but less hitching and hiccups"): the warm-up's 32 lists ran
+  (6,694 pipelines, 1 s). Waits: objects the title did not create through CreateEventW/ExW or
+  CreateSemaphoreW/ExW ("other") take 27-34k signals/s and ~20k slept + 8-10k at-once waits/s, no timeouts (one
+  wake per job); its own semaphores only 1-2k/s.
+- Batch 6: `kind_of` asks `NtQueryObject` (type name) once per handle not created through us; signals counted by
+  call; slept waits by duration (<100 us, <500 us, <2 ms, more). `LARP_WAIT_SIGNAL_SPIN_US` (0-100; launcher row
+  "Game thread wake-ups", default 20; needs the wait hooks, so the launcher sets `LARP_QUICK_POLLS=1` with it): a
+  blocking wait that finds its object unsignalled (a real zero wait first) watches the handle's count of the
+  title's signals for up to that long, no system call, then makes the system's wait (mostly taken without sleeping
+  if the signal came). `spin_caught_signal`/`spin_missed` in the log.
+
 ## Next steps
 
-1. Batch 5 run: does running the lists move the compile to the menu; which objects the 25-40k blocking waits/s
-   are on and how many sleep. Then replace that waiting (user-mode semaphore/event for the job system).
+1. Batch 6 run: spin hits, sleep durations, the objects' type and signal call; fps. Then a user-mode semaphore or
+   event for those objects (signals with no sleeper and waits on a signalled object need no system call).
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

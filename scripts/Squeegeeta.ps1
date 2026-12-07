@@ -230,6 +230,7 @@ $defaults = [ordered]@{
     Overlay = 'mini'              # off | mini | medium (larp's FPS panel; F9 toggles it in game)
     Reflex = 'on'                 # on | boost | off
     Preuse = 'hold'               # hold | background | off: bind every made pipeline once so the driver compiles it early
+    SignalSpin = '20'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
@@ -342,6 +343,9 @@ function Start-Game($s, [scriptblock]$Say) {
     # Keeps the pipelines the world's load makes, so its first frames do not make them again (larp #967; RAM).
     $env_.LARP_KEEP_WORLD_LOAD = '1'
     $env_.LARP_QUICK_POLLS = $s.QuickPolls
+    # The spin needs the wait hooks that LARP_QUICK_POLLS installs.
+    if ($s.SignalSpin -ne '0') { $env_.LARP_QUICK_POLLS = '1' }
+    $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin
     $env_.LARP_PREUSE = $s.Preuse
 
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
@@ -491,7 +495,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 710)
+$form.ClientSize = New-Object System.Drawing.Size(460, 745)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -534,6 +538,7 @@ $framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (w
 $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
 $preuse = Add-Choice 'Driver shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off (as before)' 'off')) $settings.Preuse
+$signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Catch before sleeping, 20 us (recommended)' '20'), (Item 'Catch before sleeping, 50 us' '50'), (Item 'Catch before sleeping, 10 us' '10'), (Item 'Sleep at once (as before)' '0')) $settings.SignalSpin
 $quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
 $driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
@@ -567,6 +572,7 @@ function Get-Chosen {
     $s.Reflex = $reflex.SelectedItem.Value
     $s.DriverCompile = $driverCompile.SelectedItem.Value
     $s.QuickPolls = $quickPolls.SelectedItem.Value
+    $s.SignalSpin = $signalSpin.SelectedItem.Value
     $s.Preuse = $preuse.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
     return $s

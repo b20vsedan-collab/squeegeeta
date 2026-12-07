@@ -202,16 +202,100 @@ static QUICK: [Quick; QUICK_SLOTS] = [const {
 }; QUICK_SLOTS];
 
 /// The kinds of object the title's blocking waits are counted by.
-const KINDS: [&str; 4] = ["other", "auto-reset event", "manual-reset event", "semaphore"];
+const KINDS: [&str; 6] = [
+    "other",
+    "auto-reset event",
+    "manual-reset event",
+    "semaphore",
+    "event (created elsewhere)",
+    "semaphore (created elsewhere)",
+];
+/// A kind slot's value before the system was asked ([`kind_of`]), and
+/// after it was asked and the object is neither event nor semaphore.
+const KIND_UNASKED: u8 = 0;
+const KIND_OTHER: u8 = 255;
 /// A blocking wait that came back within this was not slept.
 const AT_ONCE: Duration = Duration::from_micros(20);
 /// Per kind: blocking waits back at once, slept then woken, timed out;
 /// signals the title gave (counted at our exports).
-static BLOCKING_BY: [[AtomicU64; 4]; 4] = [const { [const { AtomicU64::new(0) }; 4] }; 4];
+static BLOCKING_BY: [[AtomicU64; 4]; 6] = [const { [const { AtomicU64::new(0) }; 4] }; 6];
 
+/// The object's kind ([`KINDS`]): as the title created it through us, else
+/// asked of the system once (`NtQueryObject`, its type's name).
 fn kind_of(handle: HANDLE) -> usize {
-    slot(handle).map_or(0, |q| usize::from(q.kind.load(Ordering::Relaxed)))
+    let Some(q) = slot(handle) else { return 0 };
+    let k = q.kind.load(Ordering::Relaxed);
+    if k == KIND_OTHER {
+        return 0;
+    }
+    if k != KIND_UNASKED {
+        return usize::from(k);
+    }
+    let asked = match type_name(handle).as_deref() {
+        Some("Event") => 4,
+        Some("Semaphore") => 5,
+        _ => KIND_OTHER,
+    };
+    q.kind.store(asked, Ordering::Relaxed);
+    if asked == KIND_OTHER { 0 } else { usize::from(asked) }
 }
+
+/// The name of the object type of `handle` (`NtQueryObject`,
+/// `ObjectTypeInformation`).
+fn type_name(handle: HANDLE) -> Option<String> {
+    type Query = unsafe extern "system" fn(HANDLE, u32, *mut c_void, u32, *mut u32) -> i32;
+    static QUERY: OnceLock<Option<Query>> = OnceLock::new();
+    let query = (*QUERY.get_or_init(|| {
+        // SAFETY: ntdll is loaded in every process; a plain lookup.
+        unsafe {
+            let ntdll = windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+            windows_sys::Win32::System::LibraryLoader::GetProcAddress(ntdll, c"NtQueryObject".as_ptr().cast())
+                .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Query>(f))
+        }
+    }))?;
+    // PUBLIC_OBJECT_TYPE_INFORMATION: a UNICODE_STRING first, then more.
+    #[repr(C, align(8))]
+    struct Buffer([u8; 1024]);
+    let mut buffer = Buffer([0; 1024]);
+    let mut len = 0u32;
+    // SAFETY: our buffer and its size; ObjectTypeInformation = 2.
+    let status = unsafe { query(handle, 2, buffer.0.as_mut_ptr().cast(), buffer.0.len() as u32, &mut len) };
+    if status < 0 {
+        return None;
+    }
+    // SAFETY: the system wrote a UNICODE_STRING (length in bytes, then the
+    // pointer) at the start, its text inside the buffer.
+    unsafe {
+        let bytes = u16::from_ne_bytes([buffer.0[0], buffer.0[1]]) as usize;
+        let text = *(buffer.0.as_ptr().add(8) as *const *const u16);
+        (!text.is_null()).then(|| String::from_utf16_lossy(std::slice::from_raw_parts(text, bytes / 2)))
+    }
+}
+
+/// Squeegeeta, `LARP_WAIT_SIGNAL_SPIN_US` (0-100, default 0): a blocking
+/// wait that finds its object unsignalled first watches, for at most that
+/// long and with no system call, the count of the title's signals of that
+/// handle ([`signalled`]); a signal there sends it to the system's wait at
+/// once, where it is mostly taken without sleeping. In an open-world run the
+/// title's job workers slept and were woken ~20,000 times a second, each a
+/// pair of context switches.
+fn signal_spin() -> Duration {
+    static SPIN: OnceLock<Duration> = OnceLock::new();
+    *SPIN.get_or_init(|| {
+        let us = std::env::var("LARP_WAIT_SIGNAL_SPIN_US").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0).min(100);
+        if us != 0 {
+            tracing::info!(us, "title waits: a wait watches the title's signals before it sleeps (LARP_WAIT_SIGNAL_SPIN_US)");
+        }
+        Duration::from_micros(us)
+    })
+}
+
+/// Since the last line: signal spins that saw a signal, that did not; and
+/// the slept waits by how long they slept (<100 us, <500 us, <2 ms, more).
+static SPINS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static SLEPT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+/// The title's signals by call: SetEvent, ReleaseSemaphore, ReleaseMutex, PulseEvent.
+static SIGNAL_CALLS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
 fn created(handle: HANDLE, kind: u8) {
     if let Some(q) = slot(handle) {
@@ -263,6 +347,22 @@ fn report_waits() {
                     })
                     .collect();
                 tracing::info!("title waits by object, per second: {}", by.join("; "));
+                let [hit, miss] = [0, 1].map(|i| SPINS[i].swap(0, Ordering::Relaxed) / 30);
+                let [s0, s1, s2, s3] = [0, 1, 2, 3].map(|i| SLEPT[i].swap(0, Ordering::Relaxed) / 30);
+                let [se, rs, rm, pe] = [0, 1, 2, 3].map(|i| SIGNAL_CALLS[i].swap(0, Ordering::Relaxed) / 30);
+                tracing::info!(
+                    spin_caught_signal = hit,
+                    spin_missed = miss,
+                    slept_under_100us = s0,
+                    slept_100_500us = s1,
+                    slept_500us_2ms = s2,
+                    slept_longer = s3,
+                    set_event = se,
+                    release_semaphore = rs,
+                    release_mutex = rm,
+                    pulse_event = pe,
+                    "title waits, per second: signal spins, slept waits by how long, signals by call"
+                );
                 tracing::info!(
                     polls_per_s = p,
                     answered_here_per_s = a,
@@ -283,10 +383,43 @@ fn report_waits() {
 fn title_wait(handle: HANDLE, timeout_ms: u32, mut wait: impl FnMut(u32) -> u32) -> u32 {
     if timeout_ms != 0 {
         count(BLOCKING);
+        let kind = kind_of(handle);
+        let spin = signal_spin();
+        if !spin.is_zero()
+            && let Some(q) = slot(handle)
+        {
+            // Taken at once if it is signalled: no spin then.
+            let seen = q.sets.load(Ordering::Acquire);
+            let r = wait(0);
+            if r != WAIT_TIMEOUT {
+                BLOCKING_BY[kind][0].fetch_add(1, Ordering::Relaxed);
+                return r;
+            }
+            let until = Instant::now() + spin;
+            let mut caught = false;
+            while Instant::now() < until {
+                if q.sets.load(Ordering::Acquire) != seen {
+                    caught = true;
+                    break;
+                }
+                spin_loop();
+            }
+            SPINS[usize::from(!caught)].fetch_add(1, Ordering::Relaxed);
+        }
         let began = Instant::now();
         let r = wait_with_spin(timeout_ms, wait_spin_us(), wait);
-        let how = if r == WAIT_TIMEOUT { 2 } else if began.elapsed() < AT_ONCE { 0 } else { 1 };
-        BLOCKING_BY[kind_of(handle)][how].fetch_add(1, Ordering::Relaxed);
+        let took = began.elapsed();
+        let how = if r == WAIT_TIMEOUT { 2 } else if took < AT_ONCE { 0 } else { 1 };
+        if how == 1 {
+            let bucket = match took.as_micros() {
+                0..100 => 0,
+                100..500 => 1,
+                500..2000 => 2,
+                _ => 3,
+            };
+            SLEPT[bucket].fetch_add(1, Ordering::Relaxed);
+        }
+        BLOCKING_BY[kind][how].fetch_add(1, Ordering::Relaxed);
         return r;
     }
     count(POLLS);
@@ -385,6 +518,7 @@ extern "system" fn WaitForSingleObjectEx(handle: HANDLE, timeout_ms: u32, alerta
 }
 
 extern "system" fn SetEvent(handle: HANDLE) -> i32 {
+    SIGNAL_CALLS[0].fetch_add(1, Ordering::Relaxed);
     // SAFETY: the title's call, passed on.
     let r = unsafe { windows_sys::Win32::System::Threading::SetEvent(handle) };
     signalled(handle);
@@ -392,6 +526,7 @@ extern "system" fn SetEvent(handle: HANDLE) -> i32 {
 }
 
 extern "system" fn PulseEvent(handle: HANDLE) -> i32 {
+    SIGNAL_CALLS[3].fetch_add(1, Ordering::Relaxed);
     // SAFETY: the title's call, passed on.
     let r = unsafe { windows_sys::Win32::System::Threading::PulseEvent(handle) };
     signalled(handle);
@@ -399,6 +534,7 @@ extern "system" fn PulseEvent(handle: HANDLE) -> i32 {
 }
 
 extern "system" fn ReleaseSemaphore(handle: HANDLE, count: i32, previous: *mut i32) -> i32 {
+    SIGNAL_CALLS[1].fetch_add(1, Ordering::Relaxed);
     // SAFETY: the title's call, passed on with its pointer.
     let r = unsafe { windows_sys::Win32::System::Threading::ReleaseSemaphore(handle, count, previous) };
     signalled(handle);
@@ -406,6 +542,7 @@ extern "system" fn ReleaseSemaphore(handle: HANDLE, count: i32, previous: *mut i
 }
 
 extern "system" fn ReleaseMutex(handle: HANDLE) -> i32 {
+    SIGNAL_CALLS[2].fetch_add(1, Ordering::Relaxed);
     // SAFETY: the title's call, passed on.
     let r = unsafe { windows_sys::Win32::System::Threading::ReleaseMutex(handle) };
     signalled(handle);
