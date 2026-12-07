@@ -120,10 +120,17 @@ is the whole frame; the title's own loop is a large part.
   (execute_indirect, bind, copies, list open/close; lists and allocators are pooled). What feeds the driver's
   background compiler is not visible from our side.
 
+- Batch 1 (user: "do 1 and 2, batch them"), from the second profile's render threads (10 threads, 1615 s CPU;
+  busy time 40 % larp, 17 % title, 15 % NVIDIA, 18 % blocked on locks): `global_table_bound` held one lock for
+  every block's first bind of a frame, 16.6 % of the render threads' busy time waiting behind it (~5 waiters per
+  holder; inside: 45 % larp descriptor copies, 30 % title code). Now 64 striped locks by block index; a nested bind
+  waits at most 4 ms for its stripe and goes on without it (no deadlock). Plus larp upstream to 0a1635a (zero-copy
+  pipeline catalog, shared GraphicsState). Left for later: the heap pass's walk over every watched range per frame
+  (`draw.rs` `by_watch` x `meets`, ~1.2 %), the in-place copies (`safecopy`, bandwidth), Opus decoding on the
+  title's audio thread (the busiest thread, ~70 % of a core, a quarter of it `opus_pure`).
+
 ## Next steps
 
-1. The user picks the direction: (a) larp's own recording cost on the render threads (~35 % of their time:
-   `draw::State::bind`, `execute_indirect`, `barrier_groups`), engineering over several builds; (b) keep merging
-   upstream larp's daily perf work; (c) frame generation for smoothness meanwhile.
+1. Profile run on batch 1: the render threads' `lock_contended` share against 18 %, and fps against 40/46/55/65 ms.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
