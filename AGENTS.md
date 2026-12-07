@@ -194,8 +194,26 @@ GB): the trees' flicker is upload throughput and card room, not the slot rule.
   OpenScarlett, VIctory-LITE, the Whiplash forks, VIctory 7900 XTX. foxhound 0.8.4 (30 commits: title profile,
   game speed at low frame rates); mandy, NVIctory, Leila: nothing new.
 
+## Forks on 2026-12-07
+
+- Darner (git.gtahub.st/TrustNo1/Darner): 518 more commits to `8f2b058` (2026-12-06). Many "CNF ports" from larp,
+  all off by default: `DARNER_RECORD_THREADS` (6-8 title recording threads), `DARNER_COMPUTE_QUEUE`,
+  `DARNER_CORES` (thread placement), `DARNER_HEAP_FEED` (graphics heap sent over a copy queue),
+  `DARNER_INDIRECT_DIRECT`, `DARNER_ENHANCED_BARRIERS`, `DARNER_TABLEFILL`, `DARNER_TEXHEAP`; larp's source is in
+  `reference/larp`. No new measured fps.
+- SandBar: 137 more commits to `338db71` (2026-12-06); not yet read in detail; still untested here.
+- **larp** (github.com/gamingwithhomie/larp, GPL-3.0-or-later, the community fork of CNF's larp, VIctory line, very
+  active: 443 commits, v1.2.2 on 2026-12-07): its FAQ puts its speed on the graphics heap fed to the card over the
+  async copy queue (no guards, no CPU diffing, no readbacks), tiled resources, pooled placed textures, pipelines
+  released to disk. README: +12 % median fps in v1.1.9 on an RTX 3070 Ti (20.9 -> 23.4). `LARP_*` switches;
+  `larp.exe run <exe> --console series-s --execute`; needs its release's runtime folder (bin\dlss, bin\fsr,
+  bin\shader-replace). `Test-Fork.ps1 -Fork larp` builds `-p larp` at v1.2.2 (`3a4c0c7`), fetches the release's
+  windows-nvidia-FULL.zip once into `%LOCALAPPDATA%\squeegeeta-test\larp\runtime` (checked against GitHub's SHA-256
+  when the API gives one), and runs our build with `LARP_UPSCALER_SCALE=0.667` (DLSS Quality's scale; larp defaults
+  to 0.5). Its NVIDIA shader-heap profile (`larp.exe nv-profile --mb 2048`, administrator) is not set by the script.
+- foxhound, mandy, NVIctory: nothing new. XSEmu: launcher work. Leila: one commit.
+
 ## Next steps
 
-1. SandBar as it comes (`-Fork sandbar -SeriesS`), first start (shaders) then a timed second, against this base's
-   baseline (5,000-7,000 draws 70 ms, 7,000-9,000 77). If it wins clearly, it may be the next base, as Darner was.
-2. Darner's 197 new commits: merge into this base (it continues our history); PGO as a build option.
+1. SandBar and larp as they come, each first start (shaders) then a timed second, against this base (5,000-7,000
+   draws 70 ms, 7,000-9,000 77). The faster one may become the next base.

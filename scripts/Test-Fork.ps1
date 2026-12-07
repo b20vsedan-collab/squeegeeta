@@ -9,7 +9,8 @@ then puts everything needed to review the run into one ZIP on your Desktop.
 
 -Fork        squeegeeta (this checkout: Darner plus this fork's changes since 2026-12-03), darner (TrustNo1's Darner
              as it comes), sandbar (SandBar-developer/VIctory-SandBar: VIctory-NVIDIA with the title's memory in the
-             card's memory over Resizable BAR), foxhound-base (this fork on foxhound, before 2026-12-03), foxhound, mandy or
+             card's memory over Resizable BAR), larp (gamingwithhomie/larp, the community fork of CNF's larp; its runtime
+             folder comes from its release ZIP, larp.exe is built here), foxhound-base (this fork on foxhound, before 2026-12-03), foxhound, mandy or
              legacy (this fork before 2026-12-02), the others cloned beside this checkout at the commits pinned below
 -GameDir     the folder holding game_scarlett_master.exe (default D:\GTA6)
 -Dlss        DLSS mode for squeegeeta/foxhound (default quality; off without NVIDIA's Streamline SDK under -Streamline)
@@ -32,7 +33,7 @@ on what you saw and writes the ZIP. Only logs are collected: nothing from the ga
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('squeegeeta', 'darner', 'sandbar', 'foxhound-base', 'foxhound', 'mandy', 'legacy')][string]$Fork,
+    [Parameter(Mandatory)][ValidateSet('squeegeeta', 'darner', 'sandbar', 'larp', 'foxhound-base', 'foxhound', 'mandy', 'legacy')][string]$Fork,
     [string]$GameDir = 'D:\GTA6',
     [ValidateSet('fair', 'own')][string]$Settings = 'fair',
     # Extra VICTORY_ settings for this run (squeegeeta and foxhound), e.g. -Set 'VICTORY_THIN_THREADS=4'
@@ -70,6 +71,8 @@ $pins = @{
     # Read 2026-12-04 (its README: RTX 3080 10 GB with Resizable BAR, Ryzen 9 7900X3D: Series S 28.9 fps standing,
     # Series X DLSS Quality 23-24 fps).
     sandbar  = @{ Url = 'https://github.com/SandBar-developer/VIctory-SandBar.git'; Commit = '6f0c7751176e31814b5ec02c4062897757b88941' }
+    # v1.2.2, read 2026-12-07 (its README: RTX 3070 Ti, +12 % median fps in v1.1.9, 20.9 -> 23.4).
+    larp     = @{ Url = 'https://github.com/gamingwithhomie/larp.git'; Commit = '3a4c0c7829b8d07d7fb9cdcdf45763f685686468'; Tag = 'v1.2.2' }
     # This fork on foxhound, before the move onto Darner (2026-12-03), from this repository.
     'foxhound-base' = @{ Url = ''; Commit = '98785d29c9808cd0dff4e4c8a28995240e0a454a' }
     # The Squeegeeta engine before the move onto foxhound (2026-12-02), from this repository.
@@ -128,7 +131,7 @@ function Invoke-Build([string]$Dir) {
     Write-Step "Building $Fork (minutes the first time, seconds after)"
     Push-Location $Dir
     try {
-        $package = if ($Fork -in 'squeegeeta', 'darner') { 'darner' } else { 'victory' }
+        $package = if ($Fork -in 'squeegeeta', 'darner') { 'darner' } elseif ($Fork -eq 'larp') { 'larp' } else { 'victory' }
         if ($Diag) { Invoke-Native 'cargo' @('build', '--locked', '--profile', 'diag', '-p', $package, '--features', 'diagnostics') }
         else { Invoke-Native 'cargo' @('build', '--locked', '--release', '-p', $package) }
     } finally { Pop-Location }
@@ -372,6 +375,56 @@ try {
             $logDirs += Join-Path $darnerHome 'logs'
             $dataDirs += $data
         }
+        'larp' {
+            # larp.exe built here at the pin; the rest of its runtime (bin\dlss, bin\fsr, bin\shader-replace: NVIDIA's and
+            # AMD's DLLs and larp's replacement shaders, no game files) from the same tag's release ZIP, fetched once.
+            Invoke-Build $dir
+            $exe = Join-Path $dir 'target\release\larp.exe'
+            $runtime = Join-Path $testRoot 'runtime'
+            $bin = Get-ChildItem -LiteralPath $runtime -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if (-not $bin) {
+                Write-Step "Fetching larp's runtime folder from its $($pins.larp.Tag) release (once)"
+                $release = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/gamingwithhomie/larp/releases/tags/$($pins.larp.Tag)"
+                $asset = $release.assets | Where-Object { $_.name -like '*windows-nvidia-FULL.zip' } | Select-Object -First 1
+                if (-not $asset) { throw "larp $($pins.larp.Tag) has no windows-nvidia-FULL.zip" }
+                $zipPath = Join-Path $testRoot $asset.name
+                New-Item -ItemType Directory -Force $testRoot | Out-Null
+                Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zipPath
+                if ($asset.digest -match '^sha256:([0-9a-f]{64})$') {
+                    $got = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+                    if ($got -ne $Matches[1].ToUpper()) { Remove-Item -LiteralPath $zipPath; throw "larp's ZIP does not match GitHub's SHA-256" }
+                }
+                Expand-Archive -LiteralPath $zipPath -DestinationPath $runtime -Force
+                $bin = Get-ChildItem -LiteralPath $runtime -Recurse -Directory -Filter 'shader-replace' | Select-Object -First 1
+            }
+            $binDir = $bin.Parent.FullName
+            $cache = Join-Path $testRoot 'cache'; $data = Join-Path $testRoot 'data'
+            New-Item -ItemType Directory -Force $cache, $data | Out-Null
+            $envSet.LARP_GAME_DIR = $game; $envSet.LARP_CACHE_DIR = $cache; $envSet.LARP_DATA_DIR = $data
+            $envSet.LARP_DLSS_PATH = Join-Path $binDir 'dlss'; $envSet.LARP_FSR_PATH = Join-Path $binDir 'fsr'
+            $envSet.LARP_SHADER_REPLACE = $bin.FullName
+            # As our other runs: DLSS Quality's scale (larp's own default is 0.5, Performance).
+            $envSet.LARP_UPSCALER_SCALE = if ($Dlss -eq 'off') { '1' } elseif ($Dlss -eq 'balanced') { '0.58' } elseif ($Dlss -eq 'performance') { '0.5' } else { '0.667' }
+            if ($Dlss -eq 'off') { $envSet.LARP_UPSCALER = 'off' }
+            $manifest.dlss = $Dlss
+            $console_ = if ($SeriesS) { 'series-s' } else { 'series-x' }
+            $manifest.console = $console_
+            if ($Set) {
+                foreach ($item in ($Set -split ',')) {
+                    $kv = $item.Trim() -split '=', 2
+                    if ($kv.Count -ne 2 -or $kv[0] -notmatch '^LARP_[A-Z0-9_]+$' -or $kv[1] -notmatch '^[A-Za-z0-9_.:-]*$') {
+                        throw "-Set for larp takes NAME=value pairs separated by commas, names starting LARP_: '$item'"
+                    }
+                    $envSet[$kv[0]] = $kv[1]
+                }
+                $manifest.extra_settings = $Set
+            }
+            $launchFile = 'powershell.exe'
+            $launchArgs = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$exe' run '$titleExe' --console $console_ --execute *>&1 | Tee-Object -FilePath '$console'`""
+            # (Its log is what it prints: console.log.)
+            $dataDirs += $data
+        }
         'mandy' {
             # Its launcher builds its runtime (d3d12\, diagnostics profile) itself: -Rebuild runs that build every
             # start (seconds when nothing changed). -Log writes the run's log to %LOCALAPPDATA%\Leonida\logs.
@@ -403,7 +456,7 @@ try {
     $psi.WorkingDirectory = $dir
     $psi.UseShellExecute = $false
     foreach ($k in @($psi.EnvironmentVariables.Keys)) {
-        if ($k -match '^(VICTORY|LEONIDA)_') { $psi.EnvironmentVariables.Remove($k) }
+        if ($k -match '^(VICTORY|LEONIDA|DARNER|LARP)_') { $psi.EnvironmentVariables.Remove($k) }
     }
     foreach ($k in $envSet.Keys) { $psi.EnvironmentVariables[$k] = [string]$envSet[$k] }
     $psi.EnvironmentVariables['NO_COLOR'] = '1'
