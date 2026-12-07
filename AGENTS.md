@@ -113,9 +113,17 @@ is the whole frame; the title's own loop is a large part.
   Victory base, not a drop-in). XSEmu: warm-up reads kept pipelines back once per executable and driver so the
   driver's own cache holds them (#658) - fits the NVIDIA recompiles here, unconfirmed.
 
+- Run on 4000304 (larp 54f922c, driver compile threads lowered, world-load keep), 16 min: 40/46/55/65 ms at
+  2-4k/4-6k/6-9k/9k+ draws (r_sq6 44/49/54/66, profiled), "felt the same". `driver compile:` lines: bursts of
+  0.5-2 cores all through play (not falling off after the start), with only 71 pipelines made in play. In the
+  profile, ~10 % of the game threads' time in NVIDIA's driver is pipeline creation, the rest ordinary recording
+  (execute_indirect, bind, copies, list open/close; lists and allocators are pooled). What feeds the driver's
+  background compiler is not visible from our side.
+
 ## Next steps
 
-1. Run with the driver threads lowered: the `driver compile:` lines say whether that work is the ~6,000 pipelines
-   loaded at the start (falling off) or steady; fps against the profiles above (15-24 fps).
+1. The user picks the direction: (a) larp's own recording cost on the render threads (~35 % of their time:
+   `draw::State::bind`, `execute_indirect`, `barrier_groups`), engineering over several builds; (b) keep merging
+   upstream larp's daily perf work; (c) frame generation for smoothness meanwhile.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
