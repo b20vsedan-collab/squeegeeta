@@ -229,6 +229,7 @@ $defaults = [ordered]@{
     FrameGen = 'off'              # off | fsr-2x | fsr-3x | mvfg-2x (DLSS's needs an RTX 40 or newer)
     Overlay = 'mini'              # off | mini | medium (larp's FPS panel; F9 toggles it in game)
     Reflex = 'on'                 # on | boost | off
+    Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
 }
 
 function Read-Settings {
@@ -337,6 +338,9 @@ function Start-Game($s, [scriptblock]$Say) {
 
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
+    $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
+    # Two minutes from 2.5 minutes after the start (past the shaders and the save's loading), every 5 ms.
+    if ($s.Profile -eq 'True') { $env_.LARP_PROFILE = "150,270,5,$profileFile" }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     $psi.Arguments = "/d /s /c `"`"$larpExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""
@@ -368,7 +372,7 @@ function Start-Game($s, [scriptblock]$Say) {
     return [pscustomobject]@{
         Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
         Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
-        Env = $env_; Done = $false
+        Env = $env_; Done = $false; Profile = $profileFile
     }
 }
 
@@ -409,6 +413,13 @@ function Save-Run($run, [string]$Note) {
     New-Item -ItemType Directory -Force $work | Out-Null
     $n = 0
     $files = @(Get-Item -LiteralPath $run.Log -ErrorAction SilentlyContinue)
+    if ($run.Profile -and (Test-Path -LiteralPath $run.Profile)) {
+        $files += Get-Item -LiteralPath $run.Profile
+        # Our own build and its symbols (no game data), so the sampled addresses in larp can be named.
+        foreach ($own in $larpExe, [IO.Path]::ChangeExtension($larpExe, 'pdb')) {
+            if (Test-Path -LiteralPath $own) { Copy-Item -LiteralPath $own -Destination $work }
+        }
+    }
     foreach ($dir in $run.Data, $run.Cache) {
         $files += Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -ge $run.Started.AddSeconds(-5) -and $_.Extension -in '.log', '.txt', '.ini', '.json' -and $_.Length -lt 256MB }
@@ -471,7 +482,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 575)
+$form.ClientSize = New-Object System.Drawing.Size(460, 605)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -515,6 +526,12 @@ $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detaile
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
 
+$profileBox = New-Object System.Windows.Forms.CheckBox
+$profileBox.Text = 'Record a CPU profile this run (minutes 2.5 to 4.5; for speed work)'
+$profileBox.Location = New-Object System.Drawing.Point(15, $y); $profileBox.Size = New-Object System.Drawing.Size(430, 22)
+$profileBox.Checked = ($settings.Profile -eq 'True')
+$form.Controls.Add($profileBox)
+$y += 30
 $status = New-Object System.Windows.Forms.Label
 $status.Location = New-Object System.Drawing.Point(15, ($y + 52)); $status.Size = New-Object System.Drawing.Size(430, 60)
 $status.Text = 'Pick your settings, then Play.'
@@ -536,6 +553,7 @@ function Get-Chosen {
     $s.FrameGen = $framegen.SelectedItem.Value
     $s.Overlay = $overlay.SelectedItem.Value
     $s.Reflex = $reflex.SelectedItem.Value
+    $s.Profile = [string]$profileBox.Checked
     return $s
 }
 

@@ -94,6 +94,17 @@ is the whole frame; the title's own loop is a large part.
 - Merged build, upscaler FSR by mistake (FG off), 2.5 min: 57-58 ms at 3-7k draws (16-20 fps), card 50 % busy:
   FSR upscaling is slower than DLSS here. Launcher labels now say so.
 
-1. The user plays on the merged build, first as before (FG off) to compare with the numbers above, then FSR 2x.
+- FSR 2x frame generation on DLSS Quality (prologue-skip save, open world, 9 min): works, looks smoother, input as
+  before; the title's own frames 54/60/62/68 ms at 3-5k/5-7k/7-9k/9k+ draws (15-18 fps), preparing 8-12 ms, card
+  54-59 % busy. The user wants real frame rate first (frame generation later).
+- `LARP_PROFILE=<from>,<to>,<ms>,<file>` (`crates/larp-loader/src/profile.rs`, Darner's sampler ported; the thread
+  list moved to `stacks::other_threads`): the busiest 28 threads' stacks every `<ms>`, written as `thread`/`stack`
+  lines with `module+rva` frames. The launcher's checkbox records 150-270 s at 5 ms and puts the profile, `larp.exe`
+  and `larp.pdb` in the ZIP. The scratchpad's `prof.py` reads that format (Darner's).
+
+## Next steps
+
+1. Profile run in the open world (prologue-skip save): which threads hold the frame (the title's render/update
+   threads, larp's preparing, waits) and what larp code is hot; then fix that.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

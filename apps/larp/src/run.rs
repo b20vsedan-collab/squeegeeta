@@ -218,6 +218,8 @@ pub fn run(
     }
     drop(original);
     larp_loader::report_crashes();
+    // Squeegeeta: `LARP_PROFILE=<from>,<to>,<ms>,<file>` samples where the threads spend their time.
+    larp_loader::profile_on_schedule(|| 0);
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
     larp_hle::modules::kernel::report_host_aborts();
     larp_hle::runtime::use_console_timers();
