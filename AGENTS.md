@@ -186,9 +186,22 @@ is the whole frame; the title's own loop is a large part.
   title's signals for up to that long, no system call, then makes the system's wait (mostly taken without sleeping
   if the signal came). `spin_caught_signal`/`spin_missed` in the log.
 
+- Batch 6 run (2d74668, 15 min, "didn't see any hitching really, same frames"): driver compile 5 s per 30 s
+  (18 on batch 3); 36/40/57/57 ms (6-9k from 16 samples). The objects are auto-reset events created elsewhere
+  (NtQueryObject: Event), ~28.7k SetEvent/s; ~15.6k waits/s find them set, ~13k sleep (<100 us 4.6k, 100-500 us
+  3.5k, 0.5-2 ms 0.9k, longer 1.2k). The 20 us signal spin caught ~40 %; about even. The earlier "~2 cores of
+  kernel" estimate was inflated (it gave waiting threads' processor time to the kernel); the sleeps cost more like
+  0.2-0.4 cores, so a user-mode event would save little. The title's audio thread is the busiest (~83 % of a core).
+- Other repos checked again (user: before the next test): larp merged to 7c24b49 (64 commits, 16 perf: DSP
+  convolution 1024-pt real FFT, mimalloc as the global allocator, shader translation -27/-34 %, fixed-function state
+  dedup, empty lists not submitted, present fast path, small GPU-owned copies in shared heaps, pipeline warm
+  manifest; xasync races fixed). Conflicts: AGENTS.md (ours kept, upstream's into docs/larp-AGENTS.md) and
+  `pipeline.rs` (our `log_first_uses` beside their `mod manifest`). Windows clippy clean (scratch copy swaps mimalloc
+  for the system allocator: its C build needs MSVC). XSEmu: launcher/Linux work, warm-up builds what feeds the
+  present first. Darner, SandBar, NVIctory, mandy, foxhound, Leila: nothing new.
+
 ## Next steps
 
-1. Batch 6 run: spin hits, sleep durations, the objects' type and signal call; fps. Then a user-mode semaphore or
-   event for those objects (signals with no sleeper and waits on a signalled object need no system call).
+1. Profile run on the merged build (7c24b49 + ours): re-rank where the CPU goes (audio thread first).
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
