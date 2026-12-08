@@ -258,8 +258,23 @@ is the whole frame; the title's own loop is a large part.
   (game's own detail): 34/40/45 ms at 2-4k/4-6k/6-9k against 37-39/42-45/53-54: 8-15 % faster at the same draws,
   15 % in the 6-9k band (91 samples); median draws 4,750 against 5,400-6,100.
 
+- Repos checked 2026-12-08: larp +191 (mostly fixes; five small perf: host float forms opt-in, frame interval
+  reuse, joined ranges compacted, dstorage capacity, lock-free drive mask); SandBar, XSEmu (launcher), Darner,
+  NVIctory, mandy, foxhound, Leila: nothing to port. New: **GIMZZY's larp V4** (no public Git; package and GPL source
+  mirrored by XSEmu at pub-da8e4edb40894fb6b3e26e9cdffb1688.r2.dev/gimzzy/4.0.0/, source sha256 ef2dbbd7..., checked).
+  A different line (CNF larp + DILIH + Darner + larp-weather-fix): ~190 switches and ~100 files ours lacks, ~40
+  switches on by default after timed laps (apps/larp/src/defaults.rs), among them LARP_JOIN_WAKE (wakes sleeping job
+  workers for queued work when main enters a task-graph join: their notes put ~60 % of frame jumps on main parked
+  20-40 ms in joins whose last node started late) and LARP_RECORD_SIDE=priority (the title gives its job pools
+  highest priority and its recording threads normal). Source unpacked in the scratchpad (gimzzy/src).
+- Batch 13 (launcher): "Engine" row, Squeegeeta or GIMZZY's V4: the package downloaded once to
+  %LOCALAPPDATA%\squeegeeta\gimzzy, checked against XSEmu's SHA-256 (zip b2a7af31..., larp.exe f504e29c...), run
+  as XSEmu's runner does (LARP_OWNED=none, LARP_MFG_UNLOCKER=off, its own shader-replace), its own cache and data
+  (ours copied in once; ours never written by it). Same settings, log capture and ZIP.
+
 ## Next steps
 
-1. Lightest preset run (object detail 0.5, grass 0.25, cull 2, particles/trees/imposters/fur low).
+1. A/B: GIMZZY's V4 against ours on the same save and route (its first start compiles its pipelines at the menu).
+   If it is faster, port JOIN_WAKE and RECORD_SIDE first.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

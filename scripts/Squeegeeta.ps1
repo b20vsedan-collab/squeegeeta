@@ -21,6 +21,14 @@ $home_ = Join-Path $env:LOCALAPPDATA 'squeegeeta'
 $settingsFile = Join-Path $home_ 'settings.json'
 $larpRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'
 $larpExe = Join-Path $here 'target\release\larp.exe'
+# GIMZZY's larp V4 (GPL-3.0-or-later, built on CNF larp with DILIH's and Darner's work; ~40 tuned switches on by
+# default, among them LARP_JOIN_WAKE and LARP_RECORD_SIDE): its author's package as XSEmu mirrors it, with the hashes
+# XSEmu's runner catalog gives (runners/catalog.json, larp-gimzzy 4.0.0).
+$gimzzyRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta\gimzzy'
+$gimzzyUrl = 'https://pub-da8e4edb40894fb6b3e26e9cdffb1688.r2.dev/gimzzy/4.0.0/GimzzyLarpV4.0.0-xsemu.zip'
+$gimzzySha = 'B2A7AF31B7DB454D6EF60A36F5BD4942D52F3CF6C390DD503CDB6AB803DB23E7'
+$gimzzyExeSha = 'F504E29C1908CF28B1495B0BB5BC071B02E81851592927A851A9BC174BE2CF35'
+$gimzzyExe = Join-Path $gimzzyRoot 'Gimzzy-Larp1\bin\larp.exe'
 # larp's release that the runtime folder comes from (the same as Test-Fork's pin).
 $larpTag = 'v1.2.2'
 New-Item -ItemType Directory -Force $home_, (Join-Path $home_ 'logs') | Out-Null
@@ -235,6 +243,7 @@ $defaults = [ordered]@{
     SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
+    Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
 }
 
@@ -335,9 +344,32 @@ function Set-GameDetail([string]$Data, [string]$Preset) {
     Set-Content -LiteralPath $file -Value $kept -Encoding UTF8
 }
 
+# GIMZZY's package, downloaded once and checked against XSEmu's hashes.
+function Get-Gimzzy([scriptblock]$Say) {
+    if ((Test-Path -LiteralPath $gimzzyExe) -and (Get-FileHash -LiteralPath $gimzzyExe -Algorithm SHA256).Hash -eq $gimzzyExeSha) {
+        return
+    }
+    New-Item -ItemType Directory -Force $gimzzyRoot | Out-Null
+    $zip = Join-Path $gimzzyRoot 'GimzzyLarpV4.0.0-xsemu.zip'
+    & $Say 'Downloading GIMZZY''s larp V4 (172 MB, once)...'
+    $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try { Invoke-WebRequest -UseBasicParsing -Uri $gimzzyUrl -OutFile $zip } finally { $ProgressPreference = $old }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $gimzzySha) {
+        Remove-Item -LiteralPath $zip
+        throw 'GIMZZY''s package does not match its published SHA-256; not used.'
+    }
+    & $Say 'Unpacking GIMZZY''s larp V4...'
+    Expand-Archive -LiteralPath $zip -DestinationPath $gimzzyRoot -Force
+    Remove-Item -LiteralPath $zip
+    if ((Get-FileHash -LiteralPath $gimzzyExe -Algorithm SHA256).Hash -ne $gimzzyExeSha) { throw 'GIMZZY''s larp.exe does not match its published SHA-256.' }
+}
+
 function Start-Game($s, [scriptblock]$Say) {
+    $gimzzy = $s.Engine -eq 'gimzzy'
+    if ($gimzzy) { Get-Gimzzy $Say }
     # Built every time (seconds when nothing changed): a `git pull` with new larp code takes effect at the next Play.
-    if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    if ($gimzzy) {
+    } elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
         & $Say 'Building larp.exe (minutes the first time and after an update)...'
         Push-Location $here
         # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
@@ -349,11 +381,25 @@ function Start-Game($s, [scriptblock]$Say) {
         } finally { $ErrorActionPreference = $old; Pop-Location }
         if ($code -ne 0) { throw "The build failed; see $buildLog" }
     } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'larp.exe is not built and cargo (Rust) is not installed.' }
-    & $Say 'Getting larp''s runtime folder (once)...'
-    $bin = Get-LarpRuntime
-    $binDir = $bin.Parent.FullName
     $game = Get-GameExe
-    $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $larpRoot 'data'
+    if ($gimzzy) {
+        $engineExe = $gimzzyExe
+        $binDir = Split-Path -Parent $gimzzyExe
+        $cache = Join-Path $gimzzyRoot 'cache'; $data = Join-Path $gimzzyRoot 'data'
+        # Its own data folder, with a copy of ours the first time (saves, settings): its save layout may differ, so
+        # ours is never written by it.
+        if (-not (Test-Path -LiteralPath $data)) {
+            New-Item -ItemType Directory -Force $data | Out-Null
+            $ours = Join-Path $larpRoot 'data'
+            if (Test-Path -LiteralPath $ours) { Copy-Item -Path (Join-Path $ours '*') -Destination $data -Recurse -Force }
+        }
+    } else {
+        & $Say 'Getting larp''s runtime folder (once)...'
+        $bin = Get-LarpRuntime
+        $binDir = $bin.Parent.FullName
+        $engineExe = $larpExe
+        $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $larpRoot 'data'
+    }
     New-Item -ItemType Directory -Force $cache, $data | Out-Null
 
     $env_ = @{
@@ -362,12 +408,18 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_DATA_DIR = $data
         LARP_DLSS_PATH = Join-Path $binDir 'dlss'
         LARP_FSR_PATH = Join-Path $binDir 'fsr'
-        LARP_SHADER_REPLACE = $bin.FullName
         LARP_CONTROLS = $s.Controls
         LARP_DISPLAY_MODE = $(if ($s.Display -eq 'borderless') { 'borderless' } else { 'windowed' })
         # Answered inside larp: the device the title's sound goes to (crates/larp-hle/src/audio_device.rs).
         LARP_AUDIO_DEVICE = $s.AudioDeviceId
         LARP_AUDIO_VOLUME = $s.Volume
+    }
+    # Ours: the runtime's replacement shaders. GIMZZY's package finds its own beside its larp.exe.
+    if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = $bin.FullName }
+    else {
+        # As XSEmu's runner launches it: no paid add-ons treated as owned, no MFG Unlocker.
+        $env_.LARP_OWNED = 'none'
+        $env_.LARP_MFG_UNLOCKER = 'off'
     }
     $env_.LARP_UPSCALER = $s.Upscaler
     $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
@@ -398,7 +450,7 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.Profile -eq 'True') { $env_.LARP_PROFILE = "120,900,10,$profileFile" }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
-    $psi.Arguments = "/d /s /c `"`"$larpExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""
+    $psi.Arguments = "/d /s /c `"`"$engineExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""
     $psi.WorkingDirectory = $here
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
@@ -427,7 +479,7 @@ function Start-Game($s, [scriptblock]$Say) {
     return [pscustomobject]@{
         Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
         Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
-        Env = $env_; Done = $false; Profile = $profileFile
+        Env = $env_; Done = $false; Profile = $profileFile; Engine = $s.Engine
     }
 }
 
@@ -538,7 +590,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 815)
+$form.ClientSize = New-Object System.Drawing.Size(460, 850)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -560,6 +612,7 @@ function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) 
 
 $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
+$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
 $audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
 $volLabel = New-Object System.Windows.Forms.Label
 $volLabel.Location = New-Object System.Drawing.Point(15, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
@@ -606,6 +659,7 @@ function Get-Chosen {
     $s.AudioDeviceId = $audio.SelectedItem.Value
     $s.AudioDeviceName = $(if ($audio.SelectedItem.Value) { $audio.SelectedItem.Text } else { '' })
     $s.Volume = [string]$volume.Value
+    $s.Engine = $engine.SelectedItem.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value
