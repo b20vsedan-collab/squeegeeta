@@ -346,7 +346,16 @@ is the whole frame; the title's own loop is a large part.
   line; the scratchpad's tools/ab.py splits the frame lines by phase (first line after a switch left out, only
   lines with nothing compiling) and compares by draw band and per-1k-draws fit.
 
+- Join wake A/B (320bc07, 80 min, ~800 frame lines in play, one route): on 43.3/48.1 ms at 5k/7k draws, report-only
+  43.3/47.9: **no effect on frame time**. It works (4,923 workers woken per 30 s; the main thread's joins mean
+  2.10 -> 1.55 ms), but joins here average ~2 ms, not GIMZZY's 20-40 ms. Kept on (harmless). The earlier "8-17 %"
+  from a75a767 was route spread, which this harness rules out.
+- Batch 17: `LARP_AB_RECORD_SIDE=<s>` (recordside.rs `ab`, with LARP_RECORD_SIDE=priority): the render and recording
+  threads flip between highest and the title's own last ask (kept per thread in `Known::asked`) every <s> seconds,
+  each flip applied to every known thread and logged (`record side A/B:`). Launcher row "In-run A/B test" now
+  recording priority or join wake (setting AbTest). tools/ab.py reads both kinds of switch line.
+
 ## Next steps
 
-1. A/B run (In-run A/B test: join wake every 60 s): is join wake's gain real on one route.
-2. The same harness for other runtime switches; then SEND_AS_PREPARED from GIMZZY.
+1. Record side A/B run.
+2. SEND_AS_PREPARED from GIMZZY, built with an A/B switch from the start.

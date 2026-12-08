@@ -231,6 +231,7 @@ pub fn install(blake3_hex: &str, base: usize) {
             _ => "the title's threads are sorted and counted; nothing is changed",
         }
     );
+    ab();
     let _ = std::thread::Builder::new()
         .name("larp-record-side".into())
         .spawn(|| {
@@ -281,6 +282,61 @@ struct Known {
     class: Class,
     handle: usize,
     creation_call: bool,
+    /// The level the title last asked for it (normal until it asks).
+    asked: i32,
+}
+
+/// Squeegeeta, `LARP_AB_RECORD_SIDE=<seconds>` (10-600, with
+/// `LARP_RECORD_SIDE=priority`): an in-run A/B. Whether the mapped classes
+/// get their level now; flipped every that many seconds, each flip applied
+/// to every known render and recording thread (the level, or the title's own
+/// last ask) and said in a `record side A/B:` line.
+static AB_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+fn raised() -> bool {
+    mode() == Mode::Priority && AB_ON.load(Relaxed)
+}
+
+fn ab() {
+    let Some(secs) = std::env::var("LARP_AB_RECORD_SIDE")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|s| s.clamp(10, 600))
+    else {
+        return;
+    };
+    if mode() != Mode::Priority {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("larp-record-side-ab".into())
+        .spawn(move || {
+            let mut on = true;
+            loop {
+                AB_ON.store(on, Relaxed);
+                let mut applied = 0u32;
+                {
+                    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+                    for k in threads.iter().flat_map(|t| t.values()) {
+                        if let Some(level) = k.class.mapped()
+                            && k.handle != 0
+                        {
+                            set_priority(k.handle as *mut c_void, if on { level } else { k.asked });
+                            applied += 1;
+                        }
+                    }
+                }
+                tracing::info!(
+                    on,
+                    secs,
+                    threads = applied,
+                    "record side A/B: {} for the next {secs} s",
+                    if on { "raised" } else { "the title's own levels" }
+                );
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+                on = !on;
+            }
+        });
 }
 
 static THREADS: Mutex<Option<HashMap<u32, Known>>> = Mutex::new(None);
@@ -327,7 +383,7 @@ pub(crate) fn created(thread: *mut c_void, start: usize, parameter: usize) {
     {
         handle = std::ptr::null_mut();
     }
-    if mode() == Mode::Priority
+    if raised()
         && let Some(level) = class.mapped()
         && set_priority(thread, level) == 0
     {
@@ -340,6 +396,7 @@ pub(crate) fn created(thread: *mut c_void, start: usize, parameter: usize) {
             class,
             handle: handle as usize,
             creation_call: true,
+            asked: 0,
         },
     );
     if let Some(old) = old.filter(|old| old.handle != 0) {
@@ -361,14 +418,19 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, asked: i32) -> i32
         threads
             .as_mut()
             .and_then(|t| t.get_mut(&id))
-            .map(|k| (k.class, std::mem::replace(&mut k.creation_call, false)))
+            .map(|k| {
+                if level {
+                    k.asked = asked;
+                }
+                (k.class, std::mem::replace(&mut k.creation_call, false))
+            })
     };
     let Some((class, creation)) = found else {
         UNSORTED_CALLS.fetch_add(1, Relaxed);
         return set_priority(thread, asked);
     };
     CALLS[class as usize].fetch_add(1, Relaxed);
-    match class.mapped().filter(|_| mode() == Mode::Priority && level) {
+    match class.mapped().filter(|_| raised() && level) {
         Some(p) => {
             if asked != p && !creation {
                 HELD.fetch_add(1, Relaxed);

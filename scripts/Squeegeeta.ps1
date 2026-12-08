@@ -245,7 +245,7 @@ $defaults = [ordered]@{
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
-    AbJoinWake = '0'              # 0 | 60: in-run A/B of join wake, switched every that many seconds
+    AbTest = '0'                  # 0 | join | record: in-run A/B of one switch, on and off every 60 s
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
@@ -445,7 +445,8 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     # Windows' own D3D12 runtime instead of the Agility SDK beside larp.exe (as every run before 2026-12-08 had).
     if ($s.Agility3 -eq '0') { $env_.LARP_AGILITY = '0' }
-    if ($s.AbJoinWake -ne '0') { $env_.LARP_AB_JOIN_WAKE = $s.AbJoinWake }
+    if ($s.AbTest -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
+    if ($s.AbTest -eq 'record') { $env_.LARP_AB_RECORD_SIDE = '60' }
     $env_.LARP_UPSCALER = $s.Upscaler
     $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
     if ($s.Upscaler -ne 'off' -and $scale) { $env_.LARP_UPSCALER_SCALE = $scale }
@@ -649,7 +650,7 @@ $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
 $agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off' '0'), (Item 'Join wake on/off every 60 s' '60')) $settings.AbJoinWake
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off' '0'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest
 $audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
 $volLabel = New-Object System.Windows.Forms.Label
 $volLabel.Location = New-Object System.Drawing.Point(15, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
@@ -700,7 +701,7 @@ function Get-Chosen {
     $s.Volume = [string]$volume.Value
     $s.Engine = $engine.SelectedItem.Value
     $s.Agility3 = $agilityRow.SelectedItem.Value
-    $s.AbJoinWake = $abRow.SelectedItem.Value
+    $s.AbTest = $abRow.SelectedItem.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value
