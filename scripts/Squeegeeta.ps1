@@ -243,8 +243,8 @@ $defaults = [ordered]@{
     SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
-    JoinWake = '0'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
-    RecordSide = '0'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
+    JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
+    RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
 }
@@ -651,8 +651,8 @@ $gameDetail = Add-Choice 'Game detail (CPU)' @((Item 'Lighter: less distant deta
 $signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Catch before sleeping, 20 us' '20'), (Item 'Catch before sleeping, 50 us' '50')) $settings.SignalSpin2
 $quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
 $driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
-$joinWake = Add-Choice 'Wake workers at joins' @((Item 'Off (as before)' '0'), (Item 'For queued work (GIMZZY)' '1'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
-$recordSide = Add-Choice 'Recording priority' @((Item "The game's own (as before)" '0'), (Item "Raised to the job workers' (GIMZZY)" 'priority'), (Item 'Count only (report)' 'report')) $settings.RecordSide
+$joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (GIMZZY, recommended)' '1'), (Item 'Off (as before)' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
+$recordSide = Add-Choice 'Recording priority' @((Item "Raised to the job workers' (GIMZZY, recommended)" 'priority'), (Item "The game's own (as before)" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
 
 $profileBox = New-Object System.Windows.Forms.CheckBox
