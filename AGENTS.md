@@ -253,8 +253,13 @@ is the whole frame; the title's own loop is a large part.
   small cull 1, ray-traced moving shadows on, particle shadows on, water and wave simulation medium.
 - Batch 12 (launcher): `lod_scale` cleared with our keys; the profile box starts unticked every time.
 
+- Batch 12 run (56cde48, lighter, unprofiled, 21 min, "felt better than before"; a stretch of minigames at 30+
+  fps): all 9 applied (object_detail_distance 0.75 against the title's 1). By draw band, against batches 7-9
+  (game's own detail): 34/40/45 ms at 2-4k/4-6k/6-9k against 37-39/42-45/53-54: 8-15 % faster at the same draws,
+  15 % in the 6-9k band (91 samples); median draws 4,750 against 5,400-6,100.
+
 ## Next steps
 
-1. Batch 12 run, unprofiled, lighter (then lightest): does object detail distance change draws and fps.
+1. Lightest preset run (object detail 0.5, grass 0.25, cull 2, particles/trees/imposters/fur low).
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
