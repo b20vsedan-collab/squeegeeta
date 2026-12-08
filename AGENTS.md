@@ -381,6 +381,13 @@ is the whole frame; the title's own loop is a large part.
   (90 s) in one session (setting AbTest3, default record+sendprep); tools/ab.py now takes several switches at once
   (each frame line tagged with every switch's half; per switch, its halves side by side).
 
+- Record+sendprep A/B (6228a74, 21 min, 181 frame lines in play): **recording priority raised: 39.9/44.1 ms at
+  5k/7k draws, card 80 %, against the title's own 46.0/50.3, card 68 %: ~13 % faster**, in every draw band (35.5
+  vs 40.3, 39.4 vs 44.8, 45.3 vs 50.9). Send as prepared: 43.0/47.9 against 43.1/47.1, none: stays off.
+- Batch 20: `LARP_RECORD_SIDE_LEVEL=highest|time_critical` (recordside.rs `LEVEL`; default highest) and
+  `LARP_AB_RECORD_SIDE_VS=<level>` (the A/B's halves are that level and the usual one). Launcher due test:
+  highest vs time critical (setting AbTest4, default recordlevel).
+
 ## Next steps
 
-1. The record+sendprep A/B run.
+1. The highest-vs-time-critical A/B run.

@@ -90,6 +90,26 @@ fn mode_text() -> &'static str {
 }
 
 const THREAD_PRIORITY_HIGHEST: i32 = 2;
+const THREAD_PRIORITY_TIME_CRITICAL: i32 = 15;
+
+/// Squeegeeta, `LARP_RECORD_SIDE_LEVEL=highest|time_critical` (default
+/// highest, the job pools' level): the level `priority` gives the render and
+/// recording threads; time_critical puts them above the job pools. In one
+/// open-world session's A/B (2026-12-08) highest against the title's own was
+/// ~13 % faster at equal draws (39.9/44.1 against 46.0/50.3 ms at 5k/7k).
+static LEVEL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(THREAD_PRIORITY_HIGHEST);
+
+fn level_named(v: &str) -> Option<i32> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "highest" | "2" => Some(THREAD_PRIORITY_HIGHEST),
+        "time_critical" | "time-critical" | "15" => Some(THREAD_PRIORITY_TIME_CRITICAL),
+        _ => None,
+    }
+}
+
+fn level_name(level: i32) -> &'static str {
+    if level == THREAD_PRIORITY_TIME_CRITICAL { "time critical" } else { "highest" }
+}
 const THREAD_PRIORITY_ERROR_RETURN: i32 = 0x7fff_ffff;
 const STILL_ACTIVE: u32 = 259;
 const DUPLICATE_SAME_ACCESS: u32 = 2;
@@ -144,7 +164,7 @@ impl Class {
 
     /// What `priority` sets: the job pools' level.
     fn mapped(self) -> Option<i32> {
-        matches!(self, Class::Render | Class::Recorder).then_some(THREAD_PRIORITY_HIGHEST)
+        matches!(self, Class::Render | Class::Recorder).then(|| LEVEL.load(Relaxed))
     }
 }
 
@@ -218,6 +238,9 @@ pub fn install(blake3_hex: &str, base: usize) {
             );
             return;
         }
+    }
+    if let Some(l) = std::env::var("LARP_RECORD_SIDE_LEVEL").ok().as_deref().and_then(level_named) {
+        LEVEL.store(l, Relaxed);
     }
     let _ = TITLE.set(Title { base, t });
     tracing::info!(
@@ -308,12 +331,19 @@ fn ab() {
     if mode() != Mode::Priority {
         return;
     }
+    // `LARP_AB_RECORD_SIDE_VS=<level>`: the halves are that level (on) and the
+    // usual one (off), not the raised level and the title's own.
+    let base = LEVEL.load(Relaxed);
+    let vs = std::env::var("LARP_AB_RECORD_SIDE_VS").ok().as_deref().and_then(level_named);
     let _ = std::thread::Builder::new()
         .name("larp-record-side-ab".into())
         .spawn(move || {
             let mut on = true;
             loop {
-                AB_ON.store(on, Relaxed);
+                match vs {
+                    Some(v) => LEVEL.store(if on { v } else { base }, Relaxed),
+                    None => AB_ON.store(on, Relaxed),
+                }
                 let mut applied = 0u32;
                 {
                     let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
@@ -321,7 +351,8 @@ fn ab() {
                         if let Some(level) = k.class.mapped()
                             && k.handle != 0
                         {
-                            set_priority(k.handle as *mut c_void, if on { level } else { k.asked });
+                            let to = if vs.is_some() || on { level } else { k.asked };
+                            set_priority(k.handle as *mut c_void, to);
                             applied += 1;
                         }
                     }
@@ -331,7 +362,11 @@ fn ab() {
                     secs,
                     threads = applied,
                     "record side A/B: {} for the next {secs} s",
-                    if on { "raised" } else { "the title's own levels" }
+                    match (vs, on) {
+                        (Some(_), _) => level_name(LEVEL.load(Relaxed)),
+                        (None, true) => "raised",
+                        (None, false) => "the title's own levels",
+                    }
                 );
                 std::thread::sleep(std::time::Duration::from_secs(secs));
                 on = !on;
