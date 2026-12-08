@@ -254,6 +254,7 @@ pub fn install(blake3_hex: &str, base: usize) {
             _ => "the title's threads are sorted and counted; nothing is changed",
         }
     );
+    cores();
     ab();
     let _ = std::thread::Builder::new()
         .name("larp-record-side".into())
@@ -315,6 +316,104 @@ struct Known {
 /// to every known render and recording thread (the level, or the title's own
 /// last ask) and said in a `record side A/B:` line.
 static AB_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Squeegeeta, `LARP_RECORD_SIDE_CORES=<n>` (1-3, with `LARP_RECORD_SIDE`
+/// set): the render, recording and submit threads on the host's last `n`
+/// physical cores (both hardware threads of each, from the host's core map),
+/// every other title thread on the rest. Unbound title threads otherwise
+/// float over every processor (`placement` binds nothing on a host whose
+/// cores are all alike). `LARP_AB_RECORD_SIDE_CORES=<seconds>` flips the
+/// reservation on and off in one session (`record cores A/B:` lines).
+static RESERVE: AtomicU64 = AtomicU64::new(0);
+static ALL: AtomicU64 = AtomicU64::new(0);
+static RESERVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn recording_side(class: Class) -> bool {
+    matches!(class, Class::Render | Class::Recorder | Class::Submit)
+}
+
+/// The mask `class` gets now (0: leave it).
+fn mask_for(class: Class) -> u64 {
+    let (reserve, all) = (RESERVE.load(Relaxed), ALL.load(Relaxed));
+    if reserve == 0 || all == 0 {
+        return 0;
+    }
+    if !RESERVING.load(Relaxed) {
+        return all;
+    }
+    if recording_side(class) { reserve } else { all & !reserve }
+}
+
+fn set_mask(thread: *mut c_void, mask: u64) {
+    if mask != 0 {
+        host!("kernel32.dll", "SetThreadAffinityMask": extern "system" fn(*mut c_void, usize) -> usize)(
+            thread,
+            mask as usize,
+        );
+    }
+}
+
+/// Reads `LARP_RECORD_SIDE_CORES` and the host's cores; starts the A/B if asked.
+fn cores() {
+    let Some(n) = std::env::var("LARP_RECORD_SIDE_CORES")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|n| (1..=3).contains(n))
+    else {
+        return;
+    };
+    let Ok(mut found) = super::placement::classed_cores() else {
+        tracing::warn!("record side cores (LARP_RECORD_SIDE_CORES={n}): the host's cores are not known; nothing bound");
+        return;
+    };
+    found.sort_unstable_by_key(|core| core.1.trailing_zeros());
+    let all = found.iter().fold(0u64, |m, core| m | core.1);
+    if found.len() < n + 2 {
+        tracing::warn!("record side cores (LARP_RECORD_SIDE_CORES={n}): {} cores; too few to reserve {n}", found.len());
+        return;
+    }
+    let reserve = found[found.len() - n..].iter().fold(0u64, |m, core| m | core.1);
+    RESERVE.store(reserve, Relaxed);
+    ALL.store(all, Relaxed);
+    RESERVING.store(true, Relaxed);
+    tracing::info!(
+        "record side cores (LARP_RECORD_SIDE_CORES={n}): render, recording and submit threads on processors {reserve:#x}, the \
+         title's other threads on {:#x} (of {all:#x})",
+        all & !reserve
+    );
+    let Some(secs) = std::env::var("LARP_AB_RECORD_SIDE_CORES")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|s| s.clamp(10, 600))
+    else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("larp-record-cores-ab".into())
+        .spawn(move || {
+            let mut on = true;
+            loop {
+                RESERVING.store(on, Relaxed);
+                let mut applied = 0u32;
+                {
+                    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+                    for k in threads.iter().flat_map(|t| t.values()).filter(|k| k.handle != 0) {
+                        set_mask(k.handle as *mut c_void, mask_for(k.class));
+                        applied += 1;
+                    }
+                }
+                tracing::info!(
+                    on,
+                    secs,
+                    threads = applied,
+                    "record cores A/B: {} for the next {secs} s",
+                    if on { "recording side on its own cores" } else { "every thread on every processor" }
+                );
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+                on = !on;
+            }
+        });
+}
 
 fn raised() -> bool {
     mode() == Mode::Priority && AB_ON.load(Relaxed)
@@ -418,6 +517,7 @@ pub(crate) fn created(thread: *mut c_void, start: usize, parameter: usize) {
     {
         handle = std::ptr::null_mut();
     }
+    set_mask(thread, mask_for(class));
     if raised()
         && let Some(level) = class.mapped()
         && set_priority(thread, level) == 0

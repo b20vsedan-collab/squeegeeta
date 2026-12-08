@@ -77,7 +77,7 @@ const CONSOLE_PROCESSORS: usize = 14;
 
 /// Why the host has no core for each console processor.
 #[derive(Clone, Copy)]
-enum NoCores {
+pub(crate) enum NoCores {
     /// The host would not describe its cores.
     NotTold,
     /// Its processors are in more than one group: a thread's mask names
@@ -154,7 +154,7 @@ fn word(bytes: &[u8], at: usize, n: usize) -> u64 {
 }
 
 /// The host's cores: of each, its efficiency class and its processors.
-fn classed_cores() -> Result<Vec<(u8, u64)>, NoCores> {
+pub(crate) fn classed_cores() -> Result<Vec<(u8, u64)>, NoCores> {
     /// A `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` of a core with one group:
     /// relationship and size, flags, efficiency class, 20 reserved bytes,
     /// the group count at 30, the group's mask at 32 and its number at 40.

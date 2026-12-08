@@ -388,6 +388,13 @@ is the whole frame; the title's own loop is a large part.
   `LARP_AB_RECORD_SIDE_VS=<level>` (the A/B's halves are that level and the usual one). Launcher due test:
   highest vs time critical (setting AbTest4, default recordlevel).
 
+- Highest vs time critical A/B (30e7687, 30 min, ~150 frame lines each): 38.1/41.9 against 38.1/41.7 ms at 5k/7k:
+  none; the level stays highest. Fastest session so far overall (33 ms at 2-4k draws).
+- Batch 21: `LARP_RECORD_SIDE_CORES=<n>` (1-3; recordside.rs `cores`, the host's core map from placement's
+  `classed_cores`, now pub(crate)): render, recording and submit threads on the last n physical cores, the title's
+  other threads on the rest; `LARP_AB_RECORD_SIDE_CORES=<s>` flips it (`record cores A/B:`). Launcher due test:
+  2 cores, 60 s (setting AbTest5, default recordcores).
+
 ## Next steps
 
-1. The highest-vs-time-critical A/B run.
+1. The record-cores A/B run.
