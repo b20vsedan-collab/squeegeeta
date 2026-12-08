@@ -304,8 +304,25 @@ is the whole frame; the title's own loop is a large part.
   draws more (looks better) and is slower on this 6-core CPU. Launcher defaults now JoinWake 1, RecordSide
   priority (4e86d7d).
 
+- 2026-12-08, user: game detail back to the game's own ("lighter looked like shit compared to the game"), no
+  confirmation runs; check repos, keep changing and fixing. Batch 15:
+  - larp merged to 447b9cb (209 commits: dstorage archive reads ~4x faster with a file handle per worker,
+    copyback and buffer-object scratch reuse, ~200 fixes, the spatial audio fallback; the project is now called
+    LarpCity, repository larpcity/larp). Conflicts: AGENTS.md (upstream's into docs/larp-AGENTS.md), README.md
+    (our header over their new title), run.rs (their spatial_audio_init beside our audio_device::install; the
+    fallback only runs when the title's spatial init fails and starts from the device the title got). Windows
+    clippy clean. Darner, GIMZZY (still 4.0.0) and the rest: nothing new to port.
+  - **Bug (ours, since the launcher): our larp.exe ran from target\release with none of the runtime's files
+    beside it**: "no D3D12\D3D12Core.dll beside larp.exe" (Windows' own D3D12: no ID3D12Device15, buffer views by
+    element, `device15=false`) and "SDL3.dll not loaded" (no DualSense/DualShock through SDL). The launcher now
+    copies the runtime's bin\D3D12\ contents and its top-level DLLs beside target\release\larp.exe before
+    each start.
+  - Launcher default game detail: the game's own.
+  - GIMZZY defaults read and left: PATCH_WAITS (console instructions the 5600X has), ONE_MAKER/COPY_SLABS
+    (100-420 ms hitches, gone here). SEND_AS_PREPARED (lists sent per prepared group) is a candidate of its own.
+
 ## Next steps
 
-1. A longer run on the new defaults (10+ min); then Lighter detail on top of them.
-2. More of GIMZZY's timed defaults (apps/larp/src/defaults.rs in its source, scratchpad gimzzy/src), one at a time
-   against these numbers.
+1. Next run's log: `D3D12 runtime: asking Windows for SDK version 620 (the version of D3D12\D3D12Core.dll)` and
+   `device15=true`; fps against 34/38/44 ms (ours + join wake + recording priority).
+2. SEND_AS_PREPARED from GIMZZY (crates/larp-gpu/src/host/sendprep.rs in its source) against our Host::submit.

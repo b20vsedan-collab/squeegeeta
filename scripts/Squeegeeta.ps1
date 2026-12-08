@@ -239,7 +239,7 @@ $defaults = [ordered]@{
     Reflex = 'on'                 # on | boost | off
     Preuse = 'hold'               # hold | background | off: bind every made pipeline once so the driver compiles it early
     UserEvents = '1'              # 1 | 0: the game's wake-up events kept in user mode (fewer system calls)
-    GameDetail = 'lighter'        # '' (the game's own) | lighter | lightest: the game's detail settings that drive CPU work
+    GameDetail = ''        # '' (the game's own) | lighter | lightest: the game's detail settings that drive CPU work
     SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
@@ -400,6 +400,24 @@ function Start-Game($s, [scriptblock]$Say) {
         $bin = Get-LarpRuntime
         $binDir = $bin.Parent.FullName
         $engineExe = $larpExe
+        # What larp loads from beside its own exe, from the runtime's bin\: D3D12\ (Microsoft's Agility SDK, for
+        # buffer views by byte offset; without it larp falls back to Windows' own runtime: no ID3D12Device15, views
+        # by element) and the DLLs there (SDL3.dll for DualSense/DualShock pads, the VC++ runtime). Our larp.exe
+        # runs from target\release, which had none of them (2026-12-08 logs: "no D3D12\D3D12Core.dll beside
+        # larp.exe", "SDL3.dll not loaded").
+        $release = Split-Path -Parent $larpExe
+        $agility = Join-Path $binDir 'D3D12'
+        if (Test-Path -LiteralPath $agility) {
+            # Its contents into release\D3D12 (a folder copied onto one that exists would nest inside it).
+            $to = New-Item -ItemType Directory -Force (Join-Path $release 'D3D12')
+            Copy-Item -Path (Join-Path $agility '*') -Destination $to.FullName -Recurse -Force
+        }
+        Get-ChildItem -LiteralPath $binDir -File -Filter '*.dll' | ForEach-Object {
+            $to = Join-Path $release $_.Name
+            if (-not (Test-Path -LiteralPath $to) -or (Get-Item -LiteralPath $to).Length -ne $_.Length) {
+                Copy-Item -LiteralPath $_.FullName -Destination $to -Force
+            }
+        }
         $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $larpRoot 'data'
     }
     New-Item -ItemType Directory -Force $cache, $data | Out-Null
@@ -647,7 +665,7 @@ $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detaile
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
 $preuse = Add-Choice 'Driver shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off (as before)' 'off')) $settings.Preuse
 $userEvents = Add-Choice 'Game wake-up events' @((Item 'In user mode (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.UserEvents
-$gameDetail = Add-Choice 'Game detail (CPU)' @((Item 'Lighter: less distant detail, grass, sims' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest'), (Item "The game's own" '')) $settings.GameDetail
+$gameDetail = Add-Choice 'Game detail (CPU)' @((Item "The game's own (recommended)" ''), (Item 'Lighter: less distant detail, grass, sims' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
 $signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Catch before sleeping, 20 us' '20'), (Item 'Catch before sleeping, 50 us' '50')) $settings.SignalSpin2
 $quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
 $driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
