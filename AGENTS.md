@@ -341,7 +341,12 @@ is the whole frame; the title's own loop is a large part.
   the old `lod_scale` key (`o.def.key == "lod_scale"`; the file key is now object_detail_distance), never here.
   Agility back as the default (setting Agility3): it is larp's intended runtime and avoids the >4 GiB view refusal.
 
+- Batch 16: `LARP_AB_JOIN_WAKE=<s>` (joinwake.rs `ab`; launcher row "In-run A/B test"): the join wake mode
+  alternates between the one asked and report every <s> seconds in one session, each switch in a `join wake A/B:`
+  line; the scratchpad's tools/ab.py splits the frame lines by phase (first line after a switch left out, only
+  lines with nothing compiling) and compares by draw band and per-1k-draws fit.
+
 ## Next steps
 
-1. Comparisons across routes are too noisy for 5 % effects: an in-run A/B (switch toggled every N s in one
-   session, windows compared) for the runtime switches, then SEND_AS_PREPARED from GIMZZY.
+1. A/B run (In-run A/B test: join wake every 60 s): is join wake's gain real on one route.
+2. The same harness for other runtime switches; then SEND_AS_PREPARED from GIMZZY.

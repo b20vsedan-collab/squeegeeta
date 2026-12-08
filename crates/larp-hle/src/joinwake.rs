@@ -99,6 +99,43 @@ fn mode() -> Mode {
     }
 }
 
+/// Squeegeeta, `LARP_AB_JOIN_WAKE=<seconds>` (10-600): an in-run A/B. The
+/// mode alternates between the one asked and `report` (counted, nothing
+/// woken) every that many seconds, each change said in a `join wake A/B:`
+/// line, so the frame lines of the two halves of one session (same route,
+/// same scenes) can be set side by side. Comparisons between sessions of
+/// different routes spread more than the 5-15 % being looked for.
+fn ab(asked: Mode) {
+    let Some(secs) = std::env::var("LARP_AB_JOIN_WAKE")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|s| s.clamp(10, 600))
+    else {
+        return;
+    };
+    let on = match asked {
+        Mode::Queued => 2,
+        Mode::All => 3,
+        _ => return,
+    };
+    let _ = std::thread::Builder::new()
+        .name("larp-join-wake-ab".into())
+        .spawn(move || {
+            let mut wake = true;
+            loop {
+                MODE.store(if wake { on } else { 1 }, Relaxed);
+                tracing::info!(
+                    on = wake,
+                    secs,
+                    "join wake A/B: {} for the next {secs} s",
+                    if wake { "waking" } else { "report only (nothing woken)" }
+                );
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+                wake = !wake;
+            }
+        });
+}
+
 fn epoch() -> Instant {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
     *EPOCH.get_or_init(Instant::now)
@@ -494,6 +531,7 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
                 "at a join whose graph is not done, every sleeping worker of pools 0 and 1 is signalled (the title's wake loop)",
         }
     );
+    ab(asked);
     let _ = std::thread::Builder::new()
         .name("larp-join-wake".into())
         .spawn(|| {
