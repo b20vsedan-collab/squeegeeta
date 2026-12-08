@@ -355,7 +355,29 @@ is the whole frame; the title's own loop is a large part.
   each flip applied to every known thread and logged (`record side A/B:`). Launcher row "In-run A/B test" now
   recording priority or join wake (setting AbTest). tools/ab.py reads both kinds of switch line.
 
+- Batch 18: GIMZZY's `LARP_SEND_AS_PREPARED=report|1` (`crates/larp-gpu/src/host/sendprep.rs`, from its source
+  above, 723 lines; header keeps its "Modifications Copyright (C) 2026 GIMZZY" notice): the lists of one title call
+  that run at once (`queue.rs` `submit_cut`) are cut at title-list boundaries into groups (`_PARTS`, 2-8, default 3,
+  aimed at a quarter/quarter/half by weight) and each group goes through `Host::execute_late` as a submission of its
+  own, so every "ahead of the submission" step (refresh batch flush, snapshots, card copies, small and fed-heap
+  copies, tile mappings, the copy-queue wait) stays ahead of that group's lists. A cut is made only where nothing
+  later has a `Run` step, a title buffer copy over what earlier lists read, or a CPU read (refresh of another copy,
+  fill, host read, copy) of what earlier lists' shaders, read-backs or card copies write; no list named twice.
+  Hooks at the same places as GIMZZY's in larpcity's `Host::submit`: `begin` on entry, `blocked` at each flight
+  wait or settle (late_blocked, recheck_plan, stale_under_flights, fill wait, card_results_low), `prepared` after
+  each list's `run_deferred` (skipped untouched lists included), `sent` once the closed ranges are gathered (takes
+  `back`/`closed` instead of gathering them again); `title_signal` in `queue.rs` `signal`. Must-be-zero counters in
+  the 5 s `send as prepared` line: order_violations, fence_before_last_group, sent_with_unsent_dependency. No
+  at-exit summary (our `stall` has no `on_exit`). `LARP_AB_SEND_AS_PREPARED=<s>` (10-600, with `=1`): live and the
+  old path (calls sent whole, no planning: `execute` returns false) alternate every <s> s, each flip
+  `send as prepared A/B: ... on=true|false`; a flip takes effect at the next call (a call being split keeps its
+  plan). Unset: one `OnceLock` read per hook, behaviour unchanged. Launcher "In-run A/B test" gains "Send lists as
+  prepared" (`sendprep`: sets both, ours only). Windows clippy clean (`-p larp-gpu --tests`, scratch copy as
+  batch 14). Not run on Windows yet. The A/B analysis script (tools/ab.py) lived in an earlier session's
+  scratchpad and is gone; it read frame lines and the `on=` field of `... A/B:` lines.
+
 ## Next steps
 
 1. Record side A/B run.
-2. SEND_AS_PREPARED from GIMZZY, built with an A/B switch from the start.
+2. Send-as-prepared A/B run: when due, rename the launcher key AbTest2 to AbTest3 with default `sendprep`. Read the
+   5 s lines' must-be-zero counters and `later_groups_waited_for_flights` first; then frame time by draws, on vs off.
