@@ -333,7 +333,15 @@ is the whole frame; the title's own loop is a large part.
   larp-side regression of ~15-18 % from the merge (447b9cb) or the Agility runtime (byte-offset views). Launcher
   default back to Windows' own runtime (setting renamed Agility2 so the saved '1' is not kept) to isolate it.
 
+- Run on 124900e (Agility off: device15=false, 7 min): preparing 15.8 ms at 6-9k, so not the runtime. Normalised
+  (linear fit over draws): frame at 7k draws 50.5/51.4 (long pre-merge runs sq15/sq16), 44.0 (a75a767, 6 min),
+  52.6 (post-merge, Agility on), 53.5 (post-merge, off); preparing per 1,000 draws 1.36-1.84 pre-merge, 1.99-2.07
+  post. Agility makes no difference; the merge costs ~3-5 % against the long pre-merge runs, inside the spread
+  between routes; the 6-minute a75a767 run was a lighter route, not a better build. 58a733cb's LOD hold acts only on
+  the old `lod_scale` key (`o.def.key == "lod_scale"`; the file key is now object_detail_distance), never here.
+  Agility back as the default (setting Agility3): it is larp's intended runtime and avoids the >4 GiB view refusal.
+
 ## Next steps
 
-1. Next ZIP: preparing at 6-9k back near 10.5 ms (Agility the cause: keep it off) or not (bisect the merge).
-2. SEND_AS_PREPARED from GIMZZY (crates/larp-gpu/src/host/sendprep.rs in its source) against our Host::submit.
+1. Comparisons across routes are too noisy for 5 % effects: an in-run A/B (switch toggled every N s in one
+   session, windows compared) for the runtime switches, then SEND_AS_PREPARED from GIMZZY.
