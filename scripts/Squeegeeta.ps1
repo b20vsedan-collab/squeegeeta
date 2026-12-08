@@ -321,8 +321,10 @@ function Set-GameDetail([string]$Data, [string]$Preset) {
     $file = Join-Path $dir 'settings.ini'
     $lines = @()
     if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file) }
-    # Our keys out of every section; the rest kept as it was.
-    $kept = @($lines | Where-Object { $_ -notmatch ('^\s*(' + ($detailKeys -join '|') + ')\s*=') })
+    # Our keys out of every section, with their old names (larp-game RENAMED_KEYS: a file an older larp wrote
+    # has `lod_scale = default` further down, which overrode object_detail_distance); the rest kept as it was.
+    $names = $detailKeys + 'lod_scale'
+    $kept = @($lines | Where-Object { $_ -notmatch ('^\s*(' + ($names -join '|') + ')\s*=') })
     $values = $detailPresets[$Preset]
     if ($values) {
         $at = [Array]::FindIndex([string[]]$kept, [Predicate[string]] { param($l) $l -match '^\s*\[untested\]' })
@@ -589,7 +591,8 @@ $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and 
 $profileBox = New-Object System.Windows.Forms.CheckBox
 $profileBox.Text = 'Record a CPU profile this run (from minute 2 on; for speed work)'
 $profileBox.Location = New-Object System.Drawing.Point(15, $y); $profileBox.Size = New-Object System.Drawing.Size(430, 22)
-$profileBox.Checked = ($settings.Profile -eq 'True')
+# Unticked at every opening: a profiled run is slower, and it is asked for one run at a time.
+$profileBox.Checked = $false
 $form.Controls.Add($profileBox)
 $y += 30
 $status = New-Object System.Windows.Forms.Label

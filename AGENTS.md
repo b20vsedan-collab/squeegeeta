@@ -246,8 +246,15 @@ is the whole frame; the title's own loop is a large part.
   shadows off/low, hair, water and wave simulation low; lightest adds 0.5 / 0.25 / 2, particles, trees, imposters,
   fur low. Default lighter. Signal spin off by default (setting renamed SignalSpin2).
 
+- Batch 11 run (1afc2c8, lighter, but profiled: the box stayed ticked; "felt worse all around"): median 49 ms at
+  6,350 draws against the last profiled run's 50.7 at 6,049: no change. Only 8 of the 9 lighter settings took:
+  the user's settings.ini, written by an older larp, still had `lod_scale = default` (RENAMED_KEYS: the old name of
+  object_detail_distance) further down, which overrode 0.75. The title's own values (log): grass_lod 0.8, hair low,
+  small cull 1, ray-traced moving shadows on, particle shadows on, water and wave simulation medium.
+- Batch 12 (launcher): `lod_scale` cleared with our keys; the profile box starts unticked every time.
+
 ## Next steps
 
-1. Batch 11 run on lighter (no larp rebuild): fps and draws against 37/42/53/52 ms; then lightest if wanted.
+1. Batch 12 run, unprofiled, lighter (then lightest): does object detail distance change draws and fps.
 2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
