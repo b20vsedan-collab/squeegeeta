@@ -376,8 +376,9 @@ fn report() {
 const CREATE_SUSPENDED: u32 = 4;
 
 /// A title image's new thread, bound where the title's threads run (the
-/// module's text) before it runs: created suspended, bound, then let go
-/// unless the title asked for it suspended.
+/// module's text) before it runs: created suspended, bound (and sorted by
+/// `LARP_RECORD_SIDE`, `recordside`), then let go unless the title asked
+/// for it suspended.
 pub extern "system" fn CreateThread(
     attributes: *const c_void,
     stack: usize,
@@ -387,7 +388,8 @@ pub extern "system" fn CreateThread(
     id: *mut u32,
 ) -> *mut c_void {
     let create = host!("kernel32.dll", "CreateThread": extern "system" fn(*const c_void, usize, *const c_void, *mut c_void, u32, *mut u32) -> *mut c_void);
-    if bound_to().is_none() {
+    let record_side = super::recordside::active();
+    if bound_to().is_none() && !record_side {
         return create(attributes, stack, start, parameter, flags, id);
     }
     let thread = create(attributes, stack, start, parameter, flags | CREATE_SUSPENDED, id);
@@ -395,6 +397,10 @@ pub extern "system" fn CreateThread(
         return thread;
     }
     bind(thread, Side::Title);
+    // `LARP_RECORD_SIDE`: sorted, and its priority set, before it runs.
+    if record_side {
+        super::recordside::created(thread, start as usize, parameter as usize);
+    }
     if flags & CREATE_SUSPENDED == 0 {
         host!("kernel32.dll", "ResumeThread": extern "system" fn(*mut c_void) -> u32)(thread);
     }
@@ -542,7 +548,15 @@ pub(crate) fn module() -> HleModule {
             "api-ms-win-core-processtopology-*",
             "api-ms-win-core-processthreads-*",
         ],
-        exports: vec![hle_export!(SetThreadGroupAffinity), hle_export!(SetThreadAffinityMask), hle_export!(CreateThread)],
+        exports: {
+            let mut exports = vec![hle_export!(SetThreadGroupAffinity), hle_export!(SetThreadAffinityMask), hle_export!(CreateThread)];
+            // Only while `LARP_RECORD_SIDE` is set: unset, the title's calls go to the host as before.
+            if super::recordside::on() {
+                use super::recordside::SetThreadPriority;
+                exports.push(hle_export!(SetThreadPriority));
+            }
+            exports
+        },
     }
 }
 

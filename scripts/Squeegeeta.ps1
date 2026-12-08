@@ -243,6 +243,8 @@ $defaults = [ordered]@{
     SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
+    JoinWake = '0'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
+    RecordSide = '0'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
 }
@@ -442,6 +444,16 @@ function Start-Game($s, [scriptblock]$Say) {
     $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
     $env_.LARP_USER_EVENTS = $s.UserEvents
     $env_.LARP_PREUSE = $s.Preuse
+    # Ported from GIMZZY's V4 (crates/larp-hle/src/joinwake.rs, modules/recordside.rs). Ours: set only when chosen.
+    # GIMZZY's package turns both on by its own defaults, so it is told the choice either way (its RECORD_SIDE is 1 + parts).
+    if (-not $gimzzy) {
+        if ($s.JoinWake -ne '0') { $env_.LARP_JOIN_WAKE = $s.JoinWake }
+        if ($s.RecordSide -ne '0') { $env_.LARP_RECORD_SIDE = $s.RecordSide }
+    } else {
+        $env_.LARP_JOIN_WAKE = $s.JoinWake
+        $env_.LARP_RECORD_SIDE = @{ '0' = '0'; priority = '1'; report = 'report' }[$s.RecordSide]
+        if ($s.RecordSide -eq 'priority') { $env_.LARP_RECORD_SIDE_PARTS = 'priority' }
+    }
 
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
@@ -590,7 +602,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 850)
+$form.ClientSize = New-Object System.Drawing.Size(460, 920)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -639,6 +651,8 @@ $gameDetail = Add-Choice 'Game detail (CPU)' @((Item 'Lighter: less distant deta
 $signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Catch before sleeping, 20 us' '20'), (Item 'Catch before sleeping, 50 us' '50')) $settings.SignalSpin2
 $quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
 $driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
+$joinWake = Add-Choice 'Wake workers at joins' @((Item 'Off (as before)' '0'), (Item 'For queued work (GIMZZY)' '1'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
+$recordSide = Add-Choice 'Recording priority' @((Item "The game's own (as before)" '0'), (Item "Raised to the job workers' (GIMZZY)" 'priority'), (Item 'Count only (report)' 'report')) $settings.RecordSide
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
 
 $profileBox = New-Object System.Windows.Forms.CheckBox
@@ -676,6 +690,8 @@ function Get-Chosen {
     $s.GameDetail = $gameDetail.SelectedItem.Value
     $s.UserEvents = $userEvents.SelectedItem.Value
     $s.Preuse = $preuse.SelectedItem.Value
+    $s.JoinWake = $joinWake.SelectedItem.Value
+    $s.RecordSide = $recordSide.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
     return $s
 }

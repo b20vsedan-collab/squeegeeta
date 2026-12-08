@@ -272,9 +272,35 @@ is the whole frame; the title's own loop is a large part.
   as XSEmu's runner does (LARP_OWNED=none, LARP_MFG_UNLOCKER=off, its own shader-replace), its own cache and data
   (ours copied in once; ours never written by it). Same settings, log capture and ZIP.
 
+- Batch 14 (user: port both, each behind a switch, off unless set): GIMZZY's two, ported from its source
+  (GPL-3.0-or-later; file headers keep "Modifications Copyright (C) 2026 GIMZZY", the notice of its
+  COPYRIGHT-GIMZZY.txt, which has no other 7(b) term; neither file credits DILIH). Places in `larp_game::hooks`
+  (`JobPools`, `TitleThreads`; same image hash as GIMZZY's, bytes compared against its arrays by script).
+  - `LARP_JOIN_WAKE=report|1|all` (`crates/larp-hle/src/joinwake.rs`, installed in `run.rs` before the title runs):
+    entry hook on `TaskGraph_WaitAndReset` (title+0x5098940) and its end (+0x5098990); the pool code
+    (`Job_CreatePoolN`, `Job_PoolPop`, queue tests, `Job_PoolSignalPending`, `Job_PoolWakeWorkers` whole) compared
+    first, else refused with a WARN. Only the main thread (learned by the world join's return, +0x67b779), only
+    joins whose graph is not done: pools 0/1 ask the title's wake loop for min(busy + queued, workers), pool 0's
+    excess to its linked pool; `all` every worker. `join wake:` line every 30 s (joins, queued, woken, joins
+    under/over `LARP_JOIN_WAKE_MS` (12) with and without a wake, mean, longest, must-be-zero counts).
+  - `LARP_RECORD_SIDE=priority|report` (`crates/larp-hle/src/modules/recordside.rs`): placement's `CreateThread`
+    sorts the title's threads by the trampoline (title+0x2215ea0) block's entry (render, recording, submit, job
+    worker by pool) while still suspended; `priority` gives render and recording threads highest (the pools'
+    level) before they run, and the title's own `SetThreadPriority` (exported only while the switch is set) is
+    held at highest for them. `record side:` line every 30 s: per class live/seen, base priorities now, the
+    title's calls, calls held, refused sets (must be zero), "NOT WORKING" if no render/recording thread sorted.
+  - Launcher rows "Wake workers at joins" (off | 1 | all | report) and "Recording priority" (off | priority |
+    report), both default off; ours gets nothing set when off. GIMZZY's engine turns both on by its own defaults,
+    so it is told the row's choice either way (`0`, or its `1` + `LARP_RECORD_SIDE_PARTS=priority`). Window 920 px.
+  - Checked: Windows clippy clean in the changed files, tests included (`-p larp-hle -p larp --tests`, scratch copy:
+    mimalloc -> system allocator, larp-gpu's D3D12MA and the dxc step left out, `CARGO_FEATURE_PURE=1` for blake3's
+    asm). Not run on Windows yet; the launcher not parsed by PowerShell here.
+
 ## Next steps
 
-1. A/B: GIMZZY's V4 against ours on the same save and route (its first start compiles its pipelines at the menu).
-   If it is faster, port JOIN_WAKE and RECORD_SIDE first.
-2. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
+1. One run each, same save and route: `Wake workers at joins` = For queued work, then `Recording priority` =
+   Raised (then both). Read the `join wake:` lines (joins over 12 ms with and without a wake, must-be-zero counts)
+   and the `record side:` line (render/recording at base 10, no refused sets); compare frame times by draw band.
+2. A/B: GIMZZY's V4 against ours on the same save and route (its first start compiles its pipelines at the menu).
+3. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
    title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.

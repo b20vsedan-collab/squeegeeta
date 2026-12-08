@@ -273,6 +273,11 @@ pub fn run(
     // Keyboard driving and the vehicle camera auto-center switch (both opt-in).
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::vehicle::install(&hash, image.base()) };
+    // `LARP_JOIN_WAKE` (off unless set): job workers woken at the main thread's task-graph joins.
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { larp_hle::joinwake::install(&hash, image.base()) };
+    // `LARP_RECORD_SIDE` (off unless set): the title's render and recording threads at the job pools' priority.
+    larp_hle::modules::recordside::install(&hash, image.base());
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),
