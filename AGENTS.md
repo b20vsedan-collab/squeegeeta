@@ -328,7 +328,12 @@ is the whole frame; the title's own loop is a large part.
   against 44 on a75a767), median draws 7,421 against 4,921. Not separable from a cold start. Launcher row "D3D12
   runtime" (LARP_AGILITY=0 for Windows' own) so the user can A/B it.
 
+- Run on d8430d5 (warm, Agility on, 7 min; user: read the ZIPs, no more feel reports): 34/45/52 ms at
+  2-4k/4-6k/6-9k against a75a767's 34/38/44; preparing at 6-9k 15.1 ms against 10.5, card 80 % busy against 90: a
+  larp-side regression of ~15-18 % from the merge (447b9cb) or the Agility runtime (byte-offset views). Launcher
+  default back to Windows' own runtime (setting renamed Agility2 so the saved '1' is not kept) to isolate it.
+
 ## Next steps
 
-1. A normal-length run with warm caches; if it still feels worse, the same with D3D12 runtime = Windows' own.
+1. Next ZIP: preparing at 6-9k back near 10.5 ms (Agility the cause: keep it off) or not (bisect the merge).
 2. SEND_AS_PREPARED from GIMZZY (crates/larp-gpu/src/host/sendprep.rs in its source) against our Host::submit.
