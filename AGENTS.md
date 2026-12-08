@@ -296,11 +296,16 @@ is the whole frame; the title's own loop is a large part.
     mimalloc -> system allocator, larp-gpu's D3D12MA and the dxc step left out, `CARGO_FEATURE_PURE=1` for blake3's
     asm). Not run on Windows yet; the launcher not parsed by PowerShell here.
 
+- A/B 2026-12-08, game's own detail, warm caches (GIMZZY's first start compiled ~30 min at the menu and ~18 more
+  at the world's load): **ours + JOIN_WAKE=1 + RECORD_SIDE=priority** (a75a767, 6 min, "no hitches, looked great,
+  better FPS than ever"): 34/38/44 ms at 2-4k/4-6k/6-9k draws, median 38.2 ms (26.2 fps) at 4,921 draws, against
+  ours before 37-38/42/53 ms (median 43.6-46.5): 8-17 % faster, 17 % in the 6-9k band. GIMZZY's V4 (5 min,
+  "hitchy, laggy, looks great"): 62/53/59/76 ms at 2-4k/4-6k/6-9k/9k+, median 61 ms (16.4 fps) at 7,572 draws: it
+  draws more (looks better) and is slower on this 6-core CPU. Launcher defaults now JoinWake 1, RecordSide
+  priority (4e86d7d).
+
 ## Next steps
 
-1. One run each, same save and route: `Wake workers at joins` = For queued work, then `Recording priority` =
-   Raised (then both). Read the `join wake:` lines (joins over 12 ms with and without a wake, must-be-zero counts)
-   and the `record side:` line (render/recording at base 10, no refused sets); compare frame times by draw band.
-2. A/B: GIMZZY's V4 against ours on the same save and route (its first start compiles its pipelines at the menu).
-3. Then larp's newer commits, and FPS: the card is 63-77 % busy and preparing is small, so the frame is now the
-   title's own frame loop and the card together; look at what larp's F9 overlay and log say limits it.
+1. A longer run on the new defaults (10+ min); then Lighter detail on top of them.
+2. More of GIMZZY's timed defaults (apps/larp/src/defaults.rs in its source, scratchpad gimzzy/src), one at a time
+   against these numbers.
