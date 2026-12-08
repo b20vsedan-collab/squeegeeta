@@ -321,8 +321,14 @@ is the whole frame; the title's own loop is a large part.
   - GIMZZY defaults read and left: PATCH_WAITS (console instructions the 5600X has), ONE_MAKER/COPY_SLABS
     (100-420 ms hitches, gone here). SEND_AS_PREPARED (lists sent per prepared group) is a candidate of its own.
 
+- Batch 15 run (bc103af, 65 min, "did not feel as good, definitely a regression"): Agility loaded (device15=true);
+  SDL3 still not found (the v1.2.2 runtime's bin\ has none at its top). The merge's translator change re-translated
+  every shader (translating_s 3,393) and 19,066 pipelines were compiled anew: menu ready at 19:56, the world at
+  20:19, the window closed at 20:21: ~2 min of play right after a full rebuild, 18 samples at 6-9k draws (51 ms
+  against 44 on a75a767), median draws 7,421 against 4,921. Not separable from a cold start. Launcher row "D3D12
+  runtime" (LARP_AGILITY=0 for Windows' own) so the user can A/B it.
+
 ## Next steps
 
-1. Next run's log: `D3D12 runtime: asking Windows for SDK version 620 (the version of D3D12\D3D12Core.dll)` and
-   `device15=true`; fps against 34/38/44 ms (ours + join wake + recording priority).
+1. A normal-length run with warm caches; if it still feels worse, the same with D3D12 runtime = Windows' own.
 2. SEND_AS_PREPARED from GIMZZY (crates/larp-gpu/src/host/sendprep.rs in its source) against our Host::submit.
