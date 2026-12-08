@@ -376,8 +376,11 @@ is the whole frame; the title's own loop is a large part.
   batch 14). Not run on Windows yet. The A/B analysis script (tools/ab.py) lived in an earlier session's
   scratchpad and is gone; it read frame lines and the `on=` field of `... A/B:` lines.
 
+- Batch 18 (another session, 23dc955 on rtx3080-baseline): GIMZZY's SEND_AS_PREPARED ported with its A/B; Windows
+  clippy clean here. Batch 19 (launcher): the due A/B runs both recording priority (60 s) and send as prepared
+  (90 s) in one session (setting AbTest3, default record+sendprep); tools/ab.py now takes several switches at once
+  (each frame line tagged with every switch's half; per switch, its halves side by side).
+
 ## Next steps
 
-1. Record side A/B run.
-2. Send-as-prepared A/B run: when due, rename the launcher key AbTest2 to AbTest3 with default `sendprep`. Read the
-   5 s lines' must-be-zero counters and `later_groups_waited_for_flights` first; then frame time by draws, on vs off.
+1. The record+sendprep A/B run.
