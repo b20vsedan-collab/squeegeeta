@@ -515,9 +515,21 @@ is the whole frame; the title's own loop is a large part.
   console's card sees CPU writes as made). Falls back to the copy queue if the heap cannot be made or mapped.
   Launcher row "Game data to the card", default on.
 
+- Batch 27 played (e77aec9, 54 min, clean exit): 39.3/44.9 ms at 5k/7k against 38.8/45.0: **no frame change**.
+  The card's side moved: "behind a wait for the copy queue" 11.4 → 7.4 ms a frame (the rest is buffer objects ~24
+  MB and taken buffers ~5 MB still by copy), the card 97 → 86 % busy, and "a submission not yet sent" 1.6 → 7.5
+  ms: the card now waits for the CPU. Preparing 4.5 → 5.4 ms; the title's threads 8.8 → 9.5 cores of 12 (the
+  direct takes write over the bus on the announcing threads). The frame is the CPU's: ExecuteCommandLists 9.2 ms a
+  frame in the layer on the submitting thread. Kept on (the card has room now).
+- Batch 28 (measurement): `the submit path's time by place` (submitzones.rs `line`, LARP_CARD_TIMES, no profiler):
+  each place and stage of `Host::submit` and the title's queue calls, its own time in ms a frame, all threads, and
+  the layer's host calls in it.
+
 ## Next steps
 
-1. Batch 27's card times: "behind a wait for the copy queue" should fall from ~11.5 ms a frame (buffer objects,
+1. Batch 28's submit-path line: which stage of the ~9 ms a frame inside the title's ExecuteCommandLists to
+   cut, the submitting thread being what the card waits for now.
+2. Batch 27's card times: "behind a wait for the copy queue" should fall from ~11.5 ms a frame (buffer objects,
    taken buffers and pieces, ~17 MB, still go by copy); fit against 38-39/44-45 ms at 5k/7k.
 2. Time the copy queue itself (timestamps on copy lists, `CopyQueueTimestampQueriesSupported`): its 27 MB/5750
    copies a frame against the graphics queue's ~11.5 ms behind it — the engine's time, or the hand-over.
