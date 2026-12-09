@@ -488,6 +488,17 @@ is the whole frame; the title's own loop is a large part.
   per-pass card timing on by default (`LARP_CARD_TIMES=1`, cardzones.rs, sums with the frame line) to rank the
   card's work; row "Ray-tracing structures" (setting RtFastTrace, default off for the baseline session).
 
+- Card times, two sessions (54474df; fast trace on 25 min "felt the best so far", off 64 min): graphics queue
+  ~27-28 ms of work-and-wait a frame in play; **~11.5-11.7 ms a frame stood behind waits for the copy queue** (~8.8
+  waits a frame, ~1.4 ms each) while the copy queue carried ~0.13 MB a frame in one list: the cost is the queues'
+  hand-over, not the copies. Draws ~5.5-5.9 ms and compute ~3.2-3.5 ms among the listed heaviest. Fast trace:
+  38.2/43.9 against 38.9/45.0 ms at 5k/7k (~2 %), on by default now (RtFastTrace2).
+- Batch 26: `LARP_COPY_ON_GRAPHICS=1` (host.rs `copy_on_graphics`): the copies ahead of a submission are recorded
+  into direct lists (own pool COPY_LISTS_DIRECT) and executed on the graphics queue ahead of its lists; the copy
+  fence is signalled there; `behind_copies` puts no wait on the graphics queue (same queue, in order), the compute
+  queue still waits for the fence; the `larp-copy` worker and the copy queue's tile wait are passed over. Fixed per
+  session (no fence signalled from two queues). Launcher row "Uploads to the card", default on.
+
 ## Next steps
 
-1. Baseline session with card times: rank the card's work. 2. The same with ray tracing's fast trace.
+1. Card times on batch 26: the copy-queue waits should be gone; frame time against 38-39/44-45 ms at 5k/7k.

@@ -252,7 +252,8 @@ $defaults = [ordered]@{
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
     CardTimes = '1'               # 1 | 0: larp's per-pass card timing (LARP_CARD_TIMES), sums beside each frame line
-    RtFastTrace = '0'             # 0 | 1 | all: ray-tracing structures built preferring fast tracing (LARP_RT_FAST_TRACE)
+    RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
+    CopyOnGraphics = '1'          # 1 | 0: the copies ahead of a submission on the graphics queue, not the copy queue
     PictureWritten = ''           # the picture values the launcher last wrote into settings.ini (JSON)
     SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
     AbTest8 = '0'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
@@ -548,7 +549,10 @@ function Start-Game($s, [scriptblock]$Say) {
     $env_.LARP_PERF_OVERLAY = $s.Overlay
     # Where the card's time goes, by kind of work (crates/larp-gpu/src/cardzones.rs): now that the card is the limit.
     if ($s.CardTimes -eq '1') { $env_.LARP_CARD_TIMES = '1' }
-    if ($s.RtFastTrace -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace }
+    if ($s.RtFastTrace2 -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace2 }
+    # The card stood ~12 ms a frame behind waits for the copy queue (12-09 card times): the copies go on the
+    # graphics queue instead (crates/larp-gpu/src/host.rs `copy_on_graphics`).
+    if ($s.CopyOnGraphics -eq '1' -and -not $gimzzy) { $env_.LARP_COPY_ON_GRAPHICS = '1' }
     $env_.LARP_DRIVER_COMPILE_PRIORITY = $s.DriverCompile
     # Keeps the pipelines the world's load makes, so its first frames do not make them again (larp #967; RAM).
     $env_.LARP_KEEP_WORLD_LOAD = '1'
@@ -724,7 +728,7 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 1025)
+$form.ClientSize = New-Object System.Drawing.Size(460, 1060)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -748,7 +752,8 @@ $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
 $agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
-$rtRow = Add-Choice 'Ray-tracing structures' @((Item "The game's build flags" '0'), (Item 'Prefer fast tracing (GIMZZY)' '1'), (Item 'Prefer fast tracing, all' 'all')) $settings.RtFastTrace
+$rtRow = Add-Choice 'Ray-tracing structures' @((Item 'Prefer fast tracing (recommended)' '1'), (Item 'Prefer fast tracing, all' 'all'), (Item "The game's build flags" '0')) $settings.RtFastTrace2
+$copyRow = Add-Choice 'Uploads to the card' @((Item 'On the graphics queue (recommended)' '1'), (Item 'On the copy queue (as before)' '0')) $settings.CopyOnGraphics
 $abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 speed-ups on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
 $audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
 $volLabel = New-Object System.Windows.Forms.Label
@@ -801,7 +806,8 @@ function Get-Chosen {
     $s.Engine = $engine.SelectedItem.Value
     $s.Agility3 = $agilityRow.SelectedItem.Value
     $s.AbTest8 = $abRow.SelectedItem.Value
-    $s.RtFastTrace = $rtRow.SelectedItem.Value
+    $s.RtFastTrace2 = $rtRow.SelectedItem.Value
+    $s.CopyOnGraphics = $copyRow.SelectedItem.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value

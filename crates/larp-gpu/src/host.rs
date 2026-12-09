@@ -512,6 +512,35 @@ static SMALL_LISTS: Mutex<Vec<SmallList>> = Mutex::new(Vec::new());
 /// ([`FINISHED`]), which its queue ran behind the list's copies.
 type CopyList = (u64, Option<crate::allocators::Lease>, ID3D12GraphicsCommandList);
 static COPY_LISTS: Mutex<Vec<CopyList>> = Mutex::new(Vec::new());
+/// The direct lists that carry the copies on the graphics queue
+/// ([`copy_on_graphics`]), kept as [`COPY_LISTS`] are.
+static COPY_LISTS_DIRECT: Mutex<Vec<CopyList>> = Mutex::new(Vec::new());
+
+/// Squeegeeta, `LARP_COPY_ON_GRAPHICS=1`: the copies that go ahead of a
+/// submission (the fed heap, buffer objects, taken buffers, pieces) are sent
+/// on the graphics queue itself, right ahead of its lists, in place of the
+/// copy queue: the graphics queue then runs them in order with no wait for
+/// another queue, and the compute queue waits for the same fence, signalled
+/// on the graphics queue. On an RTX 3080 (2026-12-09, `LARP_CARD_TIMES`)
+/// the graphics queue stood ~12.4 ms of a ~29.5 ms frame behind waits for
+/// the copy queue, ~8.8 a frame, while the copy queue carried ~0.13 MB a
+/// frame: the cost was the queues' hand-over, not the copies. Fixed for the
+/// session (a fence signalled from two queues must not run backwards); the
+/// `larp-copy` worker is passed over in this mode (the copies must be on the
+/// queue before the lists they precede).
+pub(crate) fn copy_on_graphics() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_COPY_ON_GRAPHICS").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        if on {
+            tracing::info!(
+                "copy queue: the copies ahead of a submission go on the graphics queue, with no wait for another queue \
+                 (LARP_COPY_ON_GRAPHICS)"
+            );
+        }
+        on
+    })
+}
 
 /// Keeps `small`, closed and sent ahead of submission `number`, with the
 /// copies it names ([`SMALL_LISTS`]).
@@ -524,7 +553,8 @@ fn keep_small(number: u64, (lease, list): Small, held: Vec<std::sync::Arc<crate:
 /// queue ([`COPY_LISTS`]).
 fn keep_copy(number: u64, (lease, list): Small) {
     lease.closed();
-    COPY_LISTS.lock().unwrap_or_else(|e| e.into_inner()).push((number, Some(lease), list));
+    let pool = if copy_on_graphics() { &COPY_LISTS_DIRECT } else { &COPY_LISTS };
+    pool.lock().unwrap_or_else(|e| e.into_inner()).push((number, Some(lease), list));
 }
 
 /// Copies were sent to the copy queue ([`Host::copy_send`]) that its fence
@@ -8453,6 +8483,7 @@ impl Host {
         let total = pieces.len() + up.len() + heap.as_ref().map_or(0, |(q, _)| q.len());
         if total > 0 {
             if crate::perf_flags::opt_async_copy()
+                && !copy_on_graphics()
                 && let Some(tx) = copy_worker_tx()
             {
                 let tiles_wait = if !pieces.is_empty() {
@@ -8681,10 +8712,15 @@ impl Host {
     /// this thread's copy allocators: one whose submission has finished, or
     /// a new one. [`keep_copy`] keeps it once it is closed and sent.
     fn copy_list(&self) -> Option<Small> {
+        let (pool, kind) = if copy_on_graphics() {
+            (&COPY_LISTS_DIRECT, crate::allocators::DIRECT)
+        } else {
+            (&COPY_LISTS, crate::allocators::COPY)
+        };
         let finished = FINISHED.load(Ordering::Acquire);
         let mut dropped_leases = Vec::new();
         let kept = {
-            let mut pool = COPY_LISTS.lock().unwrap_or_else(|e| e.into_inner());
+            let mut pool = pool.lock().unwrap_or_else(|e| e.into_inner());
             // Those whose submission has finished give their allocators back
             // (dropped outside COPY_LISTS so allocator.Reset() does not hold the lock).
             for (_, lease, _) in pool.iter_mut().filter(|(n, ..)| *n <= finished) {
@@ -8697,9 +8733,9 @@ impl Host {
         drop(dropped_leases);
         let list = match kept {
             Some(list) => list,
-            None => self.closed_list(crate::allocators::COPY)?,
+            None => self.closed_list(kind)?,
         };
-        match crate::submitzones::host(|| crate::allocators::open(crate::allocators::COPY, &list)) {
+        match crate::submitzones::host(|| crate::allocators::open(kind, &list)) {
             Ok(lease) => Some((lease, list)),
             Err(e) => {
                 tracing::warn!(error = %e, "copy queue: no list");
@@ -8896,7 +8932,7 @@ impl Host {
                         {
                             let _sub = larp_tracy::zone_fine!("copy_send: close_and_exec");
                             list.Close()?;
-                            self.copy_queue.ExecuteCommandLists(&[Some(list.cast()?)]);
+                            self.copies_queue().ExecuteCommandLists(&[Some(list.cast()?)]);
                         }
                         Ok(())
                     })
@@ -8930,7 +8966,7 @@ impl Host {
                 crate::submitzones::host(|| -> windows::core::Result<()> {
                     emit_run(&list, r_idx, &mut local);
                     list.Close()?;
-                    self.copy_queue.ExecuteCommandLists(&[Some(list.cast()?)]);
+                    self.copies_queue().ExecuteCommandLists(&[Some(list.cast()?)]);
                     Ok(())
                 })
             };
@@ -8950,6 +8986,11 @@ impl Host {
         }
     }
 
+    /// The queue the copies ahead of a submission go on ([`copy_on_graphics`]).
+    fn copies_queue(&self) -> &ID3D12CommandQueue {
+        if copy_on_graphics() { &self.queues[crate::queues::GRAPHICS] } else { &self.copy_queue }
+    }
+
     /// Signals [`Host::copy_fence`] once behind any unsignalled copy-queue
     /// work so [`Host::copy_queue`] can advance and signal concurrently with
     /// CPU submission preparation. Called under the submission lock, as
@@ -8963,7 +9004,7 @@ impl Host {
             drain_copy_worker();
             let value = self.copy_sent.fetch_add(1, Ordering::AcqRel) + 1;
             // SAFETY: our queue and its fence; `larp-copy` is drained.
-            if let Err(e) = unsafe { self.copy_queue.Signal(&self.copy_fence, value) } {
+            if let Err(e) = unsafe { self.copies_queue().Signal(&self.copy_fence, value) } {
                 fail(format_args!("the copy queue's fence could not be signalled ({e})"));
             }
             COPY_COUNTS[COPY_SIGNAL_COUNT].fetch_add(1, Ordering::Relaxed);
@@ -8988,6 +9029,10 @@ impl Host {
         }
         waited[queue] = value;
         COPY_WAITS[0].fetch_add(1, Ordering::Relaxed);
+        // The copies ran ahead on this very queue: in order, no wait.
+        if copy_on_graphics() && queue == crate::queues::GRAPHICS {
+            return;
+        }
         // SAFETY: a plain query.
         if unsafe { self.copy_fence.GetCompletedValue() } >= value {
             return;
@@ -11023,6 +11068,10 @@ impl Host {
     /// signal the copy queue got before or gets behind this.
     fn copies_behind_tiles(&self) {
         drain_copy_worker();
+        // The mappings are on the graphics queue, where the copies go too.
+        if copy_on_graphics() {
+            return;
+        }
         let value = self.tiles_sent.load(Ordering::Relaxed);
         if value <= self.tiles_waited.load(Ordering::Relaxed) {
             return;
