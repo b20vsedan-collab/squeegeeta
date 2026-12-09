@@ -2629,6 +2629,45 @@ fn describe(g: u64, stand_in: u64) -> Result<Described, Refusal> {
     Ok(Described { desc, index_format, vertex_format, transform, indices, vertices, ib, vb, stride, swap })
 }
 
+/// Squeegeeta, `LARP_RT_FAST_TRACE=1|all` (GIMZZY's larp V4, `renderfast.rs`,
+/// GPL-3.0-or-later): a structure is built preferring fast tracing in place
+/// of fast building: with `1` the top levels and the bottom levels never
+/// updated (built without `ALLOW_UPDATE`), with `all` every one. Same
+/// geometry, so the same picture; rays cost the card less each frame, builds
+/// more. The prebuild and the build both take their flags here, so the sizes
+/// the title is told fit; an update's flags are its source's (the same
+/// rule, from the same flags). Fixed for the session (no in-run A/B: a
+/// prebuild and its build must agree).
+fn fast_trace(top: bool, flags: u32) -> u32 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    let mode = *MODE.get_or_init(|| {
+        let m = match std::env::var("LARP_RT_FAST_TRACE").unwrap_or_default().trim() {
+            "1" | "on" => 1,
+            "all" | "2" => 2,
+            _ => 0,
+        };
+        if m != 0 {
+            tracing::info!(
+                mode = if m == 1 { "top levels and bottom levels never updated" } else { "every structure" },
+                "host ray tracing: structures built preferring fast tracing (LARP_RT_FAST_TRACE)"
+            );
+        }
+        m
+    });
+    const PREFER_FAST_TRACE: u32 =
+        windows::Win32::Graphics::Direct3D12::D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE.0 as u32;
+    const PREFER_FAST_BUILD: u32 =
+        windows::Win32::Graphics::Direct3D12::D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD.0 as u32;
+    const ALLOWS_UPDATE: u32 =
+        windows::Win32::Graphics::Direct3D12::D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE.0 as u32;
+    let on = match mode {
+        1 => top || flags & ALLOWS_UPDATE == 0,
+        2 => true,
+        _ => false,
+    };
+    if on { flags & !PREFER_FAST_BUILD | PREFER_FAST_TRACE } else { flags }
+}
+
 /// D3D12 inputs of a structure: `count` instances at `instances` for a top level, `geometries`
 /// for a bottom level. The prebuild and the build make theirs here.
 fn host_inputs(
@@ -2644,7 +2683,7 @@ fn host_inputs(
         } else {
             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL
         },
-        Flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS(flags as i32),
+        Flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS(fast_trace(top, flags) as i32),
         NumDescs: if top { count } else { geometries.len() as u32 },
         DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
         Anonymous: if top {

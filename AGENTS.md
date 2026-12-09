@@ -481,6 +481,13 @@ is the whole frame; the title's own loop is a large part.
   (`Set-Picture`), each only when the launcher's choice changed since it last wrote it (setting PictureWritten), so
   an F10 change stays until the launcher's own choice changes. Not passed as variables any more.
 
+- 2026-12-09, user: "so you're just done? giving up?" The card is the limit now (96 % busy at 1280x720 inside):
+  the frontier moved to the card's work. Batch 25: `LARP_RT_FAST_TRACE=1|all` (rt.rs `fast_trace`, from GIMZZY's
+  renderfast.rs): top levels and never-updated bottom levels built PREFER_FAST_TRACE in place of PREFER_FAST_BUILD
+  (same geometry); fixed per session (a prebuild and its build must agree, so no in-run A/B). Launcher: larp's
+  per-pass card timing on by default (`LARP_CARD_TIMES=1`, cardzones.rs, sums with the frame line) to rank the
+  card's work; row "Ray-tracing structures" (setting RtFastTrace, default off for the baseline session).
+
 ## Next steps
 
-1. Play; F10 changes the upscaler mode live (it applies at the title's next reset).
+1. Baseline session with card times: rank the card's work. 2. The same with ray tracing's fast trace.
