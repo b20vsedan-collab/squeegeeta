@@ -499,6 +499,14 @@ is the whole frame; the title's own loop is a large part.
   queue still waits for the fence; the `larp-copy` worker and the copy queue's tile wait are passed over. Fixed per
   session (no fence signalled from two queues). Launcher row "Uploads to the card", default on.
 
+- Batch 26 played (a26f6da, 43 min): **worse**, 44.0/49.0 ms at 5k/7k against 38.0-38.8/44.1-45.0; preparing
+  4.5-4.9 → 11.0 ms, "a submission not yet sent" 1.4-1.7 → 13.9 ms, ExecuteCommandLists 8.9 ms a frame inside: the
+  copies were recorded on the submitting thread (the `larp-copy` worker passed over). And the copy queue in play
+  carries **~27 MB a frame of the fed heap in ~5750 copies (~111 blocks), +11 MB buffer objects, +5 MB taken
+  buffers** in ~8.6 lists: the 0.13 MB a frame read before was the menu's. The copy engine does real work alongside;
+  the graphics queue's waits for it are for that work. Off by default (CopyOnGraphics2 '0').
+
 ## Next steps
 
-1. Card times on batch 26: the copy-queue waits should be gone; frame time against 38-39/44-45 ms at 5k/7k.
+1. Time the copy queue itself (timestamps on copy lists, `CopyQueueTimestampQueriesSupported`): its 27 MB/5750
+   copies a frame against the graphics queue's ~11.5 ms behind it — the engine's time, or the hand-over.
