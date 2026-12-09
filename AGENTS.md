@@ -534,9 +534,23 @@ is the whole frame; the title's own loop is a large part.
 - Launcher window: three columns of titled sections (Picture, Sound and controls | Game (processor), Graphics
   driver | Graphics card, Testing), the buttons and status under them.
 
+- Repos checked 2026-12-09 (user: "check the repos"): **larp merged to 6e83378** (79 commits after 038c34e; their
+  v1.3.0 into main). For us: `25234f61` the title's fence spin at +0x4FB0AD0 waits with WaitOnAddress after a short
+  spin (on by default, `LARP_OPT_FENCE_WAIT=0` off; our logs had the title's `Sleep(0)` at +0x4fb0c27 15.5 a frame
+  there), `1243a7b0` pipeline workers stop compiling a new shader twice, shader optimizer passes (`3cc15173` CFG
+  simplification, `c63f5980`), DStorage priority kept, `adeaab51`/`fe21e45c` (a crash: a table list built from a
+  list before short of records, words or places; issue 3844), `fab4a9d7`. Conflicts: draw.rs kept ours (PR #424's
+  span cache) with the three fixes applied by hand, and from `549b0dfc` only its lock-free once-a-frame whole
+  refresh (`Shadow::whole_due` in place of the WHOLE mutex, held over every recording thread's refreshes); fence.rs
+  imports. Windows clippy clean. GIMZZY: no release after 4.0.0. Darner (rebar branch, a3665a6, 12-09): "ReBAR
+  stage 3" `DARNER_REBAR_POOLS`, the title's write-combined heap made a GPU_UPLOAD heap at its address, buffers in
+  it placed there, no copies at all (off by default there; a large port: xmem steering, pool registry).
+
 ## Next steps
 
-1. Batch 28's submit-path line: which stage of the ~9 ms a frame inside the title's ExecuteCommandLists to
+1. Darner's ReBAR stage 3 (the title writes the card's memory itself: the ~24 MB a frame of buffer objects and
+   the fed heap's 27 MB memcpy gone from the CPU) once batch 28's numbers are in.
+2. Batch 28's submit-path line: which stage of the ~9 ms a frame inside the title's ExecuteCommandLists to
    cut, the submitting thread being what the card waits for now.
 2. Batch 27's card times: "behind a wait for the copy queue" should fall from ~11.5 ms a frame (buffer objects,
    taken buffers and pieces, ~17 MB, still go by copy); fit against 38-39/44-45 ms at 5k/7k.
