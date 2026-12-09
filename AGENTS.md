@@ -466,10 +466,15 @@ is the whole frame; the title's own loop is a large part.
     the warnings left in the changed files were there before. Tests not run (Windows-only crates do not build for
     Linux); not run on Windows yet; the launcher not parsed by PowerShell here.
 
+- Batch 22 (another session): larp PR #424 ported (3f4e24f, 09e2a3d); ours kept intact (warm-up, heap feed,
+  send-as-prepared hooks, striped locks, recording priority); Windows clippy clean incl. larp-gpu tests.
+  **PR #424 A/B** (30 min, Balanced, ~145 lines each): preparing **8.2 -> 4.4 ms** a frame, card **80 -> 96 %**
+  busy; frame time 38.0/43.7 against 38.7/44.4 ms at 5k/7k: the card is now the limit. No new warnings.
+- Batch 23 (launcher): PR #424's six switches on by default (setting PR424); A/B off (AbTest8). Upscaler quality
+  back to Quality by default (Quality2). One-time reset (SettingsReset1) of every [picture]/[untested] value of
+  larp's settings.ini to `default` (the user's 17 F10 changes; the user asked for the earlier look back);
+  [layer] and controls kept; the frame cap stays 60 through LARP_FRAME_RATE.
+
 ## Next steps
 
-1. The PR #424 A/B: a session with the launcher's default (`pr424`, 60 s halves), then tools/ab.py (or a new
-   reader of frame lines and `pr424 A/B: ... on=`) for "ms preparing" and frame times by draw band per half. Also
-   watch for corruption or device removal in the on halves. If it wins, consider turning the six on by default
-   (the fixed parts then apply too) and a separate try of `LARP_OPT_ASYNC_WORLD_PSOS=1`.
-2. Only on the user's ask: further A/B tests, upstream merges.
+1. Play. The card is the limit now: Balanced/Performance in F10 trade sharpness for fps.

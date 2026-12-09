@@ -226,7 +226,7 @@ public static class SqWindow
 $defaults = [ordered]@{
     Console = 'series-s'          # series-s | series-x
     Upscaler = 'dlss'             # dlss | fsr | off
-    Quality = 'quality'           # dlaa | quality | balanced | performance | ultra
+    Quality2 = 'quality'          # dlaa | quality | balanced | performance | ultra (the user's balanced reset, 12-09)
     Display = 'borderless'        # windowed | maximized | borderless
     Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
     # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
@@ -250,7 +250,9 @@ $defaults = [ordered]@{
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
     # earlier one does not hold it off (the user does not pick it).
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
-    AbTest7 = 'pr424'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
+    PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
+    SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
+    AbTest8 = '0'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
@@ -331,6 +333,25 @@ $detailPresets = @{
         water_simulation_quality = 'low'; water_surface_wave_sim_quality = 'low'; particle_quality = 'low'
         tree_quality = 'low'; imposter_quality = 'low'; fur_display_quality = 'low'
     }
+}
+
+# Once (setting SettingsReset1): every value of the game's settings ([picture] and [untested] of larp's settings.ini)
+# back to `default`, the comments kept; [layer] and the controls left. The user had changed many in F10 (shadows,
+# mirrors, subsurface, volumetrics, water, hair low or medium, desired_fps 40, sharpening 1, nvapi_cvv on) and asked
+# for the look of the earlier runs back (2026-12-09).
+function Reset-GameSettings([string]$Data) {
+    $file = Join-Path $Data '7952987A\settings.ini'
+    if (-not (Test-Path -LiteralPath $file)) { return 0 }
+    $section = ''; $changed = 0
+    $lines = foreach ($l in Get-Content -LiteralPath $file) {
+        if ($l -match '^\s*\[([^\]]+)\]') { $section = $Matches[1] }
+        if ($section -in 'picture', 'untested' -and $l -match '^(\s*[a-z_0-9]+\s*=\s*)([^;#]*?)(\s*[;#].*)?$' -and $Matches[2].Trim() -ne 'default') {
+            $changed++
+            "$($Matches[1])default$($Matches[3])"
+        } else { $l }
+    }
+    Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+    return $changed
 }
 
 function Set-GameDetail([string]$Data, [string]$Preset) {
@@ -450,25 +471,30 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     # Windows' own D3D12 runtime instead of the Agility SDK beside larp.exe (as every run before 2026-12-08 had).
     if ($s.Agility3 -eq '0') { $env_.LARP_AGILITY = '0' }
-    if ($s.AbTest7 -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
+    if ($s.AbTest8 -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
     # larp PR #424's six switches (async copy, fast bind/stand/views, async reset, texture pool;
     # crates/larp-gpu/src/perf_flags.rs) on and off together every 60 s, ours only: off unless this A/B runs.
-    if ($s.AbTest7 -eq 'pr424' -and -not $gimzzy) { $env_.LARP_AB_OPT_424 = '60' }
+    if (-not $gimzzy) {
+        if ($s.AbTest8 -eq 'pr424') { $env_.LARP_AB_OPT_424 = '60' }
+        elseif ($s.PR424 -eq '1') {
+            foreach ($n in 'ASYNC_COPY', 'FAST_BIND', 'FAST_STAND', 'FAST_VIEWS', 'ASYNC_RESET', 'TEX_POOL') { $env_["LARP_OPT_$n"] = '1' }
+        }
+    }
     # The render, recording and submit threads on 2 cores of their own, the title's other threads on the rest,
     # against every thread on every processor, 60 s each.
-    if ($s.AbTest7 -eq 'recordcores') { $env_.LARP_RECORD_SIDE_CORES = '2'; $env_.LARP_AB_RECORD_SIDE_CORES = '60' }
+    if ($s.AbTest8 -eq 'recordcores') { $env_.LARP_RECORD_SIDE_CORES = '2'; $env_.LARP_AB_RECORD_SIDE_CORES = '60' }
     # Recording threads at the job pools' level (highest) against above them (time critical), 60 s each.
-    if ($s.AbTest7 -eq 'recordlevel') { $env_.LARP_AB_RECORD_SIDE = '60'; $env_.LARP_AB_RECORD_SIDE_VS = 'time_critical' }
-    if ($s.AbTest7 -in 'record', 'record+sendprep') { $env_.LARP_AB_RECORD_SIDE = '60' }
+    if ($s.AbTest8 -eq 'recordlevel') { $env_.LARP_AB_RECORD_SIDE = '60'; $env_.LARP_AB_RECORD_SIDE_VS = 'time_critical' }
+    if ($s.AbTest8 -in 'record', 'record+sendprep') { $env_.LARP_AB_RECORD_SIDE = '60' }
     # GIMZZY's LARP_SEND_AS_PREPARED (crates/larp-gpu/src/host/sendprep.rs), ours only: off unless this A/B runs.
     # Beside the recording A/B, on a period of its own (90 s against 60 s), so every pairing of the two halves
     # comes round in one session and tools/ab.py can set each switch's halves side by side.
-    if ($s.AbTest7 -in 'sendprep', 'record+sendprep' -and -not $gimzzy) {
+    if ($s.AbTest8 -in 'sendprep', 'record+sendprep' -and -not $gimzzy) {
         $env_.LARP_SEND_AS_PREPARED = '1'
-        $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest7 -eq 'sendprep') { '60' } else { '90' })
+        $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest8 -eq 'sendprep') { '60' } else { '90' })
     }
     $env_.LARP_UPSCALER = $s.Upscaler
-    $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
+    $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality2]
     if ($s.Upscaler -ne 'off' -and $scale) { $env_.LARP_UPSCALER_SCALE = $scale }
     if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
     if ($s.FrameRate2) { $env_.LARP_FRAME_RATE = $s.FrameRate2 }
@@ -484,6 +510,12 @@ function Start-Game($s, [scriptblock]$Say) {
     $env_.LARP_QUICK_POLLS = $s.QuickPolls
     # The spin needs the wait hooks that LARP_QUICK_POLLS installs.
     if ($s.SignalSpin2 -ne '0') { $env_.LARP_QUICK_POLLS = '1' }
+    if ($s.SettingsReset1 -ne '1' -and -not $gimzzy) {
+        $n = Reset-GameSettings $data
+        $s.SettingsReset1 = '1'
+        Save-Settings $s
+        & $Say "The game's settings were put back to their defaults ($n changed)."
+    }
     Set-GameDetail $data $s.GameDetail
     $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
     $env_.LARP_USER_EVENTS = $s.UserEvents
@@ -670,7 +702,7 @@ $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
 $agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 speed-ups on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest7
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 speed-ups on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
 $audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
 $volLabel = New-Object System.Windows.Forms.Label
 $volLabel.Location = New-Object System.Drawing.Point(15, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
@@ -686,7 +718,7 @@ $console = Add-Choice 'Console profile' @((Item 'Series S (lighter, faster)' 'se
 $display = Add-Choice 'Display' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Windowed' 'windowed'), (Item 'Windowed (maximized)' 'maximized')) $settings.Display
 $resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920x1080' '1080p'), (Item '2560x1440' '1440p'), (Item '3840x2160' '4k')) $settings.Resolution
 $upscaler = Add-Choice 'Upscaler' @((Item 'DLSS (fastest on NVIDIA)' 'dlss'), (Item 'AMD FSR upscaling (slower here)' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
-$quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality
+$quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality2
 $fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "The game's own (30)" '')) $settings.FrameRate2
 $framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2
 $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
@@ -721,12 +753,12 @@ function Get-Chosen {
     $s.Volume = [string]$volume.Value
     $s.Engine = $engine.SelectedItem.Value
     $s.Agility3 = $agilityRow.SelectedItem.Value
-    $s.AbTest7 = $abRow.SelectedItem.Value
+    $s.AbTest8 = $abRow.SelectedItem.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value
     $s.Upscaler = $upscaler.SelectedItem.Value
-    $s.Quality = $quality.SelectedItem.Value
+    $s.Quality2 = $quality.SelectedItem.Value
     $s.FrameRate2 = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
     $s.FrameGen2 = $framegen.SelectedItem.Value
