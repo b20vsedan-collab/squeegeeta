@@ -414,6 +414,12 @@ is the whole frame; the title's own loop is a large part.
   FrameGen2). Remaining levers named to the user: DLSS Balanced (the card is 80-85 % busy in heavy scenes now),
   the unmeasured record-cores change (batch 21), a CPU with more cores.
 
+- 2026-12-09 run (f9f10c4, DLSS Balanced, the user changing F10 settings live): **the title's own frame cap is 30**:
+  the previous session (30e7687) had 117 of 330 frame lines at exactly 30 fps and none above, so every light area
+  ran capped; the launcher's "game's own" frame rate kept it. Default now 60 (setting FrameRate2), as larp's own
+  launch.ps1 and GIMZZY's. 38 transient `larp_gpu::regions` ERRORs (GPU-owned buffer read through title memory)
+  within ~90 s after settings that apply at the title's frame reset (shadow, subsurface quality); none after.
+
 ## Next steps
 
 1. Only on the user's ask: further A/B tests, upstream merges.

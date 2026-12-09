@@ -229,7 +229,9 @@ $defaults = [ordered]@{
     Quality = 'quality'           # dlaa | quality | balanced | performance | ultra
     Display = 'borderless'        # windowed | maximized | borderless
     Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
-    FrameRate = ''                # '' (the title's) | 30 | 40 | 60
+    # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
+    # as larp's own launch.ps1 and GIMZZY's do.
+    FrameRate2 = '60'             # '' (the title's, 30) | 30 | 40 | 60
     Controls = 'auto'             # auto | mnk | pad
     AudioDeviceId = ''            # '' = Windows' default device
     AudioDeviceName = ''
@@ -466,7 +468,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
     if ($s.Upscaler -ne 'off' -and $scale) { $env_.LARP_UPSCALER_SCALE = $scale }
     if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
-    if ($s.FrameRate) { $env_.LARP_FRAME_RATE = $s.FrameRate }
+    if ($s.FrameRate2) { $env_.LARP_FRAME_RATE = $s.FrameRate2 }
     if ($s.FrameGen2 -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
         $env_.LARP_FRAME_GENERATOR = $Matches[1]
         $env_.LARP_FRAME_GENERATION = "$($Matches[2])x"
@@ -682,7 +684,7 @@ $display = Add-Choice 'Display' @((Item 'Full screen (borderless)' 'borderless')
 $resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920x1080' '1080p'), (Item '2560x1440' '1440p'), (Item '3840x2160' '4k')) $settings.Resolution
 $upscaler = Add-Choice 'Upscaler' @((Item 'DLSS (fastest on NVIDIA)' 'dlss'), (Item 'AMD FSR upscaling (slower here)' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality
-$fps = Add-Choice 'Frame rate cap' @((Item "The game's own" ''), (Item '30' '30'), (Item '40' '40'), (Item '60' '60')) $settings.FrameRate
+$fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "The game's own (30)" '')) $settings.FrameRate2
 $framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2
 $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
@@ -722,7 +724,7 @@ function Get-Chosen {
     $s.Resolution = $resolution.SelectedItem.Value
     $s.Upscaler = $upscaler.SelectedItem.Value
     $s.Quality = $quality.SelectedItem.Value
-    $s.FrameRate = $fps.SelectedItem.Value
+    $s.FrameRate2 = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
     $s.FrameGen2 = $framegen.SelectedItem.Value
     $s.Overlay = $overlay.SelectedItem.Value
