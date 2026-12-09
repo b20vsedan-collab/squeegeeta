@@ -76,6 +76,13 @@ impl Usage {
     }
 }
 
+/// The bytes a piece of `len` takes from an arena: on 16 bytes, or exactly
+/// `len` with `LARP_OPT_ASYNC_COPY` (larp PR #424), so that the next piece
+/// begins where this one ends and their copies can be joined.
+fn piece_len(len: u64) -> u64 {
+    if crate::perf_flags::opt_async_copy() { len.max(1) } else { len.max(1).next_multiple_of(16) }
+}
+
 /// A user's arenas.
 pub(crate) struct Staging {
     // Keep indices stable while queued pieces still refer to them.
@@ -110,7 +117,7 @@ impl Staging {
         if len > ARENA_PIECE_MOST {
             return Err(want(true));
         }
-        let piece = len.max(1).next_multiple_of(16);
+        let piece = piece_len(len);
         if !self.has_room(piece) {
             let finished = crate::host::finished();
             let free = self
@@ -151,7 +158,7 @@ impl Staging {
         } else {
             self.arenas[i] = arena;
         }
-        let piece = len.max(1).next_multiple_of(16);
+        let piece = piece_len(len);
         if !self.has_room(piece) {
             self.current = Some(i);
         }
@@ -176,7 +183,26 @@ impl Staging {
         self.current.is_some_and(|i| self.arenas[i].as_ref().unwrap().used + piece <= ARENA)
     }
 
-    /// A piece of `piece` bytes (on 16) from the current arena, which has
+    /// Extends the piece cut last from `arena` by `len` bytes in place, if
+    /// `arena` is still the current arena, its cursor is at `expected_offset`
+    /// (the end of that piece) and it has room (`LARP_OPT_ASYNC_COPY`'s upload
+    /// coalescing, `crate::heapfeed`). Counts no new waiting piece: the caller
+    /// adds the bytes to the copy it queued for that piece.
+    pub(crate) fn extend_current(&mut self, arena: usize, expected_offset: u64, len: u64) -> Option<*mut u8> {
+        if len == 0 || len > ARENA_PIECE_MOST || self.current != Some(arena) {
+            return None;
+        }
+        let a = self.arenas.get_mut(arena)?.as_mut()?;
+        if a.used != expected_offset || a.used + len > ARENA {
+            return None;
+        }
+        let at = a.used;
+        a.used += len;
+        // SAFETY: inside the arena's mapping (`ARENA` bytes).
+        Some(unsafe { a.data.add(at as usize) })
+    }
+
+    /// A piece of `piece` bytes (on 16 unless `LARP_OPT_ASYNC_COPY`) from the current arena, which has
     /// room for it.
     fn cut_current(&mut self, piece: u64) -> Piece {
         let i = self.current.expect("an arena with room is current");

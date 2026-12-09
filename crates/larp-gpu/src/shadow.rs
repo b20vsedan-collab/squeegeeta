@@ -1767,6 +1767,30 @@ impl Shadow {
         self.gpu + (address - self.start)
     }
 
+    /// The host GPU virtual address of `self.buffer`'s byte 0, cached at creation.
+    #[inline]
+    pub(crate) fn gpu_base(&self) -> u64 {
+        self.gpu
+    }
+
+    /// Clamps `len` to the bytes remaining in this copy from `address` on.
+    #[inline]
+    pub(crate) fn clamped_len(&self, address: u64, len: u64) -> u64 {
+        len.min(self.start + self.len - address)
+    }
+
+    /// The buffer object behind this copy, if it is an uploaded buffer object.
+    #[inline]
+    pub(crate) fn uploaded_object(&self) -> Option<&Arc<crate::bufobj::Object>> {
+        self.uploaded.as_ref()
+    }
+
+    /// Whether this copy is the fed graphics heap.
+    #[inline]
+    pub(crate) fn is_fed(&self) -> bool {
+        self.fed
+    }
+
     /// The title memory the copy is of: its start and length.
     pub(crate) fn span(&self) -> (u64, u64) {
         (self.start, self.len)
@@ -1829,6 +1853,13 @@ impl Shadow {
         }
         #[cfg(not(feature = "diagnostics"))]
         let _ = (address, len, ask);
+    }
+
+    /// Whether [`Shadow::used_by`] does anything for this copy: a window's
+    /// use is noted, or a buffer object's copy may note a use under an open
+    /// write lock. (False: `used_by` is a no-op, whatever the list.)
+    pub(crate) fn needs_used_by(&self) -> bool {
+        self.window || self.uploaded.is_some()
     }
 
     /// Whether the copy is a window of memory in no known buffer.
@@ -4809,6 +4840,19 @@ fn window_reach(address: u64, end: u64, window_end: u64, unsized_ask: bool) -> (
 
 #[track_caller]
 fn loose(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
+    // larp PR #424 (`LARP_OPT_TEX_POOL`): a window's card buffer is made
+    // with the map's lock let go.
+    if crate::perf_flags::opt_tex_pool() {
+        loose_unlocked(address, end, unsized_ask)
+    } else {
+        loose_locked(address, end, unsized_ask)
+    }
+}
+
+/// [`loose`] as it was before larp PR #424: the window looked up, made and
+/// stored under one hold of [`LOOSE`]'s lock.
+#[track_caller]
+fn loose_locked(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
     let mut map = LOOSE.lock().unwrap_or_else(|e| e.into_inner());
     let (start, len) = window_of(address, end, WINDOW);
     // A window that would begin in the first 64 KiB, for an ask above it
@@ -4918,6 +4962,120 @@ fn loose(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
     map.insert((start, len), shadow.clone());
     crate::descriptor::stage::changed(start, start + len);
     Some(shadow)
+}
+
+/// [`loose`] with `LARP_OPT_TEX_POOL` (larp PR #424): the window looked up
+/// under [`LOOSE`]'s lock, its card buffer made with the lock let go (so
+/// `CreateCommittedResource` does not hold up other recording threads, as
+/// [`lookup`] has it), and stored under the lock again; a window another
+/// thread stored meanwhile is the one handed out, the one made here let go
+/// ([`lost`]). The same checks and notes as [`loose_locked`].
+#[track_caller]
+fn loose_unlocked(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
+    let (start, len) = window_of(address, end, WINDOW);
+    // As [`loose_locked`]: no window that would begin in the first 64 KiB.
+    if start < NULL_PAGE {
+        #[cfg(feature = "diagnostics")]
+        say_null_ask(address, end - address, std::panic::Location::caller());
+        NULL_ASKS.fetch_add(1, Ordering::Relaxed);
+        return None;
+    }
+    // Under the lock, with the handing out: see `let_go_idle`.
+    let note = |shadow: &Shadow| {
+        crate::host::note_used(&shadow.used);
+        shadow.asked[0].fetch_min(address, Ordering::Relaxed);
+        shadow.asked[1].fetch_max(end, Ordering::Relaxed);
+        if unsized_ask {
+            shadow.unsized_asks.fetch_add(1, Ordering::Relaxed);
+        }
+    };
+    // An ask through a window that exists: checked as when one is made
+    // (a buffer taken since may lie in its reach).
+    let reach_checked = || {
+        let (at, bytes) = window_reach(address, end, start + len, unsized_ask);
+        if crate::regions::touches_taken(at as usize, bytes as usize) {
+            crate::regions::ask_reaches_taken(
+                address as usize,
+                bytes as usize,
+                start as usize,
+                len as usize,
+                std::panic::Location::caller(),
+            );
+        }
+    };
+    {
+        let map = LOOSE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(shadow) = map.get(&(start, len)) {
+            reach_checked();
+            note(shadow);
+            return Some(shadow.clone());
+        }
+    }
+    let owned = crate::regions::owned(start as usize, len as usize);
+    // Whether this ask's reach was checked on the way (said once per ask).
+    let mut checked = false;
+    let shadow = if owned {
+        // Memory the GPU owns: a window of its own in the card's memory.
+        crate::regions::refused(crate::regions::Refused::Window, address as usize, (end - address) as usize);
+        Arc::new(Shadow::owned_copy(start, len, true)?)
+    } else {
+        // Partly over a taken buffer: as in [`loose_locked`].
+        if crate::regions::touches_taken(start as usize, len as usize) {
+            crate::regions::window_over_taken(
+                address as usize,
+                (end - address) as usize,
+                start as usize,
+                len as usize,
+                std::panic::Location::caller(),
+            );
+            reach_checked();
+            checked = true;
+        }
+        // Mapped in the card's memory, with room (`WINDOW_MAPPED_MOST`).
+        let mapped = window_mapped_for(len);
+        let is_mapped = mapped.is_some();
+        let (buffer, data) = match mapped {
+            Some(made) => made,
+            None => host()?.shared_buffer(crate::hostmem::Pool::Copies, len)?,
+        };
+        crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}"));
+        // SAFETY: a live buffer.
+        let gpu = unsafe { buffer.GetGPUVirtualAddress() };
+        tracing::trace!(
+            start = format_args!("{start:#x}"),
+            len,
+            "host copy: of loose memory, made"
+        );
+        #[cfg(feature = "diagnostics")]
+        if crate::bufobj::counts_miss(address as usize) {
+            padded::window_made();
+        }
+        let mut shadow = Shadow::new(buffer, data, gpu, start, len);
+        shadow.window = true;
+        shadow.mapped = is_mapped;
+        Arc::new(shadow)
+    };
+    let (result, duplicate) = {
+        let mut map = LOOSE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = map.get(&(start, len)) {
+            if !checked {
+                reach_checked();
+            }
+            note(existing);
+            (existing.clone(), Some(shadow))
+        } else {
+            note(&shadow);
+            map.insert((start, len), shadow.clone());
+            // Before the lock goes: no reader sees the new window under an
+            // older `stage::seq()`.
+            crate::descriptor::stage::changed(start, start + len);
+            (shadow, None)
+        }
+    };
+    if let Some(dup) = duplicate {
+        lost(dup);
+    }
+    Some(result)
 }
 
 /// For device-removed reports: the copy of title memory whose host range

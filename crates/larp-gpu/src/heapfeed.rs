@@ -476,6 +476,33 @@ impl Feed {
     /// made, and nothing was taken or queued.
     fn queue(&mut self, start: usize, from: usize, to: usize, made: &mut Option<Made>) -> Result<(), Want> {
         let len = (to - from) as u64;
+        let at = (from - start) as u64;
+        // larp PR #424 (`LARP_OPT_ASYNC_COPY`): a range that begins where
+        // the last queued copy ends, in the card buffer and in its arena
+        // (pieces are not rounded up then, `crate::staging`), extends that
+        // copy in place: its bytes taken now, under the lock, as any.
+        if crate::perf_flags::opt_async_copy()
+            && let Some(last) = self.queued.last_mut()
+            && let Some(arena) = last.arena
+            && last.at + last.len == at
+            && let Some(data) = self.staging.extend_current(arena, last.offset + last.len, len)
+        {
+            #[cfg(feature = "diagnostics")]
+            if let Some(model) = &mut self.model {
+                let beside = &mut model[from - start..to - start];
+                take(from, beside.as_mut_ptr(), to - from);
+                // SAFETY: `data` is mapped upload memory of `to - from` bytes,
+                // apart from the model.
+                unsafe { std::ptr::copy_nonoverlapping(beside.as_ptr(), data, to - from) };
+                last.len += len;
+                QUEUED.store(true, Ordering::Release);
+                return Ok(());
+            }
+            take(from, data, to - from);
+            last.len += len;
+            QUEUED.store(true, Ordering::Release);
+            return Ok(());
+        }
         let Piece { buffer, offset, data, arena } = self.staging.cut_from(len, made)?;
         // With the check: taken into the model, and from there into the
         // upload memory (write-combined: not read back).
@@ -486,11 +513,11 @@ impl Feed {
             // SAFETY: `data` is mapped upload memory of `to - from` bytes,
             // apart from the model.
             unsafe { std::ptr::copy_nonoverlapping(beside.as_ptr(), data, to - from) };
-            self.push_queued(buffer, offset, arena, (from - start) as u64, len);
+            self.push_queued(buffer, offset, arena, at, len);
             return Ok(());
         }
         take(from, data, to - from);
-        self.push_queued(buffer, offset, arena, (from - start) as u64, len);
+        self.push_queued(buffer, offset, arena, at, len);
         Ok(())
     }
 }

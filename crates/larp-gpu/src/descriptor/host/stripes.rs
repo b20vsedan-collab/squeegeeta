@@ -1,6 +1,8 @@
 //! LARP_DESCRIPTOR_STRIPES selects the mapping once per heap. The default keeps the
 //! original 64 low-bit locks. Modes 1 and 2 hash the slot into at most 1024 and
 //! 16384 cache-line-sized locks respectively (64 KiB and 1 MiB per large heap).
+//! Mode [`LOW_256`] (8, larp PR #424's `LARP_OPT_TEX_POOL`) keeps the low-bit
+//! mapping with 256 locks.
 
 // Adapted from Darner 710852a (descriptor/host.rs), based on ReVIctory
 // 74ff043. The mapping is fixed for each heap's entire lifetime. Every
@@ -9,8 +11,13 @@ pub(super) struct Stripes {
     bits: u32,
     hash: bool,
 }
+/// The mode of 256 locks by the slot's low 8 bits (larp PR #424).
+pub(super) const LOW_256: u8 = 8;
 impl Stripes {
     pub(super) fn new(count: usize, mode: u8) -> Self {
+        if mode == LOW_256 {
+            return Self { bits: 8, hash: false };
+        }
         let cap = match mode {
             1 => 10,
             2 => 14,
@@ -34,7 +41,7 @@ impl Stripes {
         if self.hash {
             (index.wrapping_mul(0x9e37_79b1) >> (32 - self.bits)) as usize
         } else {
-            index as usize & 63
+            index as usize & ((1 << self.bits) - 1)
         }
     }
 }
@@ -76,6 +83,10 @@ mod tests {
             }
         }
         assert_eq!(Stripes::new(1_000_000, 1).len(), 1024);
+        let low = Stripes::new(1_000_000, LOW_256);
+        assert_eq!(low.len(), 256);
+        assert_eq!(low.at(511), 255);
+        assert_eq!(low.at(256), 0);
         assert_eq!(Stripes::new(1_000_000, 2).len(), 16384);
     }
 }
