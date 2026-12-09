@@ -525,6 +525,15 @@ is the whole frame; the title's own loop is a large part.
   each place and stage of `Host::submit` and the title's queue calls, its own time in ms a frame, all threads, and
   the layer's host calls in it.
 
+- Batch 27 again (e77aec9, 68 min, batch 28 not pulled): 38.1/45.2 ms at 5k/7k, card 83 % busy, "not yet sent"
+  8.7 ms. **Every run since batch 24 rendered at 960x544** (DLSS perf_quality=0, `upscaler`/`upscaler_mode` at
+  default in settings.ini): the one-time reset (SettingsReset1) put them back after Set-Picture wrote them, and
+  PictureWritten said they were written. Set-Picture now also writes a key the file holds at default or not at
+  all; a value F10 set stays until the launcher's own changes. The launcher's "Quality" now takes (1280x720 at
+  1080p, ~1.8x the pixels: the card, 83 % busy, may become the limit again).
+- Launcher window: three columns of titled sections (Picture, Sound and controls | Game (processor), Graphics
+  driver | Graphics card, Testing), the buttons and status under them.
+
 ## Next steps
 
 1. Batch 28's submit-path line: which stage of the ~9 ms a frame inside the title's ExecuteCommandLists to

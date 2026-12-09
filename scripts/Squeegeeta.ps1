@@ -368,8 +368,23 @@ function Set-Picture([string]$Data, $Values, $s) {
     $file = Join-Path $dir 'settings.ini'
     $last = @{}
     if ($s.PictureWritten) { try { ($s.PictureWritten | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $last[$_.Name] = [string]$_.Value } } catch { } }
+    # The file's values now: a key at `default` or missing gets the launcher's value even if it was written before
+    # (2026-12-09: the one-time reset put upscaler and upscaler_mode back to default after they were written, and
+    # every run since rendered at 960x544); a value F10 set is kept until the launcher's own value changes.
+    $now = @{}
+    if (Test-Path -LiteralPath $file) {
+        $sec = ''
+        foreach ($l in (Get-Content -LiteralPath $file)) {
+            if ($l -match '^\s*\[([^\]]+)\]') { $sec = $Matches[1]; continue }
+            if ($sec -eq 'picture' -and $l -match '^\s*([a-z_0-9]+)\s*=\s*([^;#]*?)\s*([;#].*)?$') { $now[$Matches[1]] = $Matches[2] }
+        }
+    }
     $due = [ordered]@{}
-    foreach ($k in $Values.Keys) { if ($last[$k] -ne [string]$Values[$k]) { $due[$k] = [string]$Values[$k] } }
+    foreach ($k in $Values.Keys) {
+        $want = [string]$Values[$k]
+        $has = $now[$k]
+        if ($last[$k] -ne $want -or (($null -eq $has -or $has -eq 'default') -and $want -ne 'default')) { $due[$k] = $want }
+    }
     if ($due.Count -gt 0) {
         $lines = @()
         if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file) }
@@ -732,17 +747,36 @@ $settings = Read-Settings
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Squeegeeta'
-$form.ClientSize = New-Object System.Drawing.Size(460, 1095)
+# Three columns of titled sections (2026-12-09: one column had grown taller than the screen).
+$colWidth = 450
+$form.ClientSize = New-Object System.Drawing.Size((15 + 3 * $colWidth), 700)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
+$form.AutoScroll = $true
 
-$y = 15
+$x = 15; $y = 15; $script:bottom = 0
+function Use-Column([int]$Index) {
+    $script:bottom = [Math]::Max($script:bottom, $script:y)
+    $script:x = 15 + $Index * $colWidth; $script:y = 15
+}
+function Add-Section([string]$Title) {
+    if ($script:y -gt 15) { $script:y += 8 }
+    $h = New-Object System.Windows.Forms.Label
+    $h.Text = $Title; $h.Font = New-Object System.Drawing.Font($form.Font.FontFamily, 10, [System.Drawing.FontStyle]::Bold)
+    $h.Location = New-Object System.Drawing.Point($script:x, $script:y); $h.Size = New-Object System.Drawing.Size(425, 22)
+    $form.Controls.Add($h)
+    $line = New-Object System.Windows.Forms.Label
+    $line.BorderStyle = 'Fixed3D'; $line.Location = New-Object System.Drawing.Point($script:x, ($script:y + 23)); $line.Size = New-Object System.Drawing.Size(425, 2)
+    $form.Controls.Add($line)
+    $script:y += 32
+}
 function Add-Choice([string]$Label, [object[]]$Items, [string]$Current) {
     $l = New-Object System.Windows.Forms.Label
-    $l.Text = $Label; $l.Location = New-Object System.Drawing.Point(15, ($script:y + 3)); $l.Size = New-Object System.Drawing.Size(140, 20)
+    $l.Text = $Label; $l.Location = New-Object System.Drawing.Point($script:x, ($script:y + 3)); $l.Size = New-Object System.Drawing.Size(140, 20)
     $c = New-Object System.Windows.Forms.ComboBox
-    $c.DropDownStyle = 'DropDownList'; $c.Location = New-Object System.Drawing.Point(160, $script:y); $c.Size = New-Object System.Drawing.Size(280, 22)
+    $c.DropDownStyle = 'DropDownList'; $c.Location = New-Object System.Drawing.Point(($script:x + 145), $script:y); $c.Size = New-Object System.Drawing.Size(280, 22)
+    $c.DropDownWidth = 360
     foreach ($item in $Items) { [void]$c.Items.Add($item) }
     $c.SelectedIndex = 0
     for ($i = 0; $i -lt $c.Items.Count; $i++) { if ($c.Items[$i].Value -eq $Current) { $c.SelectedIndex = $i } }
@@ -754,23 +788,10 @@ function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) 
 
 $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
-$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
-$agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
-$rtRow = Add-Choice 'Ray-tracing structures' @((Item 'Prefer fast tracing (recommended)' '1'), (Item 'Prefer fast tracing, all' 'all'), (Item "The game's build flags" '0')) $settings.RtFastTrace2
-$fedRow = Add-Choice 'Game data to the card' @((Item 'Written straight into card memory (ReBAR, recommended)' '1'), (Item 'Through the copy queue (as before)' '0')) $settings.FedDirect
-$copyRow = Add-Choice 'Uploads to the card' @((Item 'On the copy queue (recommended)' '0'), (Item 'On the graphics queue (slower, 12-09)' '1')) $settings.CopyOnGraphics2
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 speed-ups on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
-$audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
-$volLabel = New-Object System.Windows.Forms.Label
-$volLabel.Location = New-Object System.Drawing.Point(15, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
-$volume = New-Object System.Windows.Forms.TrackBar
-$volume.Location = New-Object System.Drawing.Point(155, $y); $volume.Size = New-Object System.Drawing.Size(290, 34)
-$volume.Minimum = 0; $volume.Maximum = 100; $volume.TickFrequency = 10; $volume.SmallChange = 1; $volume.LargeChange = 5
-$v = 100; if ([int]::TryParse([string]$settings.Volume, [ref]$v)) { $volume.Value = [Math]::Max(0, [Math]::Min(100, $v)) }
-$volLabel.Text = "Game volume: $($volume.Value)%"
-$volume.Add_ValueChanged({ $volLabel.Text = "Game volume: $($volume.Value)%" })
-$form.Controls.Add($volLabel); $form.Controls.Add($volume)
-$y += 40
+
+# ---- Column 1: what you see and hear
+Use-Column 0
+Add-Section 'Picture'
 $console = Add-Choice 'Console profile' @((Item 'Series S (lighter, faster)' 'series-s'), (Item 'Series X (sharper, heavier)' 'series-x')) $settings.Console
 $display = Add-Choice 'Display' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Windowed' 'windowed'), (Item 'Windowed (maximized)' 'maximized')) $settings.Display
 $resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920x1080' '1080p'), (Item '2560x1440' '1440p'), (Item '3840x2160' '4k')) $settings.Resolution
@@ -778,29 +799,61 @@ $upscaler = Add-Choice 'Upscaler' @((Item 'DLSS (fastest on NVIDIA)' 'dlss'), (I
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality2
 $fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "The game's own (30)" '')) $settings.FrameRate2
 $framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2
-$overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
-$preuse = Add-Choice 'Driver shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off (as before)' 'off')) $settings.Preuse
-$userEvents = Add-Choice 'Game wake-up events' @((Item 'In user mode (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.UserEvents
-$gameDetail = Add-Choice 'Game detail (CPU)' @((Item "The game's own (recommended)" ''), (Item 'Lighter: less distant detail, grass, sims' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
-$signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Catch before sleeping, 20 us' '20'), (Item 'Catch before sleeping, 50 us' '50')) $settings.SignalSpin2
-$quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
-$driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
-$joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (GIMZZY, recommended)' '1'), (Item 'Off (as before)' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
-$recordSide = Add-Choice 'Recording priority' @((Item "Raised to the job workers' (GIMZZY, recommended)" 'priority'), (Item "The game's own (as before)" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
+$overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
+Add-Section 'Sound and controls'
+$audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
+$volLabel = New-Object System.Windows.Forms.Label
+$volLabel.Location = New-Object System.Drawing.Point($x, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
+$volume = New-Object System.Windows.Forms.TrackBar
+$volume.Location = New-Object System.Drawing.Point(($x + 140), $y); $volume.Size = New-Object System.Drawing.Size(290, 34)
+$volume.Minimum = 0; $volume.Maximum = 100; $volume.TickFrequency = 10; $volume.SmallChange = 1; $volume.LargeChange = 5
+$v = 100; if ([int]::TryParse([string]$settings.Volume, [ref]$v)) { $volume.Value = [Math]::Max(0, [Math]::Min(100, $v)) }
+$volLabel.Text = "Game volume: $($volume.Value)%"
+$volume.Add_ValueChanged({ $volLabel.Text = "Game volume: $($volume.Value)%" })
+$form.Controls.Add($volLabel); $form.Controls.Add($volume)
+$y += 40
 $controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
 
+# ---- Column 2: the processor
+Use-Column 1
+Add-Section 'Game (processor)'
+$gameDetail = Add-Choice 'Game detail (CPU)' @((Item "The game's own (recommended)" ''), (Item 'Lighter: less distant detail, grass, sims' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
+$recordSide = Add-Choice 'Recording priority' @((Item "Raised to the job workers' (GIMZZY, recommended)" 'priority'), (Item "The game's own (as before)" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
+$joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (GIMZZY, recommended)' '1'), (Item 'Off (as before)' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
+$userEvents = Add-Choice 'Game wake-up events' @((Item 'In user mode (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.UserEvents
+$signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Catch before sleeping, 20 us' '20'), (Item 'Catch before sleeping, 50 us' '50')) $settings.SignalSpin2
+$quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
+Add-Section 'Graphics driver'
+$driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
+$preuse = Add-Choice 'Driver shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off (as before)' 'off')) $settings.Preuse
+$agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
+
+# ---- Column 3: the graphics card, and testing
+Use-Column 2
+Add-Section 'Graphics card'
+$fedRow = Add-Choice 'Game data to the card' @((Item 'Written straight into card memory (ReBAR, recommended)' '1'), (Item 'Through the copy queue (as before)' '0')) $settings.FedDirect
+$copyRow = Add-Choice 'Uploads to the card' @((Item 'On the copy queue (recommended)' '0'), (Item 'On the graphics queue (slower, 12-09)' '1')) $settings.CopyOnGraphics2
+$rtRow = Add-Choice 'Ray-tracing structures' @((Item 'Prefer fast tracing (recommended)' '1'), (Item 'Prefer fast tracing, all' 'all'), (Item "The game's build flags" '0')) $settings.RtFastTrace2
+Add-Section 'Testing'
+$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 speed-ups on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
 $profileBox = New-Object System.Windows.Forms.CheckBox
-$profileBox.Text = 'Record a CPU profile this run (from minute 2 on; for speed work)'
-$profileBox.Location = New-Object System.Drawing.Point(15, $y); $profileBox.Size = New-Object System.Drawing.Size(430, 22)
+$profileBox.Text = 'Record a CPU profile this run (from minute 2 on)'
+$profileBox.Location = New-Object System.Drawing.Point($x, $y); $profileBox.Size = New-Object System.Drawing.Size(425, 22)
 # Unticked at every opening: a profiled run is slower, and it is asked for one run at a time.
 $profileBox.Checked = $false
 $form.Controls.Add($profileBox)
 $y += 30
+
+# ---- Under the columns: the buttons and the status line
+Use-Column 0
+$y = $script:bottom + 5
 $status = New-Object System.Windows.Forms.Label
-$status.Location = New-Object System.Drawing.Point(15, ($y + 52)); $status.Size = New-Object System.Drawing.Size(430, 60)
+$status.Location = New-Object System.Drawing.Point(15, ($y + 52)); $status.Size = New-Object System.Drawing.Size((3 * $colWidth - 15), 40)
 $status.Text = 'Pick your settings, then Play.'
 $form.Controls.Add($status)
+$form.ClientSize = New-Object System.Drawing.Size((15 + 3 * $colWidth), ($y + 100))
 $say = { param($t) $status.Text = $t; [System.Windows.Forms.Application]::DoEvents() }
 
 function Get-Chosen {
