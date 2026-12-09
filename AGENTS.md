@@ -420,6 +420,19 @@ is the whole frame; the title's own loop is a large part.
   launch.ps1 and GIMZZY's. 38 transient `larp_gpu::regions` ERRORs (GPU-owned buffer read through title memory)
   within ~90 s after settings that apply at the title's frame reset (shadow, subsurface quality); none after.
 
+- Fork search 2026-12-09 (GitHub search; dozens of new forks): most useful **port-gellhorn** (luannzin, larp
+  1.2.3-amd.2 dfb8574 + one 98-file patch, on a 2016 14-core Xeon: city 19.5 -> 25.5 fps from "ported CPU cuts, the
+  upload dedup and the held world detail"; presets/larp-rx7600.txt gives each switch with its reason). The core of
+  it is **larpcity/larp PR #424** (kirksw, 592fe49, one commit: LARP_OPT_ASYNC_COPY, FAST_BIND, FAST_STAND,
+  FAST_VIEWS, ASYNC_RESET, TEX_POOL; submission preparation 7.1-10.3 -> 1.8-2.2 ms on an i7-12700K), never merged
+  upstream; ours prepares 8-15 ms a frame. A trial cherry-pick onto larp-base conflicts in 12 files, 46 hunks
+  (~1,300 lines: draw.rs, host.rs, shadow.rs, perf_flags.rs, descriptor*, fence, heapfeed, make, queue, staging):
+  queued as a task for a dedicated session, with an in-run A/B. port-gellhorn's other cuts are Intel-only (SSE4a,
+  clzero, mwaitx traps; the 5600X has them) or already here (LOD hold upstream, wait spin).
+  Also seen: DelusionFix (DelusionalWizard, 298*, low-VRAM and bug fixes), VIctory-LowEnd (i7-4770),
+  m0-mod-menu ("auto-tuning DX12"), larp-amd forks, LeoTux (Linux), larp-weather-fix.
+- **The title's frame cap**: see above; the launcher's default is now 60.
+
 ## Next steps
 
 1. Only on the user's ask: further A/B tests, upstream merges.
