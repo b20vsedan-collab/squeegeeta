@@ -403,6 +403,12 @@ is the whole frame; the title's own loop is a large part.
   test (batch 21) stays available, unmeasured. Recommended to the user: FSR 2x frame generation for smoothness, a
   5700X3D/5800X3D for real frames.
 
+- Repos 2026-12-09: larp merged to 038c34e (3 commits: NVIDIA black and flickering objects from stale user data
+  in mesh-shader pipelines #2811, descriptor stage sweep outside the submit lock #3986, aircraft throttle keys);
+  clean, Windows clippy clean. Darner v2026.12.08.01 (distant RT shadow passes left out by default for striping,
+  ReBAR upload heaps, in-place RT) and SandBar (arena page placement) are their own bases: nothing to port.
+  GIMZZY still 4.0.0; XSEmu, NVIctory, mandy, foxhound, Leila: nothing.
+
 ## Next steps
 
 1. Only on the user's ask: further A/B tests, upstream merges.
