@@ -226,6 +226,9 @@ struct Feed {
     /// a later copy of the same bytes still holds later bytes.
     in_flight: Vec<(usize, usize, Arc<AtomicBool>)>,
     staging: Staging,
+    /// Squeegeeta, [`direct_on`]: the card buffer's first byte as the CPU
+    /// maps it (0: not mapped; the copies go through the copy queue).
+    mapped: usize,
     /// The ranges the card alone writes, `[from, to)`, sorted and apart
     /// ([`cards_own`]).
     cards_own: Vec<(usize, usize)>,
@@ -246,6 +249,7 @@ static FEED: Mutex<Feed> = Mutex::new(Feed {
     heap: None,
     queued: Vec::new(),
     in_flight: Vec::new(),
+    mapped: 0,
     staging: Staging::new("upload memory of the fed graphics heap", uploads_made),
     cards_own: Vec::new(),
     #[cfg(feature = "diagnostics")]
@@ -381,16 +385,56 @@ struct Deferred {
     dst: *mut u8,
     len: usize,
     done: Arc<AtomicBool>,
+    /// Into the mapped card buffer ([`take_direct`]).
+    direct: bool,
 }
 
 impl Deferred {
     fn run(self) {
-        take(self.src, self.dst, self.len);
+        if self.direct {
+            take_direct(self.src, self.dst, self.len);
+        } else {
+            take(self.src, self.dst, self.len);
+        }
         self.done.store(true, Ordering::Release);
     }
 }
 
+/// Squeegeeta, `LARP_FED_DIRECT=1`: the fed heap's card buffer is made in
+/// card memory the CPU maps (`D3D12_HEAP_TYPE_GPU_UPLOAD`, a large BAR),
+/// and an announcement's bytes are taken from title memory straight into
+/// it: no upload memory, no copy, no copy queue, no wait for one. On an
+/// RTX 3080 (2026-12-09) the copy queue carried ~27 MB a frame of the heap
+/// in ~5750 copies, and the graphics queue stood ~11.5 ms a frame behind
+/// waits for it. The bytes reach the card sooner than a copy put them
+/// there (at the announcement, not at the next submission); the copy queue
+/// never waited for the card's earlier work either, and the console's own
+/// card reads the CPU's writes as they are made. A submission still waits
+/// for the takes in flight ([`Feed::settle`]), each ended by a fence that
+/// empties the CPU's write-combining buffers.
+pub(crate) fn direct_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_FED_DIRECT").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true")))
+}
+
+/// [`take`] into the mapped card buffer: then a fence, so the bytes leave
+/// the CPU's write-combining buffers before a submission may read them.
+fn take_direct(src: usize, dst: *mut u8, len: usize) {
+    take(src, dst, len);
+    std::sync::atomic::fence(Ordering::SeqCst);
+}
+
 impl Feed {
+    /// The mapped card buffer's byte for title address `from` of a heap
+    /// from `start`, when the feed writes it directly ([`direct_on`]).
+    fn direct(&self, start: usize, from: usize) -> Option<*mut u8> {
+        #[cfg(feature = "diagnostics")]
+        if self.model.is_some() {
+            return None;
+        }
+        (self.mapped != 0).then(|| (self.mapped + (from - start)) as *mut u8)
+    }
+
     /// Waits for every copy taken with the lock let go; called with the
     /// lock held, before the queue is sent (their takers need no lock to
     /// finish).
@@ -440,12 +484,19 @@ impl Feed {
         if met || to - from < TAKE_UNLOCKED {
             return self.queue(start, from, to, made).map(|()| None);
         }
+        if let Some(dst) = self.direct(start, from) {
+            let done = Arc::new(AtomicBool::new(false));
+            self.in_flight.push((from, to, done.clone()));
+            // The submission's send settles it (`send` runs on `queued`).
+            QUEUED.store(true, Ordering::Release);
+            return Ok(Some(Deferred { src: from, dst, len: to - from, done, direct: true }));
+        }
         let len = (to - from) as u64;
         let Piece { buffer, offset, data, arena } = self.staging.cut_from(len, made)?;
         self.push_queued(buffer, offset, arena, (from - start) as u64, len);
         let done = Arc::new(AtomicBool::new(false));
         self.in_flight.push((from, to, done.clone()));
-        Ok(Some(Deferred { src: from, dst: data, len: to - from, done }))
+        Ok(Some(Deferred { src: from, dst: data, len: to - from, done, direct: false }))
     }
 
     /// Appends a queued copy, coalescing with the previous entry when both
@@ -475,6 +526,10 @@ impl Feed {
     /// with the lock let go. `Err`: the range needs upload memory not yet
     /// made, and nothing was taken or queued.
     fn queue(&mut self, start: usize, from: usize, to: usize, made: &mut Option<Made>) -> Result<(), Want> {
+        if let Some(dst) = self.direct(start, from) {
+            take_direct(from, dst, to - from);
+            return Ok(());
+        }
         let len = (to - from) as u64;
         let at = (from - start) as u64;
         // larp PR #424 (`LARP_OPT_ASYNC_COPY`): a range that begins where
@@ -552,6 +607,11 @@ pub(crate) fn fill(shadow: &Arc<Shadow>) -> bool {
         if check_on() {
             feed.model = Some(vec![0; end - start]);
         }
+        if feed.mapped == 0
+            && let Some(mapped) = map_direct(shadow)
+        {
+            feed.mapped = mapped;
+        }
         if let Err(want) = feed.queue(start, start, end, &mut made) {
             #[cfg(feature = "diagnostics")]
             {
@@ -586,7 +646,8 @@ pub(crate) fn fill(shadow: &Arc<Shadow>) -> bool {
         drop(made);
         tracing::info!(
             "the title's graphics heap {start:#x}+{len:#x}: one buffer in the card's memory, fed from title memory at the \
-             title's announcements through the copy queue; nothing compared, nothing fetched back, no guards"
+             title's announcements {}; nothing compared, nothing fetched back, no guards",
+            if feed_direct() { "straight into it, mapped (LARP_FED_DIRECT)" } else { "through the copy queue" }
         );
         return true;
     }
@@ -629,6 +690,39 @@ pub(crate) fn card_buffer() -> Option<(ID3D12Resource, u64, u64)> {
     let start = RANGE[0].load(Ordering::Acquire);
     let fed = FED.get()?;
     Some((fed.buffer.clone(), start, end - start))
+}
+
+/// Whether the feed writes the card buffer directly ([`direct_on`]).
+fn feed_direct() -> bool {
+    feed().mapped != 0
+}
+
+/// With [`direct_on`]: the fed heap's card buffer mapped for the CPU, if
+/// its heap is one the CPU maps (`Host::uav_buffer_in_heap_as`); its first
+/// byte. It stays mapped for the run (the feed holds the buffer for it).
+fn map_direct(shadow: &Shadow) -> Option<usize> {
+    use windows::Win32::Graphics::Direct3D12::D3D12_HEAP_TYPE_GPU_UPLOAD;
+    if !direct_on() {
+        return None;
+    }
+    let heap = shadow.placed_heap()?;
+    // SAFETY: plain queries and a map of a live buffer in a CPU-visible heap.
+    unsafe {
+        if heap.GetDesc().Properties.Type != D3D12_HEAP_TYPE_GPU_UPLOAD {
+            tracing::warn!("the fed graphics heap: its heap is not one the CPU maps; fed through the copy queue");
+            return None;
+        }
+        let mut data = std::ptr::null_mut();
+        // An empty read range: the CPU reads none of it.
+        let none = windows::Win32::Graphics::Direct3D12::D3D12_RANGE { Begin: 0, End: 0 };
+        match shadow.buffer.Map(0, Some(&none), Some(&mut data)) {
+            Ok(()) if !data.is_null() => Some(data as usize),
+            r => {
+                tracing::warn!(result = ?r.err(), "the fed graphics heap: its buffer could not be mapped; fed through the copy queue");
+                None
+            }
+        }
+    }
 }
 
 const OUTSIDE_INLINE: usize = 4;

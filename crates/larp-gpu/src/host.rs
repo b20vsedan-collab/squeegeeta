@@ -18988,6 +18988,24 @@ impl Host {
         }
     }
 
+    /// Whether the host has heaps in the card's memory that the CPU maps
+    /// (`GPUUploadHeapSupported`: Windows 11 24H2 and a large BAR).
+    pub(crate) fn gpu_upload_heaps(&self) -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| {
+            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS16::default();
+            // SAFETY: a plain query into a struct of its size.
+            let asked = unsafe {
+                self.device.CheckFeatureSupport(
+                    D3D12_FEATURE_D3D12_OPTIONS16,
+                    (&raw mut options).cast(),
+                    size_of_val(&options) as u32,
+                )
+            };
+            asked.is_ok() && options.GPUUploadHeapSupported.as_bool()
+        })
+    }
+
     /// A buffer as [`Host::uav_buffer`]'s of `size` bytes (a multiple of
     /// 64 KiB) placed at byte `lead` (a multiple of 64 KiB) of a heap of its
     /// own in the card's memory, `lead + size` bytes, running to its end,
@@ -18997,23 +19015,43 @@ impl Host {
     /// Zeroed, as a committed buffer is: the heap is new and made zeroed.
     /// The heap is counted in `pool` (`crate::hostmem`).
     #[track_caller]
-    pub(crate) fn uav_buffer_in_heap(&self, pool: Pool, size: u64, lead: u64) -> Option<(ID3D12Resource, ID3D12Heap)> {
+    ///
+    /// With `mapped` the heap one in the
+    /// card's memory that the CPU maps (`D3D12_HEAP_TYPE_GPU_UPLOAD`), if
+    /// the host has such heaps; else, or if it cannot be made, as before.
+    pub(crate) fn uav_buffer_in_heap_as(
+        &self,
+        pool: Pool,
+        size: u64,
+        lead: u64,
+        mapped: bool,
+    ) -> Option<(ID3D12Resource, ID3D12Heap)> {
         crate::made::at("card buffer", size);
         MADE[4].fetch_add(1, Ordering::Relaxed);
         MADE[5].fetch_add(size, Ordering::Relaxed);
-        let desc = D3D12_HEAP_DESC {
-            SizeInBytes: lead.saturating_add(size).max(1),
-            Properties: D3D12_HEAP_PROPERTIES {
-                Type: D3D12_HEAP_TYPE_DEFAULT,
-                ..Default::default()
-            },
-            Alignment: 0,
-            Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+        let heap_of = |kind: D3D12_HEAP_TYPE| {
+            let desc = D3D12_HEAP_DESC {
+                SizeInBytes: lead.saturating_add(size).max(1),
+                Properties: D3D12_HEAP_PROPERTIES { Type: kind, ..Default::default() },
+                Alignment: 0,
+                Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+            };
+            let mut heap: Option<ID3D12Heap> = None;
+            // SAFETY: plain creation.
+            let made = unsafe { self.device.CreateHeap(&desc, &mut heap) };
+            if let Err(e) = &made
+                && kind == D3D12_HEAP_TYPE_GPU_UPLOAD
+            {
+                tracing::warn!(error = %e, size, "host buffers: no heap in the card's memory the CPU maps; one it does not");
+            }
+            made.ok().and(heap)
         };
-        let mut heap: Option<ID3D12Heap> = None;
-        // SAFETY: plain creation.
-        let made = unsafe { self.device.CreateHeap(&desc, &mut heap) };
-        let heap = match made.ok().and(heap) {
+        let heap = if mapped && self.gpu_upload_heaps() {
+            heap_of(D3D12_HEAP_TYPE_GPU_UPLOAD).or_else(|| heap_of(D3D12_HEAP_TYPE_DEFAULT))
+        } else {
+            heap_of(D3D12_HEAP_TYPE_DEFAULT)
+        };
+        let heap = match heap {
             Some(heap) => heap,
             None => {
                 tracing::warn!(size, "host buffers: no heap in the card's memory for an unordered-access buffer");
@@ -19029,7 +19067,7 @@ impl Host {
 
     /// A buffer as [`Host::uav_buffer`]'s of `size` bytes placed at byte
     /// `from` (a multiple of 64 KiB) of `heap`, a heap of
-    /// [`Host::uav_buffer_in_heap`]'s: it takes no memory of its own and
+    /// [`Host::uav_buffer_in_heap_as`]'s: it takes no memory of its own and
     /// shows the heap's bytes from `from` on.
     pub(crate) fn uav_buffer_from(&self, heap: &ID3D12Heap, from: u64, size: u64) -> Option<ID3D12Resource> {
         let desc = D3D12_RESOURCE_DESC {

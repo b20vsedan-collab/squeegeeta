@@ -2121,7 +2121,8 @@ impl Shadow {
     /// the copies of memory the GPU owns.
     fn fed_copy(start: u64, len: u64) -> Option<Shadow> {
         let size = len.next_multiple_of(1 << 16);
-        let (buffer, heap) = host()?.uav_buffer_in_heap(crate::hostmem::Pool::FedHeap, size, LEAD)?;
+        let (buffer, heap) =
+            host()?.uav_buffer_in_heap_as(crate::hostmem::Pool::FedHeap, size, LEAD, crate::heapfeed::direct_on())?;
         crate::host::name(&buffer, || format!("the title's graphics heap {start:#x}+{len:#x}, fed in the card's memory"));
         // SAFETY: a live buffer.
         let gpu = unsafe { buffer.GetGPUVirtualAddress() };
@@ -2137,6 +2138,12 @@ impl Shadow {
     /// grid ([`Shadow::on_element`]): the fed heap.
     pub(crate) fn has_grids(&self) -> bool {
         self.lines.is_some()
+    }
+
+    /// The host heap the copy's buffer is placed in (the fed heap's,
+    /// [`Shadow::fed_copy`]).
+    pub(crate) fn placed_heap(&self) -> Option<&windows::Win32::Graphics::Direct3D12::ID3D12Heap> {
+        self.lines.as_ref().map(|l| &l.heap)
     }
 
     /// A host buffer showing the copy's bytes in which title address

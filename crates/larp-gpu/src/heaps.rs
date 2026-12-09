@@ -22,7 +22,7 @@
 //! (zeroed by their maker), and a list's indirect arguments. Host copies of
 //! title memory, which are read where nothing was written, stay committed
 //! (the fed graphics heap's is placed over a heap of its own, new and
-//! zeroed: `Host::uav_buffer_in_heap`).
+//! zeroed: `Host::uav_buffer_in_heap_as`).
 //!
 //! A piece may also be taken with no buffer in it ([`Tiles`]): the memory
 //! that tiles of a reserved buffer are mapped to, ray tracing's structure

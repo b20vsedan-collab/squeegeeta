@@ -506,7 +506,18 @@ is the whole frame; the title's own loop is a large part.
   buffers** in ~8.6 lists: the 0.13 MB a frame read before was the menu's. The copy engine does real work alongside;
   the graphics queue's waits for it are for that work. Off by default (CopyOnGraphics2 '0').
 
+- Batch 27: `LARP_FED_DIRECT=1` (heapfeed.rs `direct_on`): the fed heap's card buffer is placed in a
+  `D3D12_HEAP_TYPE_GPU_UPLOAD` heap (`Host::uav_buffer_in_heap_as`, mapped=true; this PC logs "card memory the CPU
+  maps supported=true way=GPU_UPLOAD") and mapped once; every announcement's bytes are taken from title memory
+  straight into it (a SeqCst fence after each take empties write-combining), so the ~27 MB/5750 copies a frame
+  never touch upload memory or the copy queue, and no queue waits for them. Big takes still run unlocked and a
+  submission settles them. Same ordering as before (the copy queue never waited for the card's earlier work; the
+  console's card sees CPU writes as made). Falls back to the copy queue if the heap cannot be made or mapped.
+  Launcher row "Game data to the card", default on.
+
 ## Next steps
 
-1. Time the copy queue itself (timestamps on copy lists, `CopyQueueTimestampQueriesSupported`): its 27 MB/5750
+1. Batch 27's card times: "behind a wait for the copy queue" should fall from ~11.5 ms a frame (buffer objects,
+   taken buffers and pieces, ~17 MB, still go by copy); fit against 38-39/44-45 ms at 5k/7k.
+2. Time the copy queue itself (timestamps on copy lists, `CopyQueueTimestampQueriesSupported`): its 27 MB/5750
    copies a frame against the graphics queue's ~11.5 ms behind it — the engine's time, or the hand-over.
