@@ -251,6 +251,7 @@ $defaults = [ordered]@{
     # earlier one does not hold it off (the user does not pick it).
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
+    PictureWritten = ''           # the picture values the launcher last wrote into settings.ini (JSON)
     SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
     AbTest8 = '0'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
@@ -352,6 +353,40 @@ function Reset-GameSettings([string]$Data) {
     }
     Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
     return $changed
+}
+
+# The launcher's picture choices into [picture] of larp's settings.ini, each only when it differs from what the
+# launcher wrote last time (setting PictureWritten): a change made in F10 since stays until the launcher's own
+# choice changes.
+function Set-Picture([string]$Data, $Values, $s) {
+    $dir = Join-Path $Data '7952987A'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir 'settings.ini'
+    $last = @{}
+    if ($s.PictureWritten) { try { ($s.PictureWritten | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $last[$_.Name] = [string]$_.Value } } catch { } }
+    $due = [ordered]@{}
+    foreach ($k in $Values.Keys) { if ($last[$k] -ne [string]$Values[$k]) { $due[$k] = [string]$Values[$k] } }
+    if ($due.Count -gt 0) {
+        $lines = @()
+        if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file) }
+        $section = ''; $seen = @{}
+        $lines = @(foreach ($l in $lines) {
+            if ($l -match '^\s*\[([^\]]+)\]') { $section = $Matches[1] }
+            if ($section -eq 'picture' -and $l -match '^(\s*)([a-z_0-9]+)(\s*=\s*)[^;#]*?(\s*[;#].*)?$' -and $due.Contains($Matches[2])) {
+                $seen[$Matches[2]] = $true
+                "$($Matches[1])$($Matches[2])$($Matches[3])$($due[$Matches[2]])$($Matches[4])"
+            } else { $l }
+        })
+        $missing = @($due.Keys | Where-Object { -not $seen[$_] } | ForEach-Object { "$_ = $($due[$_])" })
+        if ($missing) {
+            $at = [Array]::FindIndex([string[]]$lines, [Predicate[string]] { param($l) $l -match '^\s*\[picture\]' })
+            if ($at -ge 0) { $lines = @($lines[0..$at]) + $missing + @($lines | Select-Object -Skip ($at + 1)) }
+            else { $lines = $lines + '' + '[picture]' + $missing }
+        }
+        Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+    }
+    $s.PictureWritten = ([pscustomobject]$Values | ConvertTo-Json -Compress)
+    Save-Settings $s
 }
 
 function Set-GameDetail([string]$Data, [string]$Preset) {
@@ -493,17 +528,22 @@ function Start-Game($s, [scriptblock]$Say) {
         $env_.LARP_SEND_AS_PREPARED = '1'
         $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest8 -eq 'sendprep') { '60' } else { '90' })
     }
-    $env_.LARP_UPSCALER = $s.Upscaler
-    $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality2]
-    if ($s.Upscaler -ne 'off' -and $scale) { $env_.LARP_UPSCALER_SCALE = $scale }
-    if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
-    if ($s.FrameRate2) { $env_.LARP_FRAME_RATE = $s.FrameRate2 }
+    # The picture's choices go into larp's settings.ini, not the environment: a variable wins over the F10 menu and
+    # locks its row ("environment"); in the file, F10 can change them in play (2026-12-09).
+    $picture = [ordered]@{
+        upscaler = $s.Upscaler
+        upscaler_mode = @{ dlaa = 'native'; quality = 'quality'; balanced = 'balanced'; performance = 'performance'; ultra = 'ultra performance' }[$s.Quality2]
+        frame_rate = $(if ($s.FrameRate2) { $s.FrameRate2 } else { 'default' })
+        frame_generation = 'off'
+        frame_generator = 'default'
+        reflex = $s.Reflex
+    }
     if ($s.FrameGen2 -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
-        $env_.LARP_FRAME_GENERATOR = $Matches[1]
-        $env_.LARP_FRAME_GENERATION = "$($Matches[2])x"
-    } else { $env_.LARP_FRAME_GENERATION = 'off' }
+        $picture.frame_generator = $Matches[1]
+        $picture.frame_generation = "$($Matches[2])x"
+    }
+    if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
     $env_.LARP_PERF_OVERLAY = $s.Overlay
-    $env_.LARP_REFLEX = $s.Reflex
     $env_.LARP_DRIVER_COMPILE_PRIORITY = $s.DriverCompile
     # Keeps the pipelines the world's load makes, so its first frames do not make them again (larp #967; RAM).
     $env_.LARP_KEEP_WORLD_LOAD = '1'
@@ -517,6 +557,7 @@ function Start-Game($s, [scriptblock]$Say) {
         & $Say "The game's settings were put back to their defaults ($n changed)."
     }
     Set-GameDetail $data $s.GameDetail
+    Set-Picture $data $picture $s
     $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
     $env_.LARP_USER_EVENTS = $s.UserEvents
     $env_.LARP_PREUSE = $s.Preuse

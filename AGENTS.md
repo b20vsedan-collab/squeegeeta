@@ -475,6 +475,12 @@ is the whole frame; the title's own loop is a large part.
   larp's settings.ini to `default` (the user's 17 F10 changes; the user asked for the earlier look back);
   [layer] and controls kept; the frame cap stays 60 through LARP_FRAME_RATE.
 
+- Batch 24 (launcher, user: "F10 doesn't let me adjust upscaler quality"): a LARP_* variable wins over the F10 menu
+  and locks its row ("environment"). Upscaler, upscaler_mode (by name: native, quality, balanced, performance, ultra
+  performance), frame_rate, frame_generation, frame_generator and reflex now go into [picture] of settings.ini
+  (`Set-Picture`), each only when the launcher's choice changed since it last wrote it (setting PictureWritten), so
+  an F10 change stays until the launcher's own choice changes. Not passed as variables any more.
+
 ## Next steps
 
-1. Play. The card is the limit now: Balanced/Performance in F10 trade sharpness for fps.
+1. Play; F10 changes the upscaler mode live (it applies at the title's next reset).
