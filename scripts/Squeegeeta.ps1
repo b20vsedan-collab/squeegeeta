@@ -249,8 +249,8 @@ $defaults = [ordered]@{
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
     # earlier one does not hold it off (the user does not pick it).
-    # No in-run A/B unless picked (2026-12-09: the user plays; tests are opt-in).
-    AbTest6 = '0'                 # 0 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
+    # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
+    AbTest7 = 'pr424'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
@@ -450,19 +450,22 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     # Windows' own D3D12 runtime instead of the Agility SDK beside larp.exe (as every run before 2026-12-08 had).
     if ($s.Agility3 -eq '0') { $env_.LARP_AGILITY = '0' }
-    if ($s.AbTest6 -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
+    if ($s.AbTest7 -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
+    # larp PR #424's six switches (async copy, fast bind/stand/views, async reset, texture pool;
+    # crates/larp-gpu/src/perf_flags.rs) on and off together every 60 s, ours only: off unless this A/B runs.
+    if ($s.AbTest7 -eq 'pr424' -and -not $gimzzy) { $env_.LARP_AB_OPT_424 = '60' }
     # The render, recording and submit threads on 2 cores of their own, the title's other threads on the rest,
     # against every thread on every processor, 60 s each.
-    if ($s.AbTest6 -eq 'recordcores') { $env_.LARP_RECORD_SIDE_CORES = '2'; $env_.LARP_AB_RECORD_SIDE_CORES = '60' }
+    if ($s.AbTest7 -eq 'recordcores') { $env_.LARP_RECORD_SIDE_CORES = '2'; $env_.LARP_AB_RECORD_SIDE_CORES = '60' }
     # Recording threads at the job pools' level (highest) against above them (time critical), 60 s each.
-    if ($s.AbTest6 -eq 'recordlevel') { $env_.LARP_AB_RECORD_SIDE = '60'; $env_.LARP_AB_RECORD_SIDE_VS = 'time_critical' }
-    if ($s.AbTest6 -in 'record', 'record+sendprep') { $env_.LARP_AB_RECORD_SIDE = '60' }
+    if ($s.AbTest7 -eq 'recordlevel') { $env_.LARP_AB_RECORD_SIDE = '60'; $env_.LARP_AB_RECORD_SIDE_VS = 'time_critical' }
+    if ($s.AbTest7 -in 'record', 'record+sendprep') { $env_.LARP_AB_RECORD_SIDE = '60' }
     # GIMZZY's LARP_SEND_AS_PREPARED (crates/larp-gpu/src/host/sendprep.rs), ours only: off unless this A/B runs.
     # Beside the recording A/B, on a period of its own (90 s against 60 s), so every pairing of the two halves
     # comes round in one session and tools/ab.py can set each switch's halves side by side.
-    if ($s.AbTest6 -in 'sendprep', 'record+sendprep' -and -not $gimzzy) {
+    if ($s.AbTest7 -in 'sendprep', 'record+sendprep' -and -not $gimzzy) {
         $env_.LARP_SEND_AS_PREPARED = '1'
-        $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest6 -eq 'sendprep') { '60' } else { '90' })
+        $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest7 -eq 'sendprep') { '60' } else { '90' })
     }
     $env_.LARP_UPSCALER = $s.Upscaler
     $scale = @{ dlaa = '1'; quality = '0.667'; balanced = '0.58'; performance = '0.5'; ultra = '0.333' }[$s.Quality]
@@ -667,7 +670,7 @@ $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
 $agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest6
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 speed-ups on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest7
 $audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
 $volLabel = New-Object System.Windows.Forms.Label
 $volLabel.Location = New-Object System.Drawing.Point(15, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
@@ -718,7 +721,7 @@ function Get-Chosen {
     $s.Volume = [string]$volume.Value
     $s.Engine = $engine.SelectedItem.Value
     $s.Agility3 = $agilityRow.SelectedItem.Value
-    $s.AbTest6 = $abRow.SelectedItem.Value
+    $s.AbTest7 = $abRow.SelectedItem.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value

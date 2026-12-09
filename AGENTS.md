@@ -399,7 +399,7 @@ is the whole frame; the title's own loop is a large part.
   so far on this PC: ~13 % from batches 1-2 (striped table locks, unlocked heap-feed copies), ~13 % from recording
   priority (A/B), hitches mostly gone (warm-up at the menu); best sessions ~33 ms at 2-4k draws, ~42 ms at 7k. The
   title's own simulation fills the 6 cores (8-9 of 12 logical processors by cycles), so further layer-side work is
-  worth single-digit percents per change. In-run A/B now opt-in (setting AbTest6, default off); the record-cores
+  worth single-digit percents per change. In-run A/B then opt-in (setting AbTest6, default off; AbTest7 since batch 22); the record-cores
   test (batch 21) stays available, unmeasured. Recommended to the user: FSR 2x frame generation for smoothness, a
   5700X3D/5800X3D for real frames.
 
@@ -433,6 +433,43 @@ is the whole frame; the title's own loop is a large part.
   m0-mod-menu ("auto-tuning DX12"), larp-amd forks, LeoTux (Linux), larp-weather-fix.
 - **The title's frame cap**: see above; the launcher's default is now 60.
 
+- **Batch 22: larpcity/larp PR #424 ported** (592fe49, kirksw, GPL-3.0-or-later; cherry-picked onto 3dbf8f2 and
+  resolved onto upstream's newer code where both changed it). Seven opt-in switches in `perf_flags.rs`, all off
+  unless set (`1`/`on`/`true`): `LARP_OPT_ASYNC_COPY`, `FAST_BIND`, `FAST_STAND`, `FAST_VIEWS`, `ASYNC_RESET`,
+  `TEX_POOL`, and `ASYNC_WORLD_PSOS` (not in the A/B: pop-in for fewer hitches). They read one `AtomicU8`
+  (`PR424`), not a `OnceLock`. `LARP_AB_OPT_424=<s>` (10-600) flips the six together every <s> s, starting on,
+  each flip logged `pr424 A/B: ... on=true|false`; the flip bumps `PR424_GEN` before it stores the bits (Release),
+  and `draw::State::sample_modes` loads the bits, an Acquire fence, then the generation, dropping its kept fast-path
+  state on a change. A `draw::State` operation samples the switches once (`Mode`, pinned through an indirect
+  execution's bind). Turning FAST_BIND off lets go of every heap's cached spans at once (`draw::fast_bind_off`).
+  - Fixed at start (the A/B leaves them as without the switches in both halves): TEX_POOL's 256 stripes of
+    `HostHeap::made` (`stripes::LOW_256`; a held slot's stripe must not move) and ASYNC_RESET's lander left
+    unplaced (`frame_thread` is called once per thread).
+  - Off path kept as before (gated where the PR changed code unconditionally): `small_and_heap_send`'s sync branch
+    retires with upstream's `retire_release` (window and token scheme); `retire_release_at(submission)` is only the
+    `larp-copy` worker's (counts `RETIRED_QUEUED`, rechecks `FINISHED` under the lock); `signal_copies` drains the
+    worker (one atomic load when idle) and reserves with `fetch_add`; the reaper is below normal unless TEX_POOL
+    (checked per job); `heap_buffers` without FAST_BIND is upstream's once-a-frame pass on the list that runs it,
+    with the WHOLE throttle; the draw memo is 64 slots (256 with FAST_STAND); table records are read in place
+    (the PR's whole-record and striped read only with FAST_STAND); root UAV slots are revalidated against
+    `stage::seq` only with FAST_BIND; `raw_at` reports a refusal only with FAST_VIEWS; the heap-span scan at submit
+    is skipped until a list has kept spans; queue latches and the lock-free waiting count only with ASYNC_RESET;
+    `loose_unlocked` only with TEX_POOL; heap-feed coalescing and unrounded pieces only with ASYNC_COPY.
+  - ASYNC_COPY needs `LARP_OPT_COPY_BATCH` (on by default): the worker is on the batched path only.
+  - Kept ours: striped global-table locks, heap-feed bytes outside the lock, the pipeline warm-up, send-as-prepared.
+    Upstream's `copy_stream`, `HEAP_PICKS` forgetting at the title heap's drop (now by the heap's number, as the
+    PR keys it), the descriptor copy memo and `bind_root_if_changed` kept, the PR's changes put on top.
+  - Launcher: "In-run A/B test" gains "larp PR #424 speed-ups on/off every 60 s" (`pr424`, ours only); setting
+    renamed AbTest6 -> AbTest7, default `pr424` (the user asked for it as the due test).
+  - Checked: Windows clippy clean in the changed code (`-p larp-gpu --tests` and `-p larp`, scratch copy:
+    mimalloc -> system allocator, larp-gpu's D3D12MA and apps/larp's dxc step stubbed, `CARGO_FEATURE_PURE=1`);
+    the warnings left in the changed files were there before. Tests not run (Windows-only crates do not build for
+    Linux); not run on Windows yet; the launcher not parsed by PowerShell here.
+
 ## Next steps
 
-1. Only on the user's ask: further A/B tests, upstream merges.
+1. The PR #424 A/B: a session with the launcher's default (`pr424`, 60 s halves), then tools/ab.py (or a new
+   reader of frame lines and `pr424 A/B: ... on=`) for "ms preparing" and frame times by draw band per half. Also
+   watch for corruption or device removal in the on halves. If it wins, consider turning the six on by default
+   (the fixed parts then apply too) and a separate try of `LARP_OPT_ASYNC_WORLD_PSOS=1`.
+2. Only on the user's ask: further A/B tests, upstream merges.
