@@ -409,6 +409,11 @@ is the whole frame; the title's own loop is a large part.
   ReBAR upload heaps, in-place RT) and SandBar (arena page placement) are their own bases: nothing to port.
   GIMZZY still 4.0.0; XSEmu, NVIctory, mandy, foxhound, Leila: nothing.
 
+- 2026-12-09: FSR 2x frame generation run (608381c, 40 min): ghosting; base 20.8 fps at ~7,900 draws, card 81 %.
+  User: no frame generation; the goal is 25+ real fps. Launcher frame generation off by default (setting
+  FrameGen2). Remaining levers named to the user: DLSS Balanced (the card is 80-85 % busy in heavy scenes now),
+  the unmeasured record-cores change (batch 21), a CPU with more cores.
+
 ## Next steps
 
 1. Only on the user's ask: further A/B tests, upstream merges.

@@ -234,7 +234,7 @@ $defaults = [ordered]@{
     AudioDeviceId = ''            # '' = Windows' default device
     AudioDeviceName = ''
     Volume = '100'                # the game's volume, percent (as its Volume mixer slider)
-    FrameGen = 'off'              # off | fsr-2x | fsr-3x | mvfg-2x (DLSS's needs an RTX 40 or newer)
+    FrameGen2 = 'off'              # off | fsr-2x | fsr-3x | mvfg-2x (DLSS's needs an RTX 40 or newer)
     Overlay = 'mini'              # off | mini | medium (larp's FPS panel; F9 toggles it in game)
     Reflex = 'on'                 # on | boost | off
     Preuse = 'hold'               # hold | background | off: bind every made pipeline once so the driver compiles it early
@@ -467,7 +467,7 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.Upscaler -ne 'off' -and $scale) { $env_.LARP_UPSCALER_SCALE = $scale }
     if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
     if ($s.FrameRate) { $env_.LARP_FRAME_RATE = $s.FrameRate }
-    if ($s.FrameGen -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
+    if ($s.FrameGen2 -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
         $env_.LARP_FRAME_GENERATOR = $Matches[1]
         $env_.LARP_FRAME_GENERATION = "$($Matches[2])x"
     } else { $env_.LARP_FRAME_GENERATION = 'off' }
@@ -683,7 +683,7 @@ $resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920
 $upscaler = Add-Choice 'Upscaler' @((Item 'DLSS (fastest on NVIDIA)' 'dlss'), (Item 'AMD FSR upscaling (slower here)' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality
 $fps = Add-Choice 'Frame rate cap' @((Item "The game's own" ''), (Item '30' '30'), (Item '40' '40'), (Item '60' '60')) $settings.FrameRate
-$framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen
+$framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2
 $overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
 $preuse = Add-Choice 'Driver shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off (as before)' 'off')) $settings.Preuse
@@ -724,7 +724,7 @@ function Get-Chosen {
     $s.Quality = $quality.SelectedItem.Value
     $s.FrameRate = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
-    $s.FrameGen = $framegen.SelectedItem.Value
+    $s.FrameGen2 = $framegen.SelectedItem.Value
     $s.Overlay = $overlay.SelectedItem.Value
     $s.Reflex = $reflex.SelectedItem.Value
     $s.DriverCompile = $driverCompile.SelectedItem.Value
