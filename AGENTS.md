@@ -395,6 +395,14 @@ is the whole frame; the title's own loop is a large part.
   other threads on the rest; `LARP_AB_RECORD_SIDE_CORES=<s>` flips it (`record cores A/B:`). Launcher due test:
   2 cores, 60 s (setting AbTest5, default recordcores).
 
+- 2026-12-09, user: "I'm going to finish the game by the time you're done doing this just for 2 FPS." Measured gains
+  so far on this PC: ~13 % from batches 1-2 (striped table locks, unlocked heap-feed copies), ~13 % from recording
+  priority (A/B), hitches mostly gone (warm-up at the menu); best sessions ~33 ms at 2-4k draws, ~42 ms at 7k. The
+  title's own simulation fills the 6 cores (8-9 of 12 logical processors by cycles), so further layer-side work is
+  worth single-digit percents per change. In-run A/B now opt-in (setting AbTest6, default off); the record-cores
+  test (batch 21) stays available, unmeasured. Recommended to the user: FSR 2x frame generation for smoothness, a
+  5700X3D/5800X3D for real frames.
+
 ## Next steps
 
-1. The record-cores A/B run.
+1. Only on the user's ask: further A/B tests, upstream merges.
