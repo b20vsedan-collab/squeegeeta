@@ -248,6 +248,17 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(report["status"], "fail")
         self.assertIn("device_removed", report["flags"])
 
+    def test_device_removal_in_larp_gpu_wording(self):
+        for line in (
+            "2026-12-06T12:00:30.000000Z ERROR larp_gpu::draw: host device: removed while buffer views of the heap "
+            "were made; one of: [] why=\"The GPU device instance has been reset (0x887A0007)\" slot=12\n",
+            "2026-12-06T12:00:30.000000Z ERROR larp_gpu::host: device removal: 3 flights sent ahead\n",
+        ):
+            with self.subTest(line=line):
+                code, report, _, _ = self.run_case(log_text=support.GOOD_LOG + line)
+                self.assertEqual(code, 1)
+                self.assertIn("device_removed", report["flags"])
+
     def test_device_removal_exit_code_in_log(self):
         log = support.GOOD_LOG.replace("title exited with 0", "title exited with -2005270523")
         code, report, _, _ = self.run_case(log_text=log)
@@ -456,6 +467,22 @@ class AnalyzeTests(unittest.TestCase):
                      r"C:\Users\[jane]\x", "C:/Users/Smith,Jane/builds/larp.exe", r"C:\Users\Smith,Jane"):
             out = analyze.redact(text)
             self.assertEqual(out, "<USER>", text)
+
+    def test_an_apostrophe_in_a_name_does_not_end_the_path(self):
+        cases = {
+            r"C:\Users\O'Brien\Larp\logs\play.log": "<USER>",
+            "C:/Users/O'Brien/Larp": "<USER>",
+            r"D:\Bob's Games\larp\cache": "<PATH>",
+            "/home/o'brien/larp/cache": "<USER>",
+            # A quote that closes a quoted path still ends it.
+            r"'C:\Users\alice\x' --next": "'<USER>' --next",
+            r"log at 'D:\private\x'.": "log at '<PATH>'.",
+        }
+        for text, want in cases.items():
+            out = analyze.redact(text)
+            self.assertEqual(out, want, text)
+            for part in ("Brien", "brien", "Bob", "Games", "alice", "private"):
+                self.assertNotIn(part, out, text)
 
     def test_absolute_paths_are_redacted_whole(self):
         cases = {

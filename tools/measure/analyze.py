@@ -51,6 +51,10 @@ CRASH_MARKERS = (
 )
 DEVICE_REMOVED_MARKERS = (
     "device removed",
+    # larp-gpu's other wordings, whose reason may carry none of the codes below (DXGI_ERROR_DEVICE_RESET,
+    # DXGI_ERROR_DRIVER_INTERNAL_ERROR): the removal context, and a removal found while views were made.
+    "device removal:",
+    "host device: removed",
     "dxgi_error_device_removed",
     "0x887a0005",
     "0x887a0006",
@@ -115,7 +119,9 @@ def _hostname() -> str | None:
 
 # The rest of a path: everything up to the end of the line, a quote, or the next command-line option: a word
 # that starts with "-" or "--" and holds no "/" or "\", so a folder named "-b" inside a path does not end it.
-_PATH_END = r"""(?:[^"'\r\n](?!\s+--?[A-Za-z][^\s\\/=]*(?:[\s=]|$)))*[^"'\r\n]?"""
+# An apostrophe followed by a letter or digit is part of a name (C:\Users\O'Brien, D:\Bob's Games), not a quote.
+_PATH_CHAR = r"""(?:[^"'\r\n]|'(?=\w))"""
+_PATH_END = rf"""(?:{_PATH_CHAR}(?!\s+--?[A-Za-z][^\s\\/=]*(?:[\s=]|$)))*{_PATH_CHAR}?"""
 
 
 def redact(text: str, *, redact_ip: bool = True) -> str:
