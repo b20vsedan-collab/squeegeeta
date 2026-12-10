@@ -567,9 +567,19 @@ is the whole frame; the title's own loop is a large part.
   FedDirect2 '1' (heap and objects), 'heap', '0'. Game window caption: "SqueeGTA IV" alone, set once (the user's
   ask; was " | LarpCity <build> <fps> fps ..." after the title's caption).
 
+- Batch 30 played (1a8d8ea, 67 min, clean): **slower**, 42.0/47.2 ms at 5k/7k against 38.6/44.0. The copy queue
+  lost its ~24 MB a frame of buffer objects (2.2 TB written direct over the run), and the card's wait behind it
+  stayed 5.1 ms a frame (4.9 before), with ~6 MB a frame left (taken buffers 4.6, pieces ~1) in ~4.7 lists: **the
+  cost is the queues' hand-over (~1 ms each), not the bytes**. Title threads 9.6 → 10.3 cores, "not yet sent" 5.6 →
+  8.9 ms: the direct writes over the bus cost the CPU. Objects direct off by default.
+- Batch 31 (launcher only): `LARP_COPY_ON_GRAPHICS=1` on again with the fed heap direct: batch 26 lost because the
+  ~5800 heap copies a frame were recorded on the submitting thread; ~70 copies a frame are left now. Settings
+  FedDirect3 'heap', CopyOnGraphics3 '1'.
+
 ## Next steps
 
-1. Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces
+1. Batch 31: the card's copy-queue wait gone, the submitting thread's preparing no worse than 5.6 ms.
+2. (was) Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces
    remain); mip handles (1.9 ms on the submitting thread) next.
 2. Darner's ReBAR stage 3 (the title writes the card's memory itself: the ~24 MB a frame of buffer objects and
    the fed heap's 27 MB memcpy gone from the CPU) once batch 28's numbers are in.

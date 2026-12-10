@@ -253,8 +253,8 @@ $defaults = [ordered]@{
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
     CardTimes = '1'               # 1 | 0: larp's per-pass card timing (LARP_CARD_TIMES), sums beside each frame line
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
-    FedDirect2 = '1'              # 1 | heap | 0: the game's graphics heap and buffer objects in card memory the CPU writes (ReBAR)
-    CopyOnGraphics2 = '0'         # 0 | 1: the copies ahead of a submission on the graphics queue (12-09: 44 against 38 ms at 5k draws, off)
+    FedDirect3 = 'heap'           # heap | 1 | 0: the game's graphics heap (and with 1 buffer objects) in card memory the CPU writes (12-10: objects too was slower)
+    CopyOnGraphics3 = '1'         # 1 | 0: the copies ahead of a submission on the graphics queue (12-10: ~70 copies a frame are left; their queue's hand-over cost ~5 ms)
     PictureWritten = ''           # the picture values the launcher last wrote into settings.ini (JSON)
     SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
     AbTest8 = '0'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
@@ -568,13 +568,13 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.RtFastTrace2 -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace2 }
     # The card stood ~12 ms a frame behind waits for the copy queue (12-09 card times): the copies go on the
     # graphics queue instead (crates/larp-gpu/src/host.rs `copy_on_graphics`).
-    if ($s.CopyOnGraphics2 -eq '1' -and -not $gimzzy) { $env_.LARP_COPY_ON_GRAPHICS = '1' }
+    if ($s.CopyOnGraphics3 -eq '1' -and -not $gimzzy) { $env_.LARP_COPY_ON_GRAPHICS = '1' }
     # The ~27 MB a frame the copy queue carried for the game's graphics heap, written by the CPU straight into
     # the card's memory instead (ReBAR; crates/larp-gpu/src/heapfeed.rs `direct_on`).
-    if ($s.FedDirect2 -in '1', 'heap' -and -not $gimzzy) { $env_.LARP_FED_DIRECT = '1' }
+    if ($s.FedDirect3 -in '1', 'heap' -and -not $gimzzy) { $env_.LARP_FED_DIRECT = '1' }
     # And the buffer objects' ~24 MB a frame (12-10 card times: 4.9 ms a frame still behind the copy queue;
     # crates/larp-gpu/src/shadow.rs `objects_direct`).
-    if ($s.FedDirect2 -eq '1' -and -not $gimzzy) { $env_.LARP_OBJECTS_DIRECT = '1' }
+    if ($s.FedDirect3 -eq '1' -and -not $gimzzy) { $env_.LARP_OBJECTS_DIRECT = '1' }
     $env_.LARP_DRIVER_COMPILE_PRIORITY = $s.DriverCompile
     # Keeps the pipelines the world's load makes, so its first frames do not make them again (larp #967; RAM).
     $env_.LARP_KEEP_WORLD_LOAD = '1'
@@ -835,8 +835,8 @@ $agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommend
 # ---- Column 3: the graphics card, and testing
 Use-Column 2
 Add-Section 'Graphics card'
-$fedRow = Add-Choice 'Game data to the card' @((Item 'Straight into card memory, all (ReBAR, recommended)' '1'), (Item 'Straight into card memory, graphics heap only' 'heap'), (Item 'Through the copy queue (as before)' '0')) $settings.FedDirect2
-$copyRow = Add-Choice 'Uploads to the card' @((Item 'On the copy queue (recommended)' '0'), (Item 'On the graphics queue (slower, 12-09)' '1')) $settings.CopyOnGraphics2
+$fedRow = Add-Choice 'Game data to the card' @((Item 'Straight into card memory, graphics heap (ReBAR, recommended)' 'heap'), (Item 'Straight into card memory, also buffer objects (slower, 12-10)' '1'), (Item 'Through the copy queue (as before)' '0')) $settings.FedDirect3
+$copyRow = Add-Choice 'Uploads to the card' @((Item 'On the graphics queue (recommended)' '1'), (Item 'On the copy queue (as before)' '0')) $settings.CopyOnGraphics3
 $rtRow = Add-Choice 'Ray-tracing structures' @((Item 'Prefer fast tracing (recommended)' '1'), (Item 'Prefer fast tracing, all' 'all'), (Item "The game's build flags" '0')) $settings.RtFastTrace2
 Add-Section 'Testing'
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
@@ -868,8 +868,8 @@ function Get-Chosen {
     $s.Agility3 = $agilityRow.SelectedItem.Value
     $s.AbTest8 = $abRow.SelectedItem.Value
     $s.RtFastTrace2 = $rtRow.SelectedItem.Value
-    $s.CopyOnGraphics2 = $copyRow.SelectedItem.Value
-    $s.FedDirect2 = $fedRow.SelectedItem.Value
+    $s.CopyOnGraphics3 = $copyRow.SelectedItem.Value
+    $s.FedDirect3 = $fedRow.SelectedItem.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value
