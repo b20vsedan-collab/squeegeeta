@@ -556,9 +556,21 @@ is the whole frame; the title's own loop is a large part.
 - Batch 29 (measurement): texture_send split in the same line: mip handles, the drain, due slots made, lingered
   slots nulled.
 
+- Batch 29 run (60ddc38, 90 min): 38.6/44.0 ms at 5k/7k, card 90 % busy. texture_send's parts: mip handles 1.9 ms a
+  frame, the drain 0.55, due/linger small; "submit: texture_send" itself 1.6 (the stage runs on past texture_send:
+  barriers::submitted and the lists' open uses). The card: 4.9 ms a frame behind waits for the copy queue, 5.6
+  "not yet sent", 2.35 after "uploads into texture objects", DLSS 1.8.
+- Batch 30: `LARP_OBJECTS_DIRECT=1` (shadow.rs `objects_direct`): buffer objects' copies made with
+  `card_mapped_buffer_as` (GPU_UPLOAD) and every upload (first use, a write lock's close) read from title memory
+  straight into the copy under OWNED_SENDS (later bytes win as before), a SeqCst fence after; nothing queued, no
+  upload memory (`first_sends` cuts none for such a copy). Counts on the submit-path line. Launcher: setting
+  FedDirect2 '1' (heap and objects), 'heap', '0'. Game window caption: "SqueeGTA IV" alone, set once (the user's
+  ask; was " | LarpCity <build> <fps> fps ..." after the title's caption).
+
 ## Next steps
 
-1. Batch 29: cut the heaviest of texture_send's four parts (3.8 ms a frame on the submitting thread).
+1. Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces
+   remain); mip handles (1.9 ms on the submitting thread) next.
 2. Darner's ReBAR stage 3 (the title writes the card's memory itself: the ~24 MB a frame of buffer objects and
    the fed heap's 27 MB memcpy gone from the CPU) once batch 28's numbers are in.
 2. Batch 28's submit-path line: which stage of the ~9 ms a frame inside the title's ExecuteCommandLists to

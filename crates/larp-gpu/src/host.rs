@@ -16030,9 +16030,15 @@ impl Meter {
             buffer.truncate(n.max(0) as usize);
             self.caption = Some(buffer);
         }
-        let Some(caption) = &self.caption else { return };
-        let text = format!(" | LarpCity {} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame", build_name());
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+        let Some(_caption) = &self.caption else { return };
+        // Squeegeeta (user, 2026-12-10): the window says "SqueeGTA IV" and nothing more, no frame rate; set
+        // once per window.
+        let _ = (fps, ms, draws);
+        static NAMED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        if NAMED.swap(hwnd.0 as usize, Ordering::Relaxed) == hwnd.0 as usize {
+            return;
+        }
+        let mut text: Vec<u16> = "SqueeGTA IV".encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and

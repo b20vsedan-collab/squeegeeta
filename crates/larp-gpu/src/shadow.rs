@@ -96,6 +96,9 @@ pub(crate) struct Shadow {
     /// whole by `draw::State::heap_buffers`; `0` means never refreshed
     /// ([`Shadow::whole_due`], [`advance_whole_stamp`]).
     whole_at: AtomicU64,
+    /// Squeegeeta, [`objects_direct`]: a buffer object's copy in card
+    /// memory the CPU maps, its first byte (0: none; its uploads go by copy).
+    up_mapped: usize,
     /// With [`cards`], for a big title buffer: `buffer` is in the card's
     /// own memory, and this is the rest of the copy.
     card: Option<Card>,
@@ -2022,6 +2025,7 @@ impl Shadow {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             },
             whole_at: AtomicU64::new(0),
+            up_mapped: 0,
             card: None,
             seen: AtomicU64::new(u64::MAX),
             window: false,
@@ -2267,11 +2271,22 @@ impl Shadow {
     fn uploaded_copy(object: Arc<crate::bufobj::Object>) -> Option<Shadow> {
         let (start, len) = (object.start as u64, object.len as u64);
         let size = len.next_multiple_of(1 << 16);
-        let buffer = host()?.uav_buffer(crate::hostmem::Pool::Copies, size)?;
+        let host = host()?;
+        // Squeegeeta: in card memory the CPU maps, written there at each
+        // upload with no copy ([`objects_direct`]); else as before.
+        let mapped = if objects_direct() { host.card_mapped_buffer_as(crate::hostmem::Pool::Copies, size, true) } else { None };
+        let (buffer, up_mapped) = match mapped {
+            Some((buffer, data)) => {
+                UPLOADED_DIRECT.fetch_add(1, Ordering::Relaxed);
+                (buffer, data as usize)
+            }
+            None => (host.uav_buffer(crate::hostmem::Pool::Copies, size)?, 0),
+        };
         crate::host::name(&buffer, || format!("buffer object {start:#x}+{len:#x}, uploaded"));
         // SAFETY: a live buffer.
         let gpu = unsafe { buffer.GetGPUVirtualAddress() };
         let mut shadow = Shadow::new(buffer, std::ptr::null_mut(), gpu, start, len);
+        shadow.up_mapped = up_mapped;
         *shadow.watched.get_mut() = NOT_WATCHED;
         shadow.owned = true;
         shadow.uploaded = Some(object);
@@ -3931,11 +3946,47 @@ pub(crate) static OWNED_UPLOADS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 
 fn first_sends(
     len: u64,
     made: &mut Option<crate::staging::Made>,
-) -> Result<(std::sync::MutexGuard<'static, Sends>, crate::staging::Piece), crate::staging::Want> {
+    direct: bool,
+) -> Result<(std::sync::MutexGuard<'static, Sends>, Option<crate::staging::Piece>), crate::staging::Want> {
     let mut sends = OWNED_SENDS.lock().unwrap_or_else(|e| e.into_inner());
+    // Squeegeeta: a copy the CPU maps takes its bytes with no upload memory.
+    if direct {
+        return Ok((sends, None));
+    }
     let piece = sends.staging.cut_from(len, made)?;
     OWNED_WAITING.store(true, Ordering::Release);
-    Ok((sends, piece))
+    Ok((sends, Some(piece)))
+}
+
+/// Squeegeeta, `LARP_OBJECTS_DIRECT=1`: buffer objects' copies (`crate::bufobj`)
+/// are made in card memory the CPU maps (`D3D12_HEAP_TYPE_GPU_UPLOAD`, a large
+/// BAR), and each upload (first use, a write lock's close) reads title memory
+/// straight into the copy: no upload memory, no copy queue, no wait for it. On
+/// an RTX 3080 (2026-12-09) the copy queue carried ~24 MB a frame of them and the
+/// graphics queue stood ~4.9 ms a frame behind waits for it. The bytes reach the
+/// card at the close, not at the next submission: the console's card reads the
+/// title's writes to these heaps as they are made, and the copy queue never
+/// waited for the card's earlier work either. A copy that cannot be made so is
+/// made and uploaded as before.
+pub(crate) fn objects_direct() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_OBJECTS_DIRECT").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        if on {
+            tracing::info!("buffer objects: copies in card memory the CPU maps, written at each upload (LARP_OBJECTS_DIRECT)");
+        }
+        on
+    })
+}
+
+/// Squeegeeta: buffer objects' copies made in card memory the CPU maps, and
+/// the bytes written straight into them, since the start ([`objects_direct`]).
+static UPLOADED_DIRECT: AtomicU64 = AtomicU64::new(0);
+static UPLOADED_DIRECT_BYTES: AtomicU64 = AtomicU64::new(0);
+
+/// Squeegeeta: [`UPLOADED_DIRECT`]'s counts, for the frame-rate lines.
+pub(crate) fn objects_direct_counts() -> (u64, u64) {
+    (UPLOADED_DIRECT.load(Ordering::Relaxed), UPLOADED_DIRECT_BYTES.load(Ordering::Relaxed))
 }
 
 /// The bytes of title memory under the copy `shadow` (a taken buffer's, a
@@ -3946,12 +3997,17 @@ fn first_sends(
 /// bytes, whichever threads make them. Upload memory is made with the lock
 /// let go (`crate::staging`): the submitting thread waits for this lock.
 fn owned_upload(shadow: &Arc<Shadow>, why: Upload) {
+    if shadow.up_mapped != 0 {
+        let sends = OWNED_SENDS.lock().unwrap_or_else(|e| e.into_inner());
+        owned_upload_held(sends, None, shadow, why);
+        return;
+    }
     let mut made: Option<crate::staging::Made> = None;
     loop {
         let mut sends = OWNED_SENDS.lock().unwrap_or_else(|e| e.into_inner());
         match sends.staging.cut_from(shadow.len, &mut made) {
             Ok(piece) => {
-                owned_upload_held(sends, piece, shadow, why);
+                owned_upload_held(sends, Some(piece), shadow, why);
                 // (Made for another length: dropped unlocked.)
                 drop(made);
                 return;
@@ -3990,11 +4046,34 @@ fn no_upload(shadow: &Shadow) {
 /// `shadow.len` bytes at least).
 fn owned_upload_held(
     mut sends: std::sync::MutexGuard<'static, Sends>,
-    piece: crate::staging::Piece,
+    piece: Option<crate::staging::Piece>,
     shadow: &Arc<Shadow>,
     why: Upload,
 ) {
     let len = shadow.len;
+    // Squeegeeta, [`objects_direct`]: the bytes straight into the copy the
+    // CPU maps, under the same lock (a later upload holds later bytes), and
+    // nothing queued; a fence empties the write-combining buffers before a
+    // submission may read them.
+    let Some(piece) = piece else {
+        // SAFETY: the copy's mapping, `len` bytes at least, written only
+        // under OWNED_SENDS.
+        let into = unsafe { std::slice::from_raw_parts_mut(shadow.up_mapped as *mut u8, len as usize) };
+        if !crate::host::read_title(shadow.start as *const u8, into) {
+            into.fill(0);
+        }
+        std::sync::atomic::fence(Ordering::SeqCst);
+        if let Some(object) = &shadow.uploaded {
+            let why = match why {
+                Upload::First => crate::bufobj::Sent::First,
+                Upload::Written | Upload::Readback => crate::bufobj::Sent::Close,
+            };
+            crate::bufobj::sent(object, why, into);
+        }
+        UPLOADED_DIRECT_BYTES.fetch_add(len, Ordering::Relaxed);
+        drop(sends);
+        return;
+    };
     let crate::staging::Piece { buffer: upload, offset, data, arena } = piece;
     // SAFETY: the upload memory's mapping, `len` bytes at least.
     let into = unsafe { std::slice::from_raw_parts_mut(data, len as usize) };
@@ -4640,7 +4719,7 @@ fn lookup(address: u64, len: u64, end: u64) -> Option<Arc<Shadow>> {
             // ([`first_sends`]).
             let first = copy.uploaded.is_some() || (entry.taken && entry.upload && copy.taken);
             let sends = if first && !no_memory {
-                match first_sends(copy.len, &mut upload) {
+                match first_sends(copy.len, &mut upload, copy.up_mapped != 0) {
                     Ok(sends) => Some(sends),
                     Err(want) => {
                         // Nothing stored: both locks let go while it is made.

@@ -148,9 +148,12 @@ pub(crate) fn line(frames: f64) {
     parts.sort_by(|a, b| b.0.total_cmp(&a.0));
     let total: f64 = parts.iter().map(|p| p.0).sum();
     let list = parts.iter().map(|(ms, n)| format!("{n} {ms:.2}")).collect::<Vec<_>>().join("; ");
+    let (objects, bytes) = crate::shadow::objects_direct_counts();
     tracing::info!(
         "the submit path's time by place (LARP_CARD_TIMES), ms a frame over {frames:.0} frames, all threads: {total:.2} in \
-         all; {list}; of it the layer's host calls {host:.2}"
+         all; {list}; of it the layer's host calls {host:.2}; buffer objects in card memory the CPU maps since the \
+         start {objects}, {:.0} MB written there",
+        bytes as f64 / 1e6
     );
 }
 
