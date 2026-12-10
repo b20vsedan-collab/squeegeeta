@@ -8571,7 +8571,10 @@ impl Host {
             // With the copies on the graphics queue (`copy_on_graphics`), `larp-copy` still records and sends
             // them (12-10: recorded here they cost the submitting thread ~1 ms a frame); the queue's lists
             // wait for it in `behind_copies` (`drain_copy_worker`), so the copies stay ahead of them.
+            // (12-10: batches 32-33 sent them through `larp-copy` with the copies on the graphics queue; the
+            // submitting thread then waited for it, 2.7-11.6 ms a frame, more than the ~0.7 ms of recording here.)
             if crate::perf_flags::opt_async_copy()
+                && !copy_on_graphics()
                 && let Some(tx) = copy_worker_tx()
             {
                 let tiles_wait = if !pieces.is_empty() {

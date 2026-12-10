@@ -609,10 +609,17 @@ is the whole frame; the title's own loop is a large part.
   recorded and sent 1.26, trim 0.11, slots small.
 - Batch 33: `larp-copy` at THREAD_PRIORITY_TIME_CRITICAL with the copies on the graphics queue (short bursts).
 
+- Batch 33 played (3908eb8, 3 h): 42.9/48.7 ms at 5k/7k, title threads 10.1 cores; "execute and signal" 2.7 ms
+  (the drain), and every stage of the submitting thread ~1.5-2x batch 32's (mip copies 2.36, the drain 0.79): a
+  heavier place, or the time-critical worker taking the submitting thread's processor. Batches 32-33 showed no
+  gain over 31 (37.3): the copies with `copy_on_graphics` are recorded on the submitting thread again, as in 31.
+- First person: F7 already switches it, menu open or not (`settings::menu` FIRST_PERSON); F8 is the vehicle
+  camera's auto-center cycle (mouse.rs), so no second key.
+
 ## Next steps
 
-1. Batch 33: "execute and signal" back near 1.2 ms with small_send ~0.6; then mip handles' copies (1.26 ms) to
-   larp-copy as well.
+1. Batch 34 (= 31's copies): settle the frame against 37.3-39.6 at 5k with two runs; the mip handles' copies
+   (1.3-2.4 ms a frame on the submitting thread) next.
 2. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
    copies on `larp-copy` and only execute them on the graphics queue in order), texture_send 1.4.
 2. (was) Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces
