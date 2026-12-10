@@ -546,9 +546,20 @@ is the whole frame; the title's own loop is a large part.
   stage 3" `DARNER_REBAR_POOLS`, the title's write-combined heap made a GPU_UPLOAD heap at its address, buffers in
   it placed there, no copies at all (off by default there; a large port: xmem steering, pool registry).
 
+- Merge run (42c6743, 140 min, clean exit): **DLSS now Quality, 1280x720** (perf_quality=2; the launcher fix took)
+  at 39.0/44.3 ms at 5k/7k, against 38.1-39.3/44.9-45.2 at 960x544: the card's room took the 1.8x pixels (90 %
+  busy, its queue 30.8 ms a frame, "not yet sent" 5.2). Title fence wait: ~140k wakes, 89k timeouts (its own
+  bounded waits), no fallbacks; title threads 8.7 cores (9.5 before). Submit path by place (ms a frame, all
+  threads, 4544 lines): `land: lists reset` 10.3 (the larp-land thread, off the submitting path; host calls 7.2 in
+  all), **texture_send 3.8**, execute 1.4, present 1.35, the title's ECL 0.9, preludes 0.9, plan 0.7, make_waiting
+  0.65, steps 0.55, small_send 0.35: ~10.6 ms on the submitting thread.
+- Batch 29 (measurement): texture_send split in the same line: mip handles, the drain, due slots made, lingered
+  slots nulled.
+
 ## Next steps
 
-1. Darner's ReBAR stage 3 (the title writes the card's memory itself: the ~24 MB a frame of buffer objects and
+1. Batch 29: cut the heaviest of texture_send's four parts (3.8 ms a frame on the submitting thread).
+2. Darner's ReBAR stage 3 (the title writes the card's memory itself: the ~24 MB a frame of buffer objects and
    the fed heap's 27 MB memcpy gone from the CPU) once batch 28's numbers are in.
 2. Batch 28's submit-path line: which stage of the ~9 ms a frame inside the title's ExecuteCommandLists to
    cut, the submitting thread being what the card waits for now.

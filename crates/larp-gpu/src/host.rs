@@ -9176,12 +9176,18 @@ impl Host {
     /// left the registry.
     fn texture_send(&self, number: u64) {
         let _zone = larp_tracy::zone!("texture_send");
+        use crate::submitzones::{Place, enter};
         // The mip handles' first: a handle's slots are made again after its
         // texture's copies, under the same holds.
-        self.mips_send(number);
+        {
+            let _part = enter(Place::TexMips);
+            self.mips_send(number);
+        }
         if let Some(drained) = crate::texevents::take() {
+            let _part = enter(Place::TexDrain);
             self.texture_drain(number, drained);
         }
+        let _due_part = enter(Place::TexDue);
         let due = crate::texevents::due();
         if !due.is_empty() {
             let began = std::time::Instant::now();
@@ -9191,6 +9197,8 @@ impl Host {
             }
             crate::texevents::flips_took(began.elapsed().as_micros() as u64);
         }
+        drop(_due_part);
+        let _linger_part = enter(Place::TexLinger);
         // Last, so that a slot held on a released texture is flipped
         // first: the slots whose released texture no list reads any more.
         for (handle, hosted) in crate::texevents::lingered(finished()) {

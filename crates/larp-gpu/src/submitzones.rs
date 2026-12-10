@@ -73,6 +73,15 @@ pub(crate) enum Place {
     Wait,
     /// The frame event wait (`frame::wait`, sleeping to the tick).
     FrameWait,
+    // Squeegeeta: `texture_send`'s parts.
+    /// `mips_send`: the mip handles' uploads and copies, their slots made again.
+    TexMips,
+    /// `texture_drain`: the texture events' uploads, lingers and mirrors.
+    TexDrain,
+    /// The due held slots made again (`descriptor::mirror_now`).
+    TexDue,
+    /// The lingered slots made null.
+    TexLinger,
 }
 
 /// A wait or host call inside a place ([`within`]).
@@ -95,7 +104,7 @@ thread_local! {
 }
 
 /// How many [`Place`]s there are.
-const PLACES: usize = Place::FrameWait as usize + 1;
+const PLACES: usize = Place::TexLinger as usize + 1;
 
 /// Squeegeeta: nanoseconds spent in each place or stage, its own time (a
 /// place entered inside it is its own), since the last line ([`line`]);
@@ -172,6 +181,10 @@ const PLACES_ALL: [Place; PLACES] = [
     Place::Signal,
     Place::Wait,
     Place::FrameWait,
+    Place::TexMips,
+    Place::TexDrain,
+    Place::TexDue,
+    Place::TexLinger,
 ];
 
 fn of(place: Place) -> Zone {
@@ -206,6 +219,10 @@ fn of(place: Place) -> Zone {
         Place::Signal => at!("the title's queue Signal"),
         Place::Wait => at!("the title's queue Wait"),
         Place::FrameWait => at!("frame event wait"),
+        Place::TexMips => at!("texture_send: mip handles"),
+        Place::TexDrain => at!("texture_send: the drain"),
+        Place::TexDue => at!("texture_send: due slots made"),
+        Place::TexLinger => at!("texture_send: lingered slots nulled"),
     })
 }
 
@@ -237,6 +254,10 @@ fn name(place: Place) -> &'static str {
         Place::Signal => "the title's queue Signal",
         Place::Wait => "the title's queue Wait",
         Place::FrameWait => "frame event wait",
+        Place::TexMips => "texture_send: mip handles",
+        Place::TexDrain => "texture_send: the drain",
+        Place::TexDue => "texture_send: due slots made",
+        Place::TexLinger => "texture_send: lingered slots nulled",
     }
 }
 
