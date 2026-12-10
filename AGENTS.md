@@ -596,6 +596,13 @@ is the whole frame; the title's own loop is a large part.
   (small_send 0.35 → 1.3 ms a frame). mips_send split in the submit-path line: kept textures trimmed, copies
   recorded and sent, slots made again.
 
+- Run 12-09 21:54 (3eae737 again: batch 32 not pulled; started from the desktop shortcut, which pulls nothing):
+  39.6/45.4 ms at 5k/7k against the same build's 37.3/42.8, title threads 9.9 against 8.9 cores: **run to run the
+  same build differs ~6 %** (where one plays). Judge single changes by the card's and the submitting thread's
+  own numbers, not the frame fit alone.
+- Launcher: Play runs `git pull --ff-only origin rtx3080-baseline` first (git present, not a detached head; a
+  failure plays what is here), so the shortcut plays the latest.
+
 ## Next steps
 
 1. Batch 32: small_send back near 0.35 ms, frame against 37.3/42.8; then the heaviest of mips_send's parts.

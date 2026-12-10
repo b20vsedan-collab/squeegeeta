@@ -469,6 +469,21 @@ function Start-Game($s, [scriptblock]$Say) {
     # Built every time (seconds when nothing changed): a `git pull` with new larp code takes effect at the next Play.
     if ($gimzzy) {
     } elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
+        # The latest of the branch first (2026-12-10: a run from the desktop shortcut played a build two behind, with no
+        # `git pull`). Fast-forward only: local changes or a diverged branch are left as they are, and a failure
+        # (offline) plays what is here. The launcher's own changes take effect at its next opening.
+        if (Get-Command git -ErrorAction SilentlyContinue) {
+            & $Say 'Getting the latest Squeegeeta...'
+            $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try {
+                $branch = (& git -C $here rev-parse --abbrev-ref HEAD 2>$null)
+                # (What the user's command did by hand, into whatever branch is checked out; not on a detached head.)
+                if ($branch -and $branch -ne 'HEAD') {
+                    $pulled = & git -C $here pull --ff-only --quiet origin rtx3080-baseline 2>&1 | ForEach-Object { "$_" }
+                    if ($LASTEXITCODE -ne 0) { Write-Host "git pull: $($pulled -join ' ')" }
+                }
+            } catch { } finally { $ErrorActionPreference = $oldEap }
+        }
         & $Say 'Building larp.exe (minutes the first time and after an update)...'
         Push-Location $here
         # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
