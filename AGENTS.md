@@ -603,9 +603,16 @@ is the whole frame; the title's own loop is a large part.
 - Launcher: Play runs `git pull --ff-only origin rtx3080-baseline` first (git present, not a detached head; a
   failure plays what is here), so the shortcut plays the latest.
 
+- Batch 32 played (b7a2845, 35 min): 38.1/43.4 ms at 5k/7k (within run-to-run of 37.3-39.6). small_send 1.30 →
+  0.59 ms and preparing 5.7 → 4.6, but "submit: execute and signal" 1.2 → **11.6 ms a frame**: the drain of
+  `larp-copy` in `behind_copies` waited for a normal-priority thread on a full processor. mip handles: copies
+  recorded and sent 1.26, trim 0.11, slots small.
+- Batch 33: `larp-copy` at THREAD_PRIORITY_TIME_CRITICAL with the copies on the graphics queue (short bursts).
+
 ## Next steps
 
-1. Batch 32: small_send back near 0.35 ms, frame against 37.3/42.8; then the heaviest of mips_send's parts.
+1. Batch 33: "execute and signal" back near 1.2 ms with small_send ~0.6; then mip handles' copies (1.26 ms) to
+   larp-copy as well.
 2. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
    copies on `larp-copy` and only execute them on the graphics queue in order), texture_send 1.4.
 2. (was) Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces

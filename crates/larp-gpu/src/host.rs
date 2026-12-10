@@ -1110,12 +1110,17 @@ fn copy_worker_tx() -> Option<&'static std::sync::mpsc::Sender<CopyJob>> {
                 .name("larp-copy".into())
                 .spawn(move || {
                     larp_tracy::thread_name("larp-copy");
+                    // Squeegeeta: with the copies on the graphics queue (`copy_on_graphics`) the submitting thread
+                    // waits for this one before its lists (`Host::behind_copies`): at normal priority, on a full
+                    // processor behind the title's raised threads, that wait was ~10 ms a frame (2026-12-10). Its
+                    // work is short bursts; it runs above every title thread then.
                     #[cfg(windows)]
                     unsafe {
                         use windows::Win32::System::Threading::{
-                            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_NORMAL,
+                            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_TIME_CRITICAL,
                         };
-                        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+                        let level = if copy_on_graphics() { THREAD_PRIORITY_TIME_CRITICAL } else { THREAD_PRIORITY_NORMAL };
+                        let _ = SetThreadPriority(GetCurrentThread(), level);
                     }
                     while let Ok(job) = rx.recv() {
                         match job {
