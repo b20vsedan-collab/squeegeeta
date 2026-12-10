@@ -584,9 +584,16 @@ is the whole frame; the title's own loop is a large part.
   (0/mini/1), not LARP_PERF_OVERLAY, so the in-game menu's row is not locked; F9 in play cycles it, F10 > HUD >
   Panels too.
 
+- Batch 31 played (3eae737, 159 min, clean): **37.3/42.8 ms at 5k/7k** (best yet; 38.6/44.0 before), DLSS
+  quality. The card's wait behind the copy queue **gone** (4.9 → 0; "sent and not begun" 5.2 → 2.0); its idle now
+  "a submission not yet sent" 8.2 ms a frame: the card waits for the CPU. Title threads 8.9 cores. Submitting
+  thread: mip handles 1.6, texture_send 1.4, small_send 1.3 (the copies recorded there now), execute 1.2, present
+  0.9; larp-land 8.3 on its own thread.
+
 ## Next steps
 
-1. Batch 31: the card's copy-queue wait gone, the submitting thread's preparing no worse than 5.6 ms.
+1. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
+   copies on `larp-copy` and only execute them on the graphics queue in order), texture_send 1.4.
 2. (was) Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces
    remain); mip handles (1.9 ms on the submitting thread) next.
 2. Darner's ReBAR stage 3 (the title writes the card's memory itself: the ~24 MB a frame of buffer objects and
