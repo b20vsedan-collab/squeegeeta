@@ -362,6 +362,21 @@ function Reset-GameSettings([string]$Data) {
 # The launcher's picture choices into [picture] of larp's settings.ini, each only when it differs from what the
 # launcher wrote last time (setting PictureWritten): a change made in F10 since stays until the launcher's own
 # choice changes.
+# The FPS counter at the start goes into larp's menu file (data\7952987A\menu_style.ini, `perf_overlay`), not the
+# environment: a variable locks the in-game menu's row (2026-12-10, user: on or off before the start and in play).
+# In play F9 cycles small, detailed, off; F10, HUD, Panels shows it too.
+function Set-FpsCounter([string]$Data, [string]$Size) {
+    $dir = Join-Path $Data '7952987A'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir 'menu_style.ini'
+    $value = @{ mini = 'mini'; medium = '1'; off = '0' }[$Size]
+    if (-not $value) { $value = 'mini' }
+    $lines = @()
+    if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file | Where-Object { $_ -notmatch '^\s*perf_overlay\s*=' }) }
+    $lines += "perf_overlay = $value"
+    Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+}
+
 function Set-Picture([string]$Data, $Values, $s) {
     $dir = Join-Path $Data '7952987A'
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -562,7 +577,7 @@ function Start-Game($s, [scriptblock]$Say) {
         $picture.frame_generation = "$($Matches[2])x"
     }
     if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
-    $env_.LARP_PERF_OVERLAY = $s.Overlay
+    if ($gimzzy) { $env_.LARP_PERF_OVERLAY = $s.Overlay } else { Set-FpsCounter $data $s.Overlay }
     # Where the card's time goes, by kind of work (crates/larp-gpu/src/cardzones.rs): now that the card is the limit.
     if ($s.CardTimes -eq '1') { $env_.LARP_CARD_TIMES = '1' }
     if ($s.RtFastTrace2 -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace2 }
@@ -803,7 +818,7 @@ $quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Ba
 $fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "The game's own (30)" '')) $settings.FrameRate2
 $framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
-$overlay = Add-Choice 'FPS overlay (F9)' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
+$overlay = Add-Choice 'FPS counter' @((Item 'On, small (F9 in game cycles it)' 'mini'), (Item 'On, detailed' 'medium'), (Item 'Off (F9 in game turns it on)' 'off')) $settings.Overlay
 Add-Section 'Sound and controls'
 $audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
 $volLabel = New-Object System.Windows.Forms.Label

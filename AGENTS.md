@@ -576,6 +576,14 @@ is the whole frame; the title's own loop is a large part.
   ~5800 heap copies a frame were recorded on the submitting thread; ~70 copies a frame are left now. Settings
   FedDirect3 'heap', CopyOnGraphics3 '1'.
 
+- larp merged to e080d50 (23 commits after 6e83378: fixes; `3fe1d518` retired staged descriptors cleared before
+  their slots go back, `15e1720e` pipeline cache writes synced, `caa414f8` a blank start variable leaves the F10
+  menu its choice). No conflicts; Windows clippy clean. Darner 12-09 evening: menus, download offers, a compile
+  memory guard, "ray tracing off" stand-ins; nothing for speed.
+- Launcher: the FPS counter ("FPS counter" row) goes into `data\7952987A\menu_style.ini` `perf_overlay`
+  (0/mini/1), not LARP_PERF_OVERLAY, so the in-game menu's row is not locked; F9 in play cycles it, F10 > HUD >
+  Panels too.
+
 ## Next steps
 
 1. Batch 31: the card's copy-queue wait gone, the submitting thread's preparing no worse than 5.6 ms.
