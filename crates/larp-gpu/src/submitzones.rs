@@ -82,6 +82,12 @@ pub(crate) enum Place {
     TexDue,
     /// The lingered slots made null.
     TexLinger,
+    /// `mips_send`: the kept textures' trim (`mips::submission`).
+    MipsTrim,
+    /// `mips_send`: the uploads and copies recorded and sent.
+    MipsRecord,
+    /// `mips_send`: the slots showing the handles made again.
+    MipsRemake,
 }
 
 /// A wait or host call inside a place ([`within`]).
@@ -104,7 +110,7 @@ thread_local! {
 }
 
 /// How many [`Place`]s there are.
-const PLACES: usize = Place::TexLinger as usize + 1;
+const PLACES: usize = Place::MipsRemake as usize + 1;
 
 /// Squeegeeta: nanoseconds spent in each place or stage, its own time (a
 /// place entered inside it is its own), since the last line ([`line`]);
@@ -188,6 +194,9 @@ const PLACES_ALL: [Place; PLACES] = [
     Place::TexDrain,
     Place::TexDue,
     Place::TexLinger,
+    Place::MipsTrim,
+    Place::MipsRecord,
+    Place::MipsRemake,
 ];
 
 fn of(place: Place) -> Zone {
@@ -226,6 +235,9 @@ fn of(place: Place) -> Zone {
         Place::TexDrain => at!("texture_send: the drain"),
         Place::TexDue => at!("texture_send: due slots made"),
         Place::TexLinger => at!("texture_send: lingered slots nulled"),
+        Place::MipsTrim => at!("mip handles: kept textures trimmed"),
+        Place::MipsRecord => at!("mip handles: copies recorded and sent"),
+        Place::MipsRemake => at!("mip handles: slots made again"),
     })
 }
 
@@ -261,6 +273,9 @@ fn name(place: Place) -> &'static str {
         Place::TexDrain => "texture_send: the drain",
         Place::TexDue => "texture_send: due slots made",
         Place::TexLinger => "texture_send: lingered slots nulled",
+        Place::MipsTrim => "mip handles: kept textures trimmed",
+        Place::MipsRecord => "mip handles: copies recorded and sent",
+        Place::MipsRemake => "mip handles: slots made again",
     }
 }
 

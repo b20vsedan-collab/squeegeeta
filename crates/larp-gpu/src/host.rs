@@ -526,8 +526,9 @@ static COPY_LISTS_DIRECT: Mutex<Vec<CopyList>> = Mutex::new(Vec::new());
 /// the copy queue, ~8.8 a frame, while the copy queue carried ~0.13 MB a
 /// frame: the cost was the queues' hand-over, not the copies. Fixed for the
 /// session (a fence signalled from two queues must not run backwards); the
-/// `larp-copy` worker is passed over in this mode (the copies must be on the
-/// queue before the lists they precede).
+/// `larp-copy` worker records and sends them as on the copy queue, and the
+/// graphics queue's lists wait for it on the CPU (`Host::behind_copies`
+/// drains it), so the copies are on the queue before the lists they precede.
 pub(crate) fn copy_on_graphics() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
@@ -8562,8 +8563,10 @@ impl Host {
         };
         let total = pieces.len() + up.len() + heap.as_ref().map_or(0, |(q, _)| q.len());
         if total > 0 {
+            // With the copies on the graphics queue (`copy_on_graphics`), `larp-copy` still records and sends
+            // them (12-10: recorded here they cost the submitting thread ~1 ms a frame); the queue's lists
+            // wait for it in `behind_copies` (`drain_copy_worker`), so the copies stay ahead of them.
             if crate::perf_flags::opt_async_copy()
-                && !copy_on_graphics()
                 && let Some(tx) = copy_worker_tx()
             {
                 let tiles_wait = if !pieces.is_empty() {
@@ -8862,7 +8865,8 @@ impl Host {
     fn run_copy_batch(&self, batch: CopyBatch) {
         let _zone = larp_tracy::zone!("larp-copy: batch");
         let CopyBatch { number, copy_val, tiles_wait, pieces, up, heap } = batch;
-        if tiles_wait > 0 {
+        // On the graphics queue the tile mappings went ahead of this batch on the same queue.
+        if tiles_wait > 0 && !copy_on_graphics() {
             let prev = self.tiles_waited.load(Ordering::Relaxed);
             if tiles_wait > prev {
                 self.tiles_waited.store(tiles_wait, Ordering::Relaxed);
@@ -8915,9 +8919,9 @@ impl Host {
         }
         self.copy_send_refs_inner(number, &copies, false);
         drop(copies);
-        // SAFETY: our copy queue and copy fence; `copy_val` was reserved in
-        // strict FIFO order by the submit thread.
-        if let Err(e) = unsafe { self.copy_queue.Signal(&self.copy_fence, copy_val) } {
+        // SAFETY: our copy queue (or the graphics queue, `copy_on_graphics`) and copy fence; `copy_val` was
+        // reserved in strict FIFO order by the submit thread.
+        if let Err(e) = unsafe { self.copies_queue().Signal(&self.copy_fence, copy_val) } {
             fail(format_args!("the copy queue's fence could not be signalled ({e})"));
         }
         COPY_COUNTS[COPY_SIGNAL_COUNT].fetch_add(1, Ordering::Relaxed);
@@ -9102,6 +9106,11 @@ impl Host {
     /// under the lock of [`Host::copy_waited`], so that whatever any thread
     /// sends to the queue after it returns is behind the copies.
     fn behind_copies(&self, queue: usize) {
+        // The copies `larp-copy` has go to the graphics queue ahead of anything sent from here on
+        // (`copy_on_graphics`: no queue waits for them there, the order alone keeps them ahead).
+        if copy_on_graphics() {
+            drain_copy_worker();
+        }
         self.signal_copies();
         let value = self.copy_sent.load(Ordering::Acquire);
         let mut waited = self.copy_waited.lock().unwrap_or_else(|e| e.into_inner());
@@ -9327,12 +9336,17 @@ impl Host {
     fn mips_send(&self, number: u64) {
         use crate::mips::Op;
         use crate::texevents::Hosted;
+        use crate::submitzones::{Place, enter};
         // The kept textures' look at the card's memory, once a submission.
-        crate::mips::submission();
+        {
+            let _part = enter(Place::MipsTrim);
+            crate::mips::submission();
+        }
         let ops = crate::mips::take();
         if ops.is_empty() {
             return;
         }
+        let _record = enter(Place::MipsRecord);
         let _zone = larp_tracy::zone!("mips: the handles' copies");
         struct Seen {
             hosted: std::sync::Arc<Hosted>,
@@ -9461,6 +9475,8 @@ impl Host {
         }
         drop(seen);
         drop(ops);
+        drop(_record);
+        let _remake = enter(Place::MipsRemake);
         for (handle, _) in shows {
             let slots = crate::texevents::slots_showing(handle);
             crate::mips::remade(slots.len() as u64);

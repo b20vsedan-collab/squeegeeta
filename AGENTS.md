@@ -590,9 +590,16 @@ is the whole frame; the title's own loop is a large part.
   thread: mip handles 1.6, texture_send 1.4, small_send 1.3 (the copies recorded there now), execute 1.2, present
   0.9; larp-land 8.3 on its own thread.
 
+- Batch 32: with `LARP_COPY_ON_GRAPHICS` the `larp-copy` worker records and sends the copies again (on the graphics
+  queue; its tile wait passed over, the copy fence signalled there); `behind_copies` drains the worker before any
+  list goes to the graphics queue, so the copies stay ahead. Batch 31 had them recorded on the submitting thread
+  (small_send 0.35 → 1.3 ms a frame). mips_send split in the submit-path line: kept textures trimmed, copies
+  recorded and sent, slots made again.
+
 ## Next steps
 
-1. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
+1. Batch 32: small_send back near 0.35 ms, frame against 37.3/42.8; then the heaviest of mips_send's parts.
+2. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
    copies on `larp-copy` and only execute them on the graphics queue in order), texture_send 1.4.
 2. (was) Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces
    remain); mip handles (1.9 ms on the submitting thread) next.
