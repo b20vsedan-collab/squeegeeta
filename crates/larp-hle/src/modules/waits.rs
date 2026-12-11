@@ -49,10 +49,48 @@ extern "system" fn sleep_from(ms: u32, caller: usize) {
     let place = runtime::main_image()
         .and_then(|base| caller.checked_sub(base))
         .unwrap_or(0);
+    // Squeegeeta (2026-12-11): the title's polling loops that wait with Sleep(2) (+0x43ae2ad 5-7 a frame,
+    // +0x1e951bb 8-11 a frame, 1.2-2.8 ms each) sleep 1 ms instead, so they see their work done sooner.
+    let ms = if ms == 2 && short_sleeps() { 1 } else { ms };
     // SAFETY: plain wait.
     larp_gpu::framewaits::title_sleep(place, ms, || unsafe {
         windows_sys::Win32::System::Threading::Sleep(ms)
     });
+}
+
+/// Squeegeeta, `LARP_SLEEP_SHORT=1`: the title's Sleep(2) is Sleep(1)
+/// ([`sleep_from`]). `LARP_AB_SLEEP_SHORT=<s>` flips it every that many
+/// seconds (10-600), starting on, each flip logged as
+/// `sleep short A/B: ... on=true|false`.
+fn short_sleeps() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static ON: AtomicBool = AtomicBool::new(false);
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let on = std::env::var("LARP_SLEEP_SHORT").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        ON.store(on, Relaxed);
+        if !on {
+            return;
+        }
+        tracing::info!("title sleeps: Sleep(2) made Sleep(1) (LARP_SLEEP_SHORT)");
+        let Some(secs) = std::env::var("LARP_AB_SLEEP_SHORT")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(|s| s.clamp(10, 600))
+        else {
+            return;
+        };
+        let _ = std::thread::Builder::new().name("larp-sleep-ab".into()).spawn(move || {
+            let mut short = true;
+            loop {
+                ON.store(short, Relaxed);
+                tracing::info!(on = short, secs, "sleep short A/B: Sleep(2) {} for the next {secs} s", if short { "as Sleep(1)" } else { "as asked" });
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+                short = !short;
+            }
+        });
+    });
+    ON.load(Relaxed)
 }
 
 /// Maximum spin window accepted from the environment. Longer windows

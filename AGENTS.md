@@ -730,9 +730,15 @@ is the whole frame; the title's own loop is a large part.
   refusals. Run 12-11 10:40 (**14782ce, the 12-11 upstream merge**, 50 min, clean): **36.2/42.0 ms at 5k/7k**,
   prep 6.0 ms, card 86 % busy, no refusals, no new warnings. The card is near being a limit too.
 
+- Batch 41: `LARP_SLEEP_SHORT=1` (waits.rs `short_sleeps`): the title's Sleep(2) is Sleep(1) (+0x43ae2ad 5-7
+  a frame and 13-19 ms asleep, +0x1e951bb 8-11 a frame and 11-13 ms, in 12-11 card-time runs: polling loops).
+  `LARP_AB_SLEEP_SHORT=<s>` flips it in the run (`sleep short A/B: ... on=`; tools/ab.py knows it). Launcher row
+  "Game polling sleeps", default 'ab' for the first run.
+
 ## Next steps
 
-1. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
+1. Batch 41's A/B halves (tools/ab.py): keep Sleep(1) on if its half is faster at the same draws.
+2. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
    `bind`/`execute_indirect` (25 % of the title's running time).
 2. (was) Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
    ours` line (translation ms, thin_wait_ms); then frame against 37.3-42.2 at 5k.
