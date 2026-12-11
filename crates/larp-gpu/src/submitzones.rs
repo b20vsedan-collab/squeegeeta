@@ -88,6 +88,12 @@ pub(crate) enum Place {
     MipsRecord,
     /// `mips_send`: the slots showing the handles made again.
     MipsRemake,
+    /// `list::recycle`: the draw states cleared (`State::clear_for_recycle`).
+    LandStates,
+    /// `list::recycle`: the host lists given back (what they held, their allocators).
+    LandLists,
+    /// `list::recycle`: the upload memory the lists named let go.
+    LandUploads,
 }
 
 /// A wait or host call inside a place ([`within`]).
@@ -110,7 +116,7 @@ thread_local! {
 }
 
 /// How many [`Place`]s there are.
-const PLACES: usize = Place::MipsRemake as usize + 1;
+const PLACES: usize = Place::LandUploads as usize + 1;
 
 /// Squeegeeta: nanoseconds spent in each place or stage, its own time (a
 /// place entered inside it is its own), since the last line ([`line`]);
@@ -197,6 +203,9 @@ const PLACES_ALL: [Place; PLACES] = [
     Place::MipsTrim,
     Place::MipsRecord,
     Place::MipsRemake,
+    Place::LandStates,
+    Place::LandLists,
+    Place::LandUploads,
 ];
 
 fn of(place: Place) -> Zone {
@@ -238,6 +247,9 @@ fn of(place: Place) -> Zone {
         Place::MipsTrim => at!("mip handles: kept textures trimmed"),
         Place::MipsRecord => at!("mip handles: copies recorded and sent"),
         Place::MipsRemake => at!("mip handles: slots made again"),
+        Place::LandStates => at!("land: draw states cleared"),
+        Place::LandLists => at!("land: host lists given back"),
+        Place::LandUploads => at!("land: upload memory let go"),
     })
 }
 
@@ -276,6 +288,9 @@ fn name(place: Place) -> &'static str {
         Place::MipsTrim => "mip handles: kept textures trimmed",
         Place::MipsRecord => "mip handles: copies recorded and sent",
         Place::MipsRemake => "mip handles: slots made again",
+        Place::LandStates => "land: draw states cleared",
+        Place::LandLists => "land: host lists given back",
+        Place::LandUploads => "land: upload memory let go",
     }
 }
 

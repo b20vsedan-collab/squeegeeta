@@ -660,9 +660,18 @@ is the whole frame; the title's own loop is a large part.
   (`HostHeap::shift_of` unused; shader_replace's t253 guard harmless). Before taking upstream's translator again,
   port the t252 shift packing into our draw.rs.
 
+- Run 12-10 17:37 (9c0f8cd, shader translator back to 42387be, thin off, 78 min, no note): 42.4/47.4 ms at
+  5k/7k (42387be: 42.2/51.0), title 8.7 cores, card idle "not yet sent" 15.5 ms. `land: lists reset` 12.8 ms a
+  frame (10.8 before the merge's thread-affine allocators). Thin not retried: it lost on its own numbers (5 ms
+  submit waits, 57.9 ms at 7k, the rt order refusals, none without it).
+- Batch 36: `larp-land` at THREAD_PRIORITY_BELOW_NORMAL (`LARP_LAND_PRIORITY=normal` as before): nothing waits for
+  it. `list::recycle` split in the submit-path line: draw states cleared, host lists given back (their allocators'
+  resets), upload memory let go.
+
 ## Next steps
 
-1. Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
+1. Batch 36: which of the land's three parts holds its ~12 ms, then cut that.
+2. (was) Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
    ours` line (translation ms, thin_wait_ms); then frame against 37.3-42.2 at 5k.
 2. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
    copies on `larp-copy` and only execute them on the graphics queue in order), texture_send 1.4.

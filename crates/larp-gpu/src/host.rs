@@ -7798,6 +7798,15 @@ fn lander() {
     if !crate::perf_flags::async_reset_lander_unplaced_at_start() {
         frame_thread();
     }
+    // Squeegeeta (2026-12-11): ~11-13 ms a frame of a processor here, on a processor the title fills; nothing
+    // waits for it (the lists come back for later recordings), so below the title's threads.
+    // `LARP_LAND_PRIORITY=normal` leaves it as it was.
+    #[cfg(windows)]
+    if !std::env::var("LARP_LAND_PRIORITY").is_ok_and(|v| v.trim().eq_ignore_ascii_case("normal")) {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        // SAFETY: this thread's own pseudo handle.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+    }
     loop {
         let landed = {
             let mut line = line();

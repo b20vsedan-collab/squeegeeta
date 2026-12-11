@@ -424,12 +424,17 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
         let mut to_idle = Vec::with_capacity(lists.len());
         let idle_len = IDLE.lock().unwrap_or_else(|e| e.into_inner()).0.len();
         let mut projected = idle_len;
+        use crate::submitzones::{Place, enter};
         for (i, Detached { host, _uploads, _state }) in lists.into_iter().enumerate() {
             if let Some(mut state) = _state {
+                let _part = enter(Place::LandStates);
                 state.clear_for_recycle();
                 states.push(state);
             }
-            drop(_uploads);
+            {
+                let _part = enter(Place::LandUploads);
+                drop(_uploads);
+            }
             if !ran.contains(&i) {
                 #[cfg(feature = "diagnostics")]
                 crate::copystat::add(crate::copystat::C::HostListsNotRun, 1);
@@ -440,7 +445,10 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
                 crate::copystat::add(crate::copystat::C::HostListsOver, 1);
                 continue;
             }
-            host.release();
+            {
+                let _part = enter(Place::LandLists);
+                host.release();
+            }
             let bytes = host.scratch_kept();
             to_idle.push((host, bytes));
             projected += 1;
