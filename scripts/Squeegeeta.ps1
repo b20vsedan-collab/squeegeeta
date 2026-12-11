@@ -253,7 +253,7 @@ $defaults = [ordered]@{
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
     CardTimes = '1'               # 1 | 0: larp's per-pass card timing (LARP_CARD_TIMES), sums beside each frame line
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
-    ThinRecording = '1'           # 1 | 0: Darner's thin recording, the game's draw calls written down and translated by larp's own threads
+    ThinRecording2 = '0'          # 0 | 1: Darner's thin recording (12-11 run: textures flickered, input laggier, 57.9 ms at 7k draws; off)
     FedDirect3 = 'heap'           # heap | 1 | 0: the game's graphics heap (and with 1 buffer objects) in card memory the CPU writes (12-10: objects too was slower)
     CopyOnGraphics3 = '1'         # 1 | 0: the copies ahead of a submission on the graphics queue (12-10: ~70 copies a frame are left; their queue's hand-over cost ~5 ms)
     PictureWritten = ''           # the picture values the launcher last wrote into settings.ini (JSON)
@@ -608,7 +608,7 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.FedDirect3 -in '1', 'heap' -and -not $gimzzy) { $env_.LARP_FED_DIRECT = '1' }
     # Darner's thin recording (12-11; crates/larp-gpu/src/list/thin.rs): the game's recording threads only write
     # their calls down; larp-list threads translate them, and a submission waits for its lists' translation.
-    if ($s.ThinRecording -eq '1' -and -not $gimzzy) { $env_.LARP_THIN = '1' }
+    if ($s.ThinRecording2 -eq '1' -and -not $gimzzy) { $env_.LARP_THIN = '1' }
     # And the buffer objects' ~24 MB a frame (12-10 card times: 4.9 ms a frame still behind the copy queue;
     # crates/larp-gpu/src/shadow.rs `objects_direct`).
     if ($s.FedDirect3 -eq '1' -and -not $gimzzy) { $env_.LARP_OBJECTS_DIRECT = '1' }
@@ -1134,7 +1134,7 @@ Add-MenuOption 'advisor'
 New-Page 'Performance'
 Add-Section 'Game (processor)'
 $gameDetail = Add-Choice 'Game detail' @((Item "Game default (recommended)" ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
-$thinRow = Add-Choice 'Draw recording' @((Item "Thin: larp's own threads translate (new)" '1'), (Item "On the game's threads (as before)" '0')) $settings.ThinRecording 'Thin recording (from Darner): the game''s threads only write their draw calls down; larp''s threads translate them.'
+$thinRow = Add-Choice 'Draw recording' @((Item "On the game's threads (recommended)" '0'), (Item "Thin: larp's threads translate (testing; flicker)" '1')) $settings.ThinRecording2 'Thin recording (from Darner): the game''s threads only write their draw calls down; larp''s threads translate them.'
 $recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'priority'), (Item "Game default" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
 $joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
 $userEvents = Add-Choice 'Wake-up events' @((Item 'User mode (recommended)' '1'), (Item 'Windows' '0')) $settings.UserEvents
@@ -1185,7 +1185,7 @@ function Get-Chosen {
     $s.RtFastTrace2 = $rtRow.SelectedItem.Value
     $s.CopyOnGraphics3 = $copyRow.SelectedItem.Value
     $s.FedDirect3 = $fedRow.SelectedItem.Value
-    $s.ThinRecording = $thinRow.SelectedItem.Value
+    $s.ThinRecording2 = $thinRow.SelectedItem.Value
     $s.Console = $console.SelectedItem.Value
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value

@@ -646,6 +646,13 @@ is the whole frame; the title's own loop is a large part.
   Performance (Squeegeeta's switches, memory budgets, [layer]) and Testing. Changed rows written at Save and Play
   (`Save-GameFiles`). Two-column sections, Segoe UI, tooltips; buttons and status under the tabs.
 
+- Batch 35 played (210d7cd, thin on, 34 min): "textures were flickering in and out and it seemed overall laggier
+  with input". 41.6/57.9 ms at 5k/7k (10 samples), card 76 % busy, "not yet sent" 15.9 ms. Thin line in play:
+  ~24k calls a frame translated in 93 ms of all threads (65.7 ms on a processor), 203 lists, the submitting thread
+  waited 5.2 ms a frame and translated ~9 lists itself. New: 8+ `rt` refusals "an update with no structure, a full
+  build" (host size > the title's range; none in any run before): order of ray-tracing builds disturbed. **Thin off
+  by default** (ThinRecording2 '0'); the code stays (LARP_THIN).
+
 ## Next steps
 
 1. Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
