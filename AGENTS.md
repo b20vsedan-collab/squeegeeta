@@ -699,6 +699,14 @@ is the whole frame; the title's own loop is a large part.
   submit-path line has its own switch `LARP_SUBMIT_TIMES` (the launcher sets it always). Without card times the
   card-zone lines and the copy-queue lines are at debug: fit by the frame-rate lines.
 
+- Batch 39 played (81fcff1, 45 min, card times off): 42.3/46.2 ms at 5k/7k. User: "felt good although there was
+  some texture quality loss when my vehicle was going really fast". Log: `pager: 64400 refusals of 9012.8 MB ...
+  in the last 60 s (in use 3221.3 MB of a 3977.0 MB budget, the title's own)`, 0 for room in the arena; the card
+  ~9.0 GB of a ~10.9 GB budget. One `regions` stale read (shadow.rs `copy`, frame 40209), none in earlier runs.
+- Batch 40: `pager::lower_budget` raises the title's pool budget (and its category budgets in ratio) when the
+  launch asks for more than the title's (`--stream-budget`), capped at the pager's arena; lowering as before. The
+  launcher passes `--stream-budget` from a Play-tab row "Texture streaming", default 5000 MB (Series S's ~3977).
+
 ## Next steps
 
 1. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then

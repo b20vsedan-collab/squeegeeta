@@ -256,6 +256,38 @@ fn lower_budget() {
     let t = title();
     // SAFETY: the title's pool budget, eight bytes in its mapped image.
     let own = unsafe { (t.budget as *const u64).read_volatile() };
+    // Squeegeeta (2026-12-11, RTX 3080 12 GB, Series S profile: 64,400 refusals a minute of the title's 3977 MB
+    // pool at speed, textures left blurred): a budget asked for at the launch above the title's raises it, its
+    // categories in the same ratio, up to the arena the pager reserved (the pool cannot hand out past it).
+    let arena = (RESERVED.load(Relaxed) as u64) & !0xFFFF;
+    if from == BUDGET_ASKED && own != 0 && asked > own && arena > own {
+        let raised = asked.min(arena);
+        let mut categories = [[0u64; 2]; CATEGORIES];
+        for (i, c) in categories.iter_mut().enumerate() {
+            let at = (t.categories + i * 8) as *mut u64;
+            // SAFETY: as for the lowering below: the title's ten budgets in its mapped image, before any hand-out.
+            unsafe {
+                c[0] = at.read_volatile();
+                c[1] = ((u128::from(c[0]) * u128::from(raised) / u128::from(own)) as u64) & !0xFFFF;
+                at.write_volatile(c[1]);
+            }
+        }
+        // SAFETY: the title's pool budget, as below.
+        unsafe { (t.budget as *mut u64).write_volatile(raised) };
+        BUDGET_FROM.store(from, Relaxed);
+        let mb = |i: usize| categories.iter().map(|c| format!("{:.1}", c[i] as f64 / 1048576.0)).collect::<Vec<_>>().join(", ");
+        tracing::info!(
+            "streamed memory: the title's pool budget raised from {} MB to {} MB ({}; the arena {} MB), its category \
+             budgets from {} MB to {} MB",
+            own >> 20,
+            raised >> 20,
+            source,
+            arena >> 20,
+            mb(0),
+            mb(1)
+        );
+        return;
+    }
     if own == 0 || asked >= own {
         tracing::warn!(
             asked_mb = asked >> 20,

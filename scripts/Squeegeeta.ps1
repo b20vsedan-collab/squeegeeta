@@ -251,6 +251,7 @@ $defaults = [ordered]@{
     # earlier one does not hold it off (the user does not pick it).
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
+    StreamBudget = '5000'         # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11)
     CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
     ThinRecording2 = '0'          # 0 | 1: Darner's thin recording (12-11 run: textures flickered, input laggier, 57.9 ms at 7k draws; off)
@@ -649,7 +650,9 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.Profile -eq 'True') { $env_.LARP_PROFILE = "120,900,10,$profileFile" }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
-    $psi.Arguments = "/d /s /c `"`"$engineExe`" run `"$game`" --console $($s.Console) --execute > `"$log`" 2>&1`""
+    # The streaming pool (crates/larp-gpu/src/pager.rs): raised past the console's when asked (12-11).
+    $streamArg = $(if ($s.StreamBudget -and -not $gimzzy) { " --stream-budget $($s.StreamBudget)" } else { '' })
+    $psi.Arguments = "/d /s /c `"`"$engineExe`" run `"$game`" --console $($s.Console)$streamArg --execute > `"$log`" 2>&1`""
     $psi.WorkingDirectory = $here
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
@@ -1033,6 +1036,7 @@ $display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'),
 $resolution = Add-Choice 'Output size' @((Item "Game default" ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160' '4k')) $settings.Resolution 'The size of the picture sent to the screen. Takes effect at the next start.'
 $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality (sharpest, recommended)' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality2 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
+$streamRow = Add-Choice 'Texture streaming' @((Item '5 GB (sharper at speed, recommended for 12 GB cards)' '5000'), (Item '6 GB (16 GB cards)' '6000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
 $fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "Game default (30)" '')) $settings.FrameRate2
 $framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Pictures made between the game''s frames: smoother motion, no less input lag.'
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
@@ -1151,7 +1155,8 @@ $driverCompile = Add-Choice 'Shader compiling' @((Item 'Behind the game (recomme
 $preuse = Add-Choice 'Shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off' 'off')) $settings.Preuse
 $agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's Agility SDK (recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
 Add-Section 'Memory'
-foreach ($k in 'stream_budget', 'card_budget') { Add-MenuOption $k }
+# (The streaming pool is the Play tab's "Texture streaming", passed at the launch, which goes first.)
+Add-MenuOption 'card_budget'
 $layer = @($gameOpts.Values | Where-Object { $_.Section -eq 'layer' })
 if ($layer) { Add-Section 'Layer'; foreach ($o in $layer) { Add-GameOption $o } }
 
@@ -1225,6 +1230,7 @@ function Get-Chosen {
     $s.JoinWake = $joinWake.SelectedItem.Value
     $s.RecordSide = $recordSide.SelectedItem.Value
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
+    $s.StreamBudget = $streamRow.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
     # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
     try { Save-GameFiles } catch { & $say "A game file could not be written: $($_.Exception.Message)" }
