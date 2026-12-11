@@ -671,6 +671,15 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     Set-GameDetail $data $s.GameDetail
     Set-Picture $data $picture $s
+    # With the larger streaming pool, the streamer's upgrades a frame from the Series S's 5 to 20 (12-11: textures
+    # still soft at very high speed with no refusals left): only while the file holds the game's default.
+    if ($s.StreamBudget -and -not $gimzzy) {
+        $ini = Join-Path $data '7952987A\settings.ini'
+        $now = Read-KeyFile $ini
+        if (-not $now.ContainsKey('texture_upgrades_a_frame') -or $now['texture_upgrades_a_frame'] -eq 'default') {
+            Set-KeyLines $ini 'untested' @{ texture_upgrades_a_frame = '20' }
+        }
+    }
     $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
     $env_.LARP_USER_EVENTS = $s.UserEvents
     $env_.LARP_PREUSE = $s.Preuse

@@ -707,6 +707,13 @@ is the whole frame; the title's own loop is a large part.
   launch asks for more than the title's (`--stream-budget`), capped at the pager's arena; lowering as before. The
   launcher passes `--stream-budget` from a Play-tab row "Texture streaming", default 5000 MB (Series S's ~3977).
 
+- Batch 40 played (a3729a0, 51 min): pool raised 3977 → 5000 MB (the arena 16384 MB); **no refusal lines at all**;
+  **37.6/42.5 ms at 5k/7k** (42.3/46.2): the refused loads' retries had cost the CPU. The card ~8.9 GB in use. User:
+  "textures were better but still blurred at really high speeds". The title's own (Series S) values:
+  texture_upgrades_a_frame=5, texture_streaming_quality=low.
+- Launcher: with Texture streaming set, `texture_upgrades_a_frame = 20` written into [untested] where the file
+  holds default (`Set-KeyLines` at Play).
+
 ## Next steps
 
 1. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
