@@ -682,10 +682,17 @@ is the whole frame; the title's own loop is a large part.
   completed pass's spans (`HeapPass::latest`, a frame late; counted on the submit-path line;
   `LARP_HEAP_PASS_WAIT=1` as before). heapfeed: with the fed heap direct every range is taken unlocked.
 
+- Batch 37 played (e1c1d7a, 24 min, no note): **40.8/47.7 ms at 5k/7k** (42.2-42.4 before), card idle "not yet
+  sent" 11.0 ms (13.4-14.4), median frame 41.9 (44.7-45.3); ~9.8 binds a frame took the last heap pass.
+- Batch 38: audio (`apu.rs`): commands checked at `XApuEnqueueCommand` (stream, queue full, kind) under a lock of
+  their own (`Meta`), then run on a `larp-apu` thread per connection (above normal) in order; the result queued
+  and the event set when done (`PENDING_RESULTS` till then). `LARP_APU_ASYNC=0` runs them at the call; the tests
+  run them at the call. Disconnect joins the thread first.
+
 ## Next steps
 
-1. Batch 37: the stale-pass count, no flicker; then audio's Opus decode on the title's threads (4.2 %) and
-   `bind`/`execute_indirect` (25 %).
+1. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
+   `bind`/`execute_indirect` (25 % of the title's running time).
 2. (was) Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
    ours` line (translation ms, thin_wait_ms); then frame against 37.3-42.2 at 5k.
 2. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
