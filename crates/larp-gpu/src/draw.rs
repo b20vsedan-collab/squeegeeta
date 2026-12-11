@@ -2504,6 +2504,10 @@ pub(crate) fn fast_bind_off() {
 
 /// Per host heap (by [`crate::descriptor::host::HostHeap::id`]): what the
 /// heap buffer views pass keeps of its slots ([`Picks`]).
+/// Squeegeeta: binds that took the last completed heap pass's spans rather
+/// than wait for this frame's (`State::heap_buffers`).
+pub(crate) static HEAP_PASS_STALE: AtomicU64 = AtomicU64::new(0);
+
 static HEAP_PICKS: std::sync::Mutex<Option<crate::host::FastMap<u64, Picks>>> = std::sync::Mutex::new(None);
 
 /// Host heap `id` is dropped: what the pass kept of it goes (the copies
@@ -4955,10 +4959,28 @@ impl State {
         let published = host.heap_pass();
         // Without the picks' lock when this frame's pass (or a later one)
         // for the heap has completed.
+        // Squeegeeta (2026-12-11 profile, upstream's #5664 in our form): while another recording thread runs
+        // this frame's pass under the picks' lock, a list takes the last completed pass's spans (a frame
+        // late, as the shortcut above has it) rather than sleep behind it: the title's recording threads lay
+        // there ~1.9 % of all their samples, each frame's binds behind one sweep of ~80,000 views.
+        let stale_ok = !std::env::var_os("LARP_HEAP_PASS_WAIT").is_some_and(|v| v == "1");
         let spans = match published.done(frame) {
             Some(spans) => spans,
             None => {
-                let mut kept = HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner());
+                let mut kept = match HEAP_PICKS.try_lock() {
+                    Ok(kept) => kept,
+                    Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+                    Err(std::sync::TryLockError::WouldBlock) => {
+                        match stale_ok.then(|| published.latest()).flatten() {
+                            Some(spans) => {
+                                HEAP_PASS_STALE.fetch_add(1, Ordering::Relaxed);
+                                list.keep_heap_spans(host.id(), frame, spans);
+                                return Some(gpu);
+                            }
+                            None => HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner()),
+                        }
+                    }
+                };
                 // Rechecked under the pass's lock: a pass that completed
                 // meanwhile (for this frame or a later one) is taken as is.
                 match published.done(frame) {

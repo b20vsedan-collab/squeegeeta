@@ -481,10 +481,14 @@ impl Feed {
             return self.queue(start, from, to, made).map(|()| None);
         }
         let met = self.wait_meeting(from, to);
-        if met || to - from < TAKE_UNLOCKED {
+        // Squeegeeta (2026-12-11 profile): written straight into the card's memory ([`direct_on`]) every range
+        // is taken with the lock let go, small ones too: their bytes cross the bus, and under the lock the
+        // title's announcing threads lay behind it (~1 % of all their samples).
+        let direct = self.direct(start, from);
+        if met || (to - from < TAKE_UNLOCKED && direct.is_none()) {
             return self.queue(start, from, to, made).map(|()| None);
         }
-        if let Some(dst) = self.direct(start, from) {
+        if let Some(dst) = direct {
             let done = Arc::new(AtomicBool::new(false));
             self.in_flight.push((from, to, done.clone()));
             // The submission's send settles it (`send` runs on `queued`).

@@ -227,6 +227,11 @@ impl HeapPass {
         done.as_ref().filter(|(at, _)| *at >= frame).map(|(_, spans)| spans.clone())
     }
 
+    /// Squeegeeta: the spans of the last completed pass, of whatever frame.
+    pub(crate) fn latest(&self) -> Option<HeapSpans> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(_, spans)| spans.clone())
+    }
+
     /// The pass for `frame` completed with `spans` (never lowered).
     pub(crate) fn publish(&self, frame: u64, spans: HeapSpans) {
         let mut done = self.0.lock().unwrap_or_else(|e| e.into_inner());

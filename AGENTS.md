@@ -668,9 +668,24 @@ is the whole frame; the title's own loop is a large part.
   it. `list::recycle` split in the submit-path line: draw states cleared, host lists given back (their allocators'
   resets), upload memory let go.
 
+- Batch 36 run (99a186d): 42.2/48.0 ms at 5k/7k, title 10.1 cores. Land parts (wall time, now below normal):
+  host lists given back 8.3 ms a frame, draw states cleared 5.7, the rest ~2.
+- **CPU profile** (99a186d, 16 min, time-critical sampler, larp.pdb): the title's 59 threads running 25 % of their
+  samples; of running time **title code 60 %, larp 26 %, driver 9 %** (nearly all under larp), VCRUNTIME 3 %.
+  larp inclusive of running: `State::bind` 14.2 %, `execute_indirect` 10.6, `stage_lists` 7.9, `prepare_with` 6.8,
+  `dispatch` 4.6, **audio `XApuEnqueueCommand` → Opus decode 4.2**, `list_entry_read` 3.3, the submit path ~2.5,
+  `heapfeed::written` 2.1, `larp_read_in_place_at` 2.1. Asleep on contended locks: **`HEAP_PICKS` in
+  `heap_buffers` (bind) 1.9 % of all title samples** (each frame's binds behind the one thread sweeping ~80k views:
+  upstream #5664's stall, in our draw.rs), the FEED lock in `heapfeed::written` 1.1 % (direct takes of small
+  ranges under the lock), `global_table_lock` 0.15 %.
+- Batch 37: `heap_buffers` try-locks HEAP_PICKS; while the frame's pass runs elsewhere a list takes the last
+  completed pass's spans (`HeapPass::latest`, a frame late; counted on the submit-path line;
+  `LARP_HEAP_PASS_WAIT=1` as before). heapfeed: with the fed heap direct every range is taken unlocked.
+
 ## Next steps
 
-1. Batch 36: which of the land's three parts holds its ~12 ms, then cut that.
+1. Batch 37: the stale-pass count, no flicker; then audio's Opus decode on the title's threads (4.2 %) and
+   `bind`/`execute_indirect` (25 %).
 2. (was) Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
    ours` line (translation ms, thin_wait_ms); then frame against 37.3-42.2 at 5k.
 2. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
