@@ -689,6 +689,16 @@ is the whole frame; the title's own loop is a large part.
   and the event set when done (`PENDING_RESULTS` till then). `LARP_APU_ASYNC=0` runs them at the call; the tests
   run them at the call. Disconnect joins the thread first.
 
+- Batch 38 played (ff8c961, 25 min, no note): 42.1/48.2 ms at 5k/7k (40.8 the run before: within run-to-run),
+  card idle "not yet sent" 10.3 ms (11.0), audio decoded on larp-apu, no complaint.
+- Profile, inside `bind` (14.2 % of the title's running time): `stage_lists` 7.9 (spread thin: its own 2.2,
+  `list_entry_read`, `readable`, `stage::quick`, `Seen::ready`, `take_entry_of`...), the driver 1.9, its own 1.5,
+  `heap_pass` 1.0, `used_pipeline` 0.4, `cardzones::marked` 0.3. Measuring itself: cardzones 0.7 % of the title's
+  running time, and ~0.8 ms of the card a frame (timestamp read-backs).
+- Batch 39: **card times off by default** (launcher CardTimes2 '0', a Testing row "Graphics card timing"); the
+  submit-path line has its own switch `LARP_SUBMIT_TIMES` (the launcher sets it always). Without card times the
+  card-zone lines and the copy-queue lines are at debug: fit by the frame-rate lines.
+
 ## Next steps
 
 1. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then

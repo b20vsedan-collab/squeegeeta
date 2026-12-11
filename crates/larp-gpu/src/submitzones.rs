@@ -126,7 +126,10 @@ static NS: [AtomicU64; PLACES + 1] = [const { AtomicU64::new(0) }; PLACES + 1];
 /// Squeegeeta: whether the submit path's places are timed into the log
 /// (`LARP_CARD_TIMES`), with no profiler.
 fn timed() -> bool {
-    crate::cardzones::times()
+    // (Squeegeeta, 2026-12-11: its own switch too, `LARP_SUBMIT_TIMES`: a clock read per stage, far cheaper
+    // than the card's timestamps, which cost the card ~0.8 ms a frame and the title's threads ~0.7 %.)
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::cardzones::times() || larp_core::switch::on("LARP_SUBMIT_TIMES"))
 }
 
 /// Charges the time since this thread entered its place to it, and puts it
@@ -163,7 +166,7 @@ pub(crate) fn line(frames: f64) {
     let (objects, bytes) = crate::shadow::objects_direct_counts();
     let stale = crate::draw::HEAP_PASS_STALE.swap(0, Ordering::Relaxed) as f64 / frames;
     tracing::info!(
-        "the submit path's time by place (LARP_CARD_TIMES), ms a frame over {frames:.0} frames, all threads: {total:.2} in \
+        "the submit path's time by place (LARP_SUBMIT_TIMES), ms a frame over {frames:.0} frames, all threads: {total:.2} in \
          all; {list}; of it the layer's host calls {host:.2}; buffer objects in card memory the CPU maps since the \
          start {objects}, {:.0} MB written there; binds that took the last heap pass rather than wait {stale:.1} a frame",
         bytes as f64 / 1e6

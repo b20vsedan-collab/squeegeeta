@@ -251,7 +251,7 @@ $defaults = [ordered]@{
     # earlier one does not hold it off (the user does not pick it).
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
-    CardTimes = '1'               # 1 | 0: larp's per-pass card timing (LARP_CARD_TIMES), sums beside each frame line
+    CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
     ThinRecording2 = '0'          # 0 | 1: Darner's thin recording (12-11 run: textures flickered, input laggier, 57.9 ms at 7k draws; off)
     FedDirect3 = 'heap'           # heap | 1 | 0: the game's graphics heap (and with 1 buffer objects) in card memory the CPU writes (12-10: objects too was slower)
@@ -598,7 +598,9 @@ function Start-Game($s, [scriptblock]$Say) {
     $ctlFile = Join-Path $data '7952987A\controls.ini'
     if (-not $gimzzy -and (Test-Path -LiteralPath $ctlFile)) { $env_.LARP_CONTROLS_INI = $ctlFile }
     # Where the card's time goes, by kind of work (crates/larp-gpu/src/cardzones.rs): now that the card is the limit.
-    if ($s.CardTimes -eq '1') { $env_.LARP_CARD_TIMES = '1' }
+    if ($s.CardTimes2 -eq '1') { $env_.LARP_CARD_TIMES = '1' }
+    # The submit path's clock per stage (crates/larp-gpu/src/submitzones.rs): cheap, always.
+    if (-not $gimzzy) { $env_.LARP_SUBMIT_TIMES = '1' }
     if ($s.RtFastTrace2 -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace2 }
     # The card stood ~12 ms a frame behind waits for the copy queue (12-09 card times): the copies go on the
     # graphics queue instead (crates/larp-gpu/src/host.rs `copy_on_graphics`).
@@ -1159,6 +1161,7 @@ Add-Section 'Engine'
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine
 Add-Section 'Measuring'
 $abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
+$cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
 $profileBox = New-Object System.Windows.Forms.CheckBox
 $profileBox.Text = 'Record a CPU profile this run'
 $profileBox.AutoSize = $true; $profileBox.BackColor = $pageBack
@@ -1221,6 +1224,7 @@ function Get-Chosen {
     $s.Preuse = $preuse.SelectedItem.Value
     $s.JoinWake = $joinWake.SelectedItem.Value
     $s.RecordSide = $recordSide.SelectedItem.Value
+    $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
     # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
     try { Save-GameFiles } catch { & $say "A game file could not be written: $($_.Exception.Message)" }
