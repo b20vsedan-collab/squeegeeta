@@ -1172,6 +1172,23 @@ $status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-O
 $status.Anchor = 'Left, Right, Bottom'; $status.ForeColor = $muted
 $status.Text = 'Pick your settings, then Play. Hover a setting for what it does.'
 $bottom.Controls.Add($status)
+# The build this folder holds (2026-12-11, user: show where I am), bottom right.
+$versionLabel = New-Object System.Windows.Forms.Label
+$versionLabel.AutoSize = $false; $versionLabel.TextAlign = 'MiddleRight'; $versionLabel.ForeColor = $muted
+$versionLabel.Size = New-Object System.Drawing.Size(360, 32); $versionLabel.Anchor = 'Top, Right'
+$versionLabel.Location = New-Object System.Drawing.Point(($form.ClientSize.Width - 376), 12)
+try {
+    $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $ver = (& git -C $here log -1 --format='%h|%cd|%s' --date=format:'%b %d %H:%M' 2>$null)
+    $ErrorActionPreference = $oldEap
+    if ($ver) {
+        $hash, $when, $what = $ver -split '\|', 3
+        if ($what.Length -gt 48) { $what = $what.Substring(0, 47) + '...' }
+        $versionLabel.Text = "Build $hash  ($when)`n$what"
+        $tips.SetToolTip($versionLabel, "This folder's build: $ver. The ZIP's run.json names the same commit.")
+    } else { $versionLabel.Text = 'Build: unknown (no git)' }
+} catch { $versionLabel.Text = 'Build: unknown' }
+$bottom.Controls.Add($versionLabel)
 $say = { param($t) $status.Text = $t; [System.Windows.Forms.Application]::DoEvents() }
 
 function Get-Chosen {
