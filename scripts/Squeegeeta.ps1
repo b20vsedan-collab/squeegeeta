@@ -963,6 +963,21 @@ Add-Button 'Shader fix' 235 {
         & $say 'NVIDIA shader heap set to 2048 MB for larp.exe.'
     } catch { & $say "Not done: $($_.Exception.Message)" }
 }
+Add-Button 'Update + reload' 455 {
+    # The latest from GitHub (what `git pull origin rtx3080-baseline` did by hand), the settings kept, then this
+    # window opened again from the updated script; the game is not started.
+    if ($script:run) { & $say 'The game is running: update after it ends.'; return }
+    Save-Settings (Get-Chosen)
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { & $say 'git is not installed: no update.'; return }
+    & $say 'Updating...'
+    $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = & git -C $here pull --ff-only origin rtx3080-baseline 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $oldEap }
+    if ($code -ne 0) { & $say "Update failed: $(($out | Select-Object -Last 2) -join ' ')"; return }
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
+        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"" -WorkingDirectory $here
+    $form.Close()
+}
 Add-Button 'Shortcut' 345 {
     $shell = New-Object -ComObject WScript.Shell
     $desktop = [Environment]::GetFolderPath('Desktop')

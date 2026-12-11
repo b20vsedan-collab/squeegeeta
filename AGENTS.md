@@ -633,6 +633,9 @@ is the whole frame; the title's own loop is a large part.
   `opt_fast_bind` each list carries its own). Ours: translation threads at THREAD_PRIORITY_HIGHEST
   (`LARP_THIN_PRIORITY=normal` as Darner). Launcher row "Draw recording", default thin.
 
+- Launcher: "Update + reload" button: settings saved, `git pull --ff-only origin rtx3080-baseline`, the launcher
+  opened again from the updated script and this window closed (the game not started).
+
 ## Next steps
 
 1. Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
