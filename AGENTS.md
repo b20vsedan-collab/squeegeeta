@@ -653,6 +653,13 @@ is the whole frame; the title's own loop is a large part.
   build" (host size > the title's range; none in any run before): order of ray-tracing builds disturbed. **Thin off
   by default** (ThinRecording2 '0'); the code stays (LARP_THIN).
 
+- Tree flicker (12-11, thin off, user: "after it updated shaders"): upstream eba0bf25 (in the cc87ef8 merge) has
+  translated pure-table shaders decode raw-view shifts from `t252` bits 28..29 (no `t253`), packed there by
+  upstream's draw.rs; our draw.rs (PR #424) was kept and does not pack them, so those shaders read wrong shifts.
+  **crates/larp-shader restored to 42387be** (the last run with no flicker; reads `t253`). larp-gpu keeps the merge
+  (`HostHeap::shift_of` unused; shader_replace's t253 guard harmless). Before taking upstream's translator again,
+  port the t252 shift packing into our draw.rs.
+
 ## Next steps
 
 1. Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
