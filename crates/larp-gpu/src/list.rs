@@ -2543,6 +2543,7 @@ extern "system" fn execute_indirect(
     };
     let address = crate::resource::buffer_bytes(arguments).map(|(p, _)| p as u64 + offset);
     let counter = crate::resource::buffer_bytes(count).map(|(p, _)| p as u64 + count_offset);
+    // (Our draw.rs, PR #424's: `execute_indirect` answers whether it ran; upstream's `Prepare` outcome is not there.)
     let mut ran = false;
     if let ([[kind, ..]], Some(address)) = (args, address)
         && (count.is_null() || counter.is_some())
