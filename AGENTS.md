@@ -725,6 +725,11 @@ is the whole frame; the title's own loop is a large part.
   Windows clippy clean. Darner since 12-10: thin threads as frame threads, console instruction patches; nothing new
   for draw setup.
 
+- Run 12-11 08:29 (11758e2, upgrades a frame 20; the launcher's update check read every fetch as failed: a
+  -PassThru process's ExitCode stays empty unless its handle is taken, fixed in 14782ce): 40.6/47.4 ms, no
+  refusals. Run 12-11 10:40 (**14782ce, the 12-11 upstream merge**, 50 min, clean): **36.2/42.0 ms at 5k/7k**,
+  prep 6.0 ms, card 86 % busy, no refusals, no new warnings. The card is near being a limit too.
+
 ## Next steps
 
 1. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
