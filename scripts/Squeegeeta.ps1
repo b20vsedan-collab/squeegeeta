@@ -13,10 +13,52 @@ Logs: %LOCALAPPDATA%\squeegeeta\logs. Saves and caches: %LOCALAPPDATA%\squeegeet
 [CmdletBinding()]
 param(
     # Start the game with the saved settings at once, without the window (for a desktop shortcut "Play").
-    [switch]$Play
+    [switch]$Play,
+    # Set by the launcher itself when it opens again after updating: no second check.
+    [switch]$Updated
 )
 $ErrorActionPreference = 'Stop'
 $here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+# ---- Update at opening (2026-12-11, user: check on launch, update, then open the updated launcher) ----------------
+# `git fetch` with 15 s at most (offline or a slow GitHub opens what is here); when the branch is behind and can
+# fast-forward, `git pull --ff-only` and this script starts again from the updated file with -Updated; local changes
+# or a diverged branch are left alone. $script:updateNote says at the window's foot what happened.
+$script:updateNote = ''
+if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $branch = (& git -C $here rev-parse --abbrev-ref HEAD 2>$null)
+        if ($branch -and $branch -ne 'HEAD') {
+            $fetch = Start-Process -FilePath 'git' -ArgumentList '-C', "`"$here`"", 'fetch', '--quiet', 'origin', 'rtx3080-baseline' `
+                -WindowStyle Hidden -PassThru
+            if (-not $fetch.WaitForExit(15000)) {
+                try { $fetch.Kill() } catch { }
+                $script:updateNote = 'Update check timed out: playing the build here.'
+            } elseif ($fetch.ExitCode -ne 0) {
+                $script:updateNote = 'Update check failed (offline?): playing the build here.'
+            } else {
+                $behind = [int](& git -C $here rev-list --count 'HEAD..FETCH_HEAD' 2>$null)
+                if ($behind -gt 0) {
+                    $out = & git -C $here merge --ff-only --quiet FETCH_HEAD 2>&1 | ForEach-Object { "$_" }
+                    if ($LASTEXITCODE -eq 0) {
+                        $argsBack = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Updated')
+                        if ($Play) { $argsBack += '-Play' }
+                        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
+                            -ArgumentList $argsBack -WorkingDirectory $here -WindowStyle Hidden
+                        exit 0
+                    }
+                    $script:updateNote = "Update not applied ($(($out | Select-Object -Last 1))): playing the build here."
+                } else {
+                    $script:updateNote = 'Up to date.'
+                }
+            }
+        }
+    } catch { $script:updateNote = "Update check failed: $($_.Exception.Message)" }
+    finally { $ErrorActionPreference = $oldEap }
+} elseif ($Updated) {
+    $script:updateNote = 'Updated to the latest build.'
+}
 $home_ = Join-Path $env:LOCALAPPDATA 'squeegeeta'
 $settingsFile = Join-Path $home_ 'settings.json'
 $larpRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'
@@ -1178,7 +1220,7 @@ Add-Row '' $profileBox
 $status = New-Object System.Windows.Forms.Label
 $status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-Object System.Drawing.Size(500, 26)
 $status.Anchor = 'Left, Right, Bottom'; $status.ForeColor = $muted
-$status.Text = 'Pick your settings, then Play. Hover a setting for what it does.'
+$status.Text = $(if ($script:updateNote) { "$($script:updateNote) Pick your settings, then Play." } else { 'Pick your settings, then Play. Hover a setting for what it does.' })
 $bottom.Controls.Add($status)
 # The build this folder holds (2026-12-11, user: show where I am), bottom right.
 $versionLabel = New-Object System.Windows.Forms.Label
