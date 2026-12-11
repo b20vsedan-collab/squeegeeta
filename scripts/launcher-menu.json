@@ -1,0 +1,668 @@
+[
+ {
+  "key": "vehicle_auto_center",
+  "store": "Controls",
+  "label": "Auto-center the camera when driving",
+  "about": "The camera turns back behind the vehicle after the mouse moves it.",
+  "env": "LARP_VEHICLE_AUTO_CENTER",
+  "values": [
+   {
+    "value": "1",
+    "text": "On"
+   },
+   {
+    "value": "auto",
+    "text": "Auto"
+   },
+   {
+    "value": "0",
+    "text": "Off"
+   }
+  ]
+ },
+ {
+  "key": "sensitivity",
+  "store": "Controls",
+  "label": "Mouse sensitivity",
+  "about": "How far the camera turns for the mouse’s movement (1 is the layer’s default).",
+  "env": "LARP_MOUSE_SENS",
+  "values": [
+   {
+    "value": "1",
+    "text": "1"
+   },
+   {
+    "value": "0.25",
+    "text": "0.25"
+   },
+   {
+    "value": "0.5",
+    "text": "0.5"
+   },
+   {
+    "value": "0.75",
+    "text": "0.75"
+   },
+   {
+    "value": "1.25",
+    "text": "1.25"
+   },
+   {
+    "value": "1.5",
+    "text": "1.5"
+   },
+   {
+    "value": "2",
+    "text": "2"
+   },
+   {
+    "value": "3",
+    "text": "3"
+   }
+  ]
+ },
+ {
+  "key": "invert_y",
+  "store": "Controls",
+  "label": "Invert mouse Y axis",
+  "about": "Moving the mouse forward looks down.",
+  "env": "LARP_MOUSE_INVERT_Y",
+  "values": [
+   {
+    "value": "0",
+    "text": "Off"
+   },
+   {
+    "value": "1",
+    "text": "On"
+   }
+  ]
+ },
+ {
+  "key": "wheel_invert",
+  "store": "Controls",
+  "label": "Invert mouse wheel",
+  "about": "The wheel scrolls the other way.",
+  "env": "LARP_WHEEL_SCROLL_INVERT",
+  "values": [
+   {
+    "value": "0",
+    "text": "Off"
+   },
+   {
+    "value": "1",
+    "text": "On"
+   }
+  ]
+ },
+ {
+  "key": "controls",
+  "store": "Menu",
+  "label": "Input mode",
+  "about": "Which input devices the layer uses: Auto (both gamepad and keyboard/mouse work together), Keyboard & Mouse only, or Gamepad only. Takes effect at the next start.",
+  "env": "LARP_CONTROLS",
+  "values": [
+   {
+    "value": "auto",
+    "text": "Auto"
+   },
+   {
+    "value": "mnk",
+    "text": "Keyboard & Mouse"
+   },
+   {
+    "value": "pad",
+    "text": "Gamepad"
+   }
+  ]
+ },
+ {
+  "key": "prompts",
+  "store": "Menu",
+  "label": "Button icons",
+  "about": "Which buttons the game shows: chosen by the controller connected (auto), Xbox, PlayStation or keyboard keys.",
+  "env": "LARP_PROMPTS",
+  "values": [
+   {
+    "value": "auto",
+    "text": "Auto"
+   },
+   {
+    "value": "xbox",
+    "text": "Xbox"
+   },
+   {
+    "value": "playstation",
+    "text": "PlayStation"
+   },
+   {
+    "value": "keys",
+    "text": "Keyboard"
+   }
+  ]
+ },
+ {
+  "key": "ds_triggers",
+  "store": "Menu",
+  "label": "DualSense adaptive triggers",
+  "about": "Sends the game’s trigger effects and trigger rumble to a DualSense.",
+  "env": "LARP_DS_TRIGGERS",
+  "values": [
+   {
+    "value": "auto",
+    "text": "Auto"
+   },
+   {
+    "value": "1",
+    "text": "On"
+   },
+   {
+    "value": "0",
+    "text": "Off"
+   }
+  ]
+ },
+ {
+  "key": "ds_trigger_strength",
+  "store": "Menu",
+  "label": "DualSense trigger intensity",
+  "about": "Live strength scaling for DualSense adaptive triggers (Strong, Medium, Weak, or Off), matching the console trigger effect intensity setting.",
+  "env": "LARP_DS_TRIGGER_STRENGTH",
+  "values": [
+   {
+    "value": "strong",
+    "text": "Strong"
+   },
+   {
+    "value": "medium",
+    "text": "Medium"
+   },
+   {
+    "value": "weak",
+    "text": "Weak"
+   },
+   {
+    "value": "off",
+    "text": "Off"
+   }
+  ]
+ },
+ {
+  "key": "ds_lightbar",
+  "store": "Menu",
+  "label": "DualSense light bar",
+  "about": "Controls the DualSense LED light bar live: follow the game’s dynamic light effects, pick a fixed colour, or turn the LED off.",
+  "env": "LARP_DS_LIGHTBAR",
+  "values": [
+   {
+    "value": "dynamic",
+    "text": "Dynamic (game)"
+   },
+   {
+    "value": "off",
+    "text": "Off"
+   },
+   {
+    "value": "blue",
+    "text": "Blue"
+   },
+   {
+    "value": "red",
+    "text": "Red"
+   },
+   {
+    "value": "amber",
+    "text": "Amber"
+   },
+   {
+    "value": "magenta",
+    "text": "Magenta"
+   },
+   {
+    "value": "white",
+    "text": "White"
+   }
+  ]
+ },
+ {
+  "key": "ds_haptics",
+  "store": "Menu",
+  "label": "DualSense USB haptics",
+  "about": "Routes the game’s PadHaptics audio submix to the DualSense USB actuators (channels 3–4; built-in speaker stays silent). Toggles live when hooked.",
+  "env": "LARP_DS_HAPTICS",
+  "values": [
+   {
+    "value": "auto",
+    "text": "Auto"
+   },
+   {
+    "value": "1",
+    "text": "On"
+   },
+   {
+    "value": "0",
+    "text": "Off"
+   }
+  ]
+ },
+ {
+  "key": "haptics_gain",
+  "store": "Menu",
+  "label": "DualSense haptics gain",
+  "about": "Live actuator gain (in dB) for USB DualSense PadHaptics. Default is +8 dB.",
+  "env": "LARP_HAPTICS_GAIN_DB",
+  "values": [
+   {
+    "value": "8",
+    "text": "+8 dB"
+   },
+   {
+    "value": "0",
+    "text": "0 dB"
+   },
+   {
+    "value": "4",
+    "text": "+4 dB"
+   },
+   {
+    "value": "6",
+    "text": "+6 dB"
+   },
+   {
+    "value": "10",
+    "text": "+10 dB"
+   },
+   {
+    "value": "12",
+    "text": "+12 dB"
+   },
+   {
+    "value": "14",
+    "text": "+14 dB"
+   }
+  ]
+ },
+ {
+  "key": "mfg_unlocker",
+  "store": "Menu",
+  "label": "MFG Unlocker",
+  "about": "Enables the built-in multi-frame generation unlocker (2x to 6x on RTX 40/50) and loads an external mfg\\ DLL if present (RTX 30/20, needs NVIDIA Streamline's files in the streamline folder).",
+  "env": "LARP_MFG_UNLOCKER",
+  "values": [
+   {
+    "value": "0",
+    "text": "Off"
+   },
+   {
+    "value": "1",
+    "text": "On"
+   }
+  ]
+ },
+ {
+  "key": "fg_backend",
+  "store": "Menu",
+  "label": "Frame generation pacing",
+  "about": "Who presents and paces DLSS's generated frames: larp's own pacer, or NVIDIA Streamline (steadier frame times). Streamline needs its DLLs (sl.interposer.dll and its plugins) in a streamline folder beside larp.exe or where LARP_STREAMLINE_DIR says. Takes effect at the next start.",
+  "env": "LARP_FG_BACKEND",
+  "values": [
+   {
+    "value": "ngx",
+    "text": "Larp (own pacing)"
+   },
+   {
+    "value": "streamline",
+    "text": "Streamline"
+   }
+  ]
+ },
+ {
+  "key": "perf_overlay",
+  "store": "Menu",
+  "label": "Performance panel at start (F9)",
+  "about": "The size the performance panel shows at from the start. F9 goes through small, medium, large and off while playing.",
+  "env": "LARP_PERF_OVERLAY",
+  "values": [
+   {
+    "value": "0",
+    "text": "Off"
+   },
+   {
+    "value": "mini",
+    "text": "Small"
+   },
+   {
+    "value": "1",
+    "text": "Medium"
+   }
+  ]
+ },
+ {
+  "key": "advisor",
+  "store": "Menu",
+  "label": "Start-up advice",
+  "about": "The advisor’s checks at the start (shader heap, memory speed) in the log.",
+  "env": "LARP_NO_ADVISOR",
+  "values": [
+   {
+    "value": "1",
+    "text": "On"
+   },
+   {
+    "value": "0",
+    "text": "Off"
+   }
+  ]
+ },
+ {
+  "key": "panel_shown",
+  "store": "Menu",
+  "label": "Panel shown",
+  "about": "The performance panel shown now: off, small, medium or large. F9 changes it too.",
+  "env": null,
+  "values": [
+   {
+    "value": "0",
+    "text": "Off"
+   },
+   {
+    "value": "mini",
+    "text": "Small"
+   },
+   {
+    "value": "1",
+    "text": "Medium"
+   }
+  ]
+ },
+ {
+  "key": "panel_scale",
+  "store": "Menu",
+  "label": "Panels size",
+  "about": "How large the panels and their letters are. The medium panel at 100 % is as tall as the screen takes; less makes it smaller. Applied at once.",
+  "env": "LARP_PANEL_SCALE",
+  "values": [
+   {
+    "value": "50",
+    "text": "50%"
+   },
+   {
+    "value": "60",
+    "text": "60%"
+   },
+   {
+    "value": "70",
+    "text": "70%"
+   },
+   {
+    "value": "80",
+    "text": "80%"
+   },
+   {
+    "value": "90",
+    "text": "90%"
+   },
+   {
+    "value": "100",
+    "text": "100%"
+   },
+   {
+    "value": "110",
+    "text": "110%"
+   },
+   {
+    "value": "120",
+    "text": "120%"
+   },
+   {
+    "value": "130",
+    "text": "130%"
+   },
+   {
+    "value": "140",
+    "text": "140%"
+   },
+   {
+    "value": "150",
+    "text": "150%"
+   }
+  ]
+ },
+ {
+  "key": "panel_corner",
+  "store": "Menu",
+  "label": "Panel corner",
+  "about": "The corner the small and medium panels sit in. Applied at once.",
+  "env": "LARP_PANEL_CORNER",
+  "values": [
+   {
+    "value": "top-left",
+    "text": "Top left"
+   },
+   {
+    "value": "top-right",
+    "text": "Top right"
+   },
+   {
+    "value": "bottom-left",
+    "text": "Bottom left"
+   },
+   {
+    "value": "bottom-right",
+    "text": "Bottom right"
+   }
+  ]
+ },
+ {
+  "key": "panel_opacity",
+  "store": "Menu",
+  "label": "Panel background",
+  "about": "How solid the background behind the medium and large panels is. Applied at once.",
+  "env": "LARP_PANEL_OPACITY",
+  "values": [
+   {
+    "value": "50",
+    "text": "50%"
+   },
+   {
+    "value": "0",
+    "text": "0%"
+   },
+   {
+    "value": "25",
+    "text": "25%"
+   },
+   {
+    "value": "75",
+    "text": "75%"
+   },
+   {
+    "value": "100",
+    "text": "100%"
+   }
+  ]
+ },
+ {
+  "key": "panel_color",
+  "store": "Menu",
+  "label": "Panel colour",
+  "about": "The colour of the background behind the panels. Applied at once.",
+  "env": "LARP_PANEL_COLOR",
+  "values": [
+   {
+    "value": "black",
+    "text": "Black"
+   },
+   {
+    "value": "plum",
+    "text": "Plum"
+   },
+   {
+    "value": "graphite",
+    "text": "Graphite"
+   },
+   {
+    "value": "navy",
+    "text": "Navy"
+   },
+   {
+    "value": "petrol",
+    "text": "Petrol"
+   },
+   {
+    "value": "forest",
+    "text": "Forest green"
+   },
+   {
+    "value": "wine",
+    "text": "Wine"
+   },
+   {
+    "value": "violet",
+    "text": "Violet"
+   },
+   {
+    "value": "brown",
+    "text": "Brown"
+   },
+   {
+    "value": "midnight",
+    "text": "Midnight blue"
+   }
+  ]
+ },
+ {
+  "key": "panel_small_detail",
+  "store": "Menu",
+  "label": "Frame time and 1% low",
+  "about": "The frame time and the 1% low after the frame rate (small panel). Applied at once.",
+  "env": "LARP_PANEL_SMALL_DETAIL",
+  "values": [
+   {
+    "value": "1",
+    "text": "On"
+   },
+   {
+    "value": "0",
+    "text": "Off"
+   }
+  ]
+ },
+ {
+  "key": "display_mode",
+  "store": "Menu",
+  "label": "Window mode",
+  "about": "Window or borderless full screen, at once and at every start. Alt+Enter also switches it while playing.",
+  "env": "LARP_DISPLAY_MODE",
+  "values": [
+   {
+    "value": "windowed",
+    "text": "Window"
+   },
+   {
+    "value": "borderless",
+    "text": "Full screen"
+   }
+  ]
+ },
+ {
+  "key": "stretch",
+  "store": "Menu",
+  "label": "Stretch to the window",
+  "about": "Fills the whole window with the picture instead of keeping its shape with bars.",
+  "env": "LARP_STRETCH",
+  "values": [
+   {
+    "value": "0",
+    "text": "Off"
+   },
+   {
+    "value": "1",
+    "text": "On"
+   }
+  ]
+ },
+ {
+  "key": "stream_budget",
+  "store": "Menu",
+  "label": "Streaming budget",
+  "about": "Memory the game streams textures and geometry into, in place of the console’s: lower it for a card with less memory.",
+  "env": "--stream-budget",
+  "values": [
+   {
+    "value": "",
+    "text": "Default"
+   },
+   {
+    "value": "2000",
+    "text": "2000 MB"
+   },
+   {
+    "value": "3000",
+    "text": "3000 MB"
+   },
+   {
+    "value": "4000",
+    "text": "4000 MB"
+   },
+   {
+    "value": "5000",
+    "text": "5000 MB"
+   },
+   {
+    "value": "6000",
+    "text": "6000 MB"
+   }
+  ]
+ },
+ {
+  "key": "card_budget",
+  "store": "Menu",
+  "label": "VRAM limit",
+  "about": "The card memory the layer goes by, where it is lower than the system’s.",
+  "env": "--card-budget",
+  "values": [
+   {
+    "value": "",
+    "text": "Default"
+   },
+   {
+    "value": "4096",
+    "text": "4096 MB"
+   },
+   {
+    "value": "6144",
+    "text": "6144 MB"
+   },
+   {
+    "value": "8192",
+    "text": "8192 MB"
+   },
+   {
+    "value": "10240",
+    "text": "10240 MB"
+   },
+   {
+    "value": "12288",
+    "text": "12288 MB"
+   }
+  ]
+ },
+ {
+  "key": "graphics_preset",
+  "store": "Menu",
+  "label": "Performance preset",
+  "about": "Applies a reversible graphics preset: ultra-performance upscaling and textures two levels down. It leaves resolution, frame generation, memory budgets and other settings unchanged. Press A to apply or restore the previous values.",
+  "env": null,
+  "values": [
+   {
+    "value": "performance",
+    "text": "Performance"
+   },
+   {
+    "value": "restore",
+    "text": "Restore previous"
+   }
+  ]
+ }
+]

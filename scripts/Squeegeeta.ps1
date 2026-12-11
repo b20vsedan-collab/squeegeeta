@@ -594,6 +594,9 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
     if ($gimzzy) { $env_.LARP_PERF_OVERLAY = $s.Overlay } else { Set-FpsCounter $data $s.Overlay }
+    # The launcher's Controls tab writes controls.ini beside the game's settings: named, so it is the one read.
+    $ctlFile = Join-Path $data '7952987A\controls.ini'
+    if (-not $gimzzy -and (Test-Path -LiteralPath $ctlFile)) { $env_.LARP_CONTROLS_INI = $ctlFile }
     # Where the card's time goes, by kind of work (crates/larp-gpu/src/cardzones.rs): now that the card is the limit.
     if ($s.CardTimes -eq '1') { $env_.LARP_CARD_TIMES = '1' }
     if ($s.RtFastTrace2 -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace2 }
@@ -776,122 +779,399 @@ if ($Play) {
 }
 
 # ---- The window --------------------------------------------------------------------------------------------------
+# Tabs (2026-12-11, user: the in-game menu's settings, before the start; compact; "SqueeGTA IV"): Play (what most
+# runs change), Picture and Quality (every option of the game's settings.ini [picture] and [untested], read from
+# its own comments: title, description, values), Controls and HUD (larp's menu file and controls.ini: the F10 rows,
+# names from locales/en.json via scripts/launcher-menu.json), Performance (Squeegeeta's switches, memory, the
+# layer's options) and Testing. What the window changes in the game's files is written at Save and at Play.
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $settings = Read-Settings
 
-$form = New-Object System.Windows.Forms.Form
-$form.Text = 'Squeegeeta'
-# Three columns of titled sections (2026-12-09: one column had grown taller than the screen).
-$colWidth = 450
-$form.ClientSize = New-Object System.Drawing.Size((15 + 3 * $colWidth), 700)
-$form.FormBorderStyle = 'FixedDialog'
-$form.MaximizeBox = $false
-$form.StartPosition = 'CenterScreen'
-$form.AutoScroll = $true
+$gameDir = Join-Path $larpRoot 'data\7952987A'
+$gameIni = Join-Path $gameDir 'settings.ini'
+$menuIni = Join-Path $gameDir 'menu_style.ini'
+$controlsIni = Join-Path $gameDir 'controls.ini'
 
-$x = 15; $y = 15; $script:bottom = 0
-function Use-Column([int]$Index) {
-    $script:bottom = [Math]::Max($script:bottom, $script:y)
-    $script:x = 15 + $Index * $colWidth; $script:y = 15
+$uiFont = New-Object System.Drawing.Font('Segoe UI', 9)
+$headFont = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
+$accent = [System.Drawing.Color]::FromArgb(0, 120, 212)
+$muted = [System.Drawing.Color]::FromArgb(96, 96, 96)
+$pageBack = [System.Drawing.Color]::White
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'SqueeGTA IV'
+$form.Font = $uiFont
+$form.ClientSize = New-Object System.Drawing.Size(880, 620)
+$form.MinimumSize = New-Object System.Drawing.Size(760, 480)
+$form.StartPosition = 'CenterScreen'
+$form.BackColor = [System.Drawing.Color]::FromArgb(243, 243, 243)
+$tips = New-Object System.Windows.Forms.ToolTip
+$tips.AutoPopDelay = 20000; $tips.InitialDelay = 400
+
+$tabs = New-Object System.Windows.Forms.TabControl
+$tabs.Dock = 'Fill'
+$tabs.Padding = New-Object System.Drawing.Point(14, 5)
+$bottom = New-Object System.Windows.Forms.Panel
+$bottom.Dock = 'Bottom'; $bottom.Height = 84
+$form.Controls.Add($tabs); $form.Controls.Add($bottom)
+
+# A page: two columns of sections, each section put where the shorter column ends.
+$colW = 400
+$script:page = $null; $script:colY = @(12, 12); $script:col = 0
+function New-Page([string]$Title) {
+    $p = New-Object System.Windows.Forms.TabPage
+    $p.Text = $Title; $p.BackColor = $pageBack; $p.AutoScroll = $true
+    [void]$tabs.TabPages.Add($p)
+    $script:page = $p; $script:colY = @(12, 12); $script:col = 0
 }
-function Add-Section([string]$Title) {
-    if ($script:y -gt 15) { $script:y += 8 }
+function Add-Section([string]$Title, [string]$Note = '') {
+    $script:col = $(if ($script:colY[1] -lt $script:colY[0]) { 1 } else { 0 })
+    $x = 16 + $script:col * ($colW + 20)
+    $y = $script:colY[$script:col]
+    if ($y -gt 12) { $y += 10 }
     $h = New-Object System.Windows.Forms.Label
-    $h.Text = $Title; $h.Font = New-Object System.Drawing.Font($form.Font.FontFamily, 10, [System.Drawing.FontStyle]::Bold)
-    $h.Location = New-Object System.Drawing.Point($script:x, $script:y); $h.Size = New-Object System.Drawing.Size(425, 22)
-    $form.Controls.Add($h)
-    $line = New-Object System.Windows.Forms.Label
-    $line.BorderStyle = 'Fixed3D'; $line.Location = New-Object System.Drawing.Point($script:x, ($script:y + 23)); $line.Size = New-Object System.Drawing.Size(425, 2)
-    $form.Controls.Add($line)
-    $script:y += 32
+    $h.Text = $Title; $h.Font = $headFont; $h.ForeColor = $accent; $h.AutoSize = $true
+    $h.Location = New-Object System.Drawing.Point($x, $y)
+    $script:page.Controls.Add($h)
+    $y += 26
+    if ($Note) {
+        $n = New-Object System.Windows.Forms.Label
+        $n.Text = $Note; $n.ForeColor = $muted; $n.Location = New-Object System.Drawing.Point($x, $y)
+        $n.Size = New-Object System.Drawing.Size($colW, 32)
+        $script:page.Controls.Add($n); $y += 34
+    }
+    $script:colY[$script:col] = $y
 }
-function Add-Choice([string]$Label, [object[]]$Items, [string]$Current) {
+function Add-Row([string]$Label, [System.Windows.Forms.Control]$Control, [string]$About = '') {
+    $x = 16 + $script:col * ($colW + 20)
+    $y = $script:colY[$script:col]
     $l = New-Object System.Windows.Forms.Label
-    $l.Text = $Label; $l.Location = New-Object System.Drawing.Point($script:x, ($script:y + 3)); $l.Size = New-Object System.Drawing.Size(140, 20)
+    $l.Text = $Label; $l.AutoEllipsis = $true
+    $l.Location = New-Object System.Drawing.Point($x, ($y + 4)); $l.Size = New-Object System.Drawing.Size(165, 20)
+    $Control.Location = New-Object System.Drawing.Point(($x + 170), $y)
+    if ($Control.Width -lt 50 -or $Control -is [System.Windows.Forms.ComboBox] -or $Control -is [System.Windows.Forms.TextBox]) {
+        $Control.Width = $colW - 170
+    }
+    if ($About) { $tips.SetToolTip($l, $About); $tips.SetToolTip($Control, $About) }
+    $script:page.Controls.Add($l); $script:page.Controls.Add($Control)
+    $script:colY[$script:col] = $y + [Math]::Max(30, $Control.Height + 8)
+}
+function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) }
+function New-Combo([object[]]$Items, [string]$Current) {
     $c = New-Object System.Windows.Forms.ComboBox
-    $c.DropDownStyle = 'DropDownList'; $c.Location = New-Object System.Drawing.Point(($script:x + 145), $script:y); $c.Size = New-Object System.Drawing.Size(280, 22)
-    $c.DropDownWidth = 360
+    $c.DropDownStyle = 'DropDownList'; $c.FlatStyle = 'System'; $c.DropDownWidth = 320
     foreach ($item in $Items) { [void]$c.Items.Add($item) }
     $c.SelectedIndex = 0
     for ($i = 0; $i -lt $c.Items.Count; $i++) { if ($c.Items[$i].Value -eq $Current) { $c.SelectedIndex = $i } }
-    $form.Controls.Add($l); $form.Controls.Add($c)
-    $script:y += 34
     return $c
 }
-function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) }
+function Add-Choice([string]$Label, [object[]]$Items, [string]$Current, [string]$About = '') {
+    $c = New-Combo $Items $Current
+    Add-Row $Label $c $About
+    return $c
+}
+# A value's words: "default" is the game's own; the rest capitalized.
+function Get-ValueText([string]$v) {
+    if ($v -eq 'default') { return "Game default" }
+    if ($v -match '^default \((.+)\)$') { return "Game default ($($Matches[1]))" }
+    if ($v.Length -gt 0) { return $v.Substring(0, 1).ToUpper() + $v.Substring(1) }
+    return $v
+}
+
+# ---- What the game's files hold now
+# settings.ini: each option's comment (title, description), its "; Values: ..." line, and its `key = value`.
+function Read-GameOptions([string]$File) {
+    $opts = [ordered]@{}
+    if (-not (Test-Path -LiteralPath $File)) { return $opts }
+    $section = ''; $comment = @()
+    foreach ($l in (Get-Content -LiteralPath $File -Encoding UTF8)) {
+        if ($l -match '^\s*\[([^\]]+)\]') { $section = $Matches[1]; $comment = @(); continue }
+        if ($l -match '^\s*;\s?(.*)$') { $comment += $Matches[1]; continue }
+        if ($l -match '^\s*([a-z_0-9]+)\s*=\s*([^;#]*?)\s*$') {
+            $key = $Matches[1]; $value = $Matches[2]
+            $text = ($comment -join ' ')
+            $values = @()
+            if ($text -match 'Values:\s*(.+?)\.\s+(Takes effect|[A-Z])') { $values = @($Matches[1] -split ',\s*' | ForEach-Object { $_.Trim() }) }
+            elseif ($text -match 'Values:\s*(.+?)\.?\s*$') { $values = @($Matches[1] -split ',\s*' | ForEach-Object { $_.Trim() }) }
+            # A range ("0 to 30"): its whole numbers.
+            $values = @($values | ForEach-Object { if ($_ -match '^(-?\d+) to (-?\d+)$') { [int]$Matches[1]..[int]$Matches[2] | ForEach-Object { [string]$_ } } else { $_ } })
+            $title = $key; $about = ''
+            if ($text -match '^([^.]+)\.\s*(.*?)(\s*Values:.*)?$') { $title = $Matches[1]; $about = $Matches[2] }
+            # (A list with a free value, "a folder's path", is not one to pick from.)
+            if ($values.Count -ge 2 -and -not ($values | Where-Object { $_ -match "path|folder|’|'" })) {
+                $opts["$section/$key"] = [pscustomobject]@{ Section = $section; Key = $key; Title = $title; About = $about; Values = $values; Value = $value }
+            }
+            $comment = @()
+            continue
+        }
+        if ($l.Trim() -eq '') { $comment = @() }
+    }
+    return $opts
+}
+function Read-KeyFile([string]$File) {
+    $h = @{}
+    if (Test-Path -LiteralPath $File) {
+        foreach ($l in (Get-Content -LiteralPath $File -Encoding UTF8)) {
+            if ($l -match '^\s*﻿?([a-z_0-9]+)\s*=\s*([^;#]*?)\s*(;.*)?$') { $h[$Matches[1]] = $Matches[2] }
+        }
+    }
+    return $h
+}
+$gameOpts = Read-GameOptions $gameIni
+$menuNow = Read-KeyFile $menuIni
+$controlsNow = Read-KeyFile $controlsIni
+$examplePath = Join-Path $here 'docs\controls.example.ini'
+$controlsExample = Read-KeyFile $examplePath
+$menuCatalog = @()
+try { $menuCatalog = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'launcher-menu.json') -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { }
+
+# Rows bound to the files: [file kind, key, control, value at opening].
+$script:fileRows = @()
+function Add-GameOption($o) {
+    $items = @($o.Values | ForEach-Object { $v = ($_ -replace '^default \(.+\)$', 'default'); Item (Get-ValueText $_) $v })
+    $c = Add-Choice $o.Title $items $o.Value $o.About
+    $script:fileRows += , @('ini', $o.Section, $o.Key, $c, $o.Value)
+}
+function Add-MenuOption([string]$Key) {
+    $o = $menuCatalog | Where-Object { $_.key -eq $Key } | Select-Object -First 1
+    if (-not $o) { return }
+    $store = $(if ($o.store -eq 'Controls') { 'controls' } else { 'menu' })
+    $now = $(if ($store -eq 'controls') { $controlsNow[$Key] } else { $menuNow[$Key] })
+    $first = [string]$o.values[0].value
+    if ($null -eq $now) { $now = $(if ($Key -eq 'panel_scale') { '100' } else { $first }) }
+    $items = @($o.values | ForEach-Object { Item ([string]$_.text) ([string]$_.value) })
+    $c = Add-Choice $o.label $items $now $o.about
+    $script:fileRows += , @($store, '', $Key, $c, $now)
+}
+$script:bindRows = @()
+function Add-Binding([string]$Key, [string]$Label) {
+    $t = New-Object System.Windows.Forms.TextBox
+    $now = $(if ($controlsNow.ContainsKey($Key)) { $controlsNow[$Key] } elseif ($controlsExample.ContainsKey($Key)) { $controlsExample[$Key] } else { 'none' })
+    $t.Text = $now
+    Add-Row $Label $t "Keys for '$Key', separated by commas (for example: F, E or MOUSE4), or none."
+    $script:bindRows += , @($Key, $t, $now)
+}
+
+# Writes `key = value` lines into a file of such lines (in `[section]` for settings.ini), keeping every other line;
+# a key not there is added (at the section's start).
+function Set-KeyLines([string]$File, [string]$Section, [hashtable]$Changes, [switch]$RemoveDefaults, [hashtable]$Defaults) {
+    if ($Changes.Count -eq 0) { return }
+    New-Item -ItemType Directory -Force (Split-Path $File) | Out-Null
+    $lines = @(); if (Test-Path -LiteralPath $File) { $lines = @(Get-Content -LiteralPath $File -Encoding UTF8) }
+    $sec = ''; $seen = @{}
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($l in $lines) {
+        if ($l -match '^\s*\[([^\]]+)\]') { $sec = $Matches[1] }
+        if ((-not $Section -or $sec -eq $Section) -and $l -match '^(\s*﻿?)([a-z_0-9]+)(\s*=\s*)[^;#]*?(\s*[;#].*)?$' -and $Changes.ContainsKey($Matches[2])) {
+            $k = $Matches[2]; $seen[$k] = $true
+            if ($RemoveDefaults -and $Defaults[$k] -eq $Changes[$k]) { continue }
+            $out.Add("$($Matches[1])$k$($Matches[3])$($Changes[$k])$($Matches[4])"); continue
+        }
+        $out.Add($l)
+    }
+    $missing = @($Changes.Keys | Where-Object { -not $seen[$_] -and -not ($RemoveDefaults -and $Defaults[$_] -eq $Changes[$_]) } | ForEach-Object { "$_ = $($Changes[$_])" })
+    if ($missing) {
+        $at = -1
+        if ($Section) { for ($i = 0; $i -lt $out.Count; $i++) { if ($out[$i] -match "^\s*\[$([regex]::Escape($Section))\]") { $at = $i; break } } }
+        if ($Section -and $at -lt 0) { $out.Add(''); $out.Add("[$Section]"); $at = $out.Count - 1 }
+        if ($at -ge 0) { $out.InsertRange($at + 1, [string[]]$missing) } else { $out.AddRange([string[]]$missing) }
+    }
+    Set-Content -LiteralPath $File -Value $out -Encoding UTF8
+}
+
+# What the window changed in the game's files, written now.
+function Save-GameFiles {
+    $ini = @{}; $menu = @{}; $ctl = @{}; $menuDefaults = @{}
+    foreach ($r in $script:fileRows) {
+        $kind, $section, $key, $c, $was = $r
+        $v = [string]$c.SelectedItem.Value
+        if ($v -eq $was) { continue }
+        switch ($kind) {
+            'ini' { if (-not $ini.ContainsKey($section)) { $ini[$section] = @{} }; $ini[$section][$key] = $v }
+            'menu' {
+                $menu[$key] = $v
+                $o = $menuCatalog | Where-Object { $_.key -eq $key } | Select-Object -First 1
+                $menuDefaults[$key] = $(if ($key -eq 'panel_scale') { '100' } else { [string]$o.values[0].value })
+            }
+            'controls' { $ctl[$key] = $v }
+        }
+        $r[4] = $v
+    }
+    foreach ($b in $script:bindRows) {
+        $key, $t, $was = $b
+        $v = ($t.Text.Trim() -replace '\s*,\s*', ', ')
+        if (-not $v) { $v = 'none' }
+        if ($v -ne $was) { $ctl[$key] = $v; $b[2] = $v }
+    }
+    foreach ($section in $ini.Keys) { Set-KeyLines $gameIni $section $ini[$section] }
+    Set-KeyLines $menuIni '' $menu -RemoveDefaults -Defaults $menuDefaults
+    if ($ctl.Count -gt 0) {
+        # A controls.ini begun from larp's example: a file with a few lines would leave the rest unbound.
+        if (-not (Test-Path -LiteralPath $controlsIni) -and (Test-Path -LiteralPath $examplePath)) {
+            New-Item -ItemType Directory -Force $gameDir | Out-Null
+            Copy-Item -LiteralPath $examplePath -Destination $controlsIni
+        }
+        Set-KeyLines $controlsIni '' $ctl
+    }
+}
 
 $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
+# Keys the Play tab sets (by the launcher's own rows): not shown again on the other tabs.
+$managedKeys = @('upscaler', 'upscaler_mode', 'frame_rate', 'frame_generation', 'frame_generator', 'reflex', 'resolution')
 
-# ---- Column 1: what you see and hear
-Use-Column 0
+# ---- Play
+New-Page 'Play'
 Add-Section 'Picture'
-$console = Add-Choice 'Console profile' @((Item 'Series S (lighter, faster)' 'series-s'), (Item 'Series X (sharper, heavier)' 'series-x')) $settings.Console
-$display = Add-Choice 'Display' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Windowed' 'windowed'), (Item 'Windowed (maximized)' 'maximized')) $settings.Display
-$resolution = Add-Choice 'Output size' @((Item "The game's own" ''), (Item '1920x1080' '1080p'), (Item '2560x1440' '1440p'), (Item '3840x2160' '4k')) $settings.Resolution
-$upscaler = Add-Choice 'Upscaler' @((Item 'DLSS (fastest on NVIDIA)' 'dlss'), (Item 'AMD FSR upscaling (slower here)' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
-$quality = Add-Choice 'Upscaler quality' @((Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA)' 'dlaa')) $settings.Quality2
-$fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "The game's own (30)" '')) $settings.FrameRate2
-$framegen = Add-Choice 'Frame generation' @((Item 'Off' 'off'), (Item 'FSR 2x (works with DLSS upscaling)' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2
-$reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
-$overlay = Add-Choice 'FPS counter' @((Item 'On, small (F9 in game cycles it)' 'mini'), (Item 'On, detailed' 'medium'), (Item 'Off (F9 in game turns it on)' 'off')) $settings.Overlay
-Add-Section 'Sound and controls'
-$audio = Add-Choice 'Audio output' $audioItems $settings.AudioDeviceId
-$volLabel = New-Object System.Windows.Forms.Label
-$volLabel.Location = New-Object System.Drawing.Point($x, ($y + 8)); $volLabel.Size = New-Object System.Drawing.Size(140, 20)
+$console = Add-Choice 'Console' @((Item 'Xbox Series S (faster)' 'series-s'), (Item 'Xbox Series X (sharper, heavier)' 'series-x')) $settings.Console 'Which console the game believes it runs on: Series X renders more detail.'
+$display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Window' 'windowed'), (Item 'Window, maximized' 'maximized')) $settings.Display
+$resolution = Add-Choice 'Output size' @((Item "Game default" ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160' '4k')) $settings.Resolution 'The size of the picture sent to the screen. Takes effect at the next start.'
+$upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
+$quality = Add-Choice 'Upscaler quality' @((Item 'Quality (sharpest, recommended)' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality2 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
+$fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "Game default (30)" '')) $settings.FrameRate2
+$framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Pictures made between the game''s frames: smoother motion, no less input lag.'
+$reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
+Add-Section 'Sound'
+$audio = Add-Choice 'Output device' $audioItems $settings.AudioDeviceId
 $volume = New-Object System.Windows.Forms.TrackBar
-$volume.Location = New-Object System.Drawing.Point(($x + 140), $y); $volume.Size = New-Object System.Drawing.Size(290, 34)
 $volume.Minimum = 0; $volume.Maximum = 100; $volume.TickFrequency = 10; $volume.SmallChange = 1; $volume.LargeChange = 5
+$volume.Height = 30; $volume.AutoSize = $false; $volume.BackColor = $pageBack; $volume.TickStyle = 'None'
 $v = 100; if ([int]::TryParse([string]$settings.Volume, [ref]$v)) { $volume.Value = [Math]::Max(0, [Math]::Min(100, $v)) }
-$volLabel.Text = "Game volume: $($volume.Value)%"
-$volume.Add_ValueChanged({ $volLabel.Text = "Game volume: $($volume.Value)%" })
-$form.Controls.Add($volLabel); $form.Controls.Add($volume)
-$y += 40
-$controls = Add-Choice 'Controls' @((Item 'Automatic' 'auto'), (Item 'Mouse and keyboard' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls
+Add-Row "Volume: $($volume.Value) %" $volume
+$volume.Width = $colW - 170
+$volLabel = $script:page.Controls[$script:page.Controls.Count - 2]
+$volume.Add_ValueChanged({ $volLabel.Text = "Volume: $($volume.Value) %" })
+Add-Section 'Controls and HUD'
+$controls = Add-Choice 'Input' @((Item 'Automatic' 'auto'), (Item 'Keyboard and mouse' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls 'Automatic follows the device used last.'
+$overlay = Add-Choice 'FPS counter' @((Item 'Small (F9 in game cycles it)' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
+Add-Section 'Keys in game' 
+$keysNote = New-Object System.Windows.Forms.Label
+$keysNote.Text = "F10  settings menu`nF9    FPS counter: small, detailed, off`nF7    first / third person"
+$keysNote.ForeColor = $muted; $keysNote.AutoSize = $false; $keysNote.Size = New-Object System.Drawing.Size(230, 52)
+Add-Row '' $keysNote
 
-# ---- Column 2: the processor
-Use-Column 1
+# ---- Picture: the game's [picture] options
+New-Page 'Picture'
+$pic = @($gameOpts.Values | Where-Object { $_.Section -eq 'picture' -and $managedKeys -notcontains $_.Key })
+if (-not $pic) {
+    Add-Section 'Not read yet' 'Play once: the game writes its settings file at its first start, and these rows come from it.'
+} else {
+    $groups = [ordered]@{ 'Display' = @(); 'Upscaling and detail' = @(); 'Motion and frames' = @(); 'HUD' = @(); 'Other' = @() }
+    foreach ($o in $pic) {
+        $g = switch -Regex ($o.Key) {
+            'hud|radar|subtitle|language' { 'HUD'; break }
+            'blur|frame|sync|latency' { 'Motion and frames'; break }
+            'upscal|taa|sharpen|scaling|texture|detail|lod' { 'Upscaling and detail'; break }
+            'gamma|exposure|bright|display|resolution|hdr|first_person|fov|stretch' { 'Display'; break }
+            default { 'Other' }
+        }
+        $groups[$g] += $o
+    }
+    foreach ($g in $groups.Keys) { if ($groups[$g]) { Add-Section $g; foreach ($o in $groups[$g]) { Add-GameOption $o } } }
+}
+
+# ---- Quality: the game's [untested] options
+New-Page 'Quality'
+$unt = @($gameOpts.Values | Where-Object { $_.Section -eq 'untested' })
+if (-not $unt) {
+    Add-Section 'Not read yet' 'Play once: the game writes its settings file at its first start, and these rows come from it.'
+} else {
+    $groups = [ordered]@{ 'Shadows' = @(); 'Textures and detail' = @(); 'Water, sky and effects' = @(); 'Lighting and reflections' = @(); 'Other' = @() }
+    foreach ($o in $unt) {
+        $g = switch -Regex ($o.Key) {
+            'shadow' { 'Shadows'; break }
+            'texture|lod|detail|grass|tree|imposter|fur|hair|distance|cull' { 'Textures and detail'; break }
+            'water|wave|cloud|fog|volum|sky|particle|rain' { 'Water, sky and effects'; break }
+            'light|reflect|illumination|mirror|ssr|ambient|subsurface' { 'Lighting and reflections'; break }
+            default { 'Other' }
+        }
+        $groups[$g] += $o
+    }
+    $first = $true
+    foreach ($g in $groups.Keys) {
+        if (-not $groups[$g]) { continue }
+        Add-Section $g $(if ($first) { 'The game reads these; how much each changes on PC is not yet known.' } else { '' })
+        $first = $false
+        foreach ($o in $groups[$g]) { Add-GameOption $o }
+    }
+}
+
+# ---- Controls: larp's menu rows and controls.ini
+New-Page 'Controls'
+Add-Section 'Mouse'
+foreach ($k in 'sensitivity', 'invert_y', 'wheel_invert') { Add-MenuOption $k }
+Add-Section 'Camera'
+Add-MenuOption 'vehicle_auto_center'
+Add-Section 'Controller'
+foreach ($k in 'prompts', 'ds_triggers', 'ds_trigger_strength', 'ds_lightbar', 'ds_haptics', 'haptics_gain') { Add-MenuOption $k }
+$bindGroups = [ordered]@{
+    'Movement keys' = @('move_up', 'move_down', 'move_left', 'move_right', 'sprint', 'jump', 'crouch', 'walk', 'cover')
+    'Action keys' = @('enter_vehicle', 'interact', 'reload', 'weapon_wheel', 'aim_key', 'shoot_key', 'focus', 'look_behind', 'view')
+    'Vehicle keys' = @('handbrake', 'horn', 'radio_wheel', 'headlights')
+    'Menu and camera keys' = @('menu', 'pause', 'map', 'confirm', 'cancel', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'right_stick_up', 'right_stick_down', 'right_stick_left', 'right_stick_right', 'right_stick_mouse', 'left_stick_drag', 'right_stick_drag')
+}
+$firstBind = $true
+foreach ($g in $bindGroups.Keys) {
+    Add-Section $g $(if ($firstBind) { 'Mouse buttons: MOUSE1 to MOUSE5. Several keys: separate with commas.' } else { '' })
+    $firstBind = $false
+    foreach ($k in $bindGroups[$g]) {
+        $words = ($k -replace '_key$', '' -replace '_', ' ')
+        Add-Binding $k ($words.Substring(0, 1).ToUpper() + $words.Substring(1))
+    }
+}
+
+# ---- HUD: larp's panels
+New-Page 'HUD'
+Add-Section 'Performance panel'
+foreach ($k in 'panel_corner', 'panel_scale', 'panel_opacity', 'panel_color', 'panel_small_detail') { Add-MenuOption $k }
+Add-Section 'Start-up'
+Add-MenuOption 'advisor'
+
+# ---- Performance: Squeegeeta's switches, memory and the layer's options
+New-Page 'Performance'
 Add-Section 'Game (processor)'
-$gameDetail = Add-Choice 'Game detail (CPU)' @((Item "The game's own (recommended)" ''), (Item 'Lighter: less distant detail, grass, sims' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
-$thinRow = Add-Choice 'Draw recording' @((Item "Thin: translated by larp's threads (Darner, new)" '1'), (Item "On the game's threads (as before)" '0')) $settings.ThinRecording
-$recordSide = Add-Choice 'Recording priority' @((Item "Raised to the job workers' (GIMZZY, recommended)" 'priority'), (Item "The game's own (as before)" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
-$joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (GIMZZY, recommended)' '1'), (Item 'Off (as before)' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
-$userEvents = Add-Choice 'Game wake-up events' @((Item 'In user mode (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.UserEvents
-$signalSpin = Add-Choice 'Game thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Catch before sleeping, 20 us' '20'), (Item 'Catch before sleeping, 50 us' '50')) $settings.SignalSpin2
-$quickPolls = Add-Choice 'Game thread polling' @((Item 'Fast (Squeegeeta, recommended)' '1'), (Item 'Windows (as before)' '0')) $settings.QuickPolls
-Add-Section 'Graphics driver'
-$driverCompile = Add-Choice 'Driver compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal (as Windows starts it)' 'normal')) $settings.DriverCompile
-$preuse = Add-Choice 'Driver shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off (as before)' 'off')) $settings.Preuse
-$agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's (Agility SDK, recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
-
-# ---- Column 3: the graphics card, and testing
-Use-Column 2
+$gameDetail = Add-Choice 'Game detail' @((Item "Game default (recommended)" ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
+$thinRow = Add-Choice 'Draw recording' @((Item "Thin: larp's own threads translate (new)" '1'), (Item "On the game's threads (as before)" '0')) $settings.ThinRecording 'Thin recording (from Darner): the game''s threads only write their draw calls down; larp''s threads translate them.'
+$recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'priority'), (Item "Game default" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
+$joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
+$userEvents = Add-Choice 'Wake-up events' @((Item 'User mode (recommended)' '1'), (Item 'Windows' '0')) $settings.UserEvents
+$signalSpin = Add-Choice 'Thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Spin 20 us first' '20'), (Item 'Spin 50 us first' '50')) $settings.SignalSpin2
+$quickPolls = Add-Choice 'Thread polling' @((Item 'Fast (recommended)' '1'), (Item 'Windows' '0')) $settings.QuickPolls
 Add-Section 'Graphics card'
-$fedRow = Add-Choice 'Game data to the card' @((Item 'Straight into card memory, graphics heap (ReBAR, recommended)' 'heap'), (Item 'Straight into card memory, also buffer objects (slower, 12-10)' '1'), (Item 'Through the copy queue (as before)' '0')) $settings.FedDirect3
-$copyRow = Add-Choice 'Uploads to the card' @((Item 'On the graphics queue (recommended)' '1'), (Item 'On the copy queue (as before)' '0')) $settings.CopyOnGraphics3
-$rtRow = Add-Choice 'Ray-tracing structures' @((Item 'Prefer fast tracing (recommended)' '1'), (Item 'Prefer fast tracing, all' 'all'), (Item "The game's build flags" '0')) $settings.RtFastTrace2
-Add-Section 'Testing'
-$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download, A/B)" 'gimzzy')) $settings.Engine
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 speed-ups on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores of their own (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical (60 s)' 'recordlevel'), (Item 'Recording priority (60 s) + send as prepared (90 s)' 'record+sendprep'), (Item 'Send lists as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
+$fedRow = Add-Choice 'Game data to the card' @((Item 'Straight into card memory (recommended)' 'heap'), (Item 'Also buffer objects (slower)' '1'), (Item 'Through the copy queue' '0')) $settings.FedDirect3 'With ReBAR the game''s graphics data is written into the card''s memory directly.'
+$copyRow = Add-Choice 'Uploads' @((Item 'On the graphics queue (recommended)' '1'), (Item 'On the copy queue' '0')) $settings.CopyOnGraphics3
+$rtRow = Add-Choice 'Ray-tracing builds' @((Item 'Fast tracing (recommended)' '1'), (Item 'Fast tracing, everything' 'all'), (Item "Game default" '0')) $settings.RtFastTrace2
+Add-Section 'Graphics driver'
+$driverCompile = Add-Choice 'Shader compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal priority' 'normal')) $settings.DriverCompile
+$preuse = Add-Choice 'Shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off' 'off')) $settings.Preuse
+$agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's Agility SDK (recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
+Add-Section 'Memory'
+foreach ($k in 'stream_budget', 'card_budget') { Add-MenuOption $k }
+$layer = @($gameOpts.Values | Where-Object { $_.Section -eq 'layer' })
+if ($layer) { Add-Section 'Layer'; foreach ($o in $layer) { Add-GameOption $o } }
+
+# ---- Testing
+New-Page 'Testing'
+Add-Section 'Engine'
+$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine
+Add-Section 'Measuring'
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
 $profileBox = New-Object System.Windows.Forms.CheckBox
-$profileBox.Text = 'Record a CPU profile this run (from minute 2 on)'
-$profileBox.Location = New-Object System.Drawing.Point($x, $y); $profileBox.Size = New-Object System.Drawing.Size(425, 22)
+$profileBox.Text = 'Record a CPU profile this run'
+$profileBox.AutoSize = $true; $profileBox.BackColor = $pageBack
 # Unticked at every opening: a profiled run is slower, and it is asked for one run at a time.
 $profileBox.Checked = $false
-$form.Controls.Add($profileBox)
-$y += 30
+Add-Row '' $profileBox
 
-# ---- Under the columns: the buttons and the status line
-Use-Column 0
-$y = $script:bottom + 5
+# ---- Under the tabs: the buttons and the status line
 $status = New-Object System.Windows.Forms.Label
-$status.Location = New-Object System.Drawing.Point(15, ($y + 52)); $status.Size = New-Object System.Drawing.Size((3 * $colWidth - 15), 40)
-$status.Text = 'Pick your settings, then Play.'
-$form.Controls.Add($status)
-$form.ClientSize = New-Object System.Drawing.Size((15 + 3 * $colWidth), ($y + 100))
+$status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-Object System.Drawing.Size(820, 26)
+$status.Anchor = 'Left, Right, Bottom'; $status.ForeColor = $muted
+$status.Text = 'Pick your settings, then Play. Hover a setting for what it does.'
+$bottom.Controls.Add($status)
 $say = { param($t) $status.Text = $t; [System.Windows.Forms.Application]::DoEvents() }
 
 function Get-Chosen {
@@ -925,14 +1205,21 @@ function Get-Chosen {
     $s.JoinWake = $joinWake.SelectedItem.Value
     $s.RecordSide = $recordSide.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
+    # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
+    try { Save-GameFiles } catch { & $say "A game file could not be written: $($_.Exception.Message)" }
     return $s
 }
 
-function Add-Button([string]$Text, [int]$X, [scriptblock]$Click) {
+$script:buttonX = 16
+function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primary) {
     $b = New-Object System.Windows.Forms.Button
-    $b.Text = $Text; $b.Location = New-Object System.Drawing.Point($X, ($script:y + 10)); $b.Size = New-Object System.Drawing.Size(100, 30)
+    $b.Text = $Text; $b.FlatStyle = 'System'
+    $b.Size = New-Object System.Drawing.Size($(if ($Primary) { 120 } else { 112 }), 32)
+    $b.Location = New-Object System.Drawing.Point($script:buttonX, 12)
+    $script:buttonX += $b.Width + 8
+    if ($Primary) { $b.Font = $headFont }
     $b.Add_Click($Click)
-    $form.Controls.Add($b)
+    $bottom.Controls.Add($b)
 }
 $script:run = $null
 $watch = New-Object System.Windows.Forms.Timer
@@ -949,7 +1236,7 @@ $watch.Add_Tick({
     & $say 'Zipping the logs...'
     try { $zip = Save-Run $r $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message). Log: $($r.Log)" }
 })
-Add-Button 'Play' 15 {
+Add-Button 'Play' 15 -Primary {
     if ($script:run) { & $say 'The game is already running.'; return }
     $s = Get-Chosen; Save-Settings $s
     try { $script:run = Start-Game $s $say; $watch.Start() } catch { & $say "Could not start: $($_.Exception.Message)" }

@@ -636,6 +636,16 @@ is the whole frame; the title's own loop is a large part.
 - Launcher: "Update + reload" button: settings saved, `git pull --ff-only origin rtx3080-baseline`, the launcher
   opened again from the updated script and this window closed (the game not started).
 
+- Launcher window rebuilt (user: tabs like the in-game menu, its settings before the start, compact, "SqueeGTA
+  IV"): tabs Play (the launcher's picture, sound, input, FPS counter rows; the in-game keys), Picture and Quality
+  (every enumerable option of the game's settings.ini [picture]/[untested], read from its comments at opening:
+  title, description as a tooltip, "Values:"; ranges expanded; the launcher-managed picture keys left out), Controls
+  (larp's menu rows for mouse, camera, controller from `scripts/launcher-menu.json`, made from extra.rs STARTS and
+  locales/en.json; key bindings written to data\7952987A\controls.ini, begun from docs/controls.example.ini,
+  passed as LARP_CONTROLS_INI), HUD (panel rows, menu_style.ini; a default value's line removed as larp does),
+  Performance (Squeegeeta's switches, memory budgets, [layer]) and Testing. Changed rows written at Save and Play
+  (`Save-GameFiles`). Two-column sections, Segoe UI, tooltips; buttons and status under the tabs.
+
 ## Next steps
 
 1. Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
