@@ -934,6 +934,90 @@ pub fn live() -> bool {
 /// (`larp_game::hooks::LodScale`).
 pub fn lod_scale_at(at: usize) {
     LOD_SCALE_AT.store(at, Ordering::Relaxed);
+    governor::start();
+}
+
+/// Squeegeeta (2026-12-11, user: "steady 25+ frames even through the city"): the detail governor,
+/// `LARP_DETAIL_GOVERNOR=<ms>`. Like dynamic resolution, for the CPU: every half second the frame time is
+/// measured from the frames begun (`larp_gpu::frame::current`); above the target the world's object detail
+/// distance is drawn in by a few hundredths, down to `LARP_DETAIL_GOVERNOR_FLOOR` (0.8 unless set), and below
+/// it by 5 ms given back, up to all of it. The draws a frame (the city's ~3 ms a thousand on an RTX 3080 and a
+/// 5600X) fall with the distance; out of busy places nothing changes. Applied by the hold ([`lod_scale_once`])
+/// as a factor of what the option asks (the title's own 1.0 when it asks nothing).
+mod governor {
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    /// The factor now, as f32 bits (1.0: none).
+    pub(super) static FACTOR: AtomicU32 = AtomicU32::new(0x3F80_0000);
+    /// Whether the governor runs: the hold then writes base x factor, 1.0 included (back to all of it).
+    pub(super) static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    pub(super) fn factor() -> f32 {
+        f32::from_bits(FACTOR.load(Relaxed))
+    }
+
+    fn env_f32(name: &str) -> Option<f32> {
+        std::env::var(name).ok().and_then(|v| v.trim().parse::<f32>().ok())
+    }
+
+    pub(super) fn start() {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        STARTED.call_once(|| {
+            let Some(target) = env_f32("LARP_DETAIL_GOVERNOR").filter(|t| (10.0..=100.0).contains(t)) else {
+                return;
+            };
+            let floor = env_f32("LARP_DETAIL_GOVERNOR_FLOOR").unwrap_or(0.8).clamp(0.5, 1.0);
+            tracing::info!(target_ms = target, floor, "detail governor: object detail distance drawn in while frames are over the target (LARP_DETAIL_GOVERNOR)");
+            let spawned = std::thread::Builder::new().name("larp-detail-governor".into()).spawn(move || run(target, floor));
+            if spawned.is_ok() {
+                RUNNING.store(true, Relaxed);
+            }
+            if let Err(e) = spawned {
+                tracing::warn!(error = %e, "detail governor: no thread, not running");
+            }
+        });
+    }
+
+    fn run(target: f32, floor: f32) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(500);
+        let mut last = (larp_gpu::frame::current(), std::time::Instant::now());
+        let mut smooth: Option<f32> = None;
+        let (mut lowest, mut summed, mut samples, mut said) = (1.0f32, 0.0f32, 0u32, std::time::Instant::now());
+        loop {
+            std::thread::sleep(STEP);
+            let now = (larp_gpu::frame::current(), std::time::Instant::now());
+            let frames = now.0.saturating_sub(last.0);
+            let secs = now.1.duration_since(last.1).as_secs_f32();
+            last = now;
+            // Loading, a menu, a pause: under 4 frames in half a second says nothing of the world's load.
+            if frames < 4 {
+                continue;
+            }
+            let ms = (secs * 1000.0 / frames as f32).min(100.0);
+            let ema = smooth.map_or(ms, |s| 0.6 * s + 0.4 * ms);
+            smooth = Some(ema);
+            let mut f = factor();
+            if ema > target + 1.0 {
+                f = (f - 0.03).max(floor);
+            } else if ema < target - 5.0 {
+                f = (f + 0.02).min(1.0);
+            }
+            FACTOR.store(f.to_bits(), Relaxed);
+            lowest = lowest.min(f);
+            summed += f;
+            samples += 1;
+            if said.elapsed().as_secs() >= 60 {
+                tracing::info!(
+                    average = format_args!("{:.3}", summed / samples.max(1) as f32),
+                    lowest = format_args!("{lowest:.3}"),
+                    now = format_args!("{f:.3}"),
+                    frame_ms = format_args!("{ema:.1}"),
+                    "detail governor: the last minute's object detail distance factor"
+                );
+                (lowest, summed, samples, said) = (f, 0.0, 0, std::time::Instant::now());
+            }
+        }
+    }
 }
 
 /// The value the [`LOD_KEY`] option asks this run for, `None` for the
@@ -983,6 +1067,14 @@ fn lod_say(said: &AtomicU8) -> bool {
 /// (no hook of it in this build).
 pub fn lod_scale_once() {
     let want = LOD_WANT.load(Ordering::Relaxed);
+    // Squeegeeta: the detail governor's factor ([`governor`]) of what is asked, the title's own 1.0 when nothing
+    // is (its `object_detail_distance` is 1 on the Series S and X).
+    let want = if governor::RUNNING.load(Ordering::Relaxed) {
+        let base = if want == 0 { 1.0 } else { f32::from_bits(want) };
+        (base * governor::factor()).to_bits()
+    } else {
+        want
+    };
     let Some(was) = lod_hold(want, LOD_SCALE_AT.load(Ordering::Relaxed)) else {
         return;
     };

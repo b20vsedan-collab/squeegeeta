@@ -740,6 +740,16 @@ is the whole frame; the title's own loop is a large part.
 - Launcher (1b164c8): after an update the new script runs in the same process (a started powershell.exe died
   with its parent under Windows Terminal: the shortcut's first opening showed nothing); Add-Type once.
 
+- Batch 42 (user: "steady 25+ frames even through the city"): **the detail governor** (settings.rs `governor`,
+  `LARP_DETAIL_GOVERNOR=<target ms>`, `LARP_DETAIL_GOVERNOR_FLOOR`): every 0.5 s the frame time from
+  `larp_gpu::frame::current`'s frames (a smoothed mean; under 4 frames in the half second is skipped); over the
+  target +1 ms the factor falls 0.03 to the floor, under the target -5 ms it rises 0.02 to 1; `lod_scale_once`
+  holds base x factor (base: what `object_detail_distance` asks, else the title's 1.0) while the governor runs. A
+  minute's line: average, lowest, now, frame ms. Launcher Play row "Steady frame rate": 25 (38 ms, floor 0.8,
+  default), 30 (32 ms, 0.7), off. Web search (12-11): GTA VI PC guides mostly speculative; city load is crowds and
+  traffic on the CPU, which the title's settings do not expose; frame generation and upscaling do not help a CPU
+  limit.
+
 ## Next steps
 
 2. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then

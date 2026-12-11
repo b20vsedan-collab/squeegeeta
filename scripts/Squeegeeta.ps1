@@ -303,6 +303,7 @@ $defaults = [ordered]@{
     # earlier one does not hold it off (the user does not pick it).
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
+    Governor = '25'               # 25 | 30 | off: the detail governor (object detail distance drawn in while frames run slow, 12-11)
     SleepShort2 = '0'             # 0 | 1 | ab: the game's Sleep(2) polls as Sleep(1) (12-11 A/B: 40.2 vs 39.7 ms at 5k, no gain)
     StreamBudget = '5000'         # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11)
     CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
@@ -656,6 +657,10 @@ function Start-Game($s, [scriptblock]$Say) {
     # The game's Sleep(2) polling loops as Sleep(1) (crates/larp-hle/src/modules/waits.rs `short_sleeps`); 'ab' flips
     # it every 60 s in one run, so the halves meet the same places (tools/ab.py: `sleep short A/B`).
     if ($s.SleepShort2 -in '1', 'ab' -and -not $gimzzy) { $env_.LARP_SLEEP_SHORT = '1' }
+    # Steady frame rate (crates/larp-hle/src/settings.rs `governor`): above the target frame time the world's object
+    # detail distance is drawn in a little at a time (to 80 %, or 70 % for 30 fps), and given back once frames are fast.
+    if ($s.Governor -eq '25' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '38'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.8' }
+    if ($s.Governor -eq '30' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '32'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.7' }
     if ($s.SleepShort2 -eq 'ab' -and -not $gimzzy) { $env_.LARP_AB_SLEEP_SHORT = '60' }
     # The submit path's clock per stage (crates/larp-gpu/src/submitzones.rs): cheap, always.
     if (-not $gimzzy) { $env_.LARP_SUBMIT_TIMES = '1' }
@@ -1102,6 +1107,7 @@ $display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'),
 $resolution = Add-Choice 'Output size' @((Item "Game default" ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160' '4k')) $settings.Resolution 'The size of the picture sent to the screen. Takes effect at the next start.'
 $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality (sharpest, recommended)' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality2 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
+$governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 25+ fps: less far detail only when needed (recommended)' '25'), (Item 'Hold 30 fps: less far detail when needed (more cut)' '30'), (Item 'Off: full detail always' 'off')) $settings.Governor 'In busy places the game draws fewer far-away objects in full detail, a little at a time, until frames are fast again; elsewhere nothing changes.'
 $streamRow = Add-Choice 'Texture streaming' @((Item '5 GB (sharper at speed, recommended for 12 GB cards)' '5000'), (Item '6 GB (16 GB cards)' '6000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
 $fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "Game default (30)" '')) $settings.FrameRate2
 $framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Pictures made between the game''s frames: smoother motion, no less input lag.'
@@ -1299,6 +1305,7 @@ function Get-Chosen {
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
     $s.StreamBudget = $streamRow.SelectedItem.Value
     $s.SleepShort2 = $sleepRow.SelectedItem.Value
+    $s.Governor = $governorRow.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
     # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
     try { Save-GameFiles } catch { & $say "A game file could not be written: $($_.Exception.Message)" }
