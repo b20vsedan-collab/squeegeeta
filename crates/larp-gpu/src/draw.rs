@@ -4892,7 +4892,13 @@ impl State {
             // of one frame is seen a frame late.
             static FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
             let frame = crate::frame::current();
+            // With thin lists (Darner's thin recording, `LARP_THIN`) a pass counts as open before it claims its
+            // frame: a sibling list that skips the frame's pass is submitted behind what the pass queues
+            // (`crate::list::thin::heap_order`). (With `opt_fast_bind` each list carries its own refreshes.)
+            let order = crate::list::thin::heap_order::open();
             if FRAME.swap(frame, Ordering::Relaxed) == frame {
+                drop(order);
+                crate::list::thin::heap_order::skipped();
                 return Some(gpu);
             }
             let spans = {
@@ -4906,11 +4912,18 @@ impl State {
             // `shadow::let_go_idle`, has never been refreshed).
             // (larp 549b0dfc: a stamp on each copy, no lock held over the
             // refreshes of every recording thread.)
+            let mut queued = Vec::new();
             for (shadow, from, to) in spans.all.iter() {
                 if shadow.unwatched() && !shadow.whole_due(frame) {
                     continue;
                 }
                 shadow.refresh(list, *from, to - from, Ask::sized(Who::HeapViews, to - from));
+                if order.is_some() && !shadow.only_held() {
+                    queued.push((shadow.clone(), *from, to - from));
+                }
+            }
+            if let Some(order) = order {
+                order.done(queued);
             }
             return Some(gpu);
         }

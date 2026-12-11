@@ -616,10 +616,27 @@ is the whole frame; the title's own loop is a large part.
 - First person: F7 already switches it, menu open or not (`settings::menu` FIRST_PERSON); F8 is the vehicle
   camera's auto-center cycle (mouse.rs), so no second key.
 
+- Batch 34 played (42387be, 2.5 h): 42.2/51.0 ms at 5k/7k, the same path as batch 31's 37.3; same settings, other
+  processes 0.5 cores, title 8.9 cores: run-to-run (route) spread ~5 ms. Small changes cannot be judged by a run.
+- **larp merged to cc87ef8** (454 commits after e080d50; 80 GitHub PRs brought over). Conflicts: draw.rs and
+  heapfeed.rs ours (PR #424's forms of upstream's #2776 scratch-packed lists, #4219 clean-state skip, #5664 heap
+  pass; fed heap direct past #936); `State::mark_used`/`clear_for_recycle` added for upstream's list.rs;
+  allocators.rs upstream's (#5573 thread-affine allocators, replacing PR #424's background reset); host.rs takes
+  `with_queue` (#5673) and the batched mip slots (#5399), our scratch; PR #424's pooled upload buffers retired
+  one by one (`retire_each_upload_buffer`). Windows clippy clean.
+- **Batch 35: Darner's thin recording** (`LARP_THIN=1`, Darner 036700d, 91010fb, 2d78381, 83c3afb, 5015491 on
+  its port of upstream cc87ef8; renamed): the title's list calls only write their arguments down;
+  `larp-list-N` threads (half the logical processors, 2-8; `LARP_THIN_THREADS`) translate them through the list
+  methods onto lists of ours; `queue.rs` execute waits for a submission's recordings (`thin::submitted`) and sends
+  ours in their places; DLSS (Darner's dispatch without its stretch fallback), FSR and host ray tracing record
+  through `list::external`; the heap pass's refreshes ordered (`heap_order`) in the non-fast-bind pass (with
+  `opt_fast_bind` each list carries its own). Ours: translation threads at THREAD_PRIORITY_HIGHEST
+  (`LARP_THIN_PRIORITY=normal` as Darner). Launcher row "Draw recording", default thin.
+
 ## Next steps
 
-1. Batch 34 (= 31's copies): settle the frame against 37.3-39.6 at 5k with two runs; the mip handles' copies
-   (1.3-2.4 ms a frame on the submitting thread) next.
+1. Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of
+   ours` line (translation ms, thin_wait_ms); then frame against 37.3-42.2 at 5k.
 2. The submitting thread (the card waits 8.2 ms a frame for it): mip handles 1.6, small_send 1.3 (record the
    copies on `larp-copy` and only execute them on the graphics queue in order), texture_send 1.4.
 2. (was) Batch 30's card times: "behind a wait for the copy queue" from 4.9 ms a frame toward ~1 (taken buffers, pieces
