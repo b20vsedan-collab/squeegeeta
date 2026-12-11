@@ -937,6 +937,34 @@ pub fn lod_scale_at(at: usize) {
     governor::start();
 }
 
+/// Squeegeeta: option `key` given to the title at its next update as choice `text` (`None`: the file's own
+/// value back), with the file left as it is (the detail governor's changes are for this run alone). Whether the
+/// option and choice were found and may change at once.
+fn queue_for_run(key: &str, text: Option<&str>) -> bool {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else { return false };
+    if !s.live {
+        return false;
+    }
+    let Some(o) = s.opts.iter_mut().find(|o| o.def.key == key) else { return false };
+    if o.env.is_some() || !o.def.target.in_block() {
+        return false;
+    }
+    let pick = match text {
+        None => o.wanted,
+        Some(t) => match o.def.choices.iter().position(|c| c.text == t) {
+            Some(i) => Some(i),
+            None => return false,
+        },
+    };
+    if o.running == pick && o.queued.is_none() {
+        return true;
+    }
+    o.queued = Some(pick);
+    QUEUED.store(true, Ordering::Release);
+    true
+}
+
 /// Squeegeeta (2026-12-11, user: "steady 25+ frames even through the city"): the detail governor,
 /// `LARP_DETAIL_GOVERNOR=<ms>`. Like dynamic resolution, for the CPU: every half second the frame time is
 /// measured from the frames begun (`larp_gpu::frame::current`); above the target the world's object detail
@@ -978,11 +1006,27 @@ mod governor {
         });
     }
 
+    /// The levels, lightest first: (small object cull size, object detail distance factor). Level 0 is the
+    /// file's own. Small objects cut first (`small_cull_threshold` 1 to 2: the draws themselves, which the CPU
+    /// pays per object), then the distance, to the floor.
+    fn levels(floor: f32) -> Vec<(Option<&'static str>, f32)> {
+        let mut l = vec![(None, 1.0), (Some("2"), 1.0), (Some("2"), 0.9f32.max(floor))];
+        if floor < 0.9 {
+            l.push((Some("2"), floor));
+        }
+        l
+    }
+
     fn run(target: f32, floor: f32) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(500);
+        let levels = levels(floor);
+        let mut level = 0usize;
         let mut last = (larp_gpu::frame::current(), std::time::Instant::now());
         let mut smooth: Option<f32> = None;
-        let (mut lowest, mut summed, mut samples, mut said) = (1.0f32, 0.0f32, 0u32, std::time::Instant::now());
+        // Half seconds over the target in a row (up after 2), and under it by 5 ms (down after 6).
+        let (mut over, mut under) = (0u32, 0u32);
+        let mut at_level = vec![0u32; levels.len()];
+        let mut said = std::time::Instant::now();
         loop {
             std::thread::sleep(STEP);
             let now = (larp_gpu::frame::current(), std::time::Instant::now());
@@ -996,25 +1040,36 @@ mod governor {
             let ms = (secs * 1000.0 / frames as f32).min(100.0);
             let ema = smooth.map_or(ms, |s| 0.6 * s + 0.4 * ms);
             smooth = Some(ema);
-            let mut f = factor();
-            if ema > target + 1.0 {
-                f = (f - 0.03).max(floor);
-            } else if ema < target - 5.0 {
-                f = (f + 0.02).min(1.0);
+            (over, under) = if ema > target + 1.0 { (over + 1, 0) } else if ema < target - 5.0 { (0, under + 1) } else { (0, 0) };
+            let to = if over >= 2 && level + 1 < levels.len() {
+                over = 0;
+                level + 1
+            } else if under >= 6 && level > 0 {
+                under = 0;
+                level - 1
+            } else {
+                level
+            };
+            if to != level {
+                let (cull, factor) = levels[to];
+                if levels[level].0 != cull && !super::queue_for_run("small_cull_threshold", cull) {
+                    tracing::debug!("detail governor: small object cull size not given (not live, or fixed)");
+                }
+                FACTOR.store(factor.to_bits(), Relaxed);
+                level = to;
             }
-            FACTOR.store(f.to_bits(), Relaxed);
-            lowest = lowest.min(f);
-            summed += f;
-            samples += 1;
+            at_level[level] += 1;
             if said.elapsed().as_secs() >= 60 {
+                let total: u32 = at_level.iter().sum::<u32>().max(1);
+                let shares = at_level.iter().map(|n| format!("{:.0}%", 100.0 * *n as f32 / total as f32)).collect::<Vec<_>>().join(" / ");
                 tracing::info!(
-                    average = format_args!("{:.3}", summed / samples.max(1) as f32),
-                    lowest = format_args!("{lowest:.3}"),
-                    now = format_args!("{f:.3}"),
+                    level,
                     frame_ms = format_args!("{ema:.1}"),
-                    "detail governor: the last minute's object detail distance factor"
+                    "detail governor: the last minute by level (0 full, 1 small objects cut, 2-3 distance {}): {shares}",
+                    levels.iter().skip(2).map(|l| format!("{:.2}", l.1)).collect::<Vec<_>>().join(", ")
                 );
-                (lowest, summed, samples, said) = (f, 0.0, 0, std::time::Instant::now());
+                at_level.iter_mut().for_each(|n| *n = 0);
+                said = std::time::Instant::now();
             }
         }
     }

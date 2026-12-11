@@ -750,6 +750,16 @@ is the whole frame; the title's own loop is a large part.
   traffic on the CPU, which the title's settings do not expose; frame generation and upscaling do not help a CPU
   limit.
 
+- Batch 42 played (e7aa2b8, 84 min): the governor drew the distance in and out as meant, but sat at the 0.8 floor
+  in the heaviest minutes with frames still 40-49 ms; frame lines at <=0.82 had median 41.6 ms at 5814 draws, at
+  >=0.98 35.1 ms at 5202 (confounded: it cuts where it is busy). Over 40 ms: 39 % of the frame lines (z45 50 %,
+  z47 26 %, z48 73 %). The distance scale may change the objects' models more than their number.
+- Batch 43: the governor in levels: 1 = `small_cull_threshold` 1 -> 2 ("size under which small objects are not
+  drawn": the draws themselves), 2 = and distance 0.9, 3 = and the floor; up after 1 s over the target, down
+  after 3 s under it by 5 ms. The cull size is given to the title for the run alone (`queue_for_run`: the
+  option's queued pick, the manager's next update; the file untouched; not where a variable fixes it). A
+  minute's line: the share of time at each level.
+
 ## Next steps
 
 2. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
