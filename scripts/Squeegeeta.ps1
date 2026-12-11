@@ -25,6 +25,7 @@ $here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 # fast-forward, `git pull --ff-only` and this script starts again from the updated file with -Updated; local changes
 # or a diverged branch are left alone. $script:updateNote says at the window's foot what happened.
 $script:updateNote = ''
+$script:runUpdated = $false
 if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
     $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
@@ -45,11 +46,9 @@ if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
                 if ($behind -gt 0) {
                     $out = & git -C $here merge --ff-only --quiet FETCH_HEAD 2>&1 | ForEach-Object { "$_" }
                     if ($LASTEXITCODE -eq 0) {
-                        $argsBack = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Updated')
-                        if ($Play) { $argsBack += '-Play' }
-                        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
-                            -ArgumentList $argsBack -WorkingDirectory $here -WindowStyle Hidden
-                        exit 0
+                        # Run below, in this same process: a new powershell.exe started from here died with this one
+                        # under Windows Terminal (12-11: the shortcut's first opening showed nothing after an update).
+                        $script:runUpdated = $true
                     }
                     $script:updateNote = "Update not applied ($(($out | Select-Object -Last 1))): playing the build here."
                 } else {
@@ -61,6 +60,11 @@ if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
     finally { $ErrorActionPreference = $oldEap }
 } elseif ($Updated) {
     $script:updateNote = 'Updated to the latest build.'
+}
+if ($script:runUpdated) {
+    # The updated script, read anew from disk, in this process; this older one ends when it returns.
+    if ($Play) { & $PSCommandPath -Updated -Play } else { & $PSCommandPath -Updated }
+    exit 0
 }
 $home_ = Join-Path $env:LOCALAPPDATA 'squeegeeta'
 $settingsFile = Join-Path $home_ 'settings.json'
@@ -78,6 +82,8 @@ $gimzzyExe = Join-Path $gimzzyRoot 'Gimzzy-Larp1\bin\larp.exe'
 $larpTag = 'v1.2.2'
 New-Item -ItemType Directory -Force $home_, (Join-Path $home_ 'logs') | Out-Null
 
+# (Once per process: the launcher's Update + reload runs the updated script in this same process, 12-11.)
+if (-not ('SqItem' -as [type])) {
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -265,6 +271,7 @@ public static class SqWindow
     }
 }
 '@
+}
 
 # ---- Settings ----------------------------------------------------------------------------------------------------
 
@@ -1349,8 +1356,9 @@ Add-Button 'Update + reload' 455 {
     try { $out = & git -C $here pull --ff-only origin rtx3080-baseline 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = $oldEap }
     if ($code -ne 0) { & $say "Update failed: $(($out | Select-Object -Last 2) -join ' ')"; return }
-    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
-        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"" -WorkingDirectory $here
+    # Opened again below, in this same process, once this window has closed (12-11: a new powershell.exe could die
+    # with this one under Windows Terminal).
+    $script:reloadAfter = $true
     $form.Close()
 }
 Add-Button 'Shortcut' 345 {
@@ -1377,4 +1385,10 @@ if ($script:run -and -not $script:run.Done) {
         'Squeegeeta', '')
     $zip = Save-Run $script:run $note
     [void][System.Windows.Forms.MessageBox]::Show("Logs: $zip", 'Squeegeeta')
+}
+
+# Update + reload: the updated script, read anew from disk, in this process (no second check).
+if ($script:reloadAfter) {
+    & $PSCommandPath -Updated
+    exit 0
 }
