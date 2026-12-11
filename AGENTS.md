@@ -714,6 +714,17 @@ is the whole frame; the title's own loop is a large part.
 - Launcher: with Texture streaming set, `texture_upgrades_a_frame = 20` written into [untested] where the file
   holds default (`Set-KeyLines` at Play).
 
+- **larp merged to upstream 2026-12-11 14:33** (134 commits after cc87ef8): `c726e095` subrender zero-lock TLS
+  caches (#2697; `subrender::run_phases` was 3 % of the title's running time), `ce8bda10` table-constant fills'
+  region checks batched at close, `13d9b4f1` mip lock let go before reading upload memory, `8e8c8aaf` buffer
+  objects' uploaded copies placed in card heaps with zeroed tails (#5119), `0427db34` mapped pipeline catalogs,
+  `ebd92b72` budgeted pipeline waits, fixes. Kept ours: crates/larp-shader (42387be's translation; three orphan
+  by_hash files and tests from later merges sit unused), draw.rs (list.rs's indirect call adapted back to a bool),
+  host.rs (with #5119's zero tails in our copy paths). Taken upstream's: fsr.rs (thin's FSR hook dropped; thin
+  is off), mips.rs with PR #424's `UploadBuffer`, make.rs with ASYNC_WORLD_PSOS and the warm-up kept.
+  Windows clippy clean. Darner since 12-10: thin threads as frame threads, console instruction patches; nothing new
+  for draw setup.
+
 ## Next steps
 
 1. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
