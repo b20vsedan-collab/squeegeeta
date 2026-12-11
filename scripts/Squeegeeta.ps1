@@ -1168,15 +1168,15 @@ Add-Row '' $profileBox
 
 # ---- Under the tabs: the buttons and the status line
 $status = New-Object System.Windows.Forms.Label
-$status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-Object System.Drawing.Size(820, 26)
+$status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-Object System.Drawing.Size(500, 26)
 $status.Anchor = 'Left, Right, Bottom'; $status.ForeColor = $muted
 $status.Text = 'Pick your settings, then Play. Hover a setting for what it does.'
 $bottom.Controls.Add($status)
 # The build this folder holds (2026-12-11, user: show where I am), bottom right.
 $versionLabel = New-Object System.Windows.Forms.Label
-$versionLabel.AutoSize = $false; $versionLabel.TextAlign = 'MiddleRight'; $versionLabel.ForeColor = $muted
+$versionLabel.AutoSize = $false; $versionLabel.TextAlign = 'MiddleRight'; $versionLabel.ForeColor = $muted; $versionLabel.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $versionLabel.Size = New-Object System.Drawing.Size(360, 32); $versionLabel.Anchor = 'Top, Right'
-$versionLabel.Location = New-Object System.Drawing.Point(($form.ClientSize.Width - 376), 12)
+$versionLabel.Location = New-Object System.Drawing.Point(($form.ClientSize.Width - 376), 46)
 try {
     $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $ver = (& git -C $here log -1 --format='%h|%cd|%s' --date=format:'%b %d %H:%M' 2>$null)
