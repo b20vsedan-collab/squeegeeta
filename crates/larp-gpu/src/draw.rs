@@ -3055,6 +3055,18 @@ impl State {
         false
     }
 
+    /// Upstream's (larp #4219) name for what a recording does to the state:
+    /// it is no longer clean ([`State::reset`] clears it then).
+    pub(crate) fn mark_used(&mut self) {
+        self.clean = false;
+    }
+
+    /// Upstream's (larp #4219) name for the clear of a state kept for
+    /// another list ([`State::clear`] marks it clean).
+    pub(crate) fn clear_for_recycle(&mut self) {
+        self.clear();
+    }
+
     pub(crate) fn reset(&mut self, pipeline: This) {
         if !(crate::perf_flags::opt_async_reset() && self.clean) {
             self.clear();
