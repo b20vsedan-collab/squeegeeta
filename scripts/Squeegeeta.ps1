@@ -32,10 +32,13 @@ if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
         if ($branch -and $branch -ne 'HEAD') {
             $fetch = Start-Process -FilePath 'git' -ArgumentList '-C', "`"$here`"", 'fetch', '--quiet', 'origin', 'rtx3080-baseline' `
                 -WindowStyle Hidden -PassThru
+            # (Windows PowerShell gives a -PassThru process no ExitCode unless its handle is taken while it runs:
+            # 12-11, every check read as failed.)
+            $null = $fetch.Handle
             if (-not $fetch.WaitForExit(15000)) {
                 try { $fetch.Kill() } catch { }
                 $script:updateNote = 'Update check timed out: playing the build here.'
-            } elseif ($fetch.ExitCode -ne 0) {
+            } elseif ($null -ne $fetch.ExitCode -and $fetch.ExitCode -ne 0) {
                 $script:updateNote = 'Update check failed (offline?): playing the build here.'
             } else {
                 $behind = [int](& git -C $here rev-list --count 'HEAD..FETCH_HEAD' 2>$null)
