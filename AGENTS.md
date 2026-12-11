@@ -735,9 +735,13 @@ is the whole frame; the title's own loop is a large part.
   `LARP_AB_SLEEP_SHORT=<s>` flips it in the run (`sleep short A/B: ... on=`; tools/ab.py knows it). Launcher row
   "Game polling sleeps", default 'ab' for the first run.
 
+- Batch 41 A/B (c5558f8, 55 min, 53 flips): Sleep(1) half 40.2/45.1 ms at 5k/7k (n=266), Sleep(2) half
+  39.7/44.9 (n=268): **no gain**; those polls are off the frame's path. Off by default (SleepShort2 '0').
+- Launcher (1b164c8): after an update the new script runs in the same process (a started powershell.exe died
+  with its parent under Windows Terminal: the shortcut's first opening showed nothing); Add-Type once.
+
 ## Next steps
 
-1. Batch 41's A/B halves (tools/ab.py): keep Sleep(1) on if its half is faster at the same draws.
 2. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
    `bind`/`execute_indirect` (25 % of the title's running time).
 2. (was) Batch 35's first run: no crash, the picture right (DLSS, shadows, RT); `list calls translated by threads of

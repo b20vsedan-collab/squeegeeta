@@ -303,7 +303,7 @@ $defaults = [ordered]@{
     # earlier one does not hold it off (the user does not pick it).
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
-    SleepShort = 'ab'             # ab | 1 | 0: the game's Sleep(2) polls as Sleep(1); ab flips it every 60 s to measure (12-11)
+    SleepShort2 = '0'             # 0 | 1 | ab: the game's Sleep(2) polls as Sleep(1) (12-11 A/B: 40.2 vs 39.7 ms at 5k, no gain)
     StreamBudget = '5000'         # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11)
     CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
@@ -655,8 +655,8 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.CardTimes2 -eq '1') { $env_.LARP_CARD_TIMES = '1' }
     # The game's Sleep(2) polling loops as Sleep(1) (crates/larp-hle/src/modules/waits.rs `short_sleeps`); 'ab' flips
     # it every 60 s in one run, so the halves meet the same places (tools/ab.py: `sleep short A/B`).
-    if ($s.SleepShort -in '1', 'ab' -and -not $gimzzy) { $env_.LARP_SLEEP_SHORT = '1' }
-    if ($s.SleepShort -eq 'ab' -and -not $gimzzy) { $env_.LARP_AB_SLEEP_SHORT = '60' }
+    if ($s.SleepShort2 -in '1', 'ab' -and -not $gimzzy) { $env_.LARP_SLEEP_SHORT = '1' }
+    if ($s.SleepShort2 -eq 'ab' -and -not $gimzzy) { $env_.LARP_AB_SLEEP_SHORT = '60' }
     # The submit path's clock per stage (crates/larp-gpu/src/submitzones.rs): cheap, always.
     if (-not $gimzzy) { $env_.LARP_SUBMIT_TIMES = '1' }
     if ($s.RtFastTrace2 -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace2 }
@@ -1211,7 +1211,7 @@ $recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'pr
 $joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
 $userEvents = Add-Choice 'Wake-up events' @((Item 'User mode (recommended)' '1'), (Item 'Windows' '0')) $settings.UserEvents
 $signalSpin = Add-Choice 'Thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Spin 20 us first' '20'), (Item 'Spin 50 us first' '50')) $settings.SignalSpin2
-$sleepRow = Add-Choice 'Game polling sleeps' @((Item 'Testing: shorter and normal, 60 s each' 'ab'), (Item 'Shorter (1 ms)' '1'), (Item "As the game asks (2 ms)" '0')) $settings.SleepShort 'The game''s threads that wait for work by sleeping 2 ms at a time sleep 1 ms, and so notice sooner.'
+$sleepRow = Add-Choice 'Game polling sleeps' @((Item "As the game asks (2 ms, recommended)" '0'), (Item 'Shorter (1 ms; no gain measured)' '1'), (Item 'Testing: both, 60 s each' 'ab')) $settings.SleepShort2 'The game''s threads that wait for work by sleeping 2 ms at a time sleep 1 ms, and so notice sooner.'
 $quickPolls = Add-Choice 'Thread polling' @((Item 'Fast (recommended)' '1'), (Item 'Windows' '0')) $settings.QuickPolls
 Add-Section 'Graphics card'
 $fedRow = Add-Choice 'Game data to the card' @((Item 'Straight into card memory (recommended)' 'heap'), (Item 'Also buffer objects (slower)' '1'), (Item 'Through the copy queue' '0')) $settings.FedDirect3 'With ReBAR the game''s graphics data is written into the card''s memory directly.'
@@ -1298,7 +1298,7 @@ function Get-Chosen {
     $s.RecordSide = $recordSide.SelectedItem.Value
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
     $s.StreamBudget = $streamRow.SelectedItem.Value
-    $s.SleepShort = $sleepRow.SelectedItem.Value
+    $s.SleepShort2 = $sleepRow.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
     # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
     try { Save-GameFiles } catch { & $say "A game file could not be written: $($_.Exception.Message)" }
