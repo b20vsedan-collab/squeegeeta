@@ -13,6 +13,8 @@ mod heap_events;
 mod hooks;
 mod host_name;
 mod hud_virtual;
+#[cfg(feature = "pgo-gen")]
+mod pgo;
 mod inspect;
 mod mips;
 mod mods;

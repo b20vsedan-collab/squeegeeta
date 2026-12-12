@@ -248,6 +248,8 @@ pub fn run(
     }
     drop(original);
     larp_loader::report_crashes();
+    #[cfg(feature = "pgo-gen")]
+    crate::pgo::start();
     // Squeegeeta: `LARP_PROFILE=<from>,<to>,<ms>,<file>` samples where the threads spend their time.
     // Phase 1 while the game draws a world (1000 draws a frame or more), 0 in
     // menus and loading; with `LARP_PROFILE_PLAYING=1` only phase 1 is sampled.

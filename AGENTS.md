@@ -844,3 +844,10 @@ is the whole frame; the title's own loop is a large part.
   in-place reads 2.8 % (58 % from shadow::owned_upload of objects, 30 % heapfeed::written). Tools:
   scratchpad tools/leaf.py, callers.py, callees.py. Host pipelines' names are now `Arc<str>` and a list's
   pipeline set shares them (`used_pipeline_shared`; the String copy per first bind in a list was ~3 % of bind).
+- Batch 56 (12-12): profile-guided optimisation, the launcher's "Optimize PC" button (`Pgo`: off | train | on).
+  train: built with `RUSTFLAGS=-Cprofile-generate=%LOCALAPPDATA%\squeegeeta\pgo`, `--features pgo-gen`, into
+  target\pgo-gen (build-time .profraw deleted after the build); `LLVM_PROFILE_FILE=pgo\larp-%m.profraw`;
+  `apps/larp/src/pgo.rs` writes and resets the counts every 30 s (the process ends by TerminateProcess, so the
+  runtime's exit write never runs). At the run's end `llvm-profdata merge` (rustup llvm-tools, installed when
+  missing) makes pgo\larp.profdata and Pgo becomes on: builds then use `-Cprofile-use=... -Cllvm-args=
+  -pgo-warn-mismatch=false` into target\pgo-use. A failed PGO build plays the plain one and sets Pgo off.

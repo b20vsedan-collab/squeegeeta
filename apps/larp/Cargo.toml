@@ -44,6 +44,11 @@ tracy = ["larp-tracy/tracy"]
 # NVIDIA's Aftermath on Windows (`larp-gpu` `aftermath.rs`, `LARP_AFTERMATH`): built only
 # when asked for (`--features aftermath`).
 aftermath = ["larp-hle/aftermath"]
+# Squeegeeta: the profile-guided optimisation's training build (built with
+# `-Cprofile-generate`, by the launcher's "Optimize for my PC"): its counts
+# written out every 30 s (`pgo.rs`), as the process ends by TerminateProcess
+# and the profiler's own write at exit never runs.
+pgo-gen = []
 
 [lints]
 workspace = true
