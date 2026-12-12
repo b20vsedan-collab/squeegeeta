@@ -778,6 +778,11 @@ is the whole frame; the title's own loop is a large part.
   Also: release `lto = "fat"` and Windows `target-cpu=x86-64-v3` (.cargo/config.toml), as VODKA's release. Not
   ported: its PGO, frame warp (Reflex 2), launcher (WebView2), thin-recording scheduling.
 
+- Batch 45 played (7096990, 5 min city driving, first run after the full rebuild): population hooked (crowd and
+  traffic 1.0, both hooks placed), the governor at its last level (0.7 x 0.70 people) most of the time; frames
+  45.8 ms median, **preparing 11.7 ms at 5-7.5k draws against 6.2-7.7 in every run before**. The build change is
+  the suspect (fat LTO + x86-64-v3); reverted to thin LTO and the default target (batch 46). Population kept.
+
 ## Next steps
 
 2. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then

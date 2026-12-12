@@ -4,7 +4,3 @@
 # symbols through DbgHelp and changes `_NT_SYMBOL_PATH`.
 TRACY_CLIENT_SYS_CXXFLAGS = "-DTRACY_NO_CALLSTACK"
 
-# Squeegeeta (12-12): Windows builds for x86-64-v3 (AVX2, BMI, FMA: every
-# Ryzen from Zen and Intel from Haswell), as VODKA's release builds.
-[target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-cpu=x86-64-v3"]
