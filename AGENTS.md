@@ -881,3 +881,12 @@ is the whole frame; the title's own loop is a large part.
   list's own List7 for mesh dispatches and the indirect budget's zeroing (no QueryInterface per call). Skipped:
   #3326 (split late submissions: the same idea as our GIMZZY sendprep, which measured no gain here), and the
   conflicting #389ef420 / #2905 / #6050 for now.
+- Batch 63 (12-12, user: retry the one worth trying and apply the skipped ports): the optimized build (Pgo3=on)
+  now also builds with `CARGO_PROFILE_RELEASE_LTO=fat` and `-Ctarget-cpu=x86-64-v3`, into target\pgo-use-v3 (the
+  old target\pgo-use removed). Upstream ports: #6050 scratch 1 MiB tier (in our `scratch_at`), 389ef420 idle
+  shadow release batches (our `retire_release_many` holds the batch as one entry), #2905 pipeline key subtree
+  hashing, and #3326 split late submissions: upstream's `host/sendprep.rs` replaces GIMZZY's (its hooks
+  begin/blocked/prepared/sent/title_signal removed; LARP_SEND_AS_PREPARED gone), on by default, PARTS 2,
+  MIN_WEIGHT 96, `LARP_SENDPREP=0` off; `Host::submit` split into `submit`/`submit_locked`, `execute_late` into
+  `send_late`/`execute_late_locked` as upstream. queue.rs kept ours apart from the call. Run 143636 (a83b0cb, 5 min)
+  too short to read.
