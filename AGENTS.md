@@ -874,3 +874,10 @@ is the whole frame; the title's own loop is a large part.
   DirectStorage read-ahead (`dstorage/prefetch.rs`: next read of the queue in the same file prefetched while one
   decodes; `LARP_DSTORAGE_PREFETCH=0` off). Next to look at: VODKA 0.6.2's aim-zoom texture reuse
   (texevents/mips "recently decoded textures", "rendering threads not waiting on unrelated texture updates").
+- Batch 62 (12-12): upstream larp main had 587 commits past our 12-11 merge; a full merge was 22 files in conflict
+  (~55 hunks, plus larp-shader which stays pinned), so perf commits were taken one by one instead: #3635 banded
+  detiles on 4 threads, #6276 GPU memory let go after locks, #2903 APU unity-pitch batching, #4991
+  QueryWorkingSetEx first, #3784 fast-bcpack decoder (decoded-result store refills once), and from #2416 the
+  list's own List7 for mesh dispatches and the indirect budget's zeroing (no QueryInterface per call). Skipped:
+  #3326 (split late submissions: the same idea as our GIMZZY sendprep, which measured no gain here), and the
+  conflicting #389ef420 / #2905 / #6050 for now.
