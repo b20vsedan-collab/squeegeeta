@@ -829,3 +829,7 @@ is the whole frame; the title's own loop is a large part.
   order is kept: Other/Direct/PoolLow asks of normal go above normal, below-normal ones to normal
   (`LARP_TITLE_PRIORITY_FLOOR=flat` the 12-12 floor alone, `0` off). 22.5 fps median there, fit 42.0 at 5k as
   the two runs before it in the same area.
+- Batch 53 (12-12): run 232220 (aca2242): "best build so far visually and smoothness, input lag better". Submit
+  path at heavy frames: mip handles' copies 6.5 ms (was ~2-3 at 95-min run). The host texture each upload goes into
+  is now made on the detiling worker after its detile (`mips::premake`, `LARP_MIPS_PREMAKE=0` off), not on first
+  sight in `Host::mips_send` on the submit thread.

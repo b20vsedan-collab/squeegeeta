@@ -1082,6 +1082,14 @@ pub fn landed(into: Destination, ok: bool) {
         Work::Change { id, shape, hosted, new, cpu, image, origin } => {
             let image = shifted_image(image);
             let d = detile(&shape, &hosted, new, b.offset, bytes, cpu, image.as_ref(), DETILED_BYTES, kept_check());
+            // Squeegeeta (12-12): the texture its copies go into made here,
+            // on this worker, not when the submission thread records them
+            // (`Host::mips_send` makes it on first sight: ~6.5 ms a frame of
+            // the submit path at speed with 20 upgrades a frame).
+            // `LARP_MIPS_PREMAKE=0` leaves it to the submission.
+            if d.upload.is_some() && premake() {
+                let _ = hosted.texture(crate::texevents::Maker::Thread);
+            }
             (id, d, shape, new, origin)
         }
     };
@@ -2901,4 +2909,11 @@ pub(crate) fn line(frames: f64) {
             wrong.iter().zip(PREMISE_NAMES).filter(|(n, _)| **n > 0).map(|(n, name)| format!("{name} {n}")).collect();
         tracing::warn!("mip handles: premises found wrong since the start (each said once): {}", all.join("; "));
     }
+}
+
+/// Squeegeeta: host textures of mip handles made on the detiling worker (on
+/// unless `LARP_MIPS_PREMAKE=0`).
+fn premake() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_MIPS_PREMAKE").map_or(true, |v| v.trim() != "0"))
 }
