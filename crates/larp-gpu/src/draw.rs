@@ -1166,18 +1166,21 @@ struct Counts {
 /// constant, or moved halves through), in order.
 #[derive(Clone, Copy)]
 struct Reads<'a> {
-    named: &'a [Option<ResourceType>],
     bits: &'a [u64],
     picks: &'a [u32],
 }
 
 impl Reads<'_> {
+    // (By the plan's bits of `named`, the same entries: one word to test, 12-12
+    // profile had `has` at 4 % of the table lists' time.)
+    #[inline]
     fn names(&self, k: u32) -> bool {
-        self.named.get(k as usize).is_some_and(Option::is_some)
+        self.bits.get(k as usize / 64).is_some_and(|w| w >> (k % 64) & 1 != 0)
     }
 
+    #[inline]
     fn has(&self, k: u32) -> bool {
-        self.names(k) || self.picks.binary_search(&k).is_ok()
+        self.names(k) || (!self.picks.is_empty() && self.picks.binary_search(&k).is_ok())
     }
 }
 
@@ -6309,7 +6312,7 @@ impl State {
                 }
                 &selected[..]
             };
-            let reads = Reads { named: &table_plan.named, bits: &table_plan.named_bits, picks };
+            let reads = Reads { bits: &table_plan.named_bits, picks };
             // A list that stands under the counts now with nothing owed
             // (what `stand` would find, after the same counts above): not
             // lent out and walked, only counted as `stand` counts it.
