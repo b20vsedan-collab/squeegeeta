@@ -444,6 +444,16 @@ impl Feed {
                 std::hint::spin_loop();
             }
         }
+        if DIRECT.get().is_some() {
+            for shard in &SHARDS {
+                let mut shard = shard.lock().unwrap_or_else(|e| e.into_inner());
+                for (_, _, done) in shard.drain(..) {
+                    while !done.load(Ordering::Acquire) {
+                        std::hint::spin_loop();
+                    }
+                }
+            }
+        }
     }
 
     /// Drops finished copies from [`Feed::in_flight`], and waits for those
@@ -647,6 +657,16 @@ pub(crate) fn fill(shadow: &Arc<Shadow>) -> bool {
         feed.heap = Some(Heap { start, end, shadow: shadow.clone() });
         // (Before the range: a caller that finds the range finds the copy.)
         let _ = FED.set(shadow.clone());
+        if feed.mapped != 0 && sharded_on() {
+            #[cfg(feature = "diagnostics")]
+            let model = feed.model.is_some();
+            #[cfg(not(feature = "diagnostics"))]
+            let model = false;
+            if !model {
+                *CARDS_OWN.write().unwrap_or_else(|e| e.into_inner()) = feed.cards_own.clone();
+                let _ = DIRECT.set(Direct { start, end, mapped: feed.mapped });
+            }
+        }
         RANGE[0].store(start as u64, Ordering::Release);
         RANGE[1].store(end as u64, Ordering::Release);
         drop(feed);
@@ -858,6 +878,10 @@ pub fn written(address: usize, len: usize, event: Event) {
     if stop != 0 && (address >= stop || end <= start) {
         return;
     }
+    if let Some(d) = DIRECT.get() {
+        written_direct(d, address, end, event);
+        return;
+    }
     // Where the bytes not yet queued begin, and upload memory made for the
     // range there.
     let mut at = address;
@@ -955,6 +979,9 @@ pub fn cards_own(ranges: &[(usize, usize)]) {
             Some(last) if a <= last.1 => last.1 = last.1.max(b),
             _ => joined.push((a, b)),
         }
+    }
+    if DIRECT.get().is_some() {
+        *CARDS_OWN.write().unwrap_or_else(|e| e.into_inner()) = joined.clone();
     }
     feed().cards_own = joined;
 }
@@ -2387,5 +2414,79 @@ mod tests {
             "heapfeed outside() ({ANNOUNCE} announcements, 4 cards_own ranges): old={old_outside_ms:.2} ms -> new={new_outside_ms:.2} ms ({:.2}x)",
             old_outside_ms / new_outside_ms
         );
+    }
+}
+
+/// Squeegeeta (12-12): with the heap fed straight into mapped card memory
+/// ([`direct_on`]) an announcement takes no feed lock. The 12-12 profile had
+/// the title's threads asleep on it ~3.7 % of their running time: ~20
+/// threads announcing thousands of ranges a frame, each a short section.
+/// What the lock kept is kept here: the card's own ranges are skipped (read
+/// under a reader lock, written at a frame flip), and a range waits for the
+/// takes in flight that meet it, by 64 KiB blocks, each block's under one
+/// of [`SHARDS`] (a range over several blocks is taken block by block, in
+/// order: two ranges that meet keep their order in every block they share).
+/// A submission still waits for every take in flight ([`Feed::settle`]).
+/// `LARP_HEAPFEED_SHARDS=0` keeps the one lock.
+struct Direct {
+    start: usize,
+    end: usize,
+    mapped: usize,
+}
+
+static DIRECT: OnceLock<Direct> = OnceLock::new();
+static CARDS_OWN: std::sync::RwLock<Vec<(usize, usize)>> = std::sync::RwLock::new(Vec::new());
+const SHARD_BITS: u32 = 16;
+static SHARDS: [Mutex<Vec<(usize, usize, Arc<AtomicBool>)>>; 32] = [const { Mutex::new(Vec::new()) }; 32];
+
+fn sharded_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_HEAPFEED_SHARDS").map_or(true, |v| v.trim() != "0"))
+}
+
+fn written_direct(d: &Direct, address: usize, end: usize, event: Event) {
+    let (from, to) = (address.max(d.start), end.min(d.end));
+    if from >= to {
+        return;
+    }
+    let pieces = {
+        let own = CARDS_OWN.read().unwrap_or_else(|e| e.into_inner());
+        outside(from, to, &own)
+    };
+    let mut kept = 0;
+    for (a, b) in pieces {
+        kept += b - a;
+        count(2 * event as usize, 1);
+        count(2 * event as usize + 1, (b - a) as u64);
+        let mut at = a;
+        while at < b {
+            let block_end = ((at >> SHARD_BITS) + 1) << SHARD_BITS;
+            let until = b.min(block_end);
+            let done = Arc::new(AtomicBool::new(false));
+            {
+                let mut shard = SHARDS[(at >> SHARD_BITS) % SHARDS.len()].lock().unwrap_or_else(|e| e.into_inner());
+                shard.retain(|(x, y, other)| {
+                    if other.load(Ordering::Acquire) {
+                        return false;
+                    }
+                    if *x < until && at < *y {
+                        while !other.load(Ordering::Acquire) {
+                            std::hint::spin_loop();
+                        }
+                        return false;
+                    }
+                    true
+                });
+                shard.push((at, until, done.clone()));
+            }
+            QUEUED.store(true, Ordering::Release);
+            take_direct(at, (d.mapped + (at - d.start)) as *mut u8, until - at);
+            done.store(true, Ordering::Release);
+            at = until;
+        }
+    }
+    if kept < to - from {
+        count(REFUSED, 1);
+        count(REFUSED + 1, (to - from - kept) as u64);
     }
 }

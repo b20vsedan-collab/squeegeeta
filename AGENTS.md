@@ -864,3 +864,7 @@ is the whole frame; the title's own loop is a large part.
   Contended locks in 112653's profile: heapfeed::written ~9.5k samples asleep (~3.7 % of running), mostly from
   written_back and drawpacket_built. With the fed heap direct, a range that met a copy in flight is now taken
   unlocked too (after `wait_meeting`), not under the feed's lock.
+- Batch 60 (12-12): with the fed heap direct (the user's FedDirect3=heap), announcements take no feed lock:
+  `heapfeed::written_direct` (cards' own ranges under a reader lock `CARDS_OWN`, takes in flight by 64 KiB block
+  in 32 `SHARDS`, same wait-for-meeting rule; `Feed::settle` also drains the shards). `LARP_HEAPFEED_SHARDS=0`
+  keeps the one lock. Watch for: geometry or textures flickering/garbled (ordering), which this would cause if wrong.
