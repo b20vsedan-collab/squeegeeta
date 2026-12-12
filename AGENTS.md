@@ -838,3 +838,9 @@ is the whole frame; the title's own loop is a large part.
   while the last frame-rate line had 1000+ draws (`larp_gpu::frame::LAST_DRAWS`, phase 1), the end moved later by
   time out of play. `ProfileNext2` re-arms the one-time profile. `LARP_PROFILE*` no longer in the warm manifest's
   identity (a profiled run threw the manifest away). 103748's own figures: fit 40.8 / 45.6 ms, prep 6.1.
+- Batch 55 (12-12): first profile of play (112653, d1b4267, 6.4 min sampled, all phase 1). Title threads' running
+  time: title 59.4 %, larp 26.5 %, driver 10.5 %. larp inclusive: bind 16.2 % (stage_lists 9.3 %, of it
+  list_entry_read 4.0 %; driver under bind 2.5 %), execute_indirect 12.3 % (prepare_with->bind), dispatch 5.0 %,
+  in-place reads 2.8 % (58 % from shadow::owned_upload of objects, 30 % heapfeed::written). Tools:
+  scratchpad tools/leaf.py, callers.py, callees.py. Host pipelines' names are now `Arc<str>` and a list's
+  pipeline set shares them (`used_pipeline_shared`; the String copy per first bind in a list was ~3 % of bind).

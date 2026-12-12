@@ -4257,12 +4257,12 @@ impl State {
                     self.kept_psos_list = id;
                 }
                 if self.kept_psos.insert(pso_raw) {
-                    list.used_pipeline(&p.name);
+                    list.used_pipeline_shared(&p.name);
                     // The title may release the pipeline before it submits the list.
                     list.keep_pair(&p.pso, &p.root);
                 }
             } else {
-                list.used_pipeline(&p.name);
+                list.used_pipeline_shared(&p.name);
                 // The title may release the pipeline before it submits the list.
                 list.keep(&p.pso);
                 list.keep(&p.root);
