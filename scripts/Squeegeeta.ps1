@@ -604,7 +604,7 @@ function Start-Game($s, [scriptblock]$Say) {
             $script:larpExe = $pgoTrainExe
             & $Say 'Optimize for my PC: building the training larp.exe (several minutes; it plays slower this once)...'
         } elseif ($s.Pgo2 -eq 'on') {
-            $env:RUSTFLAGS = "-Cprofile-use=$pgoData -Cllvm-args=-pgo-warn-mismatch=false"
+            $env:RUSTFLAGS = "-Cprofile-use=$pgoData"
             $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use'))
             $script:larpExe = $pgoUseExe
             & $Say 'Building the optimized larp.exe (several minutes after an update)...'

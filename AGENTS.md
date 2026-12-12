@@ -857,3 +857,5 @@ is the whole frame; the title's own loop is a large part.
   up (and llvm-tools added) inside the repository, the tool recorded in pgo\merged-by.txt and the counts merged
   again when it differs; the optimized build logs to logs\build-pgo.log, which goes in the run's ZIP. Setting
   renamed `Pgo2` ('' = on when training counts are kept), so the kept counts are tried again without training.
+- Batch 58 (12-12): build-pgo.log: rustc 1.98.1's LLVM has no `-pgo-warn-mismatch` (it is `-no-pgo-warn-mismatch`);
+  the llvm-arg is dropped (mismatches only warn). Optimized builds use `-Cprofile-use=` alone.
