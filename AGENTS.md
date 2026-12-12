@@ -816,3 +816,7 @@ is the whole frame; the title's own loop is a large part.
   threads it sets below normal (record side line: other title 6x2 7x8, title direct 6x4, pool2 6) sat beneath ~20
   threads at highest on a saturated 6-core CPU. `recordside::floored` now runs those asks (-1/-2, classes Other,
   Direct, PoolLow) at normal; idle ones stay. `LARP_TITLE_PRIORITY_FLOOR=0` turns it off; count in the record side line.
+- Batch 50 (12-12): VODKA's wider standing-table path (abd2817) in our `State::bind` (draw.rs): a standing list
+  with staged slots unmoved takes the moved-count marking in place (as `stand` does) and stands without `stand`
+  when no entry the stage reads is owed. Same result as `stand`'s standing branch; saves the Built swap and call on
+  most binds. `LARP_WIDE_STAND=0` keeps the narrow path (counts equal, nothing owed).

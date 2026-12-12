@@ -6313,18 +6313,58 @@ impl State {
             // A list that stands under the counts now with nothing owed
             // (what `stand` would find, after the same counts above): not
             // lent out and walked, only counted as `stand` counts it.
+            //
+            // Wider (after VODKA's standing-table path, 12-12): a list that
+            // stands with its staged slots unmoved but other counts moved,
+            // or with work owed only by entries this stage does not read,
+            // is taken here too. What `stand` does for such a list is done
+            // in place: the entries whose work lasted until a moved count
+            // owed again and the counts taken (so `stand`, if it still runs,
+            // finds them taken); then, if no entry the stage reads is owed,
+            // `stand` would read nothing and the list stands as it is.
+            // `LARP_WIDE_STAND=0` keeps the narrow path.
             let standing = fast_stand && {
                 let writes = match described {
                     Described::Persistent(i) => crate::tablefill::writes(i),
                     _ => 0,
                 };
-                self.built_get(compute, at)
-                    .is_some_and(|b| self.stands(b, list, heap_key, writes) && b.counts == now && b.owed == 0)
+                self.built_get(compute, at).is_some_and(|b| {
+                    self.stands(b, list, heap_key, writes)
+                        && if wide_stand() { b.counts.moved == now.moved } else { b.counts == now && b.owed == 0 }
+                })
+            } && {
+                let b = self.built_mut(compute, at);
+                if b.counts != now {
+                    let emptied = (b.counts.buffers, b.counts.textures) != (now.buffers, now.textures);
+                    let opened = b.counts.objects != now.objects;
+                    if emptied {
+                        crate::tablefill::add(crate::tablefill::N::Emptied, 1);
+                    }
+                    if opened {
+                        crate::tablefill::add(crate::tablefill::N::Opened, 1);
+                    }
+                    for e in &mut b.entries {
+                        match Lasts::of(*e) {
+                            Lasts::Counts if emptied => *e |= OWED,
+                            Lasts::Opening if opened => *e |= OWED,
+                            _ => {}
+                        }
+                    }
+                    b.owe();
+                    b.counts = now;
+                }
+                b.owed == 0
+                    || ((0..b.owing.len().min(reads.bits.len())).all(|i| b.owing[i] & reads.bits[i] == 0)
+                        && reads.picks.iter().all(|&k| reads.names(k) || !b.owes(k)))
             };
             if standing {
-                self.built_mut(compute, at).found.clear();
+                let b = self.built_mut(compute, at);
+                b.found.clear();
+                let skipped = b.owed == 0;
                 crate::tablefill::add(crate::tablefill::N::Found, 1);
-                crate::tablefill::add(crate::tablefill::N::Skipped, 1);
+                if skipped {
+                    crate::tablefill::add(crate::tablefill::N::Skipped, 1);
+                }
             } else {
                 let lent = self.lent.take().unwrap_or_default();
                 let mut built = std::mem::replace(self.built_mut(compute, at), lent);
@@ -9530,4 +9570,11 @@ mod picks_tests {
         }
         assert!(picks.by_watch_small.is_empty() && picks.by_watch_large.is_empty());
     }
+}
+
+/// Squeegeeta: the wider standing-table path of `State::bind` (on unless
+/// `LARP_WIDE_STAND=0`).
+fn wide_stand() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_WIDE_STAND").map_or(true, |v| v.trim() != "0"))
 }
