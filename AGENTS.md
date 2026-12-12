@@ -890,3 +890,10 @@ is the whole frame; the title's own loop is a large part.
   MIN_WEIGHT 96, `LARP_SENDPREP=0` off; `Host::submit` split into `submit`/`submit_locked`, `execute_late` into
   `send_late`/`execute_late_locked` as upstream. queue.rs kept ours apart from the call. Run 143636 (a83b0cb, 5 min)
   too short to read.
+- Batch 64 (12-12; run 152511 on 193f87d: "nothing flickering, looked better, slight input lag, milder than the
+  earlier one"; 10 min, frames as before). More upstream ports: #6124 BLAS slab dedupe, #3056 dstorage wait
+  samples bounded, #2436 haptics runs, #6123 no device init on early CPU fence waits, and #4774's SSE2 leaf for
+  in-place reads (ours: under 512 bytes; AVX2 from 512). Looked at and left: aabc535d/3df281fe (frame-generation
+  pacer, handheld UMA), 4b281624 (pager refusal spin: no refusals here), 608a6c70 (in already as 1243a7b0),
+  79781057 (superseded by fast-bcpack), VODKA 0.7.0 descriptor changes (correctness, Radeon), mimalloc purge
+  preset (memory, not speed).
