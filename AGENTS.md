@@ -801,3 +801,8 @@ is the whole frame; the title's own loop is a large part.
    taken buffers and pieces, ~17 MB, still go by copy); fit against 38-39/44-45 ms at 5k/7k.
 2. Time the copy queue itself (timestamps on copy lists, `CopyQueueTimestampQueriesSupported`): its 27 MB/5750
    copies a frame against the graphics queue's ~11.5 ms behind it — the engine's time, or the hand-over.
+
+- Batch 47: in-place title-memory reads (`crates/larp-gpu/src/safecopy.rs`) take a 128-byte-a-turn AVX2 copy for
+  ranges of 512 bytes or more (after VODKA's safecopy); the vectored handler catches a fault anywhere in its copy
+  range. `LARP_READ_AVX2=0` keeps `rep movsb` for everything. Not ported: VODKA's widening of in-place reads to
+  writable view memory (read_only_why 4), which trades safety for reach.
