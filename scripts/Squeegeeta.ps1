@@ -659,8 +659,9 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.SleepShort2 -in '1', 'ab' -and -not $gimzzy) { $env_.LARP_SLEEP_SHORT = '1' }
     # Steady frame rate (crates/larp-hle/src/settings.rs `governor`): above the target frame time the world's object
     # detail distance is drawn in a little at a time (to 80 %, or 70 % for 30 fps), and given back once frames are fast.
-    if ($s.Governor -eq '25' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '38'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.8' }
-    if ($s.Governor -eq '30' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '32'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.7' }
+    # (12-12: the 0.8 floor left the heaviest minutes ~38 ms with no visible change: 0.7, and 0.6 for 30 fps.)
+    if ($s.Governor -eq '25' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '38'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.7' }
+    if ($s.Governor -eq '30' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '32'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.6' }
     if ($s.SleepShort2 -eq 'ab' -and -not $gimzzy) { $env_.LARP_AB_SLEEP_SHORT = '60' }
     # The submit path's clock per stage (crates/larp-gpu/src/submitzones.rs): cheap, always.
     if (-not $gimzzy) { $env_.LARP_SUBMIT_TIMES = '1' }

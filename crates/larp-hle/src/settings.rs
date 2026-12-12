@@ -1010,10 +1010,15 @@ mod governor {
     /// file's own. Small objects cut first (`small_cull_threshold` 1 to 2: the draws themselves, which the CPU
     /// pays per object), then the distance, to the floor.
     fn levels(floor: f32) -> Vec<(Option<&'static str>, f32)> {
-        let mut l = vec![(None, 1.0), (Some("2"), 1.0), (Some("2"), 0.9f32.max(floor))];
-        if floor < 0.9 {
-            l.push((Some("2"), floor));
+        // (12-11: with the cull and 0.9/0.8, the heaviest minutes sat at the last level, ~38 ms, and the user saw
+        // no difference: tenths more down to the floor.)
+        let mut l = vec![(None, 1.0), (Some("2"), 1.0)];
+        let mut f = 0.9f32;
+        while f > floor + 0.001 {
+            l.push((Some("2"), f));
+            f -= 0.1;
         }
+        l.push((Some("2"), floor));
         l
     }
 
@@ -1065,7 +1070,7 @@ mod governor {
                 tracing::info!(
                     level,
                     frame_ms = format_args!("{ema:.1}"),
-                    "detail governor: the last minute by level (0 full, 1 small objects cut, 2-3 distance {}): {shares}",
+                    "detail governor: the last minute by level (0 full, 1 small objects cut, then distance {}): {shares}",
                     levels.iter().skip(2).map(|l| format!("{:.2}", l.1)).collect::<Vec<_>>().join(", ")
                 );
                 at_level.iter_mut().for_each(|n| *n = 0);

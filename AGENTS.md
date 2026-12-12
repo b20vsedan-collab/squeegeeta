@@ -760,6 +760,13 @@ is the whole frame; the title's own loop is a large part.
   option's queued pick, the manager's next update; the file untouched; not where a variable fixes it). A
   minute's line: the share of time at each level.
 
+- Batch 43 played (314a037, 87 min; user: "it felt smoother and looked the same"): the cull given each time
+  (`small_cull_threshold=2` / `=1` lines). Frame lines over 40 ms **17 %** (z47 26, z49 39, z48 73), p90 41.7 ms
+  (44.7-52.7), median 36.6, draws median 4705 and p90 6198 (5230-6894 / 7179-9149 before). Minutes mostly at the
+  last level: 38.3 ms; mostly at level 0: 33.2.
+- Batch 44: levels in tenths of distance down to the floor (1.0, cull; 0.9, 0.8, ..., floor); launcher floor 0.7
+  for 25 fps, 0.6 for 30.
+
 ## Next steps
 
 2. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
