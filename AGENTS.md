@@ -811,3 +811,8 @@ is the whole frame; the title's own loop is a large part.
   over the run (no slow-down with time). The launcher's `RecordThreads` (default `alternate`) now runs 8 and 6
   recording threads by turns, one per session (`RecordThreadsLast`), so ordinary play compares them; compare the
   frame lines' fit by "recording threads: N" in each log.
+- Batch 49 (12-12): 6 vs 8 recording threads (runs 225542 / 230027, both short, same area): fit 42.1 ms at 5k
+  either way; `RecordThreads2` defaults back to 8. Texture loading at speed reported worse: the title's background
+  threads it sets below normal (record side line: other title 6x2 7x8, title direct 6x4, pool2 6) sat beneath ~20
+  threads at highest on a saturated 6-core CPU. `recordside::floored` now runs those asks (-1/-2, classes Other,
+  Direct, PoolLow) at normal; idle ones stay. `LARP_TITLE_PRIORITY_FLOOR=0` turns it off; count in the record side line.

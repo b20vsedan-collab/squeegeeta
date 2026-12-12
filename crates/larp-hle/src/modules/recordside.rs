@@ -576,8 +576,30 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, asked: i32) -> i32
             }
             done
         }
-        None => set_priority(thread, asked),
+        None => {
+            let floored = floored(class, asked).filter(|_| level);
+            if floored.is_some() {
+                FLOORED.fetch_add(1, Relaxed);
+            }
+            set_priority(thread, floored.unwrap_or(asked))
+        }
     }
+}
+
+/// Squeegeeta (12-12): the title's streaming and other background threads
+/// (`Other`, `Direct`, the low job pool) that it sets below normal (lowest
+/// or below normal) run at normal. On the console those threads still have
+/// cores to themselves; on a 6-core PC whose 12 hardware threads the title
+/// keeps busy, beneath ~20 render, recording and job threads at highest they
+/// ran only when Windows' starvation boost let them (textures loading late
+/// at speed). Idle-priority threads are left as asked.
+/// `LARP_TITLE_PRIORITY_FLOOR=0` keeps every ask as it is.
+static FLOORED: AtomicU64 = AtomicU64::new(0);
+
+fn floored(class: Class, asked: i32) -> Option<i32> {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| std::env::var("LARP_TITLE_PRIORITY_FLOOR").map_or(true, |v| v.trim() != "0"));
+    (on && matches!(class, Class::Other | Class::Direct | Class::PoolLow) && matches!(asked, -2 | -1)).then_some(0)
 }
 
 /// The process's base priority (its class), and a thread's base priority
@@ -669,9 +691,10 @@ fn line() -> String {
         ));
     }
     text.push_str(&format!(
-        "; calls on unsorted threads {}; later calls held at highest {}; must be zero: refused priority sets {}{}",
+        "; calls on unsorted threads {}; later calls held at highest {}; background asks below normal run at normal {}; must be zero: refused priority sets {}{}",
         UNSORTED_CALLS.load(Relaxed),
         HELD.load(Relaxed),
+        FLOORED.load(Relaxed),
         REFUSED.load(Relaxed),
         if SEEN[Class::Render as usize].load(Relaxed) == 0 || SEEN[Class::Recorder as usize].load(Relaxed) == 0 {
             ", NOT WORKING: no render or recording thread sorted yet"
