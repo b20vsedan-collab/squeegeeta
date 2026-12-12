@@ -44,6 +44,81 @@
 std::arch::global_asm!(
     ".section .text,\"xr\"",
     ".p2align 4",
+    // Squeegeeta (12-12, upstream #4774): ranges under 512 bytes by an
+    // unrolled SSE2 leaf (no `rep movsb` start-up, no pushes).
+    ".globl larp_read_in_place_small",
+    ".def larp_read_in_place_small; .scl 2; .type 32; .endef",
+    ".seh_proc larp_read_in_place_small",
+    "larp_read_in_place_small:",
+    ".seh_endprologue",
+    ".globl larp_read_in_place_small_start",
+    "larp_read_in_place_small_start:",
+    "cmp r8, 64",
+    "jb 2f",
+    "1:",
+    "movdqu xmm0, xmmword ptr [rdx]",
+    "movdqu xmm1, xmmword ptr [rdx + 16]",
+    "movdqu xmm2, xmmword ptr [rdx + 32]",
+    "movdqu xmm3, xmmword ptr [rdx + 48]",
+    "movdqu xmmword ptr [rcx], xmm0",
+    "movdqu xmmword ptr [rcx + 16], xmm1",
+    "movdqu xmmword ptr [rcx + 32], xmm2",
+    "movdqu xmmword ptr [rcx + 48], xmm3",
+    "add rdx, 64",
+    "add rcx, 64",
+    "sub r8, 64",
+    "cmp r8, 64",
+    "jae 1b",
+    "2:",
+    "cmp r8, 16",
+    "jb 4f",
+    "3:",
+    "movdqu xmm0, xmmword ptr [rdx]",
+    "movdqu xmmword ptr [rcx], xmm0",
+    "add rdx, 16",
+    "add rcx, 16",
+    "sub r8, 16",
+    "cmp r8, 16",
+    "jae 3b",
+    "4:",
+    "test r8, r8",
+    "jz 8f",
+    "test r8, 8",
+    "jz 5f",
+    "mov rax, qword ptr [rdx]",
+    "mov qword ptr [rcx], rax",
+    "add rdx, 8",
+    "add rcx, 8",
+    "5:",
+    "test r8, 4",
+    "jz 6f",
+    "mov eax, dword ptr [rdx]",
+    "mov dword ptr [rcx], eax",
+    "add rdx, 4",
+    "add rcx, 4",
+    "6:",
+    "test r8, 2",
+    "jz 7f",
+    "movzx eax, word ptr [rdx]",
+    "mov word ptr [rcx], ax",
+    "add rdx, 2",
+    "add rcx, 2",
+    "7:",
+    "test r8, 1",
+    "jz 8f",
+    "mov al, byte ptr [rdx]",
+    "mov byte ptr [rcx], al",
+    "8:",
+    ".globl larp_read_in_place_small_end",
+    "larp_read_in_place_small_end:",
+    "xor eax, eax",
+    "ret",
+    ".globl larp_read_in_place_small_fault",
+    "larp_read_in_place_small_fault:",
+    "mov eax, 1",
+    "ret",
+    ".seh_endproc",
+    ".p2align 4",
     ".globl larp_read_in_place",
     ".def larp_read_in_place; .scl 2; .type 32; .endef",
     ".seh_proc larp_read_in_place",
@@ -147,7 +222,9 @@ unsafe fn read_in_place(dst: *mut u8, src: *const u8, len: usize) -> u32 {
     };
     // SAFETY: as the caller's: `dst` is writable for `len` bytes, the source
     // is known readable, and a fault in either copy is caught by `on_fault`.
-    if avx2 && len >= AVX2_FROM {
+    if len < AVX2_FROM {
+        unsafe { larp_read_in_place_small(dst, src, len) }
+    } else if avx2 {
         unsafe { larp_read_in_place_avx2(dst, src, len) }
     } else {
         unsafe { larp_read_in_place(dst, src, len) }
@@ -162,6 +239,12 @@ unsafe extern "C" {
     /// The copy instruction, and where a fault in it goes on.
     static larp_read_in_place_at: u8;
     static larp_read_in_place_fault: u8;
+    /// The SSE2 leaf for short ranges: same contract; its copy is
+    /// `[_start, _end)`.
+    fn larp_read_in_place_small(dst: *mut u8, src: *const u8, len: usize) -> u32;
+    static larp_read_in_place_small_start: u8;
+    static larp_read_in_place_small_end: u8;
+    static larp_read_in_place_small_fault: u8;
     /// The AVX2 copy: same contract as `larp_read_in_place`.
     fn larp_read_in_place_avx2(dst: *mut u8, src: *const u8, len: usize) -> u32;
     /// Its copy instructions `[_at, _end)`, and where a fault in them goes on.
@@ -191,6 +274,12 @@ fn install() {
             let rip = context.Rip as usize;
             if rip == std::ptr::addr_of!(larp_read_in_place_at) as usize {
                 context.Rip = std::ptr::addr_of!(larp_read_in_place_fault) as u64;
+                return EXCEPTION_CONTINUE_EXECUTION;
+            }
+            let small = std::ptr::addr_of!(larp_read_in_place_small_start) as usize;
+            let small_end = std::ptr::addr_of!(larp_read_in_place_small_end) as usize;
+            if (small..small_end).contains(&rip) {
+                context.Rip = std::ptr::addr_of!(larp_read_in_place_small_fault) as u64;
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
             let at = std::ptr::addr_of!(larp_read_in_place_avx2_at) as usize;
