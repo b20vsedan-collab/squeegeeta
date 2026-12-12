@@ -806,3 +806,8 @@ is the whole frame; the title's own loop is a large part.
   ranges of 512 bytes or more (after VODKA's safecopy); the vectored handler catches a fault anywhere in its copy
   range. `LARP_READ_AVX2=0` keeps `rep movsb` for everything. Not ported: VODKA's widening of in-place reads to
   writable view memory (read_only_why 4), which trades safety for reach.
+- Batch 48 (12-12): the 95-minute run on be90c137 (median 38.5 ms, 44% of lines under 25 fps) showed the title's
+  threads at ~11 of the 12 logical CPUs with the card ~75% busy: CPU-bound on the 5600X. Cost per draw held steady
+  over the run (no slow-down with time). The launcher's `RecordThreads` (default `alternate`) now runs 8 and 6
+  recording threads by turns, one per session (`RecordThreadsLast`), so ordinary play compares them; compare the
+  frame lines' fit by "recording threads: N" in each log.

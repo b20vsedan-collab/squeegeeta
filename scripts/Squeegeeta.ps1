@@ -310,6 +310,9 @@ $defaults = [ordered]@{
     StreamBudget = '5000'         # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11)
     CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
+    RecordThreads = 'alternate'   # alternate | 8 | 6 | 5: the game's draw-recording threads (8 = larp's most; alternate = 8 and 6
+                                  # by turns, one per session, so normal play compares them on a 6-core CPU, 12-12)
+    RecordThreadsLast = ''        # the count the last 'alternate' session ran
     ThinRecording2 = '0'          # 0 | 1: Darner's thin recording (12-11 run: textures flickered, input laggier, 57.9 ms at 7k draws; off)
     FedDirect3 = 'heap'           # heap | 1 | 0: the game's graphics heap (and with 1 buffer objects) in card memory the CPU writes (12-10: objects too was slower)
     CopyOnGraphics3 = '1'         # 1 | 0: the copies ahead of a submission on the graphics queue (12-10: ~70 copies a frame are left; their queue's hand-over cost ~5 ms)
@@ -679,6 +682,17 @@ function Start-Game($s, [scriptblock]$Say) {
     # Darner's thin recording (12-11; crates/larp-gpu/src/list/thin.rs): the game's recording threads only write
     # their calls down; larp-list threads translate them, and a submission waits for its lists' translation.
     if ($s.ThinRecording2 -eq '1' -and -not $gimzzy) { $env_.LARP_THIN = '1' }
+    # The recording threads (apps/larp/src/subrender.rs): fixed at the start, so 'alternate' takes 8 and 6 by turns
+    # across sessions; the log says which ("recording threads: N"), the frame lines compare them.
+    if (-not $gimzzy) {
+        $threads = $s.RecordThreads
+        if ($threads -eq 'alternate') {
+            $threads = $(if ($s.RecordThreadsLast -eq '6') { '8' } else { '6' })
+            $s.RecordThreadsLast = $threads
+            Save-Settings $s
+        }
+        if ($threads -in '5', '6', '7', '8') { $env_.LARP_SUBRENDER_WORKERS = $threads }
+    }
     # And the buffer objects' ~24 MB a frame (12-10 card times: 4.9 ms a frame still behind the copy queue;
     # crates/larp-gpu/src/shadow.rs `objects_direct`).
     if ($s.FedDirect3 -eq '1' -and -not $gimzzy) { $env_.LARP_OBJECTS_DIRECT = '1' }
@@ -1224,6 +1238,7 @@ $recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'pr
 $joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
 $userEvents = Add-Choice 'Wake-up events' @((Item 'User mode (recommended)' '1'), (Item 'Windows' '0')) $settings.UserEvents
 $signalSpin = Add-Choice 'Thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Spin 20 us first' '20'), (Item 'Spin 50 us first' '50')) $settings.SignalSpin2
+$recordThreadsRow = Add-Choice 'Recording threads' @((Item 'Testing: 8 and 6 by turns, one per session' 'alternate'), (Item '8 (the most)' '8'), (Item '6' '6'), (Item "5 (the game's own)" '5')) $settings.RecordThreads 'How many threads record the game''s draw calls. More threads share the work; on a 6-core CPU fewer may fight less for the cores.'
 $sleepRow = Add-Choice 'Game polling sleeps' @((Item "As the game asks (2 ms, recommended)" '0'), (Item 'Shorter (1 ms; no gain measured)' '1'), (Item 'Testing: both, 60 s each' 'ab')) $settings.SleepShort2 'The game''s threads that wait for work by sleeping 2 ms at a time sleep 1 ms, and so notice sooner.'
 $quickPolls = Add-Choice 'Thread polling' @((Item 'Fast (recommended)' '1'), (Item 'Windows' '0')) $settings.QuickPolls
 Add-Section 'Graphics card'
@@ -1312,6 +1327,7 @@ function Get-Chosen {
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
     $s.StreamBudget = $streamRow.SelectedItem.Value
     $s.SleepShort2 = $sleepRow.SelectedItem.Value
+    $s.RecordThreads = $recordThreadsRow.SelectedItem.Value
     $s.Governor = $governorRow.SelectedItem.Value
     $s.Crowd = $crowdRow.SelectedItem.Value
     $s.Traffic = $trafficRow.SelectedItem.Value
