@@ -79,12 +79,15 @@ $pgoUseExe = Join-Path $here 'target\pgo-use\release\larp.exe'
 
 # llvm-profdata of the Rust toolchain (rustup's llvm-tools), installed once when missing.
 function Get-ProfData([scriptblock]$Say) {
-    $sysroot = (& rustc --print sysroot 2>$null | Select-Object -First 1)
+    # In the repository: its rust-toolchain.toml picks the toolchain the build uses, whose LLVM must read the counts.
+    Push-Location $here
+    try { $sysroot = (& rustc --print sysroot 2>$null | Select-Object -First 1) } finally { Pop-Location }
     $tool = Join-Path $sysroot 'lib\rustlib\x86_64-pc-windows-msvc\bin\llvm-profdata.exe'
     if (-not (Test-Path -LiteralPath $tool) -and (Get-Command rustup -ErrorAction SilentlyContinue)) {
         & $Say 'Installing the Rust toolchain''s LLVM tools (once)...'
         $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & rustup component add llvm-tools 2>&1 | Out-Host } finally { $ErrorActionPreference = $oldEap }
+        Push-Location $here
+        try { & rustup component add llvm-tools 2>&1 | Out-Host } finally { $ErrorActionPreference = $oldEap; Pop-Location }
     }
     if (Test-Path -LiteralPath $tool) { return $tool }
     return $null
@@ -100,6 +103,7 @@ function Complete-PgoTraining([scriptblock]$Say) {
     try { $out = & $tool merge -o $pgoData @($raw | ForEach-Object { $_.FullName }) 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = $oldEap }
     if ($code -ne 0) { & $Say "Optimize for my PC: the counts could not be merged: $(($out | Select-Object -Last 2) -join ' ')"; return $false }
+    Set-Content -LiteralPath (Join-Path $pgoDir 'merged-by.txt') -Value $tool
     & $Say 'Optimize for my PC: done. The next Play builds the optimized larp.exe (several minutes, once per update).'
     return $true
 }
@@ -353,7 +357,8 @@ $defaults = [ordered]@{
     AbTest8 = '0'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
-    Pgo = 'off'                   # off | train | on: profile-guided optimisation ("Optimize for my PC", 12-12)
+    Pgo2 = ''                     # off | train | on: profile-guided optimisation ("Optimize for my PC"); '' = on when
+                                  # a training run's counts are kept (12-12: the first try's merge used another toolchain)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
     ProfileNext2 = '1'            # 1: the next run is profiled whatever the box says (asked by the assistant; cleared once run)
 }
@@ -583,14 +588,22 @@ function Start-Game($s, [scriptblock]$Say) {
         $script:larpExe = Join-Path $here 'target\release\larp.exe'
         $cargoArgs = @('build', '--release', '--locked', '-p', 'larp')
         $oldRustFlags = $env:RUSTFLAGS
-        if ($s.Pgo -eq 'on' -and -not (Test-Path -LiteralPath $pgoData)) { $s.Pgo = 'off'; Save-Settings $s }
-        if ($s.Pgo -eq 'train') {
+        $kept = @(Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue)
+        if ($s.Pgo2 -eq '') { $s.Pgo2 = $(if ($kept) { 'on' } else { 'off' }); Save-Settings $s }
+        if ($s.Pgo2 -eq 'on' -and $kept) {
+            # Merged again when the counts were merged by another toolchain's llvm-profdata than the build's.
+            $tool = Get-ProfData $Say
+            $by = $(if (Test-Path -LiteralPath (Join-Path $pgoDir 'merged-by.txt')) { (Get-Content -LiteralPath (Join-Path $pgoDir 'merged-by.txt') -Raw).Trim() } else { '' })
+            if ($tool -and ($by -ne $tool -or -not (Test-Path -LiteralPath $pgoData))) { [void](Complete-PgoTraining $Say) }
+        }
+        if ($s.Pgo2 -eq 'on' -and -not (Test-Path -LiteralPath $pgoData)) { $s.Pgo2 = 'off'; Save-Settings $s }
+        if ($s.Pgo2 -eq 'train') {
             New-Item -ItemType Directory -Force $pgoDir | Out-Null
             $env:RUSTFLAGS = "-Cprofile-generate=$pgoDir"
             $cargoArgs += @('--features', 'pgo-gen', '--target-dir', (Join-Path $here 'target\pgo-gen'))
             $script:larpExe = $pgoTrainExe
             & $Say 'Optimize for my PC: building the training larp.exe (several minutes; it plays slower this once)...'
-        } elseif ($s.Pgo -eq 'on') {
+        } elseif ($s.Pgo2 -eq 'on') {
             $env:RUSTFLAGS = "-Cprofile-use=$pgoData -Cllvm-args=-pgo-warn-mismatch=false"
             $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use'))
             $script:larpExe = $pgoUseExe
@@ -600,16 +613,17 @@ function Start-Game($s, [scriptblock]$Say) {
         }
         Push-Location $here
         # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
-        $buildLog = Join-Path $home_ 'logs\build.log'
+        $buildLog = Join-Path $home_ $(if ($s.Pgo2 -in 'on', 'train') { 'logs\build-pgo.log' } else { 'logs\build.log' })
         $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         try {
             & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog | Out-Host
             $code = $LASTEXITCODE
         } finally { $ErrorActionPreference = $old; Pop-Location; $env:RUSTFLAGS = $oldRustFlags }
-        if ($code -ne 0 -and $s.Pgo -ne 'off') {
+        if ($code -ne 0 -and $s.Pgo2 -ne 'off') {
             # The optimized or training build failing leaves the plain one to play.
-            & $Say "The optimized build failed (see $buildLog): playing the plain build; Optimize for my PC is off."
-            $s.Pgo = 'off'; Save-Settings $s
+            & $Say "The optimized build failed (see $buildLog, in this run's ZIP): playing the plain build; Optimize for my PC is off."
+            $s.Pgo2 = 'off'; Save-Settings $s
+            $buildLog = Join-Path $home_ 'logs\build.log'
             $script:larpExe = Join-Path $here 'target\release\larp.exe'
             Push-Location $here
             $ErrorActionPreference = 'Continue'
@@ -621,7 +635,7 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($code -ne 0) { throw "The build failed; see $buildLog" }
         # (Build scripts and procedural macros built with the training flags wrote counts of their own while
         # building: only the game's are kept.)
-        if ($s.Pgo -eq 'train') { Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue | Remove-Item -Force }
+        if ($s.Pgo2 -eq 'train') { Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue | Remove-Item -Force }
     } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'larp.exe is not built and cargo (Rust) is not installed.' }
     $game = Get-GameExe
     if ($gimzzy) {
@@ -800,7 +814,7 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.RecordSide -eq 'priority') { $env_.LARP_RECORD_SIDE_PARTS = 'priority' }
     }
 
-    if ($s.Pgo -eq 'train' -and -not $gimzzy) { $env_.LLVM_PROFILE_FILE = Join-Path $pgoDir 'larp-%m.profraw' }
+    if ($s.Pgo2 -eq 'train' -and -not $gimzzy) { $env_.LLVM_PROFILE_FILE = Join-Path $pgoDir 'larp-%m.profraw' }
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
     $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
@@ -885,6 +899,9 @@ function Save-Run($run, [string]$Note) {
     New-Item -ItemType Directory -Force $work | Out-Null
     $n = 0
     $files = @(Get-Item -LiteralPath $run.Log -ErrorAction SilentlyContinue)
+    # The optimized build's log when it was built for this run (12-12: a failed one was overwritten by the plain one's).
+    $pgoLog = Get-Item -LiteralPath (Join-Path $home_ 'logs\build-pgo.log') -ErrorAction SilentlyContinue
+    if ($pgoLog -and $pgoLog.LastWriteTime -ge $run.Started.AddHours(-2)) { $files += $pgoLog }
     if ($run.Profile -and (Test-Path -LiteralPath $run.Profile)) {
         $files += Get-Item -LiteralPath $run.Profile
         # Our own build and its symbols (no game data), so the sampled addresses in larp can be named.
@@ -1429,8 +1446,8 @@ $watch.Add_Tick({
     $watch.Stop()
     $r = $script:run; $script:run = $null; $r.Done = $true
     $form.Activate()
-    if ($r.Settings.Pgo -eq 'train') {
-        if (Complete-PgoTraining $say) { $r.Settings.Pgo = 'on'; $saved = Read-Settings; $saved.Pgo = 'on'; Save-Settings $saved }
+    if ($r.Settings.Pgo2 -eq 'train') {
+        if (Complete-PgoTraining $say) { $r.Settings.Pgo2 = 'on'; $saved = Read-Settings; $saved.Pgo2 = 'on'; Save-Settings $saved }
     }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(
@@ -1456,7 +1473,7 @@ Add-Button 'Shader fix' 235 {
 Add-Button 'Optimize PC' 345 {
     if ($script:run) { & $say 'The game is running: after it ends.'; return }
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { & $say 'Optimize for my PC needs Rust (cargo).'; return }
-    $s = Get-Chosen; $s.Pgo = 'train'; Save-Settings $s
+    $s = Get-Chosen; $s.Pgo2 = 'train'; Save-Settings $s
     & $say ('Optimize for my PC: press Play and drive around the city for 15 minutes or more. That run uses a slower ' +
         'training build; when the game ends its counts are merged and every Play after builds the optimized larp.exe.')
 }

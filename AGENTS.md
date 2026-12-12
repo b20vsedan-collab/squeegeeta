@@ -851,3 +851,9 @@ is the whole frame; the title's own loop is a large part.
   runtime's exit write never runs). At the run's end `llvm-profdata merge` (rustup llvm-tools, installed when
   missing) makes pgo\larp.profdata and Pgo becomes on: builds then use `-Cprofile-use=... -Cllvm-args=
   -pgo-warn-mismatch=false` into target\pgo-use. A failed PGO build plays the plain one and sets Pgo off.
+- Batch 57 (12-12): the first optimized build failed after a good training run (120551; its error was lost:
+  the plain build overwrote build.log). Likely: llvm-profdata was found by `rustc --print sysroot` outside the
+  repository, i.e. not the pinned 1.98.1 toolchain, so its .profdata did not match the build's LLVM. Now looked
+  up (and llvm-tools added) inside the repository, the tool recorded in pgo\merged-by.txt and the counts merged
+  again when it differs; the optimized build logs to logs\build-pgo.log, which goes in the run's ZIP. Setting
+  renamed `Pgo2` ('' = on when training counts are kept), so the kept counts are tried again without training.
