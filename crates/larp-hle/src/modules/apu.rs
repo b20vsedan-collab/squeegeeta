@@ -201,8 +201,10 @@ fn worker(handle: usize) {
     #[cfg(windows)]
     // SAFETY: this thread's own pseudo handle.
     unsafe {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+        // Time critical (12-12), as the XMA decoder: above normal lost to the
+        // title's threads at highest and sound broke up when the CPU was full.
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     }
     // SAFETY: the connection lives until `XApuDisconnect` has joined this thread.
     let connection = unsafe { &*(handle as *const Connection) };

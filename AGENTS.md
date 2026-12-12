@@ -820,3 +820,6 @@ is the whole frame; the title's own loop is a large part.
   with staged slots unmoved takes the moved-count marking in place (as `stand` does) and stands without `stand`
   when no entry the stage reads is owed. Same result as `stand`'s standing branch; saves the Built swap and call on
   most binds. `LARP_WIDE_STAND=0` keeps the narrow path (counts equal, nothing owed).
+- Batch 51 (12-12): motorcycle engine sound choppy at speed (long-standing, user 12-12). Both our decoders (XMA
+  decoder thread, `LARP_XMA_PRIORITY`, and the XApu workers) ran above normal, beneath the title's ~20 threads at
+  highest on a full 6-core CPU; both now time critical (`LARP_XMA_PRIORITY=1` gives the old level for XMA).

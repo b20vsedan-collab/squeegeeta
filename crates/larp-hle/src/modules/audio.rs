@@ -1330,7 +1330,10 @@ fn wake_decoder() {
         let priority = std::env::var("LARP_XMA_PRIORITY")
             .ok()
             .and_then(|v| v.trim().parse::<i32>().ok())
-            .map_or(1, |p| p.clamp(-2, 2));
+            // Squeegeeta (12-12): time critical by default. Above normal sat
+            // beneath the title's ~20 render, recording and job threads at
+            // highest; on a 6-core CPU they keep busy, sound broke up at speed.
+            .map_or(15, |p| if p == 15 { 15 } else { p.clamp(-2, 2) });
         tracing::info!(priority, "XMA decoder: thread (LARP_XMA_PRIORITY)");
         decoder_thread(std::thread::Builder::new()
             .name("larp XMA decoder".into())
