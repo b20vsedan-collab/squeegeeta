@@ -1323,6 +1323,8 @@ Add-MenuOption 'advisor'
 # ---- Performance: Squeegeeta's switches, memory and the layer's options
 New-Page 'Performance'
 Add-Section 'Game (processor)'
+$pgoNow = $(if ($settings.Pgo3 -in 'on', 'train') { $settings.Pgo3 } elseif ($settings.Pgo3 -eq '' -and (Test-Path -LiteralPath $pgoData)) { 'on' } else { 'off' })
+$pgoRow = Add-Choice 'Optimized build' @((Item 'On: built from your recorded play (rebuilds a few minutes after updates)' 'on'), (Item 'Off: the plain build (quicker after updates)' 'off'), (Item 'Record again: next session is a slower training run' 'train')) $pgoNow 'larp.exe tuned by the compiler to what your play runs most (profile-guided optimisation; Optimize PC records it).'
 $gameDetail = Add-Choice 'Game detail' @((Item "Game default (recommended)" ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
 $thinRow = Add-Choice 'Draw recording' @((Item "On the game's threads (recommended)" '0'), (Item "Thin: larp's threads translate (testing; flicker)" '1')) $settings.ThinRecording2 'Thin recording (from Darner): the game''s threads only write their draw calls down; larp''s threads translate them.'
 $recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'priority'), (Item "Game default" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
@@ -1419,6 +1421,7 @@ function Get-Chosen {
     $s.StreamBudget = $streamRow.SelectedItem.Value
     $s.SleepShort2 = $sleepRow.SelectedItem.Value
     $s.RecordThreads2 = $recordThreadsRow.SelectedItem.Value
+    $s.Pgo3 = $pgoRow.SelectedItem.Value
     $s.Governor = $governorRow.SelectedItem.Value
     $s.Crowd = $crowdRow.SelectedItem.Value
     $s.Traffic = $trafficRow.SelectedItem.Value
@@ -1474,6 +1477,7 @@ Add-Button 'Shader fix' 235 {
 Add-Button 'Optimize PC' 345 {
     if ($script:run) { & $say 'The game is running: after it ends.'; return }
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { & $say 'Optimize for my PC needs Rust (cargo).'; return }
+    $pgoRow.SelectedIndex = 2
     $s = Get-Chosen; $s.Pgo3 = 'train'; Save-Settings $s
     & $say ('Optimize for my PC: press Play and drive around the city for 15 minutes or more. That run uses a slower ' +
         'training build; when the game ends its counts are merged and every Play after builds the optimized larp.exe.')
