@@ -249,7 +249,9 @@ pub fn run(
     drop(original);
     larp_loader::report_crashes();
     // Squeegeeta: `LARP_PROFILE=<from>,<to>,<ms>,<file>` samples where the threads spend their time.
-    larp_loader::profile_on_schedule(|| 0);
+    // Phase 1 while the game draws a world (1000 draws a frame or more), 0 in
+    // menus and loading; with `LARP_PROFILE_PLAYING=1` only phase 1 is sampled.
+    larp_loader::profile_on_schedule(|| u32::from(larp_gpu::frame::LAST_DRAWS.load(std::sync::atomic::Ordering::Relaxed) >= 1000));
     // Squeegeeta: the driver's compiler threads, logged every 30 s (`LARP_DRIVER_COMPILE_PRIORITY` lowers them).
     larp_loader::watch_driver_threads();
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));

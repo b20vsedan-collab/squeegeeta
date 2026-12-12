@@ -833,3 +833,8 @@ is the whole frame; the title's own loop is a large part.
   path at heavy frames: mip handles' copies 6.5 ms (was ~2-3 at 95-min run). The host texture each upload goes into
   is now made on the detiling worker after its detile (`mips::premake`, `LARP_MIPS_PREMAKE=0` off), not on first
   sight in `Host::mips_send` on the submit thread.
+- Batch 54 (12-12): the profiled run 103748 sampled minutes 2-15 while the game sat on a menu (11 draws a frame;
+  play began at 19 min). `LARP_PROFILE_PLAYING=1` (launcher sets it, with `LARP_PROFILE=0,900,...`) samples only
+  while the last frame-rate line had 1000+ draws (`larp_gpu::frame::LAST_DRAWS`, phase 1), the end moved later by
+  time out of play. `ProfileNext2` re-arms the one-time profile. `LARP_PROFILE*` no longer in the warm manifest's
+  identity (a profiled run threw the manifest away). 103748's own figures: fit 40.8 / 45.6 ms, prep 6.1.

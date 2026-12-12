@@ -321,7 +321,7 @@ $defaults = [ordered]@{
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
-    ProfileNext1 = '1'            # 1: the next run is profiled whatever the box says (asked by the assistant; cleared once run)
+    ProfileNext2 = '1'            # 1: the next run is profiled whatever the box says (asked by the assistant; cleared once run)
 }
 
 function Read-Settings {
@@ -737,9 +737,11 @@ function Start-Game($s, [scriptblock]$Say) {
     $log = Join-Path $home_ "logs\play-$stamp.log"
     $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
     # From 2 minutes after the start (past the shaders and the save's loading) to 15, every 10 ms; saved every 15 s.
-    if ($s.Profile -eq 'True' -or $s.ProfileNext1 -eq '1') {
-        $env_.LARP_PROFILE = "120,900,10,$profileFile"
-        if ($s.ProfileNext1 -eq '1') { $s.ProfileNext1 = '0'; Save-Settings $s }
+    if ($s.Profile -eq 'True' -or $s.ProfileNext2 -eq '1') {
+        # 15 minutes of play: time in menus, paused or loading does not count (LARP_PROFILE_PLAYING).
+        $env_.LARP_PROFILE = "0,900,10,$profileFile"
+        $env_.LARP_PROFILE_PLAYING = '1'
+        if ($s.ProfileNext2 -eq '1') { $s.ProfileNext2 = '0'; Save-Settings $s }
     }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
@@ -1269,7 +1271,7 @@ $profileBox = New-Object System.Windows.Forms.CheckBox
 $profileBox.Text = 'Record a CPU profile this run'
 $profileBox.AutoSize = $true; $profileBox.BackColor = $pageBack
 # Unticked at every opening (a profiled run is slower, asked for one run at a time), unless one is due.
-$profileBox.Checked = ($settings.ProfileNext1 -eq '1')
+$profileBox.Checked = ($settings.ProfileNext2 -eq '1')
 Add-Row '' $profileBox
 
 # ---- Under the tabs: the buttons and the status line

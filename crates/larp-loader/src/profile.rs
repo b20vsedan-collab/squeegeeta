@@ -100,8 +100,22 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
     let mut choose_at = Instant::now();
     let mut save_at = Instant::now() + SAVE;
     let mut rounds = 0u64;
+    // Squeegeeta: `LARP_PROFILE_PLAYING=1` counts and samples only rounds in
+    // phase 1 (playing): time in menus or loading moves the end later.
+    let playing_only = std::env::var("LARP_PROFILE_PLAYING").is_ok_and(|v| v.trim() == "1");
+    let mut to = to;
+    let mut said = false;
     while start.elapsed() < to {
         let round = Instant::now();
+        if playing_only && phase() == 0 {
+            std::thread::sleep(Duration::from_millis(500));
+            to += round.elapsed();
+            continue;
+        }
+        if playing_only && !said {
+            said = true;
+            eprintln!("larp: the profile's sampling begins (the game is drawing a world)");
+        }
         if round >= choose_at {
             choose_at = round + CHOOSE;
             choose(&mut threads, &mut chosen);

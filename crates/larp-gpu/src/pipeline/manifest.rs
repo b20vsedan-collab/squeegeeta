@@ -94,7 +94,9 @@ const RUNTIME_ONLY: [&str; 27] = [
     "LARP_VEHICLE_AUTO_CENTER",
 ];
 /// Nor do those with these prefixes.
-const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["LARP_PRELOAD_", "LARP_LOG_"];
+// (Squeegeeta: `LARP_PROFILE` and `LARP_PROFILE_PLAYING`, the sampler's
+// schedule, which a profiled run set and so threw the manifest away.)
+const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_PROFILE"];
 /// Nor do these folders and files, which say where larp keeps or finds
 /// things outside the title's pipelines: its data, the blobs' folder (which
 /// is in the identity as the folder itself), captures, the input script,

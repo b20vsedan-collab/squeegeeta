@@ -275,3 +275,7 @@ mod tests {
         *clock() = None;
     }
 }
+
+/// Squeegeeta: the draws a frame of the last frame-rate line (0 before the
+/// first), for the profiler to wait for play (`LARP_PROFILE_PLAYING`).
+pub static LAST_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
