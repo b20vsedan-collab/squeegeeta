@@ -823,3 +823,9 @@ is the whole frame; the title's own loop is a large part.
 - Batch 51 (12-12): motorcycle engine sound choppy at speed (long-standing, user 12-12). Both our decoders (XMA
   decoder thread, `LARP_XMA_PRIORITY`, and the XApu workers) ran above normal, beneath the title's ~20 threads at
   highest on a full 6-core CPU; both now time critical (`LARP_XMA_PRIORITY=1` gives the old level for XMA).
+- Batch 52 (12-12): run 231302 (dac200f, floor + wide stand): "looked the best, felt the best", textures better,
+  but a small new input lag. Only the priority floor could add it (wide stand is CPU only; audio change not in it):
+  background threads raised to normal shared turns with the title's normal threads (input, game logic). Now the
+  order is kept: Other/Direct/PoolLow asks of normal go above normal, below-normal ones to normal
+  (`LARP_TITLE_PRIORITY_FLOOR=flat` the 12-12 floor alone, `0` off). 22.5 fps median there, fit 42.0 at 5k as
+  the two runs before it in the same area.

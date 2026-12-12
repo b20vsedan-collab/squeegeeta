@@ -596,10 +596,27 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, asked: i32) -> i32
 /// `LARP_TITLE_PRIORITY_FLOOR=0` keeps every ask as it is.
 static FLOORED: AtomicU64 = AtomicU64::new(0);
 
+///
+/// The title's order is kept (12-12, input felt laggier with the floor
+/// alone): its threads asked normal, among them those that take input and
+/// run the game, go above normal, so the background threads raised to
+/// normal do not share their turns. `LARP_TITLE_PRIORITY_FLOOR=flat` raises
+/// the background ones only.
 fn floored(class: Class, asked: i32) -> Option<i32> {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let on = *ON.get_or_init(|| std::env::var("LARP_TITLE_PRIORITY_FLOOR").map_or(true, |v| v.trim() != "0"));
-    (on && matches!(class, Class::Other | Class::Direct | Class::PoolLow) && matches!(asked, -2 | -1)).then_some(0)
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    let mode = *MODE.get_or_init(|| match std::env::var("LARP_TITLE_PRIORITY_FLOOR").as_deref().map(str::trim) {
+        Ok("0") => 0,
+        Ok("flat") => 1,
+        _ => 2,
+    });
+    if mode == 0 || !matches!(class, Class::Other | Class::Direct | Class::PoolLow) {
+        return None;
+    }
+    match asked {
+        -2 | -1 => Some(0),
+        0 if mode == 2 => Some(1),
+        _ => None,
+    }
 }
 
 /// The process's base priority (its class), and a thread's base priority
@@ -691,7 +708,7 @@ fn line() -> String {
         ));
     }
     text.push_str(&format!(
-        "; calls on unsorted threads {}; later calls held at highest {}; background asks below normal run at normal {}; must be zero: refused priority sets {}{}",
+        "; calls on unsorted threads {}; later calls held at highest {}; background asks below normal run at normal, normal ones above normal {}; must be zero: refused priority sets {}{}",
         UNSORTED_CALLS.load(Relaxed),
         HELD.load(Relaxed),
         FLOORED.load(Relaxed),
