@@ -868,3 +868,9 @@ is the whole frame; the title's own loop is a large part.
   `heapfeed::written_direct` (cards' own ranges under a reader lock `CARDS_OWN`, takes in flight by 64 KiB block
   in 32 `SHARDS`, same wait-for-meeting rule; `Feed::settle` also drains the shards). `LARP_HEAPFEED_SHARDS=0`
   keeps the one lock. Watch for: geometry or textures flickering/garbled (ordering), which this would cause if wrong.
+- Batch 61 (12-12): looked again at the other repos. VODKA 0.6.1-0.7.0 (texture streaming, aim hitches, Tequila's
+  CPU work) and recompdev/tequila v0.2.0 (scratchpad tequila/, rebased on VODKA 0.6.3). Ported from Tequila:
+  process opted out of EcoQoS execution-speed throttling too (runtime.rs `use_console_timers`), and the
+  DirectStorage read-ahead (`dstorage/prefetch.rs`: next read of the queue in the same file prefetched while one
+  decodes; `LARP_DSTORAGE_PREFETCH=0` off). Next to look at: VODKA 0.6.2's aim-zoom texture reuse
+  (texevents/mips "recently decoded textures", "rendering threads not waiting on unrelated texture updates").

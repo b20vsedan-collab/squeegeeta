@@ -35,6 +35,7 @@ use larp_formats::bcpack::{self, Tables};
 use larp_gpu::mips::Destination;
 
 mod destinations;
+mod prefetch;
 mod stats;
 mod store;
 
@@ -304,13 +305,23 @@ struct File {
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
     id: Option<store::FileId>,
+    /// Its mapping for the read-ahead ([`prefetch`]), made at the first.
+    #[cfg(windows)]
+    mapping: prefetch::Mapping,
 }
 
 impl File {
     /// `seeks`: whether the drive under `file` pays for seeks (`None`: the
     /// host can't tell). Reads go side by side only where it's known not to.
     fn new(file: std::fs::File, seeks: Option<bool>, id: Option<store::FileId>) -> Self {
-        File { file, readers: Mutex::new(Vec::new()), no_readers: AtomicBool::new(seeks != Some(false)), id }
+        File {
+            file,
+            readers: Mutex::new(Vec::new()),
+            no_readers: AtomicBool::new(seeks != Some(false)),
+            id,
+            #[cfg(windows)]
+            mapping: prefetch::Mapping::default(),
+        }
     }
 
     /// A handle of its own for one read: a returned one, else `file`
@@ -683,15 +694,20 @@ fn work(scheduler: &'static Scheduler) {
             windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL,
         );
     }
+    let prefetch = !std::env::var("LARP_DSTORAGE_PREFETCH")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"));
     let mut lanes = scheduler.lock();
     loop {
         let Some(mut job) = lanes.start() else {
             lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
             continue;
         };
+        // The next read of this queue, for the read-ahead (a copy: it may
+        // run and end meanwhile; only this job's file is held).
+        let next = if prefetch { lanes.lanes.get(&job.lane).and_then(|l| l.reads.front()).map(|r| r.1.request) } else { None };
         drop(lanes);
         stats::started(job.queued);
-        let result = execute(&job.request, job.into.as_ref());
+        let result = execute(&job.request, job.into.as_ref(), next.as_ref());
         // Release source staging budget before synchronous mip landing so another
         // queued read can enter staging without waiting on GPU upload scheduling.
         if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
@@ -1264,7 +1280,7 @@ fn fail(request: &Request, hr: HRESULT, why: &str) -> HRESULT {
 
 /// Reads, inflates and/or unpacks, and writes one request; how it was
 /// served.
-fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRESULT> {
+fn execute(request: &Request, into: Option<&Destination>, next: Option<&Request>) -> Result<Served, HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: request", "{} B", request.destination_size);
     let options = request.options;
     let fail = |hr: HRESULT, why: &str| fail(request, hr, why);
@@ -1344,6 +1360,12 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         return Ok(Served::Stored);
     }
     let source = unpacked_source(request, bc)?;
+    #[cfg(windows)]
+    if let Some(next) = next {
+        prefetch_next(request, next);
+    }
+    #[cfg(not(windows))]
+    let _ = next;
     let mut kept = None;
     stats::timed(Phase::Write, || {
         into_destination(request, into, size, |out| {
@@ -1701,6 +1723,7 @@ mod queue_tests {
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
             id: None,
+            mapping: prefetch::Mapping::default(),
         };
         let (mut a, mut b) = (state.reader().unwrap(), state.reader().unwrap());
         let handles = [state.file.as_raw_handle(), a.as_raw_handle(), b.as_raw_handle()];
@@ -1781,6 +1804,7 @@ mod queue_tests {
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
             id: None,
+            mapping: prefetch::Mapping::default(),
         };
         assert!(state.reader().is_none());
         assert!(state.no_readers.load(Ordering::Relaxed));
@@ -2526,4 +2550,30 @@ mod queue_tests {
         release::<File>(file.cast());
         std::fs::remove_file(&path).unwrap();
     }
+}
+
+/// The read-ahead of `next` while `request` runs ([`prefetch`]): only in
+/// the same file, which `request`'s queued reference keeps open, and not
+/// what the decoded-result store may serve.
+#[cfg(windows)]
+fn prefetch_next(request: &Request, next: &Request) {
+    let Some(file) = request.file_source() else {
+        return;
+    };
+    if next.file_source() != Some(file)
+        || next.destination.is_null()
+        || (next.options == 0 && next.source_size > next.destination_size)
+    {
+        return;
+    }
+    // SAFETY: the running request holds a reference on its file until it is
+    // released after `execute`.
+    let entry = &unsafe { &*file }.state;
+    let Some(id) = entry.id.as_ref() else {
+        return;
+    };
+    if store::wanted(next, Some(id)).is_some_and(|wanted| wanted.may_be_cached()) {
+        return;
+    }
+    entry.mapping.hint(&entry.file, id.size, next.offset, next.source_size);
 }

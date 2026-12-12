@@ -572,7 +572,7 @@ fn write(store: &Store, mut files: Files) {
 pub(crate) struct FileId {
     path: Box<str>,
     path_hash: u64,
-    size: u64,
+    pub(super) size: u64,
     time: u64,
 }
 
@@ -738,6 +738,12 @@ impl Drop for Kept {
 }
 
 impl Wanted<'_> {
+    /// Whether the store may hold it already (the prefetch leaves those to
+    /// the store); true when the index is busy.
+    pub(super) fn may_be_cached(&self) -> bool {
+        STORE.get().is_some_and(|store| store.index.try_read().map_or(true, |index| index.contains_key(&self.key)))
+    }
+
     /// The stored result, checked, if there is one.
     pub(crate) fn get(&self) -> Option<Stored> {
         if STATE.load(Acquire) != READY {
