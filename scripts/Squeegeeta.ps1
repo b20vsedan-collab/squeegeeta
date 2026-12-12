@@ -621,7 +621,8 @@ function Start-Game($s, [scriptblock]$Say) {
         } finally { $ErrorActionPreference = $old; Pop-Location; $env:RUSTFLAGS = $oldRustFlags }
         if ($code -ne 0 -and $s.Pgo2 -ne 'off') {
             # The optimized or training build failing leaves the plain one to play.
-            & $Say "The optimized build failed (see $buildLog, in this run's ZIP): playing the plain build; Optimize for my PC is off."
+            $why = @(Get-Content -LiteralPath $buildLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '^error|LLVM ERROR|error:' } | Select-Object -First 2) -join ' / '
+            & $Say "The optimized build failed: $why (log: $buildLog, also in this run's ZIP). Playing the plain build; Optimize for my PC is off."
             $s.Pgo2 = 'off'; Save-Settings $s
             $buildLog = Join-Path $home_ 'logs\build.log'
             $script:larpExe = Join-Path $here 'target\release\larp.exe'
