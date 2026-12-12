@@ -31,6 +31,8 @@ macro_rules! assert_layout {
 pub mod firstperson;
 pub mod audio_device;
 pub mod fov;
+/// Squeegeeta, ported from VODKA (skuza, GPL-3.0-or-later, 225e47f): live crowd and traffic density.
+pub mod population;
 mod host;
 pub mod joinwake;
 pub mod mousehook;

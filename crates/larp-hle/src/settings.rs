@@ -1009,17 +1009,34 @@ mod governor {
     /// The levels, lightest first: (small object cull size, object detail distance factor). Level 0 is the
     /// file's own. Small objects cut first (`small_cull_threshold` 1 to 2: the draws themselves, which the CPU
     /// pays per object), then the distance, to the floor.
-    fn levels(floor: f32) -> Vec<(Option<&'static str>, f32)> {
+    fn levels(floor: f32) -> Vec<(Option<&'static str>, f32, f32)> {
         // (12-11: with the cull and 0.9/0.8, the heaviest minutes sat at the last level, ~38 ms, and the user saw
-        // no difference: tenths more down to the floor.)
-        let mut l = vec![(None, 1.0), (Some("2"), 1.0)];
+        // no difference: tenths more down to the floor.) Last, crowds and traffic (12-12, VODKA's population
+        // hooks, `crate::population`): the city's own CPU load, `LARP_DETAIL_GOVERNOR_CROWD_FLOOR` (0.7 unless
+        // set; 1 leaves them).
+        let mut l = vec![(None, 1.0, 1.0), (Some("2"), 1.0, 1.0)];
         let mut f = 0.9f32;
         while f > floor + 0.001 {
-            l.push((Some("2"), f));
+            l.push((Some("2"), f, 1.0));
             f -= 0.1;
         }
-        l.push((Some("2"), floor));
+        l.push((Some("2"), floor, 1.0));
+        let crowd_floor = env_f32("LARP_DETAIL_GOVERNOR_CROWD_FLOOR").unwrap_or(0.7).clamp(0.3, 1.0);
+        if crowd_floor < 0.999 {
+            if crowd_floor < 0.85 {
+                l.push((Some("2"), floor, 0.85));
+            }
+            l.push((Some("2"), floor, crowd_floor));
+        }
         l
+    }
+
+    /// The crowd and traffic densities the launch asked for (the base the governor's factor scales).
+    fn population_base() -> (f32, f32) {
+        (
+            env_f32("LARP_CROWD_DENSITY").unwrap_or(1.0).clamp(0.0, 1.5),
+            env_f32("LARP_TRAFFIC_DENSITY").unwrap_or(1.0).clamp(0.0, 1.5),
+        )
     }
 
     fn run(target: f32, floor: f32) {
@@ -1056,11 +1073,16 @@ mod governor {
                 level
             };
             if to != level {
-                let (cull, factor) = levels[to];
+                let (cull, factor, people) = levels[to];
                 if levels[level].0 != cull && !super::queue_for_run("small_cull_threshold", cull) {
                     tracing::debug!("detail governor: small object cull size not given (not live, or fixed)");
                 }
                 FACTOR.store(factor.to_bits(), Relaxed);
+                if levels[level].2 != people {
+                    let (crowd, traffic) = population_base();
+                    crate::population::set_crowd(Some(crowd * people));
+                    crate::population::set_traffic(Some(traffic * people));
+                }
                 level = to;
             }
             at_level[level] += 1;
@@ -1070,8 +1092,8 @@ mod governor {
                 tracing::info!(
                     level,
                     frame_ms = format_args!("{ema:.1}"),
-                    "detail governor: the last minute by level (0 full, 1 small objects cut, then distance {}): {shares}",
-                    levels.iter().skip(2).map(|l| format!("{:.2}", l.1)).collect::<Vec<_>>().join(", ")
+                    "detail governor: the last minute by level (0 full, 1 small objects cut, then distance x people {}): {shares}",
+                    levels.iter().skip(2).map(|l| format!("{:.1}x{:.2}", l.1, l.2)).collect::<Vec<_>>().join(", ")
                 );
                 at_level.iter_mut().for_each(|n| *n = 0);
                 said = std::time::Instant::now();

@@ -70,7 +70,9 @@ opt-level = 2
 debug = "line-tables-only"
 # Across crates: every title call enters `larp-hle` and crosses into
 # `larp-gpu`, and without this nothing is inlined over that line.
-lto = "thin"
+# Squeegeeta (12-12): whole-program ("fat") as VODKA's release builds have it
+# (their 0.3.0 notes: fat LTO with PGO halved the CPU's frame preparation).
+lto = "fat"
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p larp --features diagnostics`),

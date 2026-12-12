@@ -767,6 +767,17 @@ is the whole frame; the title's own loop is a large part.
 - Batch 44: levels in tenths of distance down to the floor (1.0, cull; 0.9, 0.8, ..., floor); launcher floor 0.7
   for 25 fps, 0.6 for 30.
 
+- **VODKA** (github.com/skuza-oss/vodka, skuza, GPL-3.0-or-later; larp fork for NVIDIA, 0.6.0 on 12-11; same
+  title build b99f876b...): its README claims city 30.4 fps against LarpCity's 25.4 and, for 0.3.0, Fat LTO + PGO
+  halving CPU frame prep. Ported (batch 45): **its population hooks** (225e47f: `larp_hle::population`, the five
+  density getters `ped_desired_scale` +0x40580, `ped_density` +0x4ed4f00, `ped_scenario_density` +0xe9f40,
+  `vehicle_density` +0x513f300, `vehicle_parked_density` +0x4f566a0 detoured to multiply their xmm0 return;
+  `apps/larp` `hooks.rs` `population`, called after `lod_scale` in run.rs), with `LARP_CROWD_DENSITY` /
+  `LARP_TRAFFIC_DENSITY` at the start (launcher Play rows Crowds and Traffic, 100 % default), and the detail
+  governor's last levels crowd and traffic x0.85 and x0.7 (`LARP_DETAIL_GOVERNOR_CROWD_FLOOR`, 1 leaves them).
+  Also: release `lto = "fat"` and Windows `target-cpu=x86-64-v3` (.cargo/config.toml), as VODKA's release. Not
+  ported: its PGO, frame warp (Reflex 2), launcher (WebView2), thin-recording scheduling.
+
 ## Next steps
 
 2. Batch 38: sound right (music, voices, effects; no stutter or drift), frame against 40.8 at 5k; then
