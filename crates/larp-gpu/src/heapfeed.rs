@@ -484,8 +484,11 @@ impl Feed {
         // Squeegeeta (2026-12-11 profile): written straight into the card's memory ([`direct_on`]) every range
         // is taken with the lock let go, small ones too: their bytes cross the bus, and under the lock the
         // title's announcing threads lay behind it (~1 % of all their samples).
+        // (12-12 profile: threads asleep on this lock ~3.7 % of the title's running time.) One that met a copy
+        // in flight is taken unlocked too when direct: the copies it met have ended (`wait_meeting`), and one
+        // meeting it after waits for it in turn, as it is in flight now.
         let direct = self.direct(start, from);
-        if met || (to - from < TAKE_UNLOCKED && direct.is_none()) {
+        if (met && direct.is_none()) || (to - from < TAKE_UNLOCKED && direct.is_none()) {
             return self.queue(start, from, to, made).map(|()| None);
         }
         if let Some(dst) = direct {

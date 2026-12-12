@@ -859,3 +859,8 @@ is the whole frame; the title's own loop is a large part.
   renamed `Pgo2` ('' = on when training counts are kept), so the kept counts are tried again without training.
 - Batch 58 (12-12): build-pgo.log: rustc 1.98.1's LLVM has no `-pgo-warn-mismatch` (it is `-no-pgo-warn-mismatch`);
   the llvm-arg is dropped (mismatches only warn). Optimized builds use `-Cprofile-use=` alone.
+- Batch 59 (12-12): Optimized build row on the Performance tab (`Pgo3`: on/off/train; 122149 on PGO: 67 min, median
+  27.0 fps, 38 % under 25, but by draws band the same as 095053, within noise; user: "optimized felt the best").
+  Contended locks in 112653's profile: heapfeed::written ~9.5k samples asleep (~3.7 % of running), mostly from
+  written_back and drawpacket_built. With the fed heap direct, a range that met a copy in flight is now taken
+  unlocked too (after `wait_meeting`), not under the feed's lock.
