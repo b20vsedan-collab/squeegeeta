@@ -75,7 +75,7 @@ $larpExe = Join-Path $here 'target\release\larp.exe'
 $pgoDir = Join-Path $home_ 'pgo'
 $pgoData = Join-Path $pgoDir 'larp.profdata'
 $pgoTrainExe = Join-Path $here 'target\pgo-gen\release\larp.exe'
-$pgoUseExe = Join-Path $here 'target\pgo-use\release\larp.exe'
+$pgoUseExe = Join-Path $here 'target\pgo-use-v3\release\larp.exe'
 
 # llvm-profdata of the Rust toolchain (rustup's llvm-tools), installed once when missing.
 function Get-ProfData([scriptblock]$Say) {
@@ -604,8 +604,15 @@ function Start-Game($s, [scriptblock]$Say) {
             $script:larpExe = $pgoTrainExe
             & $Say 'Optimize for my PC: building the training larp.exe (several minutes; it plays slower this once)...'
         } elseif ($s.Pgo3 -eq 'on') {
-            $env:RUSTFLAGS = "-Cprofile-use=$pgoData"
-            $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use'))
+            # With whole-program LTO and the x86-64-v3 instructions (AVX2, BMI2, FMA: every Zen 2+/Haswell+ CPU), as
+            # VODKA's releases (12-12 retry: batch 45's one 5-minute run against them was the first after a full
+            # rebuild, in heavy city driving; later thin-LTO city runs hit the same 9-12 ms preparing).
+            $env:RUSTFLAGS = "-Cprofile-use=$pgoData -Ctarget-cpu=x86-64-v3"
+            $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
+            $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use-v3'))
+            # (The earlier optimized build's folder, several GB, is not used any more.)
+            $oldUse = Join-Path $here 'target\pgo-use'
+            if (Test-Path -LiteralPath $oldUse) { Remove-Item -LiteralPath $oldUse -Recurse -Force -ErrorAction SilentlyContinue }
             $script:larpExe = $pgoUseExe
             & $Say 'Building the optimized larp.exe (several minutes after an update)...'
         } else {
@@ -618,7 +625,7 @@ function Start-Game($s, [scriptblock]$Say) {
         try {
             & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog | Out-Host
             $code = $LASTEXITCODE
-        } finally { $ErrorActionPreference = $old; Pop-Location; $env:RUSTFLAGS = $oldRustFlags }
+        } finally { $ErrorActionPreference = $old; Pop-Location; $env:RUSTFLAGS = $oldRustFlags; Remove-Item Env:CARGO_PROFILE_RELEASE_LTO -ErrorAction SilentlyContinue }
         if ($code -ne 0 -and $s.Pgo3 -ne 'off') {
             # The optimized or training build failing leaves the plain one to play.
             $why = @(Get-Content -LiteralPath $buildLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '^error|LLVM ERROR|error:' } | Select-Object -First 2) -join ' / '
