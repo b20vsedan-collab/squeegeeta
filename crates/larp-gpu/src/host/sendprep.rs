@@ -296,10 +296,13 @@ pub(crate) fn execute(host: &super::Host, lists: &[This], queue: usize) {
     host.send_late(queue, |submitted| execute_locked(host, submitted, lists, queue));
 }
 
-/// Squeegeeta: `LARP_SENDPREP=0` sends each call's lists as one submission.
+/// Squeegeeta: on only with `LARP_SENDPREP=1` (launcher "Split frame
+/// submissions"). 12-13: with it on the title's ExecuteCommandLists took
+/// ~1.7-2.5 ms a frame against ~0.9, on the path from input to the screen,
+/// and the user felt a little more input lag.
 fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LARP_SENDPREP").map_or(true, |v| v.trim() != "0"))
+    *ON.get_or_init(|| std::env::var("LARP_SENDPREP").is_ok_and(|v| v.trim() == "1"))
 }
 
 fn execute_locked(host: &super::Host, submitted: &mut [u64; 2], lists: &[This], queue: usize) -> usize {

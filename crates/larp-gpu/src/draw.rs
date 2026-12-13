@@ -1195,7 +1195,11 @@ struct SlotTable {
 }
 
 /// Max capacity kept per vector inside a [`Built`] across list resets.
-const BUILT_KEEP_BYTES: usize = 4 << 10;
+/// (Squeegeeta 12-13: 4 KiB freed the vectors of tables over ~1,000 entries
+/// at every reset, which the recording threads then grew again in the next
+/// frame: the cleanup thread's profile was mostly `mi_free` and clearing, the
+/// recording threads' had the regrowth. 32 KiB keeps them.)
+const BUILT_KEEP_BYTES: usize = 32 << 10;
 /// Max recycled [`Built`] boxes kept per idle [`State`].
 const BUILT_POOL_MOST: usize = 8;
 

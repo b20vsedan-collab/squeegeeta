@@ -324,7 +324,7 @@ fn submit_cut(this: This, lists: &[This]) {
         // and come back, with their tables' slots, when they are settled.
         // Large submissions are split into closed groups (`sendprep`, upstream
         // #3326) so the GPU starts executing earlier groups while later groups
-        // prepare. `LARP_SENDPREP=0` sends each call's lists as one.
+        // prepare, with `LARP_SENDPREP=1`.
         crate::host::sendprep::execute(host, &lists[..first], crate::queues::for_kind(queue(this).kind));
     } else if first > 0 {
         let now: Vec<_> = lists[..first]
