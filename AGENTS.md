@@ -910,3 +910,8 @@ is the whole frame; the title's own loop is a large part.
   on or off: batch 65's reading (from a few heavy lines) does not hold. Fat LTO + x86-64-v3 reverted on the PGO
   build (second slow showing); target\pgo-use again, pgo-use-v3 removed. If the next run is still slow, the next
   suspects are the other 12-12 ports on title threads (List7, SSE2 small reads, BUILT_KEEP, wide stand is older).
+- Batch 67 (12-13, user: "I want to play at 30 fps"): launcher governor default 30 (setting Governor2: 32 ms,
+  distance floor 0.6, crowd/traffic floor 0.5, `LARP_DETAIL_GOVERNOR_CROWD_FLOOR`), crowd levels in 0.15 steps
+  (0.85, 0.7, 0.55, floor). The governor's variables and LARP_CROWD/TRAFFIC_DENSITY are out of the warm manifest's
+  identity (changing them threw the manifest away). Stale PGO note: profile-use counts predate ~12 changes; new
+  hot code (written_direct, wide stand, small reads) is compiled as cold until "Record again".

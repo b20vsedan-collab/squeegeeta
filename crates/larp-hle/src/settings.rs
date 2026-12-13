@@ -1023,8 +1023,11 @@ mod governor {
         l.push((Some("2"), floor, 1.0));
         let crowd_floor = env_f32("LARP_DETAIL_GOVERNOR_CROWD_FLOOR").unwrap_or(0.7).clamp(0.3, 1.0);
         if crowd_floor < 0.999 {
-            if crowd_floor < 0.85 {
-                l.push((Some("2"), floor, 0.85));
+            // (12-13: in steps of 0.15, so a floor of 0.5 for 30 fps goes 0.85, 0.7, 0.55, 0.5.)
+            let mut c = 0.85f32;
+            while c > crowd_floor + 0.001 {
+                l.push((Some("2"), floor, c));
+                c -= 0.15;
             }
             l.push((Some("2"), floor, crowd_floor));
         }

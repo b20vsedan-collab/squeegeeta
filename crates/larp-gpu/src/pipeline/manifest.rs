@@ -51,7 +51,10 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 28] = [
+const RUNTIME_ONLY: [&str; 30] = [
+    // Squeegeeta: the launcher's crowd and traffic densities (population hooks).
+    "LARP_CROWD_DENSITY",
+    "LARP_TRAFFIC_DENSITY",
     // Squeegeeta: the launcher's "Split frame submissions" switch (sendprep).
     "LARP_SENDPREP",
     "LARP_PRELOAD",
@@ -98,7 +101,8 @@ const RUNTIME_ONLY: [&str; 28] = [
 /// Nor do those with these prefixes.
 // (Squeegeeta: `LARP_PROFILE` and `LARP_PROFILE_PLAYING`, the sampler's
 // schedule, which a profiled run set and so threw the manifest away.)
-const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_PROFILE"];
+// (Squeegeeta 12-13: and the detail governor's, which no pipeline sees.)
+const RUNTIME_ONLY_PREFIXES: [&str; 4] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_PROFILE", "LARP_DETAIL_GOVERNOR"];
 /// Nor do these folders and files, which say where larp keeps or finds
 /// things outside the title's pipelines: its data, the blobs' folder (which
 /// is in the identity as the folder itself), captures, the input script,
