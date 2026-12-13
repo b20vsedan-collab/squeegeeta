@@ -920,3 +920,7 @@ is the whole frame; the title's own loop is a large part.
   dstorage workers ~0.14 each in one line): the distance changes make the title stream other models, which costs
   more CPU than the distance saves. Default back to 25 (setting Governor3). The warm manifest is "not used, written
   anew" at every run after a rebuild (its identity includes the build), as in every run of 12-12.
+- Batch 69 (12-13): **correction**: run 165742 was the PGO *training* build (log: target\pgo-gen, "a training
+  build"), slow by design; batch 68's reading and its revert of the governor were wrong. Governor default 30 again
+  (setting Governor4). The launcher no longer rewrites a training run's own settings to 'on' before its ZIP (its
+  run.json said Pgo3 "on"). Always check the exe path (pgo-gen = training) before reading a run.
