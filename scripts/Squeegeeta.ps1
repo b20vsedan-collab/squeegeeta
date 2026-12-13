@@ -75,7 +75,7 @@ $larpExe = Join-Path $here 'target\release\larp.exe'
 $pgoDir = Join-Path $home_ 'pgo'
 $pgoData = Join-Path $pgoDir 'larp.profdata'
 $pgoTrainExe = Join-Path $here 'target\pgo-gen\release\larp.exe'
-$pgoUseExe = Join-Path $here 'target\pgo-use-v3\release\larp.exe'
+$pgoUseExe = Join-Path $here 'target\pgo-use\release\larp.exe'
 
 # llvm-profdata of the Rust toolchain (rustup's llvm-tools), installed once when missing.
 function Get-ProfData([scriptblock]$Say) {
@@ -605,14 +605,12 @@ function Start-Game($s, [scriptblock]$Say) {
             $script:larpExe = $pgoTrainExe
             & $Say 'Optimize for my PC: building the training larp.exe (several minutes; it plays slower this once)...'
         } elseif ($s.Pgo3 -eq 'on') {
-            # With whole-program LTO and the x86-64-v3 instructions (AVX2, BMI2, FMA: every Zen 2+/Haswell+ CPU), as
-            # VODKA's releases (12-12 retry: batch 45's one 5-minute run against them was the first after a full
-            # rebuild, in heavy city driving; later thin-LTO city runs hit the same 9-12 ms preparing).
-            $env:RUSTFLAGS = "-Cprofile-use=$pgoData -Ctarget-cpu=x86-64-v3"
-            $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
-            $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use-v3'))
-            # (The earlier optimized build's folder, several GB, is not used any more.)
-            $oldUse = Join-Path $here 'target\pgo-use'
+            # (12-13: fat LTO + x86-64-v3 tried again on this build, run 160946: 3-5 ms slower a frame at the same
+            # draws than thin PGO (122149), the title's threads at 9.4 cores against 8.6-8.9. Second time; back.)
+            $env:RUSTFLAGS = "-Cprofile-use=$pgoData"
+            $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use'))
+            # (The fat-LTO build's folder of 12-12, several GB, is not used any more.)
+            $oldUse = Join-Path $here 'target\pgo-use-v3'
             if (Test-Path -LiteralPath $oldUse) { Remove-Item -LiteralPath $oldUse -Recurse -Force -ErrorAction SilentlyContinue }
             $script:larpExe = $pgoUseExe
             & $Say 'Building the optimized larp.exe (several minutes after an update)...'

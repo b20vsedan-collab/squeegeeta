@@ -904,3 +904,9 @@ is the whole frame; the title's own loop is a large part.
   list::recycle -> HostList::release 44 %, State::clear 40 % (Built::reuse, memset, mi_free): `BUILT_KEEP_BYTES`
   4 KiB -> 32 KiB, so tables over ~1,000 entries keep their vectors instead of being regrown by the recording
   threads every frame.
+- Batch 66 (12-13): run 160946 (081af1c, 40 min, split submissions off): **slower** than thin PGO 122149 at every
+  draw band (38.6/40.9/46.5/47.5 against 34.7/35.5/42.8/45.2 ms at 3/4/5/6k), the title's threads 9.4 user cores
+  against 8.6-8.9, cycles/s the same. "The title's ExecuteCommandLists" averages ~0.9-1.1 ms in every run, split
+  on or off: batch 65's reading (from a few heavy lines) does not hold. Fat LTO + x86-64-v3 reverted on the PGO
+  build (second slow showing); target\pgo-use again, pgo-use-v3 removed. If the next run is still slow, the next
+  suspects are the other 12-12 ports on title threads (List7, SSE2 small reads, BUILT_KEEP, wide stand is older).
