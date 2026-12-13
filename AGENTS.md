@@ -897,3 +897,10 @@ is the whole frame; the title's own loop is a large part.
   pacer, handheld UMA), 4b281624 (pager refusal spin: no refusals here), 608a6c70 (in already as 1243a7b0),
   79781057 (superseded by fast-bcpack), VODKA 0.7.0 descriptor changes (correctness, Radeon), mimalloc purge
   preset (memory, not speed).
+- Batch 65 (12-13; run 155056 on 11129c1, 10 min): with upstream's sendprep on, "the title's ExecuteCommandLists"
+  in the submit-path line went from ~0.9 to 1.7-2.5 ms a frame (on the input-to-screen path; user felt a little
+  more input lag): sendprep now off unless `LARP_SENDPREP=1` (launcher Performance row "Split frame submissions",
+  SplitSubmit '0'; LARP_SENDPREP out of the warm manifest's identity). larp-land in 112653's profile (~0.2 core):
+  list::recycle -> HostList::release 44 %, State::clear 40 % (Built::reuse, memset, mi_free): `BUILT_KEEP_BYTES`
+  4 KiB -> 32 KiB, so tables over ~1,000 entries keep their vectors instead of being regrown by the recording
+  threads every frame.
