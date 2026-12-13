@@ -915,3 +915,8 @@ is the whole frame; the title's own loop is a large part.
   (0.85, 0.7, 0.55, floor). The governor's variables and LARP_CROWD/TRAFFIC_DENSITY are out of the warm manifest's
   identity (changing them threw the manifest away). Stale PGO note: profile-use counts predate ~12 changes; new
   hot code (written_direct, wide stand, small reads) is compiled as cold until "Record again".
+- Batch 68 (12-13): run 165742 (81e8e55, governor 30, 13 min): **18.7 fps median, 55 ms at 5-7k**, the governor at
+  its last level (0.6 distance, 0.5 people) the whole session; "larp and the rest" 3.5-3.9 cores against ~1.0 (12
+  dstorage workers ~0.14 each in one line): the distance changes make the title stream other models, which costs
+  more CPU than the distance saves. Default back to 25 (setting Governor3). The warm manifest is "not used, written
+  anew" at every run after a rebuild (its identity includes the build), as in every run of 12-12.
