@@ -354,7 +354,8 @@ $defaults = [ordered]@{
     Governor4 = '30'              # 30 | 25 | off (12-13: the user's 30; run 165742 was the PGO training build, not a
                                   # reading of it): the detail governor (object detail distance drawn in while frames run slow, 12-11)
     SleepShort2 = '0'             # 0 | 1 | ab: the game's Sleep(2) polls as Sleep(1) (12-11 A/B: 40.2 vs 39.7 ms at 5k, no gain)
-    StreamBudget = '5000'         # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11)
+    StreamBudget2 = '6500'        # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11;
+                                  # 12-15: 6.5 GB, the card at ~9 of its 12 GB in play with 5 GB)
     CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
     RecordThreads2 = '8'          # 8 | 6 | 5 | alternate: the game's draw-recording threads (12-12: 8 and 6 the same, 42.1 ms at 5k)
@@ -885,11 +886,13 @@ function Start-Game($s, [scriptblock]$Say) {
     Set-Picture $data $picture $s
     # With the larger streaming pool, the streamer's upgrades a frame from the Series S's 5 to 20 (12-11: textures
     # still soft at very high speed with no refusals left): only while the file holds the game's default.
-    if ($s.StreamBudget -and -not $gimzzy) {
+    if ($s.StreamBudget2 -and -not $gimzzy) {
         $ini = Join-Path $data '7952987A\settings.ini'
         $now = Read-KeyFile $ini
-        if (-not $now.ContainsKey('texture_upgrades_a_frame') -or $now['texture_upgrades_a_frame'] -eq 'default') {
-            Set-KeyLines $ini 'untested' @{ texture_upgrades_a_frame = '20' }
+        # (12-15: 40, after 20 finally reached the game and the user saw it; a value of F10's own other than the
+        # launcher's earlier 20 is kept.)
+        if (-not $now.ContainsKey('texture_upgrades_a_frame') -or $now['texture_upgrades_a_frame'] -in 'default', '20') {
+            Set-KeyLines $ini 'untested' @{ texture_upgrades_a_frame = '40' }
         }
     }
     $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
@@ -920,7 +923,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     # The streaming pool (crates/larp-gpu/src/pager.rs): raised past the console's when asked (12-11).
-    $streamArg = $(if ($s.StreamBudget -and (-not $gimzzy -or $vodka)) { " --stream-budget $($s.StreamBudget)" } else { '' })
+    $streamArg = $(if ($s.StreamBudget2 -and (-not $gimzzy -or $vodka)) { " --stream-budget $($s.StreamBudget2)" } else { '' })
     $psi.Arguments = "/d /s /c `"`"$engineExe`" run `"$game`" --console $($s.Console)$streamArg --execute > `"$log`" 2>&1`""
     $psi.WorkingDirectory = $here
     $psi.UseShellExecute = $false
@@ -1314,7 +1317,7 @@ $quality = Add-Choice 'Upscaler quality' @((Item 'Ultra quality (sharper; uses t
 $governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps: lighten more when needed' '30'), (Item 'Hold 25+ fps: lighten only when needed' '25'), (Item 'Off: full detail always' 'off')) $settings.Governor4 'In busy places: first the smallest objects, then far detail, then a few fewer people and cars, a little at a time, until frames are fast again; elsewhere nothing changes.'
 $crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
 $trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
-$streamRow = Add-Choice 'Texture streaming' @((Item '5 GB (sharper at speed, recommended for 12 GB cards)' '5000'), (Item '6 GB (16 GB cards)' '6000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
+$streamRow = Add-Choice 'Texture streaming' @((Item '6.5 GB (sharpest at speed, recommended for 12 GB cards)' '6500'), (Item '5 GB' '5000'), (Item '8 GB (16 GB cards)' '8000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget2 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
 $fps = Add-Choice 'Frame rate cap' @((Item '30 (recommended: even frame pacing)' '30'), (Item '40' '40'), (Item '60' '60'), (Item "Game default (30)" '')) $settings.FrameRate3
 $framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Pictures made between the game''s frames: smoother motion, no less input lag.'
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
@@ -1514,7 +1517,7 @@ function Get-Chosen {
     $s.JoinWake = $joinWake.SelectedItem.Value
     $s.RecordSide = $recordSide.SelectedItem.Value
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
-    $s.StreamBudget = $streamRow.SelectedItem.Value
+    $s.StreamBudget2 = $streamRow.SelectedItem.Value
     $s.SleepShort2 = $sleepRow.SelectedItem.Value
     $s.RecordThreads2 = $recordThreadsRow.SelectedItem.Value
     $s.Pgo3 = $pgoRow.SelectedItem.Value

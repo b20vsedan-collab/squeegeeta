@@ -991,3 +991,6 @@ is the whole frame; the title's own loop is a large part.
   texture_upgrades_a_frame=20 among them, one line in the file), DLSS ultra quality 1472x832 -> 1920x1080. Frames by
   band as 133357 (5k 39.8, 6k 42.5, 7k 44.6 ms), card 83 % busy (p90 89): the sharper picture cost no frames.
   New reference build: c4fec7f.
+- Batch 82 (12-15): texture streaming pool default 6.5 GB (StreamBudget2 '6500'; the pager's arena is 16 GB, the card
+  ~9 of 12 GB in play at 5 GB); texture_upgrades_a_frame 40 (written over the launcher's earlier 20 or default only).
+  If stutter appears when turning fast in the city (card memory), back to 5 GB.
