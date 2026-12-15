@@ -930,3 +930,8 @@ is the whole frame; the title's own loop is a large part.
   pins only (VODKA 0.7.5, GIMZZY V4.8). Tequila, Darner, others: nothing new. Ported: dstorage workers at most 6 on
   <=12 logical processors (VODKA's 6C guard keeps 2 + 2 burst; 12-12 logs had twelve decoding at once), and a yield
   every 512 spins in `descriptor::read_record` before its 1 ms sleep (VODKA 4d323f0's idea, our loop).
+- Batch 71 (12-15, user: "feel good at 30fps"): VODKA 0.7.3's AVX2/FMA XMA kernels (FFT late stages, window
+  overlap; bit-exact with scalar, its tests ported and passing here; `LARP_XMA_SIMD=0` scalar). Frame cap default 30
+  (setting FrameRate3; was 60) for even pacing. The governor knows the cap (`LARP_DETAIL_GOVERNOR_CAP_MS` 33.4): at
+  30 capped its target is 34 (lighten over 35 ms), frames at the cap count as fast, and detail returns after 10 s of
+  them, not 3 (each step makes the title stream; 165742 was the training build, but the churn is real).

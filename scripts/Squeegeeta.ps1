@@ -320,7 +320,7 @@ $defaults = [ordered]@{
     Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
     # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
     # as larp's own launch.ps1 and GIMZZY's do.
-    FrameRate2 = '60'             # '' (the title's, 30) | 30 | 40 | 60
+    FrameRate3 = '30'             # 30 | 40 | 60 | '' (the title's, 30) (12-15: 30 for even pacing at the user's 30 goal)
     Controls = 'auto'             # auto | mnk | pad
     AudioDeviceId = ''            # '' = Windows' default device
     AudioDeviceName = ''
@@ -732,7 +732,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $picture = [ordered]@{
         upscaler = $s.Upscaler
         upscaler_mode = @{ dlaa = 'native'; quality = 'quality'; balanced = 'balanced'; performance = 'performance'; ultra = 'ultra performance' }[$s.Quality2]
-        frame_rate = $(if ($s.FrameRate2) { $s.FrameRate2 } else { 'default' })
+        frame_rate = $(if ($s.FrameRate3) { $s.FrameRate3 } else { 'default' })
         frame_generation = 'off'
         frame_generator = 'default'
         reflex = $s.Reflex
@@ -760,7 +760,10 @@ function Start-Game($s, [scriptblock]$Say) {
     # 30: 32 ms, distance down to 0.6, then crowds and traffic down to half (the city's own CPU load).
     if ($s.Governor4 -eq '30' -and -not $gimzzy) {
         $env_.LARP_DETAIL_GOVERNOR = '32'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.6'; $env_.LARP_DETAIL_GOVERNOR_CROWD_FLOOR = '0.5'
+        # Capped at 30, a frame is 33.3 ms at best: lighten over 35 ms (under ~28.5 fps), and frames at the cap are fast.
+        if ($s.FrameRate3 -in '30', '') { $env_.LARP_DETAIL_GOVERNOR = '34'; $env_.LARP_DETAIL_GOVERNOR_CAP_MS = '33.4' }
     }
+    if ($s.Governor4 -eq '25' -and $s.FrameRate3 -in '30', '' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR_CAP_MS = '33.4' }
     if ($s.SleepShort2 -eq 'ab' -and -not $gimzzy) { $env_.LARP_AB_SLEEP_SHORT = '60' }
     # The submit path's clock per stage (crates/larp-gpu/src/submitzones.rs): cheap, always.
     if (-not $gimzzy) { $env_.LARP_SUBMIT_TIMES = '1' }
@@ -1232,7 +1235,7 @@ $governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps: lighten more
 $crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
 $trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
 $streamRow = Add-Choice 'Texture streaming' @((Item '5 GB (sharper at speed, recommended for 12 GB cards)' '5000'), (Item '6 GB (16 GB cards)' '6000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
-$fps = Add-Choice 'Frame rate cap' @((Item '60 (recommended)' '60'), (Item '40' '40'), (Item '30' '30'), (Item "Game default (30)" '')) $settings.FrameRate2
+$fps = Add-Choice 'Frame rate cap' @((Item '30 (recommended: even frame pacing)' '30'), (Item '40' '40'), (Item '60' '60'), (Item "Game default (30)" '')) $settings.FrameRate3
 $framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Pictures made between the game''s frames: smoother motion, no less input lag.'
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
 Add-Section 'Sound'
@@ -1416,7 +1419,7 @@ function Get-Chosen {
     $s.Resolution = $resolution.SelectedItem.Value
     $s.Upscaler = $upscaler.SelectedItem.Value
     $s.Quality2 = $quality.SelectedItem.Value
-    $s.FrameRate2 = $fps.SelectedItem.Value
+    $s.FrameRate3 = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
     $s.FrameGen2 = $framegen.SelectedItem.Value
     $s.Overlay = $overlay.SelectedItem.Value

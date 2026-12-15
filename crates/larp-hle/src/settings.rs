@@ -1044,6 +1044,7 @@ mod governor {
 
     fn run(target: f32, floor: f32) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(500);
+        let cap = env_f32("LARP_DETAIL_GOVERNOR_CAP_MS").filter(|c| (10.0..=100.0).contains(c));
         let levels = levels(floor);
         let mut level = 0usize;
         let mut last = (larp_gpu::frame::current(), std::time::Instant::now());
@@ -1065,11 +1066,15 @@ mod governor {
             let ms = (secs * 1000.0 / frames as f32).min(100.0);
             let ema = smooth.map_or(ms, |s| 0.6 * s + 0.4 * ms);
             smooth = Some(ema);
-            (over, under) = if ema > target + 1.0 { (over + 1, 0) } else if ema < target - 5.0 { (0, under + 1) } else { (0, 0) };
+            // With the title's frame cap (`LARP_DETAIL_GOVERNOR_CAP_MS`, 12-15: 30 fps capped is 33.3 ms
+            // whatever the load), frames at the cap count as fast, and detail comes back only after 10 s of
+            // them (the room under the cap cannot be seen; each step makes the title stream).
+            let fast = cap.map_or(target - 5.0, |c| (target - 5.0).max(c + 0.7));
+            (over, under) = if ema > target + 1.0 { (over + 1, 0) } else if ema < fast { (0, under + 1) } else { (0, 0) };
             let to = if over >= 2 && level + 1 < levels.len() {
                 over = 0;
                 level + 1
-            } else if under >= 6 && level > 0 {
+            } else if under >= if cap.is_some() { 20 } else { 6 } && level > 0 {
                 under = 0;
                 level - 1
             } else {
