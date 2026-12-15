@@ -337,7 +337,8 @@ $defaults = [ordered]@{
     Reflex = 'on'                 # on | boost | off
     Preuse = 'hold'               # hold | background | off: bind every made pipeline once so the driver compiles it early
     UserEvents = '1'              # 1 | 0: the game's wake-up events kept in user mode (fewer system calls)
-    GameDetail = ''        # '' (the game's own) | lighter | lightest: the game's detail settings that drive CPU work
+    GameDetail2 = 'smart'  # smart | '' (the game's own) | lighter | lightest: the game's detail settings that drive CPU work
+                           # (12-15: smart = water and wave simulation low, particle shadows off; the look kept)
     SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
@@ -440,6 +441,11 @@ $detailKeys = 'object_detail_distance', 'grass_lod', 'small_cull_threshold', 'rt
     'shadow_grass_shadows', 'hair_simulation_quality', 'water_simulation_quality', 'particle_quality', 'tree_quality',
     'imposter_quality', 'water_surface_wave_sim_quality', 'fur_display_quality'
 $detailPresets = @{
+    # (12-15) Only the simulation the eye meets in a few places: water's movement and its surface waves, and the
+    # shadows smoke and particles cast. Distance, grass, small objects and moving shadows stay the game's own.
+    smart = [ordered]@{
+        water_simulation_quality = 'low'; water_surface_wave_sim_quality = 'low'; shadow_particle_shadows = 'off'
+    }
     lighter = [ordered]@{
         object_detail_distance = '0.75'; grass_lod = '0.5'; small_cull_threshold = '1'; rt_dynamic_shadows = 'off'
         shadow_particle_shadows = 'off'; shadow_grass_shadows = 'low'; hair_simulation_quality = 'low'
@@ -873,7 +879,7 @@ function Start-Game($s, [scriptblock]$Say) {
         Save-Settings $s
         & $Say "The game's settings were put back to their defaults ($n changed)."
     }
-    Set-GameDetail $data $s.GameDetail
+    Set-GameDetail $data $s.GameDetail2
     Set-Picture $data $picture $s
     # With the larger streaming pool, the streamer's upgrades a frame from the Series S's 5 to 20 (12-11: textures
     # still soft at very high speed with no refusals left): only while the file holds the game's default.
@@ -1410,7 +1416,7 @@ $pgoNow = $(if ($settings.Pgo3 -in 'on', 'train') { $settings.Pgo3 } elseif ($se
 $phaseRow = Add-Choice 'Render-phase scheduler' @((Item 'On: the game''s render jobs spread over its threads (VODKA)' '1'), (Item 'Off: the game''s own order' '0')) $settings.PhaseScheduler 'Hands out the longest render jobs first and splits the lighting work over several threads, so the game''s frame finishes sooner on more cores.'
 $splitRow = Add-Choice 'Split frame submissions' @((Item 'Off (less input lag)' '0'), (Item 'On: the card starts on half a frame sooner' '1')) $settings.SplitSubmit 'A frame''s work goes to the graphics card in two halves, the first while the second is prepared. Felt like slightly more input lag.'
 $pgoRow = Add-Choice 'Optimized build' @((Item 'On: built from your recorded play (rebuilds a few minutes after updates)' 'on'), (Item 'Off: the plain build (quicker after updates)' 'off'), (Item 'Record again: next session is a slower training run' 'train')) $pgoNow 'larp.exe tuned by the compiler to what your play runs most (profile-guided optimisation; Optimize PC records it).'
-$gameDetail = Add-Choice 'Game detail' @((Item "Game default (recommended)" ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail
+$gameDetail = Add-Choice 'Game detail' @((Item 'Smart: less water and particle-shadow work, the look kept (recommended)' 'smart'), (Item 'Game default' ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail2
 $thinRow = Add-Choice 'Draw recording' @((Item "On the game's threads (recommended)" '0'), (Item "Thin: larp's threads translate (testing; flicker)" '1')) $settings.ThinRecording2 'Thin recording (from Darner): the game''s threads only write their draw calls down; larp''s threads translate them.'
 $recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'priority'), (Item "Game default" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
 $joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
@@ -1497,7 +1503,7 @@ function Get-Chosen {
     $s.DriverCompile = $driverCompile.SelectedItem.Value
     $s.QuickPolls = $quickPolls.SelectedItem.Value
     $s.SignalSpin2 = $signalSpin.SelectedItem.Value
-    $s.GameDetail = $gameDetail.SelectedItem.Value
+    $s.GameDetail2 = $gameDetail.SelectedItem.Value
     $s.UserEvents = $userEvents.SelectedItem.Value
     $s.Preuse = $preuse.SelectedItem.Value
     $s.JoinWake = $joinWake.SelectedItem.Value

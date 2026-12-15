@@ -959,3 +959,10 @@ is the whole frame; the title's own loop is a large part.
   low quality and slow to sharpen, hitched a lot, input lag horrible; not faster in game". Its preparing 12-19 ms a
   frame against our 6-9; frame times by band within noise of ours on 20-30 lines. Not adopted; engine setting
   renamed Engine2 so the launcher is back on ours (VODKA stays a choice).
+- Batch 76 (12-15, user: "no workaround because it's my cores?"): whole-process profile (112653): title code 52 %,
+  larp 31 %, NVIDIA driver 10 %, audio ~4 % (larp-apu 2.9, XMA 0.9); the title's own time spread thin (hottest 64 KiB
+  region 6 %, its job system the top entry). Two changes: (1) launcher Game detail default "smart" (GameDetail2):
+  water_simulation_quality and water_surface_wave_sim_quality low, shadow_particle_shadows off; distance, grass,
+  cull and moving shadows the game's own (Series S mode already has hair low). (2) The title's main thread (learned
+  by joinwake at its world join) raised to THREAD_PRIORITY_HIGHEST (`joinwake::raise_main`, LARP_MAIN_PRIORITY=0
+  off): it was under ~20 threads at highest. Log line "join wake: the title's main thread raised".

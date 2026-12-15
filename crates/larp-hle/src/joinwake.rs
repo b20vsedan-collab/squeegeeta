@@ -356,6 +356,7 @@ unsafe extern "C" fn entered(regs: *mut Regs) {
     if main == 0 {
         if ret.wrapping_sub(BASE.load(Relaxed) as u64) == MAIN_RETURN.load(Relaxed) {
             MAIN_TID.store(tid, Relaxed);
+            raise_main();
         } else {
             if count != 0 && nodes != 0 {
                 BEFORE_MAIN.fetch_add(1, Relaxed);
@@ -612,5 +613,31 @@ mod tests {
         assert_eq!(queued_from(&[(1, u32::MAX)]), 2);
         // Read out of order (pop past push): nothing.
         assert_eq!(queued_from(&[(2, 5)]), 0);
+    }
+}
+
+/// Squeegeeta (12-15): the title's main thread (its world update, which
+/// waits for each frame's task graph here) to THREAD_PRIORITY_HIGHEST, the
+/// level the render and recording threads and the job pools already run at
+/// (`recordside`). It ran at the title's ask, beneath ~20 threads at highest
+/// on a 6-core CPU the title keeps full, and every frame waits for it.
+/// Called once, on the main thread, when it is learned.
+/// `LARP_MAIN_PRIORITY=0` leaves it as the title asked.
+fn raise_main() {
+    if std::env::var("LARP_MAIN_PRIORITY").is_ok_and(|v| v.trim() == "0") {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, GetThreadPriority, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+        };
+        // SAFETY: this thread's own pseudo handle.
+        let (was, set) = unsafe {
+            let was = GetThreadPriority(GetCurrentThread());
+            let set = was < THREAD_PRIORITY_HIGHEST && SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) != 0;
+            (was, set)
+        };
+        tracing::info!(was, raised = set, "join wake: the title's main thread raised to highest (LARP_MAIN_PRIORITY=0 leaves it)");
     }
 }
