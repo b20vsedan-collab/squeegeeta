@@ -364,7 +364,8 @@ $defaults = [ordered]@{
     SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
     AbTest8 = '0'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
-    Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
+    Engine2 = 'squeegeeta'        # squeegeeta | vodka | gimzzy (12-15: back to ours after the VODKA comparison; user: "road
+                                  # textures slow, hitched a lot, input lag horrible")
     VodkaNvProfile1 = ''          # '1' once the NVIDIA shader heap was set for vodka.exe too (12-15: it was larp.exe's only)
     PhaseScheduler = '1'          # 1 | 0: VODKA 0.7.3's render-phase scheduler (longest jobs first, lighting and phase 11
                                   # split across threads, critical-path boost; 12-15)
@@ -592,10 +593,10 @@ function Get-Vodka([scriptblock]$Say) {
 }
 
 function Start-Game($s, [scriptblock]$Say) {
-    $vodka = $s.Engine -eq 'vodka'
+    $vodka = $s.Engine2 -eq 'vodka'
     # (`$gimzzy` below means "another project's larp": none of this build's own switches are set for it.)
-    $gimzzy = $s.Engine -in 'gimzzy', 'vodka'
-    if ($s.Engine -eq 'gimzzy') { Get-Gimzzy $Say }
+    $gimzzy = $s.Engine2 -in 'gimzzy', 'vodka'
+    if ($s.Engine2 -eq 'gimzzy') { Get-Gimzzy $Say }
     if ($vodka) {
         Get-Vodka $Say
         # NVIDIA's "Larp (shader heap)" profile names larp.exe; vodka.exe ran with the driver's default heap and
@@ -941,7 +942,7 @@ function Start-Game($s, [scriptblock]$Say) {
     return [pscustomobject]@{
         Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
         Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
-        Env = $env_; Done = $false; Profile = $profileFile; Engine = $s.Engine
+        Env = $env_; Done = $false; Profile = $profileFile; Engine = $s.Engine2
     }
 }
 
@@ -1435,7 +1436,7 @@ if ($layer) { Add-Section 'Layer'; foreach ($o in $layer) { Add-GameOption $o } 
 # ---- Testing
 New-Page 'Testing'
 Add-Section 'Engine'
-$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "VODKA $vodkaVersion (download, to compare)" 'vodka'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine
+$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "VODKA $vodkaVersion (download, to compare)" 'vodka'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine2
 Add-Section 'Measuring'
 $abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
@@ -1476,7 +1477,7 @@ function Get-Chosen {
     $s.AudioDeviceId = $audio.SelectedItem.Value
     $s.AudioDeviceName = $(if ($audio.SelectedItem.Value) { $audio.SelectedItem.Text } else { '' })
     $s.Volume = [string]$volume.Value
-    $s.Engine = $engine.SelectedItem.Value
+    $s.Engine2 = $engine.SelectedItem.Value
     $s.Agility3 = $agilityRow.SelectedItem.Value
     $s.AbTest8 = $abRow.SelectedItem.Value
     $s.RtFastTrace2 = $rtRow.SelectedItem.Value

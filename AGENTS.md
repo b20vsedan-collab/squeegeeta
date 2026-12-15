@@ -955,3 +955,7 @@ is the whole frame; the title's own loop is a large part.
   DLSS) copied beside vodka.exe, its own shader-replace folder, its own data (a copy of ours the first time) and
   cache; crowds/traffic and --stream-budget given, none of our own switches (`$gimzzy` now means "another
   project's larp"). Same log, ZIP and frame lines: the two can be set side by side by draw band.
+- Batch 75 (12-15): VODKA v0.7.5 on this PC (runs 124659 cold, 131042 warm-ish, 4-9 min each): user: "road texture
+  low quality and slow to sharpen, hitched a lot, input lag horrible; not faster in game". Its preparing 12-19 ms a
+  frame against our 6-9; frame times by band within noise of ours on 20-30 lines. Not adopted; engine setting
+  renamed Engine2 so the launcher is back on ours (VODKA stays a choice).
