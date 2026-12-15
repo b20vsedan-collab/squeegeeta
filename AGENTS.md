@@ -924,3 +924,9 @@ is the whole frame; the title's own loop is a large part.
   build"), slow by design; batch 68's reading and its revert of the governor were wrong. Governor default 30 again
   (setting Governor4). The launcher no longer rewrites a training run's own settings to 'on' before its ZIP (its
   run.json said Pgo3 "on"). Always check the exe path (pgo-gen = training) before reading a run.
+- Batch 70 (12-15, repos after 2 days): upstream larp's GitHub (larpcity/larp, and the gamingwithhomie mirror) asks
+  for a login now, and its Radicle mirror stops on 12-12: nothing newer reachable. VODKA 0.7.2-0.7.4 (103 commits;
+  big waves: promoted bindings, subrender LPT splits, lock-free heaps, pager rewrite, codegen-units=1). XSEmu: runner
+  pins only (VODKA 0.7.5, GIMZZY V4.8). Tequila, Darner, others: nothing new. Ported: dstorage workers at most 6 on
+  <=12 logical processors (VODKA's 6C guard keeps 2 + 2 burst; 12-12 logs had twelve decoding at once), and a yield
+  every 512 spins in `descriptor::read_record` before its 1 ms sleep (VODKA 4d323f0's idea, our loop).

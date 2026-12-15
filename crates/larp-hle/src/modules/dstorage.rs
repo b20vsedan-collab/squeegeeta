@@ -598,7 +598,13 @@ fn memory_cap(ram_gib: Option<u64>) -> usize {
 }
 
 fn dstorage_workers_for(ram_gib: Option<u64>, parallelism: usize) -> usize {
-    parallelism.max(1).min(memory_cap(ram_gib))
+    let n = parallelism.max(1).min(memory_cap(ram_gib));
+    // Squeegeeta (12-15, after VODKA 0.7.4's 6C/12T guard, which keeps 2 + 2
+    // burst there): one per physical core at most on 12 logical processors or
+    // fewer. 12-12 logs had all twelve decoding at once in busy streaming, on a
+    // CPU the title already fills. 6 rather than VODKA's 4 to keep texture
+    // loading at speed.
+    if parallelism <= 12 { n.min(6) } else { n }
 }
 
 /// The scheduler, with its workers started on first use; `None` if not
@@ -1884,7 +1890,8 @@ mod queue_tests {
         assert_eq!(dstorage_workers_for(Some(64), 32), 16);
         assert_eq!(dstorage_workers_for(Some(65), 32), 24);
         assert_eq!(dstorage_workers_for(Some(128), 32), 24);
-        assert_eq!(dstorage_workers_for(None, 12), 8);
+        assert_eq!(dstorage_workers_for(None, 12), 6);
+        assert_eq!(dstorage_workers_for(Some(63), 12), 6);
         assert_eq!(dstorage_workers_for(Some(32), 4), 4);
         assert_eq!(dstorage_workers_for(Some(16), 0), 1);
     }

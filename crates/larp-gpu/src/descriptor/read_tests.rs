@@ -73,7 +73,8 @@ fn contended_reader_retries_until_the_record_is_published() {
         assert_eq!(
             step,
             Step::Slept {
-                spins: super::READ_SPINS,
+                // (Every 512th spin is a yield, 12-15.)
+                spins: super::READ_SPINS - super::READ_SPINS / 512,
                 duration: Duration::from_millis(1)
             }
         );

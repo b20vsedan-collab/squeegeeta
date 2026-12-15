@@ -1384,7 +1384,14 @@ pub(crate) fn read_record<const N: usize>(handle: u64) -> [u32; N] {
         // Yielding only to other runnable peers can keep all cores busy.
         if spins_left > 0 {
             spins_left -= 1;
-            spin_loop();
+            // (Squeegeeta 12-15, after VODKA 0.7.4: a yield every 512 spins, so
+            // a writer preempted on this core or its SMT sibling can run
+            // before the 1 ms sleep; on a 6-core CPU the title keeps full.)
+            if spins_left % 512 == 0 {
+                std::thread::yield_now();
+            } else {
+                spin_loop();
+            }
         } else {
             sleep(std::time::Duration::from_millis(1));
         }
