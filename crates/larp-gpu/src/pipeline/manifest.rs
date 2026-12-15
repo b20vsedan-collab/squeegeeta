@@ -102,7 +102,18 @@ const RUNTIME_ONLY: [&str; 30] = [
 // (Squeegeeta: `LARP_PROFILE` and `LARP_PROFILE_PLAYING`, the sampler's
 // schedule, which a profiled run set and so threw the manifest away.)
 // (Squeegeeta 12-13: and the detail governor's, which no pipeline sees.)
-const RUNTIME_ONLY_PREFIXES: [&str; 4] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_PROFILE", "LARP_DETAIL_GOVERNOR"];
+// (And the render-phase scheduler's switches from VODKA's subrender, 12-15.)
+const RUNTIME_ONLY_PREFIXES: [&str; 9] = [
+    "LARP_PRELOAD_",
+    "LARP_LOG_",
+    "LARP_PROFILE",
+    "LARP_DETAIL_GOVERNOR",
+    "LARP_SUBRENDER_",
+    "LARP_LIGHTING_",
+    "LARP_P11_",
+    "LARP_LPT_",
+    "LARP_RT_PHASE_BOOST",
+];
 /// Nor do these folders and files, which say where larp keeps or finds
 /// things outside the title's pipelines: its data, the blobs' folder (which
 /// is in the identity as the folder itself), captures, the input script,

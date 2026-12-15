@@ -935,3 +935,12 @@ is the whole frame; the title's own loop is a large part.
   (setting FrameRate3; was 60) for even pacing. The governor knows the cap (`LARP_DETAIL_GOVERNOR_CAP_MS` 33.4): at
   30 capped its target is 34 (lighten over 35 ms), frames at the cap count as fast, and detail returns after 10 s of
   them, not 3 (each step makes the title stream; 165742 was the training build, but the churn is real).
+- Batch 72 (12-15, user: "do the magic", big ports fine since a build can be reverted): `apps/larp/src/subrender.rs`
+  is now VODKA's (origin 0.7.4, 4531 lines: GPL-3.0-or-later, its Dynamic LPT / lighting / P11 work adapted from
+  larp-more-better / cuddlyblanket/larp-frontier): Dynamic LPT render-phase scheduling with ready-aware pop, the
+  lighting phase split 2/3/4-way, phase 11 split, critical-path boost (ABOVE_NORMAL, never lowers), byte-checked
+  call-site patches at retail 1.0.2.1 RVAs (skipped when bytes differ). Ours differed from VODKA's base only in its
+  TLS caches. Only change: `effective_frame_threads` -> available_parallelism. Launcher Performance row
+  "Render-phase scheduler" (PhaseScheduler '1'; '0' sets LARP_SUBRENDER_LPT, LIGHTING_SPLIT/BOOST, P11_SPLIT,
+  RT_PHASE_BOOST, LPT_DYNAMIC_POP to 0); those prefixes are out of the warm manifest's identity. Revert point before
+  it: de7f3814. Watch the log for "subrender:" / "perf:" lines saying what installed.
