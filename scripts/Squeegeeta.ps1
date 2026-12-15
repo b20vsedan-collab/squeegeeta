@@ -365,6 +365,7 @@ $defaults = [ordered]@{
     AbTest8 = '0'             # 0 | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
     Engine = 'squeegeeta'         # squeegeeta (this repository's larp) | gimzzy (GIMZZY's larp V4, downloaded)
+    VodkaNvProfile1 = ''          # '1' once the NVIDIA shader heap was set for vodka.exe too (12-15: it was larp.exe's only)
     PhaseScheduler = '1'          # 1 | 0: VODKA 0.7.3's render-phase scheduler (longest jobs first, lighting and phase 11
                                   # split across threads, critical-path boost; 12-15)
     SplitSubmit = '0'             # 0 | 1: upstream's split of large frame submissions (12-13: a little more input lag felt)
@@ -595,7 +596,18 @@ function Start-Game($s, [scriptblock]$Say) {
     # (`$gimzzy` below means "another project's larp": none of this build's own switches are set for it.)
     $gimzzy = $s.Engine -in 'gimzzy', 'vodka'
     if ($s.Engine -eq 'gimzzy') { Get-Gimzzy $Say }
-    if ($vodka) { Get-Vodka $Say }
+    if ($vodka) {
+        Get-Vodka $Say
+        # NVIDIA's "Larp (shader heap)" profile names larp.exe; vodka.exe ran with the driver's default heap and
+        # recompiled pipelines while walking (12-15). Once, as administrator, as the Shader fix button does.
+        if ($s.VodkaNvProfile1 -ne '1' -and (Test-Path -LiteralPath $larpExe)) {
+            & $Say 'Setting NVIDIA''s shader heap for vodka.exe too (once; Windows asks for permission)...'
+            try {
+                Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait
+                $s.VodkaNvProfile1 = '1'; Save-Settings $s
+            } catch { & $Say "Not set: $($_.Exception.Message)" }
+        }
+    }
     # Built every time (seconds when nothing changed): a `git pull` with new larp code takes effect at the next Play.
     if ($gimzzy) {
     } elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
@@ -1545,8 +1557,8 @@ Add-Button 'Shader fix' 235 {
     # larp's NVIDIA shader-heap setting for larp.exe (2 GB): once, as administrator.
     if (-not (Test-Path -LiteralPath $larpExe)) { & $say 'Play once first: larp.exe is not built yet.'; return }
     try {
-        Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048' -Verb RunAs -Wait
-        & $say 'NVIDIA shader heap set to 2048 MB for larp.exe.'
+        Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait
+        & $say 'NVIDIA shader heap set to 2048 MB for larp.exe and vodka.exe.'
     } catch { & $say "Not done: $($_.Exception.Message)" }
 }
 Add-Button 'Optimize PC' 345 {
