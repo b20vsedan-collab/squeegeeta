@@ -115,6 +115,13 @@ $gimzzyUrl = 'https://pub-da8e4edb40894fb6b3e26e9cdffb1688.r2.dev/gimzzy/4.0.0/G
 $gimzzySha = 'B2A7AF31B7DB454D6EF60A36F5BD4942D52F3CF6C390DD503CDB6AB803DB23E7'
 $gimzzyExeSha = 'F504E29C1908CF28B1495B0BB5BC071B02E81851592927A851A9BC174BE2CF35'
 $gimzzyExe = Join-Path $gimzzyRoot 'Gimzzy-Larp1\bin\larp.exe'
+# VODKA (skuza-oss/vodka, GPL-3.0-or-later), its published Windows build, checked against its SHA256SUMS.txt (12-15):
+# a whole other larp (its own shader translator and draw path) to set beside ours on this PC.
+$vodkaVersion = 'v0.7.5'
+$vodkaRoot = Join-Path $env:LOCALAPPDATA "squeegeeta\vodka\$vodkaVersion"
+$vodkaUrl = "https://github.com/skuza-oss/vodka/releases/download/$vodkaVersion/vodka-win64.zip"
+$vodkaSha = '7470B853D01D175240AA90221274B3F174489D6C28A905CFE10DA053B3536607'
+$vodkaExe = Join-Path $vodkaRoot 'vodka.exe'
 # larp's release that the runtime folder comes from (the same as Test-Fork's pin).
 $larpTag = 'v1.2.2'
 New-Item -ItemType Directory -Force $home_, (Join-Path $home_ 'logs') | Out-Null
@@ -567,9 +574,28 @@ function Get-Gimzzy([scriptblock]$Say) {
     if ((Get-FileHash -LiteralPath $gimzzyExe -Algorithm SHA256).Hash -ne $gimzzyExeSha) { throw 'GIMZZY''s larp.exe does not match its published SHA-256.' }
 }
 
+# VODKA's release zip, downloaded once and checked against its published SHA-256.
+function Get-Vodka([scriptblock]$Say) {
+    if (Test-Path -LiteralPath $vodkaExe) { return }
+    New-Item -ItemType Directory -Force $vodkaRoot | Out-Null
+    $zip = Join-Path $vodkaRoot 'vodka-win64.zip'
+    & $Say "Downloading VODKA $vodkaVersion (20 MB, once)..."
+    $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try { Invoke-WebRequest -UseBasicParsing -Uri $vodkaUrl -OutFile $zip } finally { $ProgressPreference = $old }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $vodkaSha) {
+        Remove-Item -LiteralPath $zip
+        throw 'VODKA''s download does not match its published SHA-256; not used.'
+    }
+    Expand-Archive -LiteralPath $zip -DestinationPath $vodkaRoot -Force
+    Remove-Item -LiteralPath $zip
+}
+
 function Start-Game($s, [scriptblock]$Say) {
-    $gimzzy = $s.Engine -eq 'gimzzy'
-    if ($gimzzy) { Get-Gimzzy $Say }
+    $vodka = $s.Engine -eq 'vodka'
+    # (`$gimzzy` below means "another project's larp": none of this build's own switches are set for it.)
+    $gimzzy = $s.Engine -in 'gimzzy', 'vodka'
+    if ($s.Engine -eq 'gimzzy') { Get-Gimzzy $Say }
+    if ($vodka) { Get-Vodka $Say }
     # Built every time (seconds when nothing changed): a `git pull` with new larp code takes effect at the next Play.
     if ($gimzzy) {
     } elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
@@ -648,7 +674,29 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Pgo3 -eq 'train') { Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue | Remove-Item -Force }
     } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'larp.exe is not built and cargo (Rust) is not installed.' }
     $game = Get-GameExe
-    if ($gimzzy) {
+    if ($vodka) {
+        # larp's runtime (the Agility D3D12, DLSS and the DLLs) beside vodka.exe, as for our own build.
+        & $Say 'Getting larp''s runtime folder (once)...'
+        $bin = Get-LarpRuntime
+        $binDir = $bin.Parent.FullName
+        $engineExe = $vodkaExe
+        $agility = Join-Path $binDir 'D3D12'
+        if (Test-Path -LiteralPath $agility) {
+            $to = New-Item -ItemType Directory -Force (Join-Path $vodkaRoot 'D3D12')
+            Copy-Item -Path (Join-Path $agility '*') -Destination $to.FullName -Recurse -Force
+        }
+        Get-ChildItem -LiteralPath $binDir -File -Filter '*.dll' | ForEach-Object {
+            $to = Join-Path $vodkaRoot $_.Name
+            if (-not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $_.FullName -Destination $to -Force }
+        }
+        $cache = Join-Path $env:LOCALAPPDATA 'squeegeeta\vodka\cache'; $data = Join-Path $env:LOCALAPPDATA 'squeegeeta\vodka\data'
+        # Its own data folder, with a copy of ours the first time (saves, settings); ours is never written by it.
+        if (-not (Test-Path -LiteralPath $data)) {
+            New-Item -ItemType Directory -Force $data | Out-Null
+            $ours = Join-Path $larpRoot 'data'
+            if (Test-Path -LiteralPath $ours) { Copy-Item -Path (Join-Path $ours '*') -Destination $data -Recurse -Force }
+        }
+    } elseif ($gimzzy) {
         $engineExe = $gimzzyExe
         $binDir = Split-Path -Parent $gimzzyExe
         $cache = Join-Path $gimzzyRoot 'cache'; $data = Join-Path $gimzzyRoot 'data'
@@ -700,6 +748,8 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     # Ours: the runtime's replacement shaders. GIMZZY's package finds its own beside its larp.exe.
     if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = $bin.FullName }
+    # VODKA's own replacement shaders (its zip's shader-replace), not the runtime's.
+    if ($vodka) { $env_.LARP_SHADER_REPLACE = Join-Path $vodkaRoot 'shader-replace' }
     else {
         # As XSEmu's runner launches it: no paid add-ons treated as owned, no MFG Unlocker.
         $env_.LARP_OWNED = 'none'
@@ -757,7 +807,8 @@ function Start-Game($s, [scriptblock]$Say) {
     # detail distance is drawn in a little at a time (to 80 %, or 70 % for 30 fps), and given back once frames are fast.
     # (12-12: the 0.8 floor left the heaviest minutes ~38 ms with no visible change: 0.7, and 0.6 for 30 fps.)
     # Crowds and traffic (crates/larp-hle/src/population.rs, from VODKA): the city's CPU load itself.
-    if (-not $gimzzy) { $env_.LARP_CROWD_DENSITY = $s.Crowd; $env_.LARP_TRAFFIC_DENSITY = $s.Traffic }
+    # (VODKA reads the same two: our population hooks are its.)
+    if (-not $gimzzy -or $vodka) { $env_.LARP_CROWD_DENSITY = $s.Crowd; $env_.LARP_TRAFFIC_DENSITY = $s.Traffic }
     if ($s.Governor4 -eq '25' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '38'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.7' }
     # 30: 32 ms, distance down to 0.6, then crowds and traffic down to half (the city's own CPU load).
     if ($s.Governor4 -eq '30' -and -not $gimzzy) {
@@ -828,7 +879,7 @@ function Start-Game($s, [scriptblock]$Say) {
     if (-not $gimzzy) {
         if ($s.JoinWake -ne '0') { $env_.LARP_JOIN_WAKE = $s.JoinWake }
         if ($s.RecordSide -ne '0') { $env_.LARP_RECORD_SIDE = $s.RecordSide }
-    } else {
+    } elseif (-not $vodka) {
         $env_.LARP_JOIN_WAKE = $s.JoinWake
         $env_.LARP_RECORD_SIDE = @{ '0' = '0'; priority = '1'; report = 'report' }[$s.RecordSide]
         if ($s.RecordSide -eq 'priority') { $env_.LARP_RECORD_SIDE_PARTS = 'priority' }
@@ -848,7 +899,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     # The streaming pool (crates/larp-gpu/src/pager.rs): raised past the console's when asked (12-11).
-    $streamArg = $(if ($s.StreamBudget -and -not $gimzzy) { " --stream-budget $($s.StreamBudget)" } else { '' })
+    $streamArg = $(if ($s.StreamBudget -and (-not $gimzzy -or $vodka)) { " --stream-budget $($s.StreamBudget)" } else { '' })
     $psi.Arguments = "/d /s /c `"`"$engineExe`" run `"$game`" --console $($s.Console)$streamArg --execute > `"$log`" 2>&1`""
     $psi.WorkingDirectory = $here
     $psi.UseShellExecute = $false
@@ -1372,7 +1423,7 @@ if ($layer) { Add-Section 'Layer'; foreach ($o in $layer) { Add-GameOption $o } 
 # ---- Testing
 New-Page 'Testing'
 Add-Section 'Engine'
-$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine
+$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "VODKA $vodkaVersion (download, to compare)" 'vodka'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine
 Add-Section 'Measuring'
 $abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest8
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'

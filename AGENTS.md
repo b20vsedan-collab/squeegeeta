@@ -949,3 +949,9 @@ is the whole frame; the title's own loop is a large part.
   threads ~2.7 % (112653 profile): heapfeed::written's `Arc<AtomicBool>` a range the most (~1,100 samples), then
   used_pipeline's String (fixed in eeb0447b). The direct path's done flags now come from a per-thread pool of 16
   (`heapfeed::done_flag`, reused once no shard holds them).
+- Batch 74 (12-15, user: "if their translator gives them big gains, why not take it?"): rather than swap our pinned
+  translator blind, the launcher's Engine row has "VODKA v0.7.5" (published vodka-win64.zip, SHA-256 7470b853...
+  from its SHA256SUMS.txt, into %LOCALAPPDATA%\squeegeeta\vodka\v0.7.5): larp's runtime (Agility D3D12, DLLs,
+  DLSS) copied beside vodka.exe, its own shader-replace folder, its own data (a copy of ours the first time) and
+  cache; crowds/traffic and --stream-budget given, none of our own switches (`$gimzzy` now means "another
+  project's larp"). Same log, ZIP and frame lines: the two can be set side by side by draw band.
