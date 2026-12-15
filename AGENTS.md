@@ -981,3 +981,9 @@ is the whole frame; the title's own loop is a large part.
   game logged 13 options set, without it (Series S default 5 upgrades a frame since the 12-09 reset). The tabs'
   writes (Save-GameFiles) failed the same way. Now `﻿` / `’` escapes (the script is pure ASCII), and
   Set-KeyLines keeps the first of duplicate keys. 133357's frame cap 60 was the user's own pick (FrameRate3 60).
+- Batch 80 (12-15, the four asked): (1) DLSS "ultra quality" (0.77 a side) the launcher default (Quality3): the card
+  ran ~78 % busy (p90 85) in play at quality. (2) Audio: larp-apu is Opus decoding (opus_pure, one decode a command
+  into the title's buffer, nothing done twice) and the XMA decoder: left. (3) VODKA's BVH scratch: `bvh::packed_indices`
+  reads block records into a per-thread buffer (kept up to 256 KiB). VODKA's card-copy barrier scoping (7e11294)
+  targets functions ours lacks; rt.rs too far apart. (4) Texture upgrades: see batch 79 (20 now actually reaches the
+  file the game reads; it had been the Series S default 5).

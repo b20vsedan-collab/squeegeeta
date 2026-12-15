@@ -59,15 +59,37 @@ pub(crate) fn packed_indices(ib: u64) -> u64 {
     let (Some(d0), Some(d1)) = (read::<u32>(ib), read::<u32>(ib + 4)) else {
         return 0;
     };
-    let blocks = u64::from(d0 & 0x1FFFF);
-    let mut records = vec![0u8; (blocks * 16) as usize];
-    if records.is_empty() || crate::host::read_into((ib + 12) as *const u8, &mut records) {
-        packed_indices_len(d0, d1, &records)
-    } else {
-        // The records could not be read: the furthest placement falls back
-        // to the format's maximum.
-        packed_indices_len(d0, d1, &[])
+    let len = (u64::from(d0 & 0x1FFFF) * 16) as usize;
+    // (Squeegeeta 12-15, after VODKA 0.7.3's BVH scratch: the records read
+    // into this thread's reused buffer, not a new one each geometry of every
+    // build.)
+    thread_local! {
+        static RECORDS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
+    const KEEP: usize = 256 << 10;
+    RECORDS.with(|cell| {
+        let Ok(mut records) = cell.try_borrow_mut() else {
+            let mut records = vec![0u8; len];
+            return if len == 0 || crate::host::read_into((ib + 12) as *const u8, &mut records) {
+                packed_indices_len(d0, d1, &records)
+            } else {
+                packed_indices_len(d0, d1, &[])
+            };
+        };
+        records.clear();
+        records.resize(len, 0);
+        let end = if len == 0 || crate::host::read_into((ib + 12) as *const u8, &mut records) {
+            packed_indices_len(d0, d1, &records)
+        } else {
+            // The records could not be read: the furthest placement falls back
+            // to the format's maximum.
+            packed_indices_len(d0, d1, &[])
+        };
+        if records.capacity() > KEEP {
+            *records = Vec::new();
+        }
+        end
+    })
 }
 
 /// The header and block-record arithmetic of [`packed_indices`], pure: the
