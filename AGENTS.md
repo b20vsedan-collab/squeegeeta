@@ -987,3 +987,7 @@ is the whole frame; the title's own loop is a large part.
   reads block records into a per-thread buffer (kept up to 256 KiB). VODKA's card-copy barrier scoping (7e11294)
   targets functions ours lacks; rt.rs too far apart. (4) Texture upgrades: see batch 79 (20 now actually reaches the
   file the game reads; it had been the Series S default 5).
+- Batch 81 (12-15): run 152159 (c4fec7f, 8 min; user: "best build yet"): settings now reach the game (14 options set,
+  texture_upgrades_a_frame=20 among them, one line in the file), DLSS ultra quality 1472x832 -> 1920x1080. Frames by
+  band as 133357 (5k 39.8, 6k 42.5, 7k 44.6 ms), card 83 % busy (p90 89): the sharper picture cost no frames.
+  New reference build: c4fec7f.
