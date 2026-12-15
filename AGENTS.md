@@ -971,3 +971,6 @@ is the whole frame; the title's own loop is a large part.
   (6k: 43.2 against 45-47.5) but the present-interval p95 57.8 ms against 43-51: uneven. The main thread was already
   at time critical (log: was=15), so raise_main did nothing. Launcher: PhaseScheduler2 '0' by default (off installs
   none of its patches: "subrender LPT/splits: all features disabled by environment").
+- Batch 78 (12-15): run 133357 (2eb334b, scheduler off, 27 min, only 31 frame lines in play at 500+ draws): user
+  "best build so far". By draw band 39.7 / 42.8 ms at 5k / 6k (earlier builds 40.6-46.5 / 44.5-47.5), present p95 51.3.
+  This is the reference build: frame cap 30, governor 25 (user's pick), smart detail, scheduler off, PGO on.
