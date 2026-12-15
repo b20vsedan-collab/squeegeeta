@@ -944,3 +944,8 @@ is the whole frame; the title's own loop is a large part.
   "Render-phase scheduler" (PhaseScheduler '1'; '0' sets LARP_SUBRENDER_LPT, LIGHTING_SPLIT/BOOST, P11_SPLIT,
   RT_PHASE_BOOST, LPT_DYNAMIC_POP to 0); those prefixes are out of the warm manifest's identity. Revert point before
   it: de7f3814. Watch the log for "subrender:" / "perf:" lines saying what installed.
+- Batch 73 (12-15): VODKA's promoted bindings not ported (needs its whole larp-shader, ~30k lines; ours is pinned).
+  titleviews (lock-free in VODKA) is under 0.3 % of the title's running time here: left. Allocations on title
+  threads ~2.7 % (112653 profile): heapfeed::written's `Arc<AtomicBool>` a range the most (~1,100 samples), then
+  used_pipeline's String (fixed in eeb0447b). The direct path's done flags now come from a per-thread pool of 16
+  (`heapfeed::done_flag`, reused once no shard holds them).

@@ -2462,7 +2462,7 @@ fn written_direct(d: &Direct, address: usize, end: usize, event: Event) {
         while at < b {
             let block_end = ((at >> SHARD_BITS) + 1) << SHARD_BITS;
             let until = b.min(block_end);
-            let done = Arc::new(AtomicBool::new(false));
+            let done = done_flag();
             {
                 let mut shard = SHARDS[(at >> SHARD_BITS) % SHARDS.len()].lock().unwrap_or_else(|e| e.into_inner());
                 shard.retain(|(x, y, other)| {
@@ -2489,4 +2489,27 @@ fn written_direct(d: &Direct, address: usize, end: usize, event: Event) {
         count(REFUSED, 1);
         count(REFUSED + 1, (to - from - kept) as u64);
     }
+}
+
+/// A done flag for a take in flight ([`written_direct`]): one of this
+/// thread's that no shard holds any more, set back to false, else a new one.
+/// (12-15 profile: the `Arc` allocation a range was ~1,100 samples of the
+/// title's threads' allocator time, the most of any caller.)
+fn done_flag() -> Arc<AtomicBool> {
+    const KEPT: usize = 16;
+    thread_local! {
+        static FLAGS: std::cell::RefCell<Vec<Arc<AtomicBool>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    FLAGS.with(|flags| {
+        let mut flags = flags.borrow_mut();
+        if let Some(free) = flags.iter().find(|f| Arc::strong_count(f) == 1) {
+            free.store(false, Ordering::Relaxed);
+            return free.clone();
+        }
+        let made = Arc::new(AtomicBool::new(false));
+        if flags.len() < KEPT {
+            flags.push(made.clone());
+        }
+        made
+    })
 }
