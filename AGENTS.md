@@ -966,3 +966,8 @@ is the whole frame; the title's own loop is a large part.
   cull and moving shadows the game's own (Series S mode already has hair low). (2) The title's main thread (learned
   by joinwake at its world join) raised to THREAD_PRIORITY_HIGHEST (`joinwake::raise_main`, LARP_MAIN_PRIORITY=0
   off): it was under ~20 threads at highest. Log line "join wake: the title's main thread raised".
+- Batch 77 (12-15): run 132434 (f18dc57, 6 min; user: "similar to the stable build, more hitching, road quality
+  lower when moving fast, weird hiccups at the end"): with VODKA's scheduler on, frames by draw band 2-4 ms faster
+  (6k: 43.2 against 45-47.5) but the present-interval p95 57.8 ms against 43-51: uneven. The main thread was already
+  at time critical (log: was=15), so raise_main did nothing. Launcher: PhaseScheduler2 '0' by default (off installs
+  none of its patches: "subrender LPT/splits: all features disabled by environment").
