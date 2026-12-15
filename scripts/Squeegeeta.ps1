@@ -322,7 +322,8 @@ public static class SqWindow
 $defaults = [ordered]@{
     Console = 'series-s'          # series-s | series-x
     Upscaler = 'dlss'             # dlss | fsr | off
-    Quality2 = 'quality'          # dlaa | quality | balanced | performance | ultra (the user's balanced reset, 12-09)
+    Quality3 = 'ultraquality'     # ultraquality | quality | balanced | performance | ultra | dlaa (12-15: ultra quality, 77 %
+                                  # a side, uses the card's spare room: it is ~78 % busy in play at quality)
     Display = 'borderless'        # windowed | maximized | borderless
     Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
     # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
@@ -803,7 +804,7 @@ function Start-Game($s, [scriptblock]$Say) {
     # locks its row ("environment"); in the file, F10 can change them in play (2026-12-09).
     $picture = [ordered]@{
         upscaler = $s.Upscaler
-        upscaler_mode = @{ dlaa = 'native'; quality = 'quality'; balanced = 'balanced'; performance = 'performance'; ultra = 'ultra performance' }[$s.Quality2]
+        upscaler_mode = @{ dlaa = 'native'; ultraquality = 'ultra quality'; quality = 'quality'; balanced = 'balanced'; performance = 'performance'; ultra = 'ultra performance' }[$s.Quality3]
         frame_rate = $(if ($s.FrameRate3) { $s.FrameRate3 } else { 'default' })
         frame_generation = 'off'
         frame_generator = 'default'
@@ -1309,7 +1310,7 @@ $console = Add-Choice 'Console' @((Item 'Xbox Series S (faster)' 'series-s'), (I
 $display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Window' 'windowed'), (Item 'Window, maximized' 'maximized')) $settings.Display
 $resolution = Add-Choice 'Output size' @((Item "Game default" ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160' '4k')) $settings.Resolution 'The size of the picture sent to the screen. Takes effect at the next start.'
 $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
-$quality = Add-Choice 'Upscaler quality' @((Item 'Quality (sharpest, recommended)' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality2 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
+$quality = Add-Choice 'Upscaler quality' @((Item 'Ultra quality (sharper; uses the card''s spare room, recommended)' 'ultraquality'), (Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality3 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
 $governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps: lighten more when needed' '30'), (Item 'Hold 25+ fps: lighten only when needed' '25'), (Item 'Off: full detail always' 'off')) $settings.Governor4 'In busy places: first the smallest objects, then far detail, then a few fewer people and cars, a little at a time, until frames are fast again; elsewhere nothing changes.'
 $crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
 $trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
@@ -1498,7 +1499,7 @@ function Get-Chosen {
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value
     $s.Upscaler = $upscaler.SelectedItem.Value
-    $s.Quality2 = $quality.SelectedItem.Value
+    $s.Quality3 = $quality.SelectedItem.Value
     $s.FrameRate3 = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
     $s.FrameGen2 = $framegen.SelectedItem.Value
