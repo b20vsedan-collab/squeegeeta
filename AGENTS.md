@@ -974,3 +974,10 @@ is the whole frame; the title's own loop is a large part.
 - Batch 78 (12-15): run 133357 (2eb334b, scheduler off, 27 min, only 31 frame lines in play at 500+ draws): user
   "best build so far". By draw band 39.7 / 42.8 ms at 5k / 6k (earlier builds 40.6-46.5 / 44.5-47.5), present p95 51.3.
   This is the reference build: frame cap 30, governor 25 (user's pick), smart detail, scheduler off, PGO on.
+- Batch 79 (12-15): **launcher bug since its tabs**: Read-KeyFile and Set-KeyLines had a literal U+FEFF in their
+  patterns; the script has no BOM, so Windows PowerShell 5.1 reads it as ANSI and the pattern wanted "ï»" before
+  every key: no line ever matched. So texture_upgrades_a_frame = 20 was appended to [untested] at every start (45
+  lines in 133357's settings.ini) while the file's own `texture_upgrades_a_frame = default` further down won: the
+  game logged 13 options set, without it (Series S default 5 upgrades a frame since the 12-09 reset). The tabs'
+  writes (Save-GameFiles) failed the same way. Now `﻿` / `’` escapes (the script is pure ASCII), and
+  Set-KeyLines keeps the first of duplicate keys. 133357's frame cap 60 was the user's own pick (FrameRate3 60).

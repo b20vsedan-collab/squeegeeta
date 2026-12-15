@@ -1177,7 +1177,7 @@ function Read-GameOptions([string]$File) {
             $title = $key; $about = ''
             if ($text -match '^([^.]+)\.\s*(.*?)(\s*Values:.*)?$') { $title = $Matches[1]; $about = $Matches[2] }
             # (A list with a free value, "a folder's path", is not one to pick from.)
-            if ($values.Count -ge 2 -and -not ($values | Where-Object { $_ -match "path|folder|’|'" })) {
+            if ($values.Count -ge 2 -and -not ($values | Where-Object { $_ -match "path|folder|\u2019|'" })) {
                 $opts["$section/$key"] = [pscustomobject]@{ Section = $section; Key = $key; Title = $title; About = $about; Values = $values; Value = $value }
             }
             $comment = @()
@@ -1191,7 +1191,7 @@ function Read-KeyFile([string]$File) {
     $h = @{}
     if (Test-Path -LiteralPath $File) {
         foreach ($l in (Get-Content -LiteralPath $File -Encoding UTF8)) {
-            if ($l -match '^\s*﻿?([a-z_0-9]+)\s*=\s*([^;#]*?)\s*(;.*)?$') { $h[$Matches[1]] = $Matches[2] }
+            if ($l -match '^\s*\uFEFF?([a-z_0-9]+)\s*=\s*([^;#]*?)\s*(;.*)?$') { $h[$Matches[1]] = $Matches[2] }
         }
     }
     return $h
@@ -1241,8 +1241,11 @@ function Set-KeyLines([string]$File, [string]$Section, [hashtable]$Changes, [swi
     $out = New-Object System.Collections.Generic.List[string]
     foreach ($l in $lines) {
         if ($l -match '^\s*\[([^\]]+)\]') { $sec = $Matches[1] }
-        if ((-not $Section -or $sec -eq $Section) -and $l -match '^(\s*﻿?)([a-z_0-9]+)(\s*=\s*)[^;#]*?(\s*[;#].*)?$' -and $Changes.ContainsKey($Matches[2])) {
-            $k = $Matches[2]; $seen[$k] = $true
+        if ((-not $Section -or $sec -eq $Section) -and $l -match '^(\s*\uFEFF?)([a-z_0-9]+)(\s*=\s*)[^;#]*?(\s*[;#].*)?$' -and $Changes.ContainsKey($Matches[2])) {
+            $k = $Matches[2]
+            # (12-15: a key the earlier launchers appended again at every start, 40-odd times, is written once.)
+            if ($seen[$k]) { continue }
+            $seen[$k] = $true
             if ($RemoveDefaults -and $Defaults[$k] -eq $Changes[$k]) { continue }
             $out.Add("$($Matches[1])$k$($Matches[3])$($Changes[$k])$($Matches[4])"); continue
         }
