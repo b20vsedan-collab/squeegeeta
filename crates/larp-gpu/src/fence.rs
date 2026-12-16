@@ -230,6 +230,12 @@ extern "system" fn set_event_on_completion(this: This, value: u64, event: *mut c
             }
         });
     }
+    // (Squeegeeta 12-16, after Darner 698373f4: a completed fence needs no
+    // lock or registration; checked again under the lock on a miss.)
+    if fence.value.load(Ordering::Acquire) >= value {
+        set_event(event as usize);
+        return S_OK;
+    }
     let mut waiters = fence.waiters.lock().unwrap_or_else(|e| e.into_inner());
     if fence.value.load(Ordering::Acquire) >= value {
         set_event(event as usize);

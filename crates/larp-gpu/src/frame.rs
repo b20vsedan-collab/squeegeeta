@@ -170,6 +170,7 @@ pub(crate) extern "system" fn wait(
     larp_tracy::title_thread_name("title: waits for frame events");
     let _zones = crate::submitzones::enter(crate::submitzones::Place::FrameWait);
     let origin = kind == ORIGIN;
+    let sampled = std::time::Instant::now();
     let (mut tick, mut wait, interval) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
     // A poll: its time is up before the clock's next tick can come.
@@ -192,7 +193,7 @@ pub(crate) extern "system" fn wait(
         std::thread::sleep(limit);
         TIMEOUT
     } else {
-        std::thread::sleep(wait);
+        sleep_then_spin(sampled, wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
         S_OK
     };
@@ -279,3 +280,29 @@ mod tests {
 /// Squeegeeta: the draws a frame of the last frame-rate line (0 before the
 /// first), for the profiler to wait for play (`LARP_PROFILE_PLAYING`).
 pub static LAST_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Waits until `wait` past `sampled` (Squeegeeta 12-16, after Darner's
+/// adcd2c6a / 698373f4): a sleep to 1.5 ms before the deadline, then a spin
+/// to it. `std::thread::sleep` on Windows overshoots by up to a timer tick,
+/// which came out as uneven frames whenever the title ran ahead of its cap.
+/// The deadline counts from the clock sample taken before the tick was
+/// worked out, not from after it. `LARP_PACE_SPIN=0` sleeps the whole wait.
+fn sleep_then_spin(sampled: std::time::Instant, wait: Duration) {
+    static SPIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*SPIN.get_or_init(|| !std::env::var("LARP_PACE_SPIN").is_ok_and(|v| v.trim() == "0")) {
+        std::thread::sleep(wait);
+        return;
+    }
+    let Some(deadline) = sampled.checked_add(wait) else {
+        std::thread::sleep(wait);
+        return;
+    };
+    const SPIN_LAST: Duration = Duration::from_micros(1500);
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    if left > SPIN_LAST {
+        std::thread::sleep(left - SPIN_LAST);
+    }
+    while std::time::Instant::now() < deadline {
+        std::hint::spin_loop();
+    }
+}

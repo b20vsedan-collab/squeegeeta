@@ -1019,3 +1019,7 @@ is the whole frame; the title's own loop is a large part.
   on every thread that calls `placement::title_thread` (title-main, xasync and other layer threads running title
   code), as the console runs title code. `LARP_DENORMALS=0` off. Darner items still to read: 8ab56ade buffer views
   ahead on a worker, 698373f4 fewer locks/allocations/barriers, adcd2c6a pacing spin, 22636b30 record48 deferral.
+- Batch 87 (12-16, Darner 698373f4 / adcd2c6a): the frame wait (`frame::wait`) sleeps to 1.5 ms before its deadline
+  and spins the rest (`sleep_then_spin`, deadline from the clock sample before `next_tick`; `LARP_PACE_SPIN=0` plain
+  sleep): Windows' sleep overshot by up to a tick when the title ran ahead of its cap. `SetEventOnCompletion` answers
+  a completed fence before taking the waiters' lock.
