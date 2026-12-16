@@ -345,6 +345,8 @@ fn current_thread() -> *mut c_void {
 /// threads run (the module's text). Called first by such a thread.
 pub fn title_thread() {
     bind(current_thread(), Side::Title);
+    // The title's main thread runs its code too: the console's floating point mode.
+    crate::fpmode::console();
 }
 
 /// [`title_thread`] for a thread of the layer's that does a frame's work
@@ -396,6 +398,15 @@ fn resume_created_thread(
 /// module's text) before it runs: created suspended, bound (and sorted by
 /// `LARP_RECORD_SIDE`, `recordside`), then let go unless the title asked
 /// for it suspended.
+/// Where a title image's new thread starts when [`crate::fpmode`] is on:
+/// the console's floating point mode, then the title's own start routine.
+extern "system" fn title_start(boxed: *mut c_void) -> u32 {
+    // SAFETY: made by `CreateThread` below with `Box::into_raw`, for this thread alone.
+    let (start, parameter) = *unsafe { Box::from_raw(boxed.cast::<(extern "system" fn(*mut c_void) -> u32, usize)>()) };
+    crate::fpmode::console();
+    start(parameter as *mut c_void)
+}
+
 pub extern "system" fn CreateThread(
     attributes: *const c_void,
     stack: usize,
@@ -405,11 +416,22 @@ pub extern "system" fn CreateThread(
     id: *mut u32,
 ) -> *mut c_void {
     let create = host!("kernel32.dll", "CreateThread": extern "system" fn(*const c_void, usize, *const c_void, *mut c_void, u32, *mut u32) -> *mut c_void);
+    // The console's floating point mode first, then the title's start
+    // routine ([`title_start`]); the original start and parameter still go
+    // to `recordside`, which sorts the thread by them.
+    let (run, run_parameter) = if !start.is_null() && crate::fpmode::on() {
+        // SAFETY: the title passes a thread start routine.
+        let routine = unsafe { std::mem::transmute::<*const c_void, extern "system" fn(*mut c_void) -> u32>(start) };
+        let wrapped = Box::into_raw(Box::new((routine, parameter as usize)));
+        (title_start as *const c_void, wrapped.cast::<c_void>())
+    } else {
+        (start, parameter)
+    };
     let record_side = super::recordside::active();
     if bound_to().is_none() && !record_side {
-        return create(attributes, stack, start, parameter, flags, id);
+        return create(attributes, stack, run, run_parameter, flags, id);
     }
-    let thread = create(attributes, stack, start, parameter, flags | CREATE_SUSPENDED, id);
+    let thread = create(attributes, stack, run, run_parameter, flags | CREATE_SUSPENDED, id);
     if thread.is_null() {
         return thread;
     }

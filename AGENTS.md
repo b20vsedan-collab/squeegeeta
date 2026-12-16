@@ -1011,3 +1011,11 @@ is the whole frame; the title's own loop is a large part.
   high/real-time queue, or one with 8+ reads waiting, at normal priority (`LARP_DSTORAGE_BOOST=0` off). Not ported:
   a40d8cf DXCache warm-map (no in-play pipeline waits in our runs; long frames only at load), 3f1f5ef (draw/host
   rewrite), the thin-recording parts, Tequila's VRAM/mip policies and launcher work.
+- Batch 86 (12-16, repos): VODKA nothing new; Tequila README; vodka-rdna 14 (AMD, Zen 5 build, VRAM paging). XSEmu's
+  catalog: Darner moved to git.gtahub.st/TrustNo1/Darner (remote `gtahub` in /home/user/forks/Darner; ~1,500 commits
+  since codefloe's 12-02), Clancy (ka1qux/clancy-larp, from larp AMD), jaxe (AMD only). Ported from Darner 1b498fa8:
+  `larp_hle::fpmode`: MXCSR FTZ|DAZ (0x8040) on every title-created thread (placement's CreateThread starts it in
+  `title_start`, which sets the mode and calls the title's routine; recordside still sorts by the original start) and
+  on every thread that calls `placement::title_thread` (title-main, xasync and other layer threads running title
+  code), as the console runs title code. `LARP_DENORMALS=0` off. Darner items still to read: 8ab56ade buffer views
+  ahead on a worker, 698373f4 fewer locks/allocations/barriers, adcd2c6a pacing spin, 22636b30 record48 deferral.
