@@ -1023,3 +1023,7 @@ is the whole frame; the title's own loop is a large part.
   and spins the rest (`sleep_then_spin`, deadline from the clock sample before `next_tick`; `LARP_PACE_SPIN=0` plain
   sleep): Windows' sleep overshot by up to a tick when the title ran ahead of its cap. `SetEventOnCompletion` answers
   a completed fence before taking the waiters' lock.
+- Batch 88 (12-16, Darner 8ab56ade): `crate::bufahead` (`LARP_BUFFER_AHEAD=0` off): a buffer view record the title
+  writes and leaves for the draw hands its range to one below-normal worker (`larp-bufahead`) that calls
+  `shadow::find`, so the host copy is made there and not inside a draw on a recording thread. Bounds 32 MB / 32 copies
+  a frame, none while 128 MB made ahead are undrawn; fed-heap ranges skipped. Debug line every 5 s with the counts.

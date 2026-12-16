@@ -2279,6 +2279,15 @@ impl HostHeap {
                 }
             }
             let later = !for_draw && (view.is_buffer() || waiting.is_some());
+            // `LARP_BUFFER_AHEAD` (from Darner): a buffer view written and
+            // left for the draw: its copy made by a worker ahead of the draw.
+            if later
+                && view.is_buffer()
+                && crate::bufahead::on()
+                && let Some((address, len)) = ahead_range(&view)
+            {
+                crate::bufahead::written(address, len);
+            }
             self.made[index as usize].store(if later { 0 } else { key }, std::sync::atomic::Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             let _making = for_draw.then(|| {
@@ -2633,6 +2642,16 @@ pub(crate) fn buffer_range(view: &View) -> Option<(u64, u64)> {
 /// (address, bytes): the whole buffer the view is of, which is what
 /// [`make`] finds the host copy by. [`buffer_range`] is the part of it the
 /// view reads.
+/// The title memory a draw's view making would find a buffer view's host
+/// copy by (address, bytes), for `LARP_BUFFER_AHEAD` (`crate::bufahead`);
+/// `None` for other views.
+fn ahead_range(view: &View) -> Option<(u64, u64)> {
+    match view {
+        &View::Constant(address, size) => Some((address, u64::from(size))),
+        _ => buffer_extent(view),
+    }
+}
+
 pub(crate) fn buffer_extent(view: &View) -> Option<(u64, u64)> {
     match view {
         View::Shader(r, Some(_)) | View::Unordered(r, _, Some(_)) => {
@@ -3368,11 +3387,14 @@ fn buffer_srv_on_copy(
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
     copy: Option<&mut MadeOn>,
 ) -> Option<(Kept, u32)> {
-    let Some(shadow) = (if copy_memo() {
+    let ahead = crate::bufahead::fetch_begin();
+    let shadow = if copy_memo() {
         find_in_list(address, len).map(crate::shadow::Found::Shared)
     } else {
         crate::shadow::found(address, len)
-    }) else {
+    };
+    crate::bufahead::fetch_end(ahead, crate::bufahead::copy_id(shadow.as_deref()));
+    let Some(shadow) = shadow else {
         null_buffer(buffer_null::NO_COPY);
         return None;
     };
@@ -3617,11 +3639,14 @@ fn buffer_uav_on_copy(
     copy: Option<&mut MadeOn>,
 ) -> Option<(Kept, u32)> {
     use buffer_null as w;
-    let Some(shadow) = (if copy_memo() {
+    let ahead = crate::bufahead::fetch_begin();
+    let shadow = if copy_memo() {
         find_in_list(address, len).map(crate::shadow::Found::Shared)
     } else {
         crate::shadow::found(address, len)
-    }) else {
+    };
+    crate::bufahead::fetch_end(ahead, crate::bufahead::copy_id(shadow.as_deref()));
+    let Some(shadow) = shadow else {
         null_buffer(w::NO_COPY);
         return None;
     };
@@ -4034,7 +4059,10 @@ pub(super) fn make_with_copy(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE, copy:
     let device = &host.device;
     match view {
         &View::Constant(address, size) => {
-            let shadow = find_in_list(address, u64::from(size))?;
+            let ahead = crate::bufahead::fetch_begin();
+            let shadow = find_in_list(address, u64::from(size));
+            crate::bufahead::fetch_end(ahead, crate::bufahead::copy_id(shadow.as_ref()));
+            let shadow = shadow?;
             let gpu = shadow.gpu(address);
             if gpu % 256 != 0 {
                 once!(
