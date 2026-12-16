@@ -994,3 +994,8 @@ is the whole frame; the title's own loop is a large part.
 - Batch 82 (12-15): texture streaming pool default 6.5 GB (StreamBudget2 '6500'; the pager's arena is 16 GB, the card
   ~9 of 12 GB in play at 5 GB); texture_upgrades_a_frame 40 (written over the launcher's earlier 20 or default only).
   If stutter appears when turning fast in the city (card memory), back to 5 GB.
+- Batch 83 (12-16): runs 160109 (100 % people) and 160630 (85 %) on 5362e61 (pool 6.5 GB, 40 upgrades): both 3-5 ms
+  slower by draw band than 152159 (20 upgrades, 5 GB) with the submit path unchanged; the title's threads 11.0 cores
+  at 100 % against 10.4 in 152159 and 10.5 at 85 %. Read as: 40 upgrades a frame costs the title's streamer CPU;
+  85 % people takes some back. Upgrades back to 20 (the launcher's 40 is rewritten); pool 6.5 GB kept; crowd and
+  traffic default 85 % (the user's pick, "felt slightly better").

@@ -349,8 +349,8 @@ $defaults = [ordered]@{
     # earlier one does not hold it off (the user does not pick it).
     # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
-    Crowd = '1'                   # 0.5 .. 1: crowd density (VODKA's population hooks; the governor scales it further when slow)
-    Traffic = '1'                 # 0.5 .. 1: traffic density
+    Crowd = '0.85'                # 0.5 .. 1 (12-16: 85 %, title threads 10.5 cores against 11.0 at 100 %): crowd density (VODKA's population hooks; the governor scales it further when slow)
+    Traffic = '0.85'              # 0.5 .. 1: traffic density
     Governor4 = '30'              # 30 | 25 | off (12-13: the user's 30; run 165742 was the PGO training build, not a
                                   # reading of it): the detail governor (object detail distance drawn in while frames run slow, 12-11)
     SleepShort2 = '0'             # 0 | 1 | ab: the game's Sleep(2) polls as Sleep(1) (12-11 A/B: 40.2 vs 39.7 ms at 5k, no gain)
@@ -889,10 +889,10 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.StreamBudget2 -and -not $gimzzy) {
         $ini = Join-Path $data '7952987A\settings.ini'
         $now = Read-KeyFile $ini
-        # (12-15: 40, after 20 finally reached the game and the user saw it; a value of F10's own other than the
-        # launcher's earlier 20 is kept.)
-        if (-not $now.ContainsKey('texture_upgrades_a_frame') -or $now['texture_upgrades_a_frame'] -in 'default', '20') {
-            Set-KeyLines $ini 'untested' @{ texture_upgrades_a_frame = '40' }
+        # (12-16: back to 20 from 40: at 40 the title's threads took ~11.0 cores against 10.4, frames 3-5 ms slower by
+        # draws. The launcher's own 40, or default, becomes 20; a value set in F10 is kept.)
+        if (-not $now.ContainsKey('texture_upgrades_a_frame') -or $now['texture_upgrades_a_frame'] -in 'default', '40') {
+            Set-KeyLines $ini 'untested' @{ texture_upgrades_a_frame = '20' }
         }
     }
     $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
@@ -1315,8 +1315,8 @@ $resolution = Add-Choice 'Output size' @((Item "Game default" ''), (Item '1920 x
 $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
 $quality = Add-Choice 'Upscaler quality' @((Item 'Ultra quality (sharper; uses the card''s spare room, recommended)' 'ultraquality'), (Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality3 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
 $governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps: lighten more when needed' '30'), (Item 'Hold 25+ fps: lighten only when needed' '25'), (Item 'Off: full detail always' 'off')) $settings.Governor4 'In busy places: first the smallest objects, then far detail, then a few fewer people and cars, a little at a time, until frames are fast again; elsewhere nothing changes.'
-$crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
-$trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85%' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
+$crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
+$trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
 $streamRow = Add-Choice 'Texture streaming' @((Item '6.5 GB (sharpest at speed, recommended for 12 GB cards)' '6500'), (Item '5 GB' '5000'), (Item '8 GB (16 GB cards)' '8000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget2 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
 $fps = Add-Choice 'Frame rate cap' @((Item '30 (recommended: even frame pacing)' '30'), (Item '40' '40'), (Item '60' '60'), (Item "Game default (30)" '')) $settings.FrameRate3
 $framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Pictures made between the game''s frames: smoother motion, no less input lag.'
