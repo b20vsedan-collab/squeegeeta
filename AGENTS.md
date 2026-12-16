@@ -1027,3 +1027,9 @@ is the whole frame; the title's own loop is a large part.
   writes and leaves for the draw hands its range to one below-normal worker (`larp-bufahead`) that calls
   `shadow::find`, so the host copy is made there and not inside a draw on a recording thread. Bounds 32 MB / 32 copies
   a frame, none while 128 MB made ahead are undrawn; fed-heap ranges skipped. Debug line every 5 s with the counts.
+- Batch 89 (12-16, Darner 22636b30 / 31fd6961): `record_rebuilt` (heap_events.rs) no longer lets the title write a
+  48-byte record at address 0 when its record pool's free list is at the end mark (0x1FFFF): the set keeps its record
+  and rebuilds later (larp#6419; warns at powers of two). The title's `SetProcessPriorityBoost` /
+  `SetThreadPriorityBoost` calls asking the wake boost off are answered done and not passed on (placement.rs,
+  `LARP_PRIORITY_BOOST=0` passes them on): woken threads, the layer's included, run at once again. Darner a7a11d71
+  (D3D background threads at idle) is already the launcher's driver compile priority setting.

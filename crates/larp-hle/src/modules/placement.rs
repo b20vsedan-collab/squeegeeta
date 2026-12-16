@@ -586,6 +586,59 @@ pub extern "system" fn SetThreadGroupAffinity(
     }
 }
 
+/// Whether the title's calls asking the host's wake boost off are answered
+/// done and not passed on (Squeegeeta, from Darner 31fd6961;
+/// `LARP_PRIORITY_BOOST=0` passes them on as asked). The title turns the
+/// boost off for its whole process at its start, so every thread woken from
+/// a wait (a fence, an event the title or the layer signals), the layer's
+/// included, then waits its turn at base priority instead of running at
+/// once. A call asking the boost on is passed on either way.
+fn keep_boost() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_PRIORITY_BOOST").map_or(true, |v| v.trim() != "0" && !v.trim().eq_ignore_ascii_case("off"));
+        tracing::info!(on, "priority boost (LARP_PRIORITY_BOOST): the title's calls asking the wake boost off are answered, not passed on");
+        on
+    })
+}
+
+/// The title's boost calls (process, thread).
+static BOOST_CALLS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+/// Counts a title boost call of `kind` (0 process, 1 thread); whether it is
+/// held (answered done, not passed on). Says the first few.
+fn boost_call(kind: usize, disable: i32) -> bool {
+    let held = disable != 0 && keep_boost();
+    let n = BOOST_CALLS[kind].fetch_add(1, Relaxed);
+    if n < 4 {
+        tracing::info!(
+            disable,
+            held,
+            calls = n + 1,
+            "priority boost: the title's {}{}",
+            ["SetProcessPriorityBoost", "SetThreadPriorityBoost"][kind],
+            if held { " asks the wake boost off; answered done, not passed on" } else { ", passed on as asked" }
+        );
+    }
+    held
+}
+
+/// The title's `SetProcessPriorityBoost` ([`keep_boost`]).
+pub extern "system" fn SetProcessPriorityBoost(process: *mut c_void, disable: i32) -> i32 {
+    if boost_call(0, disable) {
+        return 1;
+    }
+    host!("kernel32.dll", "SetProcessPriorityBoost": extern "system" fn(*mut c_void, i32) -> i32)(process, disable)
+}
+
+/// The title's `SetThreadPriorityBoost` ([`keep_boost`]).
+pub extern "system" fn SetThreadPriorityBoost(thread: *mut c_void, disable: i32) -> i32 {
+    if boost_call(1, disable) {
+        return 1;
+    }
+    host!("kernel32.dll", "SetThreadPriorityBoost": extern "system" fn(*mut c_void, i32) -> i32)(thread, disable)
+}
+
 pub(crate) fn module() -> HleModule {
     HleModule {
         name: "placement",
@@ -596,7 +649,7 @@ pub(crate) fn module() -> HleModule {
             "api-ms-win-core-processthreads-*",
         ],
         exports: {
-            let mut exports = vec![hle_export!(SetThreadGroupAffinity), hle_export!(SetThreadAffinityMask), hle_export!(CreateThread)];
+            let mut exports = vec![hle_export!(SetThreadGroupAffinity), hle_export!(SetThreadAffinityMask), hle_export!(CreateThread), hle_export!(SetProcessPriorityBoost), hle_export!(SetThreadPriorityBoost)];
             // Only while `LARP_RECORD_SIDE` is set: unset, the title's calls go to the host as before.
             if super::recordside::on() {
                 use super::recordside::SetThreadPriority;
