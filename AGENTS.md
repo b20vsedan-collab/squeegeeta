@@ -1004,3 +1004,10 @@ is the whole frame; the title's own loop is a large part.
   median 28.8 fps, 13 % of lines under 25 fps, by band 32.3/34.4/36.5/37.5/42.8 ms at 3/4/5/6/7k, present p95 42.5;
   title 9.7 cores, card 84 % (p90 90). The governor spent much of the busy minutes at its last levels (distance 0.7,
   people x0.7 on top of 85 %). (171632, the same build, had only 52 lines in play.)
+- Batch 85 (12-16, repos): VODKA 0.7.6 (18 commits), Tequila 0.3.0-0.4.3 (86), vodka-rdna (13, AMD). Ported:
+  VODKA 6fe66ca's split-scheduler fixes into our (VODKA's) subrender.rs as is (Past46 sync default, producers ahead
+  of Part C: the "LPT wait convoys" behind 132434's hitches; the scheduler stays off by default until tried), and
+  from 19c68e6 (#1896 driving stalls) the idea of raising a streaming read: a dstorage worker runs a read of a
+  high/real-time queue, or one with 8+ reads waiting, at normal priority (`LARP_DSTORAGE_BOOST=0` off). Not ported:
+  a40d8cf DXCache warm-map (no in-play pipeline waits in our runs; long frames only at load), 3f1f5ef (draw/host
+  rewrite), the thin-recording parts, Tequila's VRAM/mip policies and launcher work.

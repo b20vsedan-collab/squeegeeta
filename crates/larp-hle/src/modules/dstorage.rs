@@ -700,6 +700,10 @@ fn work(scheduler: &'static Scheduler) {
             windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL,
         );
     }
+    #[cfg(windows)]
+    let mut priority = windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL;
+    #[cfg(windows)]
+    let boost_reads = !std::env::var("LARP_DSTORAGE_BOOST").is_ok_and(|v| v.trim() == "0");
     let prefetch = !std::env::var("LARP_DSTORAGE_PREFETCH")
         .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"));
     let mut lanes = scheduler.lock();
@@ -711,6 +715,30 @@ fn work(scheduler: &'static Scheduler) {
         // The next read of this queue, for the read-ahead (a copy: it may
         // run and end meanwhile; only this job's file is held).
         let next = if prefetch { lanes.lanes.get(&job.lane).and_then(|l| l.reads.front()).map(|r| r.1.request) } else { None };
+        // Squeegeeta (12-16, after VODKA 0.7.6's driving-stall fix, #1896): a read of a high or real-time queue, or
+        // one taken with a backlog of 8 or more behind it, runs at normal priority, not below the title's
+        // threads; the worker goes back below normal for the next. On a 6-core CPU the title keeps full, reads
+        // below normal waited behind it while the road ahead streamed in blurred.
+        #[cfg(windows)]
+        if boost_reads {
+            let waiting: usize = lanes.lanes.values().map(|l| l.reads.len()).sum();
+            let high = lanes.lanes.get(&job.lane).is_some_and(|l| l.class >= 2);
+            let want = if high || waiting >= 8 {
+                windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL
+            } else {
+                windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL
+            };
+            if want != priority {
+                // SAFETY: this thread's own pseudo handle.
+                unsafe {
+                    windows_sys::Win32::System::Threading::SetThreadPriority(
+                        windows_sys::Win32::System::Threading::GetCurrentThread(),
+                        want,
+                    );
+                }
+                priority = want;
+            }
+        }
         drop(lanes);
         stats::started(job.queued);
         let result = execute(&job.request, job.into.as_ref(), next.as_ref());
