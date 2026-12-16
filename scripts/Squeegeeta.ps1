@@ -370,9 +370,8 @@ $defaults = [ordered]@{
     Engine2 = 'squeegeeta'        # squeegeeta | vodka | gimzzy (12-15: back to ours after the VODKA comparison; user: "road
                                   # textures slow, hitched a lot, input lag horrible")
     VodkaNvProfile1 = ''          # '1' once the NVIDIA shader heap was set for vodka.exe too (12-15: it was larp.exe's only)
-    PhaseScheduler2 = '0'         # 0 | 1: VODKA 0.7.3's render-phase scheduler (12-15 run 132434 with it: 2-4 ms faster a
-                                  # frame by draws, but the slowest 5 % of frames 58 ms against 43-51; user: more
-                                  # hitching, road textures slower at speed, new hiccups)
+    PhaseScheduler3 = '1'         # 1 | 0: VODKA's render-phase scheduler (12-15 run 132434: 2-4 ms faster a frame by draws
+                                  # but hitchier; 12-16: on again to try with VODKA's split fixes, c2d283e6)
     SplitSubmit = '0'             # 0 | 1: upstream's split of large frame submissions (12-13: a little more input lag felt)
     Pgo3 = ''                     # off | train | on: profile-guided optimisation ("Optimize for my PC"); '' = on when
                                   # a training run's counts are kept (12-12: the first try's merge used another toolchain)
@@ -853,7 +852,7 @@ function Start-Game($s, [scriptblock]$Say) {
     # their calls down; larp-list threads translate them, and a submission waits for its lists' translation.
     if ($s.ThinRecording2 -eq '1' -and -not $gimzzy) { $env_.LARP_THIN = '1' }
     if ($s.SplitSubmit -eq '1' -and -not $gimzzy) { $env_.LARP_SENDPREP = '1' }
-    if ($s.PhaseScheduler2 -eq '0' -and -not $gimzzy) {
+    if ($s.PhaseScheduler3 -eq '0' -and -not $gimzzy) {
         foreach ($k in 'LARP_SUBRENDER_LPT', 'LARP_LIGHTING_SPLIT', 'LARP_LIGHTING_BOOST', 'LARP_P11_SPLIT', 'LARP_RT_PHASE_BOOST', 'LARP_LPT_DYNAMIC_POP') { $env_[$k] = '0' }
     }
     # The recording threads (apps/larp/src/subrender.rs): fixed at the start, so 'alternate' takes 8 and 6 by turns
@@ -1421,7 +1420,7 @@ Add-MenuOption 'advisor'
 New-Page 'Performance'
 Add-Section 'Game (processor)'
 $pgoNow = $(if ($settings.Pgo3 -in 'on', 'train') { $settings.Pgo3 } elseif ($settings.Pgo3 -eq '' -and (Test-Path -LiteralPath $pgoData)) { 'on' } else { 'off' })
-$phaseRow = Add-Choice 'Render-phase scheduler' @((Item 'Off: the game''s own order (smoother)' '0'), (Item 'On: faster on average, more hitches (VODKA)' '1')) $settings.PhaseScheduler2 'Hands out the longest render jobs first and splits the lighting work over several threads, so the game''s frame finishes sooner on more cores.'
+$phaseRow = Add-Choice 'Render-phase scheduler' @((Item 'On: faster on average (VODKA; hitch fixes of 12-16)' '1'), (Item 'Off: the game''s own order' '0')) $settings.PhaseScheduler3 'Hands out the longest render jobs first and splits the lighting work over several threads, so the game''s frame finishes sooner on more cores.'
 $splitRow = Add-Choice 'Split frame submissions' @((Item 'Off (less input lag)' '0'), (Item 'On: the card starts on half a frame sooner' '1')) $settings.SplitSubmit 'A frame''s work goes to the graphics card in two halves, the first while the second is prepared. Felt like slightly more input lag.'
 $pgoRow = Add-Choice 'Optimized build' @((Item 'On: built from your recorded play (rebuilds a few minutes after updates)' 'on'), (Item 'Off: the plain build (quicker after updates)' 'off'), (Item 'Record again: next session is a slower training run' 'train')) $pgoNow 'larp.exe tuned by the compiler to what your play runs most (profile-guided optimisation; Optimize PC records it).'
 $gameDetail = Add-Choice 'Game detail' @((Item 'Smart: less water and particle-shadow work, the look kept (recommended)' 'smart'), (Item 'Game default' ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail2
@@ -1522,7 +1521,7 @@ function Get-Chosen {
     $s.RecordThreads2 = $recordThreadsRow.SelectedItem.Value
     $s.Pgo3 = $pgoRow.SelectedItem.Value
     $s.SplitSubmit = $splitRow.SelectedItem.Value
-    $s.PhaseScheduler2 = $phaseRow.SelectedItem.Value
+    $s.PhaseScheduler3 = $phaseRow.SelectedItem.Value
     $s.Governor4 = $governorRow.SelectedItem.Value
     $s.Crowd = $crowdRow.SelectedItem.Value
     $s.Traffic = $trafficRow.SelectedItem.Value
