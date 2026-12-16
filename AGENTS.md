@@ -999,3 +999,8 @@ is the whole frame; the title's own loop is a large part.
   at 100 % against 10.4 in 152159 and 10.5 at 85 %. Read as: 40 upgrades a frame costs the title's streamer CPU;
   85 % people takes some back. Upgrades back to 20 (the launcher's 40 is rewritten); pool 6.5 GB kept; crowd and
   traffic default 85 % (the user's pick, "felt slightly better").
+- Batch 84 (12-15 evening): run 185943 (d80ebef, re-tuned PGO from the 165652 training run, people 85 %, 20 upgrades,
+  pool 6.5 GB, ultra quality, cap 60, governor 25; 22 min, 223 frame lines in play): **best measured session**:
+  median 28.8 fps, 13 % of lines under 25 fps, by band 32.3/34.4/36.5/37.5/42.8 ms at 3/4/5/6/7k, present p95 42.5;
+  title 9.7 cores, card 84 % (p90 90). The governor spent much of the busy minutes at its last levels (distance 0.7,
+  people x0.7 on top of 85 %). (171632, the same build, had only 52 lines in play.)
