@@ -376,6 +376,7 @@ $defaults = [ordered]@{
     Pgo3 = ''                     # off | train | on: profile-guided optimisation ("Optimize for my PC"); '' = on when
                                   # a training run's counts are kept (12-12: the first try's merge used another toolchain)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
+    ZipLogs = '1'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
     ProfileNext4 = '1'            # 1: the next run is profiled whatever the box says (asked by the assistant; cleared once run)
 }
 
@@ -1061,6 +1062,7 @@ if ($Play) {
     $run = Start-Game (Read-Settings) { param($t) Write-Host $t }
     while (-not (Step-Run $run)) { Start-Sleep -Seconds 1 }
     Write-Host "The game ended. Log: $($run.Log)"
+    if ((Read-Settings).ZipLogs -eq '0') { return }
     $note = Read-Host 'In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (Enter to skip)'
     $zip = Save-Run $run $note
     Write-Host "Logs: $zip" -ForegroundColor Green
@@ -1469,6 +1471,13 @@ $profileBox.AutoSize = $true; $profileBox.BackColor = $pageBack
 # Unticked at every opening (a profiled run is slower, asked for one run at a time), unless one is due.
 $profileBox.Checked = ($settings.ProfileNext4 -eq '1')
 Add-Row '' $profileBox
+# (12-17, user: "a setting to not zip logs every close"): off, the game's end only says where the log is; the
+# 'Zip last run' button makes the ZIP afterwards.
+$zipBox = New-Object System.Windows.Forms.CheckBox
+$zipBox.Text = 'Ask for a note and zip the logs when the game ends'
+$zipBox.AutoSize = $true; $zipBox.BackColor = $pageBack
+$zipBox.Checked = ($settings.ZipLogs -ne '0')
+Add-Row '' $zipBox
 
 # ---- Under the tabs: the buttons and the status line
 $status = New-Object System.Windows.Forms.Label
@@ -1536,6 +1545,7 @@ function Get-Chosen {
     $s.Crowd = $crowdRow.SelectedItem.Value
     $s.Traffic = $trafficRow.SelectedItem.Value
     $s.Profile = [string]$profileBox.Checked
+    $s.ZipLogs = $(if ($zipBox.Checked) { '1' } else { '0' })
     # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
     try { Save-GameFiles } catch { & $say "A game file could not be written: $($_.Exception.Message)" }
     return $s
@@ -1553,6 +1563,7 @@ function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primar
     $bottom.Controls.Add($b)
 }
 $script:run = $null
+$script:lastRun = $null
 $watch = New-Object System.Windows.Forms.Timer
 $watch.Interval = 1000
 $watch.Add_Tick({
@@ -1564,6 +1575,8 @@ $watch.Add_Tick({
         # (The run's own settings stay 'train' for its ZIP: 12-13, a training run was read as a normal one.)
         if (Complete-PgoTraining $say) { $saved = Read-Settings; $saved.Pgo3 = 'on'; Save-Settings $saved }
     }
+    $script:lastRun = $r
+    if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped ('Zip last run' makes the ZIP). Log: $($r.Log)"; return }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(
         'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',
@@ -1609,6 +1622,15 @@ Add-Button 'Update + reload' 455 {
     $script:reloadAfter = $true
     $form.Close()
 }
+Add-Button 'Zip last run' 565 {
+    # The ZIP of the run that ended last in this window, made now (with the zip box unticked it was not made).
+    if ($script:run) { & $say 'The game is running: zip after it ends.'; return }
+    if (-not $script:lastRun) { & $say 'No run has ended since this window opened.'; return }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $note = [Microsoft.VisualBasic.Interaction]::InputBox('In a line: how did it go? (OK with nothing is fine)', 'Squeegeeta', '')
+    & $say 'Zipping the logs...'
+    try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
+}
 Add-Button 'Shortcut' 345 {
     $shell = New-Object -ComObject WScript.Shell
     $desktop = [Environment]::GetFolderPath('Desktop')
@@ -1627,6 +1649,7 @@ Add-Button 'Shortcut' 345 {
 if ($script:run -and -not $script:run.Done) {
     $watch.Stop()
     while (-not (Step-Run $script:run)) { Start-Sleep -Seconds 1 }
+    if ((Read-Settings).ZipLogs -eq '0') { return }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(
         'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',

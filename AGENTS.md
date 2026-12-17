@@ -1154,3 +1154,6 @@ is the whole frame; the title's own loop is a large part.
   built a frame (55-104k entries); repeats of an earlier build of the frame 7-13 % (same words nearly all), same host
   list 3-9 %. A content-addressed list cache would skip at most ~10 % of list builds: not worth its complexity. Next
   step instead: the per-entry work (list_entry_read and the stand loop), which every build pays.
+- 12-17 launcher: ZipLogs ('1' default; checkbox "Ask for a note and zip the logs when the game ends"): '0' skips the
+  note and the ZIP at the game's end (window, closed-window and -Play paths) and says where the log is; the
+  'Zip last run' button zips the last run that ended in this window ($script:lastRun).
