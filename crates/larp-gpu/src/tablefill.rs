@@ -484,9 +484,8 @@ pub(crate) fn add(n: N, by: u64) {
         TOTAL[n as usize].fetch_add(by, Relaxed);
         return;
     }
-    if !(cfg!(feature = "diagnostics") || crate::cardzones::times()) {
-        return;
-    }
+    // (Squeegeeta 12-17: counted in every build, thread-local and added together in batches, for the 30 s
+    // report the draw path's rework reads; before, only with diagnostics or the card's times.)
     LOCAL.with(|l| {
         let c = &l.counts[n as usize];
         c.set(c.get() + by);

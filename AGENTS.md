@@ -1128,3 +1128,9 @@ is the whole frame; the title's own loop is a large part.
   available_parallelism adapts by itself (dstorage's 6-worker cap applies only at <= 12 logical, pipeline workers,
   shadow and texture workers); the 6-core-specific choices to revisit then: recordside priorities and floor, audio
   priorities (audio.rs), RecordThreads2 8, the detail governor target, crowd/traffic 0.85.
+- Run 131206 (39d804f2: 4096 descriptor stripes + 30 s table report, no A/B, profiled, 8 min; user: "definitely the
+  best build yet ... no hitching at high speeds, the street loading in properly"): fit 38.5 / 42.8 ms at 5k / 7k
+  (170832 41.0/47.4, 185049 41.8/48.7, 214007 40.3/46.5); presents median 40.8, p95 51.2 (50 lines only, profiler on).
+  Short: not proof that the stripes did it. The table report printed zeros: tablefill::add and stage::ways::add
+  counted only with diagnostics or card times; now counted in every build. Profile: bind 15.9 % of title user time
+  (stage_lists 9.5, list_entry_read 3.9, driver 2.25, heap_pass 1.13), execute_indirect 12.6; read_record 0.42.

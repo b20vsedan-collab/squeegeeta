@@ -2425,9 +2425,7 @@ pub(crate) mod ways {
     pub(crate) const TOGETHER: u32 = 256;
 
     pub(crate) fn add(way: Way) {
-        if !(cfg!(feature = "diagnostics") || crate::cardzones::times()) {
-            return;
-        }
+        // (Squeegeeta 12-17: counted in every build, for the 30 s report.)
         LOCAL.with(|l| {
             let c = &l.counts[way as usize];
             c.set(c.get() + 1);
@@ -2480,7 +2478,7 @@ pub(crate) mod ways {
     pub(crate) fn report(frames: f64) {
         static SEEN: Mutex<[u64; N]> = Mutex::new([0; N]);
         tracing::info!(
-            "placed buffer views at the title's making (LARP_CARD_TIMES), per frame over {frames:.0} frames: {}",
+            "placed buffer views at the title's making, per frame over {frames:.0} frames: {}",
             text(&SEEN, frames)
         );
     }
