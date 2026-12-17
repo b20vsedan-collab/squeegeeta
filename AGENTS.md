@@ -1079,3 +1079,8 @@ is the whole frame; the title's own loop is a large part.
   every 60 s, `setting A/B: ... on=` lines (tools/ab.py knows them). Launcher AbTest9 (renamed so it applies) defaults
   to 'rtshadows' (rt_dynamic_shadows on/off). `LARP_AB_` is runtime-only in the warm manifest (every A/B switch
   used to throw the manifest away).
+- Run 185049 (7bbeb190, 109 min, rt_dynamic_shadows live A/B, applied 109 times): no measurable cost. ON n=448:
+  35.9 / 40.7 / 47.6 ms at 2-4k / 4-6k / 6k+; OFF n=476: 34.2 / 40.5 / 47.2; fit at 5k/7k 41.7/48.8 vs 41.8/49.2;
+  card 85 % both. Kept on. Batch 92: setting A/B takes several options (`key:on:off:secs`, comma-joined, a thread
+  each; lines `setting <key> A/B: ... on=`); launcher AbTest10 default 'detail3': particle_quality medium/low 60 s,
+  decal_quality high/medium 90 s, vehicle_lod_bias 0/0.5 150 s ("on" = the current choice).

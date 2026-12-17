@@ -944,37 +944,85 @@ pub fn lod_scale_at(at: usize) {
 /// set), `LARP_AB_SETTING_SECS` the half (60 s unless set, 10..=600). Each flip says `setting A/B: ... on=`
 /// (scratchpad tools/ab.py). Nothing is written to the file: the run's own value comes back at the next start.
 mod setting_ab {
+    /// One option's A/B: its key, the two choices and its half in seconds.
+    struct Ab {
+        key: String,
+        on: String,
+        off: String,
+        secs: u64,
+    }
+
+    /// `LARP_AB_SETTING`: `key` (with `LARP_AB_SETTING_ON` / `_OFF` / `_SECS`, `on` / `off` / 60 unless set), or
+    /// several as `key:on:off:secs` joined by commas, each on a half of its own (periods that do not divide one
+    /// another bring every pairing of halves round, so tools/ab.py can set each option's halves side by side).
+    fn parse(raw: &str) -> Vec<Ab> {
+        let text = |var: &str, default: &str| {
+            std::env::var(var).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_owned())
+        };
+        let secs_of = |v: &str| v.trim().parse::<u64>().ok().filter(|s| (10..=600).contains(s));
+        raw.split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .filter_map(|p| {
+                let parts: Vec<&str> = p.split(':').map(str::trim).collect();
+                match parts.as_slice() {
+                    [key] => Some(Ab {
+                        key: (*key).to_owned(),
+                        on: text("LARP_AB_SETTING_ON", "on"),
+                        off: text("LARP_AB_SETTING_OFF", "off"),
+                        secs: secs_of(&text("LARP_AB_SETTING_SECS", "60")).unwrap_or(60),
+                    }),
+                    [key, on, off] => Some(Ab { key: (*key).to_owned(), on: (*on).to_owned(), off: (*off).to_owned(), secs: 60 }),
+                    [key, on, off, secs] => Some(Ab {
+                        key: (*key).to_owned(),
+                        on: (*on).to_owned(),
+                        off: (*off).to_owned(),
+                        secs: secs_of(secs).unwrap_or(60),
+                    }),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
     pub(super) fn start() {
         static STARTED: std::sync::Once = std::sync::Once::new();
         STARTED.call_once(|| {
-            let Some(key) = std::env::var("LARP_AB_SETTING").ok().map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()) else {
-                return;
-            };
-            let text = |var: &str, default: &str| std::env::var(var).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_owned());
-            let on = text("LARP_AB_SETTING_ON", "on");
-            let off = text("LARP_AB_SETTING_OFF", "off");
-            let secs = std::env::var("LARP_AB_SETTING_SECS").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|s| (10..=600).contains(s)).unwrap_or(60);
-            let spawned = std::thread::Builder::new().name("larp-setting-ab".into()).spawn(move || run(&key, &on, &off, secs));
-            if let Err(e) = spawned {
-                tracing::warn!(error = %e, "setting A/B: no thread, not running");
+            let Ok(raw) = std::env::var("LARP_AB_SETTING") else { return };
+            for ab in parse(&raw) {
+                let spawned = std::thread::Builder::new().name("larp-setting-ab".into()).spawn(move || run(&ab));
+                if let Err(e) = spawned {
+                    tracing::warn!(error = %e, "setting A/B: no thread, not running");
+                }
             }
         });
     }
 
-    fn run(key: &str, on: &str, off: &str, secs: u64) {
+    fn run(ab: &Ab) {
         // The title's options are told before the world: a while for the first apply.
         std::thread::sleep(std::time::Duration::from_secs(20));
         let mut half_on = false;
         loop {
             half_on = !half_on;
-            let choice = if half_on { on } else { off };
-            if super::queue_for_run(key, Some(choice)) {
-                tracing::info!(on = half_on, "setting A/B: {key} {choice} for the next {secs} s");
+            let choice = if half_on { &ab.on } else { &ab.off };
+            if super::queue_for_run(&ab.key, Some(choice)) {
+                tracing::info!(on = half_on, "setting {} A/B: {choice} for the next {} s", ab.key, ab.secs);
             } else {
-                tracing::warn!(key, choice, "setting A/B: the option cannot be changed now (unknown, not live, or fixed by the environment); stopped");
+                tracing::warn!(key = ab.key, choice, "setting A/B: the option cannot be changed now (unknown, not live, or fixed by the environment); stopped");
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_secs(secs));
+            std::thread::sleep(std::time::Duration::from_secs(ab.secs));
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn several_options_each_with_choices_and_a_half() {
+            let abs = super::parse("particle_quality:medium:low:60, decal_quality:high:medium:90,bad:x");
+            assert_eq!(abs.len(), 2);
+            assert_eq!((abs[0].key.as_str(), abs[0].on.as_str(), abs[0].off.as_str(), abs[0].secs), ("particle_quality", "medium", "low", 60));
+            assert_eq!((abs[1].key.as_str(), abs[1].secs), ("decal_quality", 90));
         }
     }
 }
