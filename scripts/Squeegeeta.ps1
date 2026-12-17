@@ -782,9 +782,10 @@ function Start-Game($s, [scriptblock]$Say) {
     # The game's ray-traced shadows of moving objects (cars, people) on and off every 60 s, changed live
     # (crates/larp-hle/src/settings.rs setting_ab): what they cost the processor, the places played the same.
     if ($s.AbTest10 -eq 'rtshadows') { $env_.LARP_AB_SETTING = 'rt_dynamic_shadows' }
-    # Three of the game's options at once, each on a half of its own (60 / 90 / 150 s): particles medium/low,
-    # decals high/medium, vehicle detail bias 0/0.5 (run 185049: rt_dynamic_shadows cost nothing measurable).
-    if ($s.AbTest10 -eq 'detail3') { $env_.LARP_AB_SETTING = 'particle_quality:medium:low:60,decal_quality:high:medium:90,vehicle_lod_bias:0:0.5:150' }
+    # Five of the game's options at once, each on a half of its own (60 / 90 / 150 / 210 / 330 s): particles
+    # medium/low, decals high/medium, vehicle detail bias 0/0.5, and for the card (85 % busy in 185049) lighting
+    # medium/low and screen-space samples 2/1 (run 185049: rt_dynamic_shadows cost nothing measurable).
+    if ($s.AbTest10 -eq 'detail3') { $env_.LARP_AB_SETTING = 'particle_quality:medium:low:60,decal_quality:high:medium:90,vehicle_lod_bias:0:0.5:150,lighting_quality:medium:low:210,ssro_sample_count:2:1:330' }
     # larp PR #424's six switches (async copy, fast bind/stand/views, async reset, texture pool;
     # crates/larp-gpu/src/perf_flags.rs) on and off together every 60 s, ours only: off unless this A/B runs.
     if (-not $gimzzy) {
@@ -1457,7 +1458,7 @@ New-Page 'Testing'
 Add-Section 'Engine'
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "VODKA $vodkaVersion (download, to compare)" 'vodka'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine2
 Add-Section 'Measuring'
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Particles, decals, vehicle detail: each on/off on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest10
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Particles, decals, vehicle detail, lighting, screen-space samples: each on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest10
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
 $profileBox = New-Object System.Windows.Forms.CheckBox
 $profileBox.Text = 'Record a CPU profile this run'

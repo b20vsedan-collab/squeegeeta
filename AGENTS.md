@@ -1084,3 +1084,7 @@ is the whole frame; the title's own loop is a large part.
   card 85 % both. Kept on. Batch 92: setting A/B takes several options (`key:on:off:secs`, comma-joined, a thread
   each; lines `setting <key> A/B: ... on=`); launcher AbTest10 default 'detail3': particle_quality medium/low 60 s,
   decal_quality high/medium 90 s, vehicle_lod_bias 0/0.5 150 s ("on" = the current choice).
+- Batch 93 (12-17, user: "keep tuning"): stage_lists' hot lines in 164209 (llvm-symbolizer --inlines on the
+  profile's larp.exe): the table loop head (draw.rs 6260), the owing/reads bit test (6363), viewed_scratch's filter
+  (6405), each ~0.1 % of title time; no single win. 185049's card was 85 % busy, so the card is near its limit too:
+  detail3 now also flips lighting_quality medium/low (210 s) and ssro_sample_count 2/1 (330 s).
