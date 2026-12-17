@@ -1064,3 +1064,9 @@ is the whole frame; the title's own loop is a large part.
   `LARP_PACE_SPIN=1` on); frame::wait was 0.02 % of samples. bdhkm64.dll gone from the profile (0 frames; 1157 in
   112653) after the exclusion. Title threads in profiles start at larp.exe+title_start while fpmode is on
   (scratchpad tools/cmp.py takes the wrapper's address as the title's).
+- Run 170832 (d3a77f4e, 93 min, fpmode and pace spin off): fit 41.0 / 47.4 ms at 5k / 7k, 30 ms at ~1.7k draws;
+  presents in play median 38.2 ms, p95 45.0, frame-to-frame change p95 10.9 (the smoothest measured; 185943 34.6 /
+  42.5 / 12.2, 171632 41.6 / 54.6 / 19.7). Lesson: 185943 and 171632 are the same build (d80ebefa) and differ by ~6 ms
+  at 5k/7k, so session against session cannot settle a few ms; 185943 was the outlier, not the baseline. The
+  160511-164209 "regressions" were judged against it and may be noise too (fpmode is not proven guilty). Judge
+  small changes with an in-run A/B (launcher AbTest8, tools/ab.py), not across sessions.
