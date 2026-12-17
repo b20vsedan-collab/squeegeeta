@@ -12,12 +12,14 @@
 /// MXCSR's flush-to-zero and denormals-are-zero bits.
 pub const FTZ_DAZ: u32 = 0x8000 | 0x0040;
 
-/// Whether title threads get [`FTZ_DAZ`] (on unless `LARP_DENORMALS=0`).
+/// Whether title threads get [`FTZ_DAZ`] (off unless `LARP_DENORMALS=1`).
 pub fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = !std::env::var("LARP_DENORMALS").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "OFF" | "Off"));
-        tracing::info!(on, "title threads: denormal floats flushed to zero as on the console (LARP_DENORMALS=0 turns it off)");
+        // Off by default since run 164209 (12-17): the title's own code took ~20 % more of its threads' time
+        // per frame in every run with it on; `LARP_DENORMALS=1` turns it on.
+        let on = std::env::var("LARP_DENORMALS").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(on, "title threads: denormal floats flushed to zero as on the console (LARP_DENORMALS=1 turns it on)");
         on
     })
 }

@@ -1055,3 +1055,12 @@ is the whole frame; the title's own loop is a large part.
   the next run is profiled once (the last profile, 112653, predates ~30 changes).
 - 12-17: user added Bitdefender exclusions for D:\GTA6 and the squeegeeta-test data folder. Runs from here on may
   differ for that reason too; bdhkm64.dll may still be injected (hooks are separate from scanning exclusions).
+- Run 164209 (57dc4633, 20 min, profiled, Bitdefender exclusion): fit 43.6 / 47.8 ms at 5k / 7k against 185943's
+  35.3 / 39.5, and 37 ms against 27 at ~1.9k draws: the short-run explanation of 160511/161647 was wrong. Profile
+  against 112653: the title's own code 65.0 % of its threads' running time (53.6), larp 18.0 (24.7), driver 7.0
+  (8.2); the extra title time spread thin over its code (no page over +0.4 %). Settings and env as 185943; subrender
+  off in both. Active since 185943 then: fpmode (FTZ/DAZ + start wrapper), pace spin, fence fast path, record48
+  guard, c2d283e6 (off by env), view idle frames. fpmode and pace spin now default OFF (`LARP_DENORMALS=1`,
+  `LARP_PACE_SPIN=1` on); frame::wait was 0.02 % of samples. bdhkm64.dll gone from the profile (0 frames; 1157 in
+  112653) after the exclusion. Title threads in profiles start at larp.exe+title_start while fpmode is on
+  (scratchpad tools/cmp.py takes the wrapper's address as the title's).

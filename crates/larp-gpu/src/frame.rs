@@ -289,7 +289,8 @@ pub static LAST_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 /// worked out, not from after it. `LARP_PACE_SPIN=0` sleeps the whole wait.
 fn sleep_then_spin(sampled: std::time::Instant, wait: Duration) {
     static SPIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*SPIN.get_or_init(|| !std::env::var("LARP_PACE_SPIN").is_ok_and(|v| v.trim() == "0")) {
+    // Off by default since run 164209 (back to the plain sleep of the best build); `LARP_PACE_SPIN=1` on.
+    if !*SPIN.get_or_init(|| std::env::var("LARP_PACE_SPIN").is_ok_and(|v| v.trim() == "1")) {
         std::thread::sleep(wait);
         return;
     }
