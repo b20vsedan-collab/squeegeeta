@@ -1039,3 +1039,8 @@ is the whole frame; the title's own loop is a large part.
   `LARP_PRIORITY_BOOST`, `LARP_DSTORAGE_BOOST`. Denormals, pacing spin/fence and the record48 guard stay on. The
   fpmode start wrapper hid title threads from driver_threads' title count (`title threads=0`, busiest all at
   larp.exe+wrapper): wrapped threads now register (`larp_loader::title_thread_wrapped`) and count as title.
+- Run 161647 (41f3c3c7, 4.6 min): fit 5k 43.2 / 7k 50.3 ms, about as 160511. Short runs are not comparable to whole
+  sessions: the first 5 min of earlier good builds fit 39-43 / 45-47 ms (152159, 160630, 171632) and only 185943 started
+  at 33.6 / 38.0. So 160511's "regression" was mostly the short run; at 7k these two are 2-4 ms slower than earlier
+  starts, within noise for 30 lines. Compare a short run with the same first minutes of earlier runs (cut/ logs), not
+  with a whole session. The three switches stay off until a full session says otherwise.
