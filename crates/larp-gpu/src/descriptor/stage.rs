@@ -139,6 +139,40 @@ const BLOCK: u32 = 256;
 /// the submitting thread looks.
 const IDLE_FRAMES: u64 = 4;
 const SWEEP_FRAMES: u64 = 4;
+/// Squeegeeta (after Tequila f0f053e): while the staging region has room
+/// (under 3/4 of its slots held), a kept view is let go after this many
+/// idle frames instead of [`IDLE_FRAMES`]: views of objects that leave the
+/// screen for a moment are not made again when they come back.
+/// `LARP_VIEW_IDLE_FRAMES` (1..=256) sets it; `4` is as before.
+const IDLE_FRAMES_ROOMY: u64 = 16;
+/// The idle frames [`sweep`] uses this time ([`idle_frames_now`]).
+static IDLE_NOW: AtomicU64 = AtomicU64::new(IDLE_FRAMES);
+
+fn idle_frames_roomy() -> u64 {
+    static N: OnceLock<u64> = OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("LARP_VIEW_IDLE_FRAMES")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|n| (1..=256).contains(n))
+            .unwrap_or(IDLE_FRAMES_ROOMY)
+    })
+}
+
+/// [`idle_frames_roomy`] while under 3/4 of the staging slots are held,
+/// else [`IDLE_FRAMES`]. (The free list's lock is taken only past 3/4
+/// handed out.)
+fn idle_frames_now() -> u64 {
+    let roomy = idle_frames_roomy();
+    let Some(h) = heap() else { return roomy };
+    let taken = u64::from(h.next.load(Relaxed).min(h.slots));
+    let limit = u64::from(h.slots) * 3 / 4;
+    if taken <= limit {
+        return roomy;
+    }
+    let back = h.free.lock().unwrap_or_else(|e| e.into_inner()).len() as u64;
+    if taken.saturating_sub(back) <= limit { roomy } else { IDLE_FRAMES }
+}
 /// The views of per-frame memory a thread has in one set at most: past it
 /// the thread begins another set within the frame (a title that presents
 /// nothing for a long time has no frames to end one).
@@ -2255,7 +2289,7 @@ fn sweep_table_incremental(
                 continue;
             }
             let key = e.key.load(Acquire);
-            if key != 0 && (used + IDLE_FRAMES >= now || e.key.compare_exchange(key, 0, AcqRel, Relaxed).is_err()) {
+            if key != 0 && (used + IDLE_NOW.load(Relaxed) >= now || e.key.compare_exchange(key, 0, AcqRel, Relaxed).is_err()) {
                 continue;
             }
             if key != 0 {
@@ -2303,6 +2337,8 @@ pub(crate) fn sweep() {
         return;
     }
     let now = frame + 1;
+    let idle = idle_frames_now();
+    IDLE_NOW.store(idle, Relaxed);
     let mut retired: Vec<Ended> = Vec::new();
     for (table, ranged, let_go, cursor) in [
         (&TABLE, &RANGED, N::LetGo, &TABLE_CURSOR),
@@ -2317,7 +2353,7 @@ pub(crate) fn sweep() {
         if let Some(shared) = shared.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             let idle: Vec<u64> = shared
                 .iter()
-                .filter(|(_, view)| view.used.load(Relaxed) + IDLE_FRAMES < now)
+                .filter(|(_, view)| view.used.load(Relaxed) + idle < now)
                 .map(|(key, _)| *key)
                 .collect();
             gone.extend(idle.iter().filter_map(|key| shared.remove(key)));
