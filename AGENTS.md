@@ -1117,3 +1117,9 @@ is the whole frame; the title's own loop is a large part.
   (scratchpad tools/tree.py). Step 1, measuring: tablefill and stage::ways counts (always counted) reported at info
   every 30 s in every build (host.rs meter; no longer behind LARP_CARD_TIMES), to see how many tables a frame stand,
   skip, or are walked and how many entries, before redesigning. Launcher ProfileNext4 '1': the next run profiled.
+- Batch 96 (12-17, user testing, "check the repos"): new since the morning: VODKA 0, Tequila 0, victory-bogdy 0;
+  Darner 50 (UI, pads, achievements; 6eeff73e turned its DARNER_RECORD_SIDE off for crackling in busy scenes - ours
+  has had no complaint); vodka-rdna 53 (8758b53: 64 descriptor record stripes put records 2 KiB apart on one stripe;
+  4096 with the slot's page mixed in - ported, descriptor.rs `stripe`; its reader parking not taken, ours yields every
+  512 spins); Clancy 137 (shader translator hoisting / loop-invariant heap handles / dominated loads, all off by
+  default there; longest-ready-phase-first ordering like VODKA's LPT; nothing measured on a 6-core).
