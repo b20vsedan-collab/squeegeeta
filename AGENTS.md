@@ -1044,3 +1044,12 @@ is the whole frame; the title's own loop is a large part.
   at 33.6 / 38.0. So 160511's "regression" was mostly the short run; at 7k these two are 2-4 ms slower than earlier
   starts, within noise for 30 lines. Compare a short run with the same first minutes of earlier runs (cut/ logs), not
   with a whole session. The three switches stay off until a full session says otherwise.
+- Batch 90 (12-17, user: "keep looking, think creatively"): run 161647's log: main thread at ~180 joins/s, mean 3.5
+  ms (~60 % of its time waiting for the job graph; long joins all without an idle worker to wake: workers saturated).
+  Submit path: land "draw states cleared" / "host lists given back" 6.9 / 7.2 ms a frame (185943: 3.6 / 3.1; wall
+  time on a below-normal thread). 112653's profile: Bitdefender's bdhkm64.dll hooks inside the process, ~1.7 % of
+  running samples inclusive (OpenThread/VirtualQuery callers: driver watch, pieces::go_up, bvh) - told the user an
+  exclusion for D:\GTA6 and the Squeegeeta folder may help. Changes: kept staged views let go after 16 idle frames
+  while under 3/4 of the staging slots are held, else 4 (after Tequila f0f053e; `LARP_VIEW_IDLE_FRAMES`). Tequila
+  de0a09b (buffer_seq) needs nothing here: our stage::changed() is buffer-only already. Launcher ProfileNext3 '1':
+  the next run is profiled once (the last profile, 112653, predates ~30 changes).
