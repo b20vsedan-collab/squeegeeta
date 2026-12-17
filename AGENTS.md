@@ -1093,3 +1093,16 @@ is the whole frame; the title's own loop is a large part.
   36.4/42.6 (4 flips only); vehicle bias 37.6/42.5 vs 36.9/42.8. At 6k+ every option within 0.5 ms: no big lever
   among them; 4-6k hints (ssro 1, lighting low, decals medium) too few to call. Session fit 38.3/42.6, among the
   better ones. Pool later detail3 runs before deciding.
+- Batch 94 (12-17, user: "turn it off, find more engine stuff, check everyone's repos"): setting A/B off by default
+  (AbTest11 then 12). Repos since last look: Darner gtahub 0 new (its mirror's 529 are menus/startup screen);
+  Tequila 0; VODKA 50 (Wave 1-3 perf; draw.rs 16.5k lines against our 9.6k, ports would be rewrites);
+  vodka-rdna 10 (AMD); victory-bogdy (aclaudet25 GitHub copy, home git.victorybogdy.com/victory-bogdy/victory-bogdy):
+  V2.5.0 AMD-targeted, NVIDIA switches untested by them, no CPU-side engine change. Tried VODKA's libopus (larp-opus
+  + third-party/opus-1.5.2): bit-identical to opus-pure but 1.05-1.07x on a Linux x86-64-v3 bench, reverted (3.4 MB
+  of C for <0.3 % of CPU). Clancy (ka1qux/clancy-larp) small-processor series: a598869 / 31e1334 title priorities
+  held at above normal on <=12 logical processors (6-core PC: frames over 50 ms 13-28 % -> 2 %), recording threads
+  kept raised (5b0fbe4), six recording threads (b8f2f284), three world pipeline workers (1070ab8c), audio decoders
+  above normal (7e6e241). Ported the first: recordside.rs `capped` (`LARP_TITLE_PRIORITY_CAP=1`; 2..=14 -> 1 for
+  classes other than render/recording; time critical passes), `LARP_AB_TITLE_CAP=<s>` live A/B re-applying every
+  known thread (`title cap A/B:` lines). 210211's priorities: 23 threads at highest (render, 8 recording, 13 pool
+  workers, ...), 6 at time critical. Launcher AbTest12 default 'titlecap'.

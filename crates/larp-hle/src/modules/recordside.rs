@@ -256,6 +256,7 @@ pub fn install(blake3_hex: &str, base: usize) {
     );
     cores();
     ab();
+    cap_ab();
     let _ = std::thread::Builder::new()
         .name("larp-record-side".into())
         .spawn(|| {
@@ -581,9 +582,62 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, asked: i32) -> i32
             if floored.is_some() {
                 FLOORED.fetch_add(1, Relaxed);
             }
-            set_priority(thread, floored.unwrap_or(asked))
+            let to = floored.unwrap_or(asked);
+            set_priority(thread, if level { capped(to) } else { to })
         }
     }
+}
+
+/// Squeegeeta (12-17, after Clancy a598869 / 31e1334, measured there on a 6-core PC: frames over 50 ms 13-28 %
+/// with the title's priorities as asked, 2 % held): the title's asks of highest (and the levels only a realtime
+/// class has) for its threads other than render and recording (job pools, others) held at above normal while
+/// [`CAP_ON`]. On the console each such thread has cores set apart; on 12 hardware threads ~13 job workers at
+/// highest take the processor from the render and recording threads a frame waits on (those stay raised).
+/// Time critical (the title's mixer, submit thread, main thread) passes as asked. `LARP_TITLE_PRIORITY_CAP=1` on,
+/// unset or `0` off; `LARP_AB_TITLE_CAP=<seconds>` flips it in the run (`title cap A/B:` lines).
+static CAP_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CAP_READ: std::sync::Once = std::sync::Once::new();
+
+fn capped(level: i32) -> i32 {
+    CAP_READ.call_once(|| {
+        let on = std::env::var("LARP_TITLE_PRIORITY_CAP").is_ok_and(|v| v.trim() == "1");
+        CAP_ON.store(on, Relaxed);
+        tracing::info!(on, "title priority cap (LARP_TITLE_PRIORITY_CAP): the title's highest asks held at above normal, render and recording threads left raised");
+    });
+    if CAP_ON.load(Relaxed) && (2..=14).contains(&level) { 1 } else { level }
+}
+
+/// What a thread of `class` that last asked `asked` runs at now, outside the mapped classes.
+fn effective(class: Class, asked: i32) -> i32 {
+    capped(floored(class, asked).unwrap_or(asked))
+}
+
+/// `LARP_AB_TITLE_CAP=<seconds>` (10-600): [`CAP_ON`] flipped every that many seconds, applied to every known
+/// thread of the title outside the mapped classes, said in a `title cap A/B:` line.
+fn cap_ab() {
+    let Some(secs) = std::env::var("LARP_AB_TITLE_CAP").ok().and_then(|v| v.trim().parse::<u64>().ok()).map(|s| s.clamp(10, 600)) else {
+        return;
+    };
+    let _ = capped(0);
+    let _ = std::thread::Builder::new().name("larp-title-cap-ab".into()).spawn(move || {
+        let mut on = true;
+        loop {
+            CAP_ON.store(on, Relaxed);
+            let mut applied = 0u32;
+            {
+                let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+                for k in threads.iter().flat_map(|t| t.values()) {
+                    if k.class.mapped().is_none() && k.handle != 0 {
+                        set_priority(k.handle as *mut c_void, effective(k.class, k.asked));
+                        applied += 1;
+                    }
+                }
+            }
+            tracing::info!(on, secs, threads = applied, "title cap A/B: {} for the next {secs} s", if on { "held at above normal" } else { "as the title asks" });
+            std::thread::sleep(std::time::Duration::from_secs(secs));
+            on = !on;
+        }
+    });
 }
 
 /// Squeegeeta (12-12): the title's streaming and other background threads
