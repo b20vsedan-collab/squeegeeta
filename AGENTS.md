@@ -1123,3 +1123,8 @@ is the whole frame; the title's own loop is a large part.
   4096 with the slot's page mixed in - ported, descriptor.rs `stripe`; its reader parking not taken, ours yields every
   512 spins); Clancy 137 (shader translator hoisting / loop-invariant heap handles / dominated loads, all off by
   default there; longest-ready-phase-first ordering like VODKA's LPT; nothing measured on a 6-core).
+- 12-17: the user ordered a Ryzen 7 5800X3D (8 cores / 16 threads, 96 MB L3) to replace the 5600X. Runs after the
+  swap start a new baseline: do not compare them with the 6-core runs. Tuning sized by
+  available_parallelism adapts by itself (dstorage's 6-worker cap applies only at <= 12 logical, pipeline workers,
+  shadow and texture workers); the 6-core-specific choices to revisit then: recordside priorities and floor, audio
+  priorities (audio.rs), RecordThreads2 8, the detail governor target, crowd/traffic 0.85.
