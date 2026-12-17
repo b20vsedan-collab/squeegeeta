@@ -1088,3 +1088,8 @@ is the whole frame; the title's own loop is a large part.
   profile's larp.exe): the table loop head (draw.rs 6260), the owing/reads bit test (6363), viewed_scratch's filter
   (6405), each ~0.1 % of title time; no single win. 185049's card was 85 % busy, so the card is near its limit too:
   detail3 now also flips lighting_quality medium/low (210 s) and ssro_sample_count 2/1 (330 s).
+- Run 210211 (2daf6f7e, 19 min, five-option setting A/B, ~80 frame lines a half): fit at 5k / 7k, ON vs OFF:
+  decal 38.1/42.9 vs 36.3/42.3; lighting 37.9/43.2 vs 35.5/41.9; particles 36.8/42.7 vs 37.8/42.6; ssro 37.8/42.5 vs
+  36.4/42.6 (4 flips only); vehicle bias 37.6/42.5 vs 36.9/42.8. At 6k+ every option within 0.5 ms: no big lever
+  among them; 4-6k hints (ssro 1, lighting low, decals medium) too few to call. Session fit 38.3/42.6, among the
+  better ones. Pool later detail3 runs before deciding.
