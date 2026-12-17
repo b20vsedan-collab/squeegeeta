@@ -1111,3 +1111,9 @@ is the whole frame; the title's own loop is a large part.
   40.4, p95 49.4 both, p99 53.7 both, change p95 11.2 both, lines with p99 > 60 ms 39 % vs 35 %. Clancy's gain does
   not carry over (our render/recording raise and background floor already order the threads). Cap stays off;
   launcher AbTest13 '0'. scratchpad tools/abp.py: present-interval metrics per A/B half.
+- Batch 95 (12-17, user chose "deeper engine work"): 164209's profile under bind (11.2 % of title user time):
+  stage_lists 6.3 (list_entry_read 2.6: take_quicked 0.64, quick_keeping 0.36, readable 0.36, raw_at 0.26; stand's
+  closure 0.85), driver 1.9, heap_pass 0.55, Stage::translated 0.31, used_pipeline_shared 0.31, keep_pair 0.26
+  (scratchpad tools/tree.py). Step 1, measuring: tablefill and stage::ways counts (always counted) reported at info
+  every 30 s in every build (host.rs meter; no longer behind LARP_CARD_TIMES), to see how many tables a frame stand,
+  skip, or are walked and how many entries, before redesigning. Launcher ProfileNext4 '1': the next run profiled.

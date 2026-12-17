@@ -16569,6 +16569,19 @@ impl Meter {
             crate::mips::line(frames);
             crate::slotfree::line(frames);
             crate::bufahead::line();
+            // Squeegeeta (12-17): the descriptor tables' standing/walked counts every ~30 s in every build (counted
+            // always; before, only reported with the card's times), for the draw path's rework.
+            {
+                static SINCE: std::sync::Mutex<Option<(std::time::Instant, f64)>> = std::sync::Mutex::new(None);
+                let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
+                let (began, counted) = since.get_or_insert((now, 0.0));
+                *counted += frames;
+                if now.saturating_duration_since(*began) >= std::time::Duration::from_secs(30) {
+                    crate::tablefill::report(*counted);
+                    crate::descriptor::stage::ways::report(*counted);
+                    *since = Some((now, 0.0));
+                }
+            }
             #[cfg(feature = "diagnostics")]
             crate::shows::line();
             #[cfg(feature = "diagnostics")]
