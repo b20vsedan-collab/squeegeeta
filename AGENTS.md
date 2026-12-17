@@ -1134,3 +1134,12 @@ is the whole frame; the title's own loop is a large part.
   Short: not proof that the stripes did it. The table report printed zeros: tablefill::add and stage::ways::add
   counted only with diagnostics or card times; now counted in every build. Profile: bind 15.9 % of title user time
   (stage_lists 9.5, list_entry_read 3.9, driver 2.25, heap_pass 1.13), execute_indirect 12.6; read_record 0.42.
+- Run 133100 (9f648c65, 15 min, no A/B, not profiled; user: "definitely the best build"): fit 36.2 / 40.7 ms at
+  5k / 7k; presents median 34.8, p95 41.6, p99 46.2, change p95 12.0, no 5 s stretch with a frame over 100 ms (185943:
+  34.6 / 42.5 / 12.2). First real table counts, per frame at ~6k draws: 8866 transient fills, 8008 transient lists
+  built (+72 persistent) holding 66820 entries (21498 named by bytes' place); binds of standing lists 9276 (5051 with
+  nothing read), 4211 binds that made 19293 entries readable; 5413 lists built from the fill before at their root slot
+  (22118 entries carried), only 304 unchanged; root args sent/not: tables 1635/8464, views 5696/9309, constants
+  9699/400; placed buffer views 10201 as fed-heap bytes, 145 made. Next: most of the list building is per fill with ~8
+  entries each; a fill equal to an earlier fill of the frame (not only the slot's last) could reuse its list -
+  measure how many fills repeat by content before building that.
