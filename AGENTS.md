@@ -1148,3 +1148,9 @@ is the whole frame; the title's own loop is a large part.
   counts builds that repeat an earlier build of the frame (any thread), those with equal words, and those on the same
   host list (N::Repeats / RepeatsSameWords / RepeatsSameList, in the 30 s table line). A lower bound (collisions
   overwrite). Decides whether a content-addressed list cache is worth building, and whether it must cross host lists.
+- Run 135639 (6e3ea936, 20 min, no A/B; user: "again feels great"): fit 33.6 / 36.7 ms at 5k / 7k, the best measured
+  (185943 35.3/39.5, 133100 36.2/40.7); presents median 33.7, p95 41.5, p99 46.2, change p95 12.6, 1 % of 5 s
+  stretches with a frame over 100 ms; preparing 3.6 ms. Repeat measure, per 30 s line in play: 5-13k transient lists
+  built a frame (55-104k entries); repeats of an earlier build of the frame 7-13 % (same words nearly all), same host
+  list 3-9 %. A content-addressed list cache would skip at most ~10 % of list builds: not worth its complexity. Next
+  step instead: the per-entry work (list_entry_read and the stand loop), which every build pays.
