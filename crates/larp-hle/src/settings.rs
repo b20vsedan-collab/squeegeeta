@@ -935,6 +935,48 @@ pub fn live() -> bool {
 pub fn lod_scale_at(at: usize) {
     LOD_SCALE_AT.store(at, Ordering::Relaxed);
     governor::start();
+    setting_ab::start();
+}
+
+/// Squeegeeta (12-17): an in-run A/B of one of the title's options that take effect at once, so one session
+/// says what it costs with the places played the same for both halves. `LARP_AB_SETTING=<key>` names it,
+/// `LARP_AB_SETTING_ON` / `LARP_AB_SETTING_OFF` the two choices (as the option's texts; `on` / `off` unless
+/// set), `LARP_AB_SETTING_SECS` the half (60 s unless set, 10..=600). Each flip says `setting A/B: ... on=`
+/// (scratchpad tools/ab.py). Nothing is written to the file: the run's own value comes back at the next start.
+mod setting_ab {
+    pub(super) fn start() {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        STARTED.call_once(|| {
+            let Some(key) = std::env::var("LARP_AB_SETTING").ok().map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()) else {
+                return;
+            };
+            let text = |var: &str, default: &str| std::env::var(var).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_owned());
+            let on = text("LARP_AB_SETTING_ON", "on");
+            let off = text("LARP_AB_SETTING_OFF", "off");
+            let secs = std::env::var("LARP_AB_SETTING_SECS").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|s| (10..=600).contains(s)).unwrap_or(60);
+            let spawned = std::thread::Builder::new().name("larp-setting-ab".into()).spawn(move || run(&key, &on, &off, secs));
+            if let Err(e) = spawned {
+                tracing::warn!(error = %e, "setting A/B: no thread, not running");
+            }
+        });
+    }
+
+    fn run(key: &str, on: &str, off: &str, secs: u64) {
+        // The title's options are told before the world: a while for the first apply.
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        let mut half_on = false;
+        loop {
+            half_on = !half_on;
+            let choice = if half_on { on } else { off };
+            if super::queue_for_run(key, Some(choice)) {
+                tracing::info!(on = half_on, "setting A/B: {key} {choice} for the next {secs} s");
+            } else {
+                tracing::warn!(key, choice, "setting A/B: the option cannot be changed now (unknown, not live, or fixed by the environment); stopped");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(secs));
+        }
+    }
 }
 
 /// Squeegeeta: option `key` given to the title at its next update as choice `text` (`None`: the file's own

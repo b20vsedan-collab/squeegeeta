@@ -104,8 +104,10 @@ const RUNTIME_ONLY: [&str; 31] = [
 // schedule, which a profiled run set and so threw the manifest away.)
 // (Squeegeeta 12-13: and the detail governor's, which no pipeline sees.)
 // (And the render-phase scheduler's switches from VODKA's subrender, 12-15.)
-const RUNTIME_ONLY_PREFIXES: [&str; 9] = [
+const RUNTIME_ONLY_PREFIXES: [&str; 10] = [
     "LARP_PRELOAD_",
+    // Squeegeeta: in-run A/B switches (launcher AbTest), runtime only.
+    "LARP_AB_",
     "LARP_LOG_",
     "LARP_PROFILE",
     "LARP_DETAIL_GOVERNOR",

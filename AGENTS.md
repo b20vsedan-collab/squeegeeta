@@ -1070,3 +1070,12 @@ is the whole frame; the title's own loop is a large part.
   at 5k/7k, so session against session cannot settle a few ms; 185943 was the outlier, not the baseline. The
   160511-164209 "regressions" were judged against it and may be noise too (fpmode is not proven guilty). Judge
   small changes with an in-run A/B (launcher AbTest8, tools/ab.py), not across sessions.
+- Batch 91 (12-17, user: "find more fixes"): 164209's profile, user-mode CPU only (ntdll syscall-stub leaves
+  0x160000-0x170000 are waits, not work): title threads 88 %, larp-apu 3.2, larp-land 2.4, dstorage ~4 together,
+  XMA 0.5, driver compile ~1.2. On title threads larp's own leaves 19.7 % spread thin (in-place reads 2.6: 59 %
+  shadow::owned_upload, 40 % heapfeed; stage_lists 2.2; bind 1.2); the title's own code flat (hottest 256 B 0.76 %),
+  no spin loop. So the lever left is what the title is asked to do. New: setting A/B (settings.rs `setting_ab`,
+  `LARP_AB_SETTING=<key>`, `_ON`/`_OFF` choice texts, `_SECS`): a When::Now option flipped through queue_for_run
+  every 60 s, `setting A/B: ... on=` lines (tools/ab.py knows them). Launcher AbTest9 (renamed so it applies) defaults
+  to 'rtshadows' (rt_dynamic_shadows on/off). `LARP_AB_` is runtime-only in the warm manifest (every A/B switch
+  used to throw the manifest away).
