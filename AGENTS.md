@@ -1106,3 +1106,8 @@ is the whole frame; the title's own loop is a large part.
   classes other than render/recording; time critical passes), `LARP_AB_TITLE_CAP=<s>` live A/B re-applying every
   known thread (`title cap A/B:` lines). 210211's priorities: 23 threads at highest (render, 8 recording, 13 pool
   workers, ...), 6 at time critical. Launcher AbTest12 default 'titlecap'.
+- Run 214007 (c1e0f572, 23 min, title cap live A/B applied to 49 threads a flip): no difference. ON n=106 / OFF n=96
+  frame lines: fit 40.2/46.2 vs 39.8/47.3 at 5k/7k; presents (101 / 97 lines, ~12.9k frames each): median 41.2 vs
+  40.4, p95 49.4 both, p99 53.7 both, change p95 11.2 both, lines with p99 > 60 ms 39 % vs 35 %. Clancy's gain does
+  not carry over (our render/recording raise and background floor already order the threads). Cap stays off;
+  launcher AbTest13 '0'. scratchpad tools/abp.py: present-interval metrics per A/B half.

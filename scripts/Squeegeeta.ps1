@@ -365,7 +365,7 @@ $defaults = [ordered]@{
     CopyOnGraphics3 = '1'         # 1 | 0: the copies ahead of a submission on the graphics queue (12-10: ~70 copies a frame are left; their queue's hand-over cost ~5 ms)
     PictureWritten = ''           # the picture values the launcher last wrote into settings.ini (JSON)
     SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
-    AbTest12 = 'titlecap'     # titlecap (12-17, invisible: thread priorities only) | 0 | detail3 | rtshadows | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
+    AbTest13 = '0'            # 0 (12-17: title cap measured, no gain) | titlecap | detail3 | rtshadows | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
     Engine2 = 'squeegeeta'        # squeegeeta | vodka | gimzzy (12-15: back to ours after the VODKA comparison; user: "road
                                   # textures slow, hitched a lot, input lag horrible")
@@ -778,37 +778,37 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     # Windows' own D3D12 runtime instead of the Agility SDK beside larp.exe (as every run before 2026-12-08 had).
     if ($s.Agility3 -eq '0') { $env_.LARP_AGILITY = '0' }
-    if ($s.AbTest12 -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
+    if ($s.AbTest13 -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
     # The title's highest thread priorities held at above normal (render and recording threads left raised)
     # against as asked, every 60 s (after Clancy, measured there on a 6-core PC; recordside.rs cap_ab).
-    if ($s.AbTest12 -eq 'titlecap') { $env_.LARP_AB_TITLE_CAP = '60' }
+    if ($s.AbTest13 -eq 'titlecap') { $env_.LARP_AB_TITLE_CAP = '60' }
     # The game's ray-traced shadows of moving objects (cars, people) on and off every 60 s, changed live
     # (crates/larp-hle/src/settings.rs setting_ab): what they cost the processor, the places played the same.
-    if ($s.AbTest12 -eq 'rtshadows') { $env_.LARP_AB_SETTING = 'rt_dynamic_shadows' }
+    if ($s.AbTest13 -eq 'rtshadows') { $env_.LARP_AB_SETTING = 'rt_dynamic_shadows' }
     # Five of the game's options at once, each on a half of its own (60 / 90 / 150 / 210 / 330 s): particles
     # medium/low, decals high/medium, vehicle detail bias 0/0.5, and for the card (85 % busy in 185049) lighting
     # medium/low and screen-space samples 2/1 (run 185049: rt_dynamic_shadows cost nothing measurable).
-    if ($s.AbTest12 -eq 'detail3') { $env_.LARP_AB_SETTING = 'particle_quality:medium:low:60,decal_quality:high:medium:90,vehicle_lod_bias:0:0.5:150,lighting_quality:medium:low:210,ssro_sample_count:2:1:330' }
+    if ($s.AbTest13 -eq 'detail3') { $env_.LARP_AB_SETTING = 'particle_quality:medium:low:60,decal_quality:high:medium:90,vehicle_lod_bias:0:0.5:150,lighting_quality:medium:low:210,ssro_sample_count:2:1:330' }
     # larp PR #424's six switches (async copy, fast bind/stand/views, async reset, texture pool;
     # crates/larp-gpu/src/perf_flags.rs) on and off together every 60 s, ours only: off unless this A/B runs.
     if (-not $gimzzy) {
-        if ($s.AbTest12 -eq 'pr424') { $env_.LARP_AB_OPT_424 = '60' }
+        if ($s.AbTest13 -eq 'pr424') { $env_.LARP_AB_OPT_424 = '60' }
         elseif ($s.PR424 -eq '1') {
             foreach ($n in 'ASYNC_COPY', 'FAST_BIND', 'FAST_STAND', 'FAST_VIEWS', 'ASYNC_RESET', 'TEX_POOL') { $env_["LARP_OPT_$n"] = '1' }
         }
     }
     # The render, recording and submit threads on 2 cores of their own, the title's other threads on the rest,
     # against every thread on every processor, 60 s each.
-    if ($s.AbTest12 -eq 'recordcores') { $env_.LARP_RECORD_SIDE_CORES = '2'; $env_.LARP_AB_RECORD_SIDE_CORES = '60' }
+    if ($s.AbTest13 -eq 'recordcores') { $env_.LARP_RECORD_SIDE_CORES = '2'; $env_.LARP_AB_RECORD_SIDE_CORES = '60' }
     # Recording threads at the job pools' level (highest) against above them (time critical), 60 s each.
-    if ($s.AbTest12 -eq 'recordlevel') { $env_.LARP_AB_RECORD_SIDE = '60'; $env_.LARP_AB_RECORD_SIDE_VS = 'time_critical' }
-    if ($s.AbTest12 -in 'record', 'record+sendprep') { $env_.LARP_AB_RECORD_SIDE = '60' }
+    if ($s.AbTest13 -eq 'recordlevel') { $env_.LARP_AB_RECORD_SIDE = '60'; $env_.LARP_AB_RECORD_SIDE_VS = 'time_critical' }
+    if ($s.AbTest13 -in 'record', 'record+sendprep') { $env_.LARP_AB_RECORD_SIDE = '60' }
     # GIMZZY's LARP_SEND_AS_PREPARED (crates/larp-gpu/src/host/sendprep.rs), ours only: off unless this A/B runs.
     # Beside the recording A/B, on a period of its own (90 s against 60 s), so every pairing of the two halves
     # comes round in one session and tools/ab.py can set each switch's halves side by side.
-    if ($s.AbTest12 -in 'sendprep', 'record+sendprep' -and -not $gimzzy) {
+    if ($s.AbTest13 -in 'sendprep', 'record+sendprep' -and -not $gimzzy) {
         $env_.LARP_SEND_AS_PREPARED = '1'
-        $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest12 -eq 'sendprep') { '60' } else { '90' })
+        $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest13 -eq 'sendprep') { '60' } else { '90' })
     }
     # The picture's choices go into larp's settings.ini, not the environment: a variable wins over the F10 menu and
     # locks its row ("environment"); in the file, F10 can change them in play (2026-12-09).
@@ -1461,7 +1461,7 @@ New-Page 'Testing'
 Add-Section 'Engine'
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "VODKA $vodkaVersion (download, to compare)" 'vodka'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine2
 Add-Section 'Measuring'
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Game thread priorities held at above normal on/off every 60 s (nothing visible)' 'titlecap'), (Item 'Particles, decals, vehicle detail, lighting, screen-space samples: each on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest12
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Game thread priorities held at above normal on/off every 60 s (nothing visible)' 'titlecap'), (Item 'Particles, decals, vehicle detail, lighting, screen-space samples: each on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest13
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
 $profileBox = New-Object System.Windows.Forms.CheckBox
 $profileBox.Text = 'Record a CPU profile this run'
@@ -1502,7 +1502,7 @@ function Get-Chosen {
     $s.Volume = [string]$volume.Value
     $s.Engine2 = $engine.SelectedItem.Value
     $s.Agility3 = $agilityRow.SelectedItem.Value
-    $s.AbTest12 = $abRow.SelectedItem.Value
+    $s.AbTest13 = $abRow.SelectedItem.Value
     $s.RtFastTrace2 = $rtRow.SelectedItem.Value
     $s.CopyOnGraphics3 = $copyRow.SelectedItem.Value
     $s.FedDirect3 = $fedRow.SelectedItem.Value
