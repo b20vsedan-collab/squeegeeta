@@ -1053,3 +1053,5 @@ is the whole frame; the title's own loop is a large part.
   while under 3/4 of the staging slots are held, else 4 (after Tequila f0f053e; `LARP_VIEW_IDLE_FRAMES`). Tequila
   de0a09b (buffer_seq) needs nothing here: our stage::changed() is buffer-only already. Launcher ProfileNext3 '1':
   the next run is profiled once (the last profile, 112653, predates ~30 changes).
+- 12-17: user added Bitdefender exclusions for D:\GTA6 and the squeegeeta-test data folder. Runs from here on may
+  differ for that reason too; bdhkm64.dll may still be injected (hooks are separate from scanning exclusions).
