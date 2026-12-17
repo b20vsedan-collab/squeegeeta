@@ -703,7 +703,8 @@ fn work(scheduler: &'static Scheduler) {
     #[cfg(windows)]
     let mut priority = windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL;
     #[cfg(windows)]
-    let boost_reads = !std::env::var("LARP_DSTORAGE_BOOST").is_ok_and(|v| v.trim() == "0");
+    // Off by default since run 160511 (slower; `LARP_DSTORAGE_BOOST=1` on).
+    let boost_reads = std::env::var("LARP_DSTORAGE_BOOST").is_ok_and(|v| v.trim() == "1");
     let prefetch = !std::env::var("LARP_DSTORAGE_PREFETCH")
         .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"));
     let mut lanes = scheduler.lock();

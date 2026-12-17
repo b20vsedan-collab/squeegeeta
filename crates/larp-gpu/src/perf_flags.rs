@@ -340,6 +340,11 @@ mod tests {
 /// `LARP_BUFFER_AHEAD=0` makes every copy at its first fetch as before.
 #[inline]
 pub(crate) fn buffer_ahead() -> bool {
+    // Off by default since run 160511 (slower; `LARP_BUFFER_AHEAD=1` on).
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_BUFFER_AHEAD", "buffer view copies made ahead of the draw on a worker thread")
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_BUFFER_AHEAD").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(on, "perf: buffer view copies made ahead of the draw on a worker thread (LARP_BUFFER_AHEAD=1)");
+        on
+    })
 }

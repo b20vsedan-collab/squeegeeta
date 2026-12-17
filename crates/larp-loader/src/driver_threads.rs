@@ -22,6 +22,22 @@ use windows_sys::Win32::System::Threading::{
 use crate::crash::locate;
 use crate::stacks::{name_of, other_threads, start_of};
 
+/// Title threads whose start routine is the layer's wrapper (`larp-hle`'s
+/// `fpmode`): their start address is ours, so they say so here.
+static WRAPPED_TITLE: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// Called on a title thread started through a wrapper of the layer, so the
+/// title's processor time counts it.
+pub fn title_thread_wrapped() {
+    // SAFETY: no arguments; the calling thread's id.
+    let id = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    WRAPPED_TITLE.lock().unwrap_or_else(|e| e.into_inner()).push(id);
+}
+
+fn wrapped_title(id: u32) -> bool {
+    WRAPPED_TITLE.lock().unwrap_or_else(|e| e.into_inner()).contains(&id)
+}
+
 /// How often new threads are looked for, and how often the log is written.
 const LOOK: Duration = Duration::from_secs(5);
 const SAY_EVERY: u32 = 6;
@@ -93,7 +109,13 @@ impl TitleThreads {
                 let handle = unsafe { OpenThread(THREAD_QUERY_INFORMATION, 0, id) };
                 if !handle.is_null() {
                     let name = name_of(handle);
-                    let what = if name.is_empty() { locate(start_of(handle)) } else { name };
+                    let what = if !name.is_empty() {
+                        name
+                    } else if wrapped_title(id) {
+                        "larp-image (title thread)".to_owned()
+                    } else {
+                        locate(start_of(handle))
+                    };
                     e.insert((handle, cycles(handle), what));
                 }
             }
@@ -106,7 +128,7 @@ impl TitleThreads {
                 self.others.insert(id);
                 continue;
             }
-            if !locate(start_of(handle)).starts_with("larp-image") {
+            if !wrapped_title(id) && !locate(start_of(handle)).starts_with("larp-image") {
                 // SAFETY: opened above.
                 unsafe { CloseHandle(handle) };
                 self.others.insert(id);

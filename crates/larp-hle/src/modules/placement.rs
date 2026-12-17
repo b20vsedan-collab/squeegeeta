@@ -404,6 +404,8 @@ extern "system" fn title_start(boxed: *mut c_void) -> u32 {
     // SAFETY: made by `CreateThread` below with `Box::into_raw`, for this thread alone.
     let (start, parameter) = *unsafe { Box::from_raw(boxed.cast::<(extern "system" fn(*mut c_void) -> u32, usize)>()) };
     crate::fpmode::console();
+    #[cfg(windows)]
+    larp_loader::title_thread_wrapped();
     start(parameter as *mut c_void)
 }
 
@@ -596,7 +598,8 @@ pub extern "system" fn SetThreadGroupAffinity(
 fn keep_boost() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("LARP_PRIORITY_BOOST").map_or(true, |v| v.trim() != "0" && !v.trim().eq_ignore_ascii_case("off"));
+        // Off by default since run 160511 (slower; `LARP_PRIORITY_BOOST=1` on).
+        let on = std::env::var("LARP_PRIORITY_BOOST").is_ok_and(|v| v.trim() == "1");
         tracing::info!(on, "priority boost (LARP_PRIORITY_BOOST): the title's calls asking the wake boost off are answered, not passed on");
         on
     })

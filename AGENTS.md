@@ -1033,3 +1033,9 @@ is the whole frame; the title's own loop is a large part.
   `SetThreadPriorityBoost` calls asking the wake boost off are answered done and not passed on (placement.rs,
   `LARP_PRIORITY_BOOST=0` passes them on): woken threads, the layer's included, run at once again. Darner a7a11d71
   (D3D background threads at idle) is already the launcher's driver compile priority setting.
+- Run 160511 (0229f4c6, 6.7 min, scheduler off by the saved setting): slower than 185943 at the same draws (fit 5k
+  42.3 vs 35.3 ms, 7k 47.9 vs 39.5; preparing 8.2 vs 6.4 ms; card 79%). Five unplayed changes were in it at once, so
+  the three that move scheduling or add drawing-thread work now default OFF (`=1` turns each on): `LARP_BUFFER_AHEAD`,
+  `LARP_PRIORITY_BOOST`, `LARP_DSTORAGE_BOOST`. Denormals, pacing spin/fence and the record48 guard stay on. The
+  fpmode start wrapper hid title threads from driver_threads' title count (`title threads=0`, busiest all at
+  larp.exe+wrapper): wrapped threads now register (`larp_loader::title_thread_wrapped`) and count as title.
