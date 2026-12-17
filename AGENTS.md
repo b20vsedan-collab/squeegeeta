@@ -1143,3 +1143,8 @@ is the whole frame; the title's own loop is a large part.
   9699/400; placed buffer views 10201 as fed-heap bytes, 145 made. Next: most of the list building is per fill with ~8
   entries each; a fill equal to an earlier fill of the frame (not only the slot's last) could reuse its list -
   measure how many fills repeat by content before building that.
+- Batch 97 (12-17, draw path rework step 2, measure): tablefill::repeat - every transient list built hashes its layout
+  and records (multiply-rotate fold) and its words; a lossy 64 Ki-slot table keyed by content with the frame mixed in
+  counts builds that repeat an earlier build of the frame (any thread), those with equal words, and those on the same
+  host list (N::Repeats / RepeatsSameWords / RepeatsSameList, in the 30 s table line). A lower bound (collisions
+  overwrite). Decides whether a content-addressed list cache is worth building, and whether it must cross host lists.

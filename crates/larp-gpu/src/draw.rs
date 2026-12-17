@@ -6903,6 +6903,19 @@ impl State {
                 (self.part, list.id(), self.live.serial(), heap_key, writes);
             (built.counts, built.count, built.layout, built.made) = (now, count, layout, true);
             tablefill::add(if matches!(described, Described::Persistent(_)) { N::BuiltPersistent } else { N::BuiltTransient }, 1);
+            // Squeegeeta (12-17): how many transient lists repeat one built before in the frame (measure only).
+            if matches!(described, Described::Transient(_)) {
+                let fold = |h: u64, v: u64| (h ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
+                let mut content = fold(0x517C_C1B7_2722_0A95, layout);
+                for r in &built.records[..built.entries.len().min(built.records.len())] {
+                    content = match r {
+                        Some([a, b, c, d]) => fold(fold(fold(fold(content, *a), *b), *c), *d),
+                        None => fold(content, 0x5EED),
+                    };
+                }
+                let words = built.words.iter().fold(0x00C0_FFEE_u64, |h, &w| fold(h, u64::from(w)));
+                tablefill::repeat(content, words, list.id());
+            }
             tablefill::add(N::Entries, built.entries.len() as u64);
             tablefill::add(N::Bytes, built.bytes.len() as u64);
             if !from_before {

@@ -449,6 +449,12 @@ pub(crate) enum N {
     RootViewsSame,
     RootConstants,
     RootConstantsSame,
+    /// Squeegeeta (12-17): transient lists built whose layout and records equal a list built before in the same
+    /// frame on any thread ([`repeat`]), of them those whose words came out equal too, and those built before on
+    /// the same host list.
+    Repeats,
+    RepeatsSameWords,
+    RepeatsSameList,
     /// Draws and dispatches dropped for a table nothing described.
     Dropped,
     /// Fills whose layout has +10 or +12 set.
@@ -528,7 +534,8 @@ fn text(v: &[f64; COUNTS]) -> String {
          chunk; {:.1} draws or dispatches dropped for a table nothing described; {:.1} fills whose layout has +10 or +12 \
          set; {:.0} transient lists built from the list of the fill before at their root slot, {:.0} entries carried \
          from it, {:.0} of those lists in its place (no word changed); root arguments at a bind, sent and not sent as \
-         the host list had them: tables {:.0} and {:.0}, views {:.0} and {:.0}, blocks of constants {:.0} and {:.0}{}",
+         the host list had them: tables {:.0} and {:.0}, views {:.0} and {:.0}, blocks of constants {:.0} and {:.0}; transient lists built that repeat one built before in the frame (layout \
+         and records): {:.0}, of them {:.0} with the same words, {:.0} on the same host list{}",
         at(N::Fills),
         at(N::BuiltTransient),
         at(N::BuiltPersistent),
@@ -555,8 +562,35 @@ fn text(v: &[f64; COUNTS]) -> String {
         at(N::RootViewsSame),
         at(N::RootConstants),
         at(N::RootConstantsSame),
+        at(N::Repeats),
+        at(N::RepeatsSameWords),
+        at(N::RepeatsSameList),
         carry_check_text(v),
     )
+}
+
+/// Squeegeeta (12-17): whether a transient list just built repeats one built before in this frame: `content`
+/// hashes its layout and records, `words` its words, `list` its host list. A lossy table of 64 Ki slots, each the
+/// content key (with the frame mixed in, so an older frame's never matches) beside its words and list: counted in
+/// [`N::Repeats`], [`N::RepeatsSameWords`], [`N::RepeatsSameList`]. For the measure only: nothing is reused.
+pub(crate) fn repeat(content: u64, words: u64, list: u64) {
+    const SLOTS: usize = 1 << 16;
+    static TABLE: [[AtomicU64; 3]; SLOTS] = [const { [const { AtomicU64::new(0) }; 3] }; SLOTS];
+    let key = (content ^ crate::frame::current().wrapping_mul(0x9E37_79B9_7F4A_7C15)) | 1;
+    let slot = &TABLE[(key >> 7) as usize % SLOTS];
+    if slot[0].load(Relaxed) == key {
+        add(N::Repeats, 1);
+        if slot[1].load(Relaxed) == words {
+            add(N::RepeatsSameWords, 1);
+        }
+        if slot[2].load(Relaxed) == list {
+            add(N::RepeatsSameList, 1);
+        }
+        return;
+    }
+    slot[1].store(words, Relaxed);
+    slot[2].store(list, Relaxed);
+    slot[0].store(key, Relaxed);
 }
 
 /// The check's counts, for [`text`].
