@@ -1157,3 +1157,14 @@ is the whole frame; the title's own loop is a large part.
 - 12-17 launcher: ZipLogs ('1' default; checkbox "Ask for a note and zip the logs when the game ends"): '0' skips the
   note and the ZIP at the game's end (window, closed-window and -Play paths) and says where the log is; the
   'Zip last run' button zips the last run that ended in this window ($script:lastRun).
+- Batch 98 (12-19, "check all the repos"): new: Tequila 275, vodka-rdna 115, Clancy 47, Darner 36, XSEmu 6,
+  victory-bogdy 5 (launcher), ReVIctory-RU 3, VODKA 0, Allan 0. New source: larp-more-better
+  (github.com/larp-more-better/larp-more-better; CuddlyBlanket's larp-frontier lineage; GIMZZY V5 builds on it;
+  squashed release snapshots, v0.6.3 and tag v0.7.0-experimental). Checked and not taken:
+  Tequila 6995186 (LMB's TTAS lock / MPMC pop / job futex / frame-heap patches of title code at +0x4B40,
+  +0x4D9DA60, +0x221C3B9, +0x4DA4240, +0x31E30): leaf time at those sites 1.14 % (164209) and 0.78 % (131206) of
+  title user time, too little for ~1.5k lines of title patching. Tequila 8232027 (SetBackgroundProcessingMode
+  DISABLE_BACKGROUND_WORK): driver compile in play averages 0.02-0.08 cores here, and it needs Developer Mode.
+  Clancy 36fe69f root-signature deny flags (changes every pipeline's identity: full cache rebuild, no measured gain)
+  and driver-cache warm (no first-pipeline hitch seen). Tequila ae6837e "AMD X3D" CPU profile = 8 subrender workers,
+  async compute off: what we run already.
