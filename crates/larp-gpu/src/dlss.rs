@@ -1359,7 +1359,13 @@ pub extern "system" fn query(context: *mut *mut c_void, desc: *mut u8) -> u32 {
                 return FFX_PARAMETER;
             }
             // As FSR: 8 times the ratio of pixel areas.
-            let count = (8.0f32 * (display as f32 / render as f32).powf(2.0)) as i32;
+            static ROUND_UP: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_JITTER_CEIL").as_deref() == Ok("1"));
+            let phases = 8.0f32 * (display as f32 / render as f32).powf(2.0);
+            let count = if *ROUND_UP { phases.ceil() } else { phases } as i32;
+            static LOGGED: std::sync::Once = std::sync::Once::new();
+            let output_width = display;
+            LOGGED.call_once(|| tracing::info!(render, output_width, count, round_up = *ROUND_UP, "DLSS jitter phases"));
             // SAFETY: the title's out pointer.
             unsafe { out.write(count) };
             FFX_OK

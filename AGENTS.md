@@ -20,7 +20,7 @@ Earlier engines, on branches with their own AGENTS.md: `squeegeeta-darner` (Darn
 
 ## Target and workflow
 
-- Target PC: GeForce RTX 3080 12 GB (driver 621.40), Ryzen 5 5600X (6 cores, 12 threads), 64 GB RAM, Windows 11
+- Target PC: GeForce RTX 3080 12 GB (driver 621.40), Ryzen 7 5800X3D (8 cores, 16 threads since Dec 19, formerly 5600X), 64 GB RAM, Windows 11
   build 26300, Resizable BAR on (since 2026-12-03). NVIDIA Shader Cache Size: Unlimited. larp's shader-heap driver
   setting raised for `larp.exe` (`larp.exe nv-profile --mb 2048`, administrator, 2026-12-07): without it the first
   larp run ended in a device removal.
@@ -1168,3 +1168,28 @@ is the whole frame; the title's own loop is a large part.
   Clancy 36fe69f root-signature deny flags (changes every pipeline's identity: full cache rebuild, no measured gain)
   and driver-cache warm (no first-pipeline hitch seen). Tequila ae6837e "AMD X3D" CPU profile = 8 subrender workers,
   async compute off: what we run already.
+
+
+## Batch 99 (2026-12-20) - 5800X3D experiments
+
+Base 67698f9d. Runs 135656 and 145144 on pgo-use. 135656 stopped 14:44:13 Pacific, system
+boot time 14:44:25, user reports power outage. No crash inferred. A separate check build ran
+during part of 135656. At 6-8k draws, after 60 s, both sessions showed median 36.5 ms in the
+five-second reports at review. No conclusion about the new switches until tested.
+
+Experiments tab, all off by default. Save or Play after resetting. First compare copy memo alone,
+then stable watch/entry indexes, adaptive range scan and dense slot sorting separately. Tequila
+6edf4e9 and 29c6767 informed this work. No parallel writes or new pool. DLSS phase ceiling
+(Darner #949) and preset requests are independent. Compare 80% draw distance floor with the
+25 fps governor on a matched drive. Profile-key option fingerprints the merged profile in RUSTFLAGS.
+Recover a previous log creates a log-only ZIP, without guessing a commit or exit status.
+Checked with cargo check --offline --locked -p larp -j 2, isolated slot/reference tests, launcher
+parser and flag checks. Needs hardware measurements after update.
+
+Fork locations for later checks:
+- https://github.com/skuza-oss/vodka
+- https://radicle.network/nodes/iris.radicle.network/rad%3AzAcnoYcDAjaT2pVwiEwrtdHZ2DRk (unverified mirror)
+- https://github.com/VGLALALA/vodka-rdna
+- https://github.com/larp-more-better/larp-more-better
+- https://github.com/recompdev/tequila
+- https://git.gtahub.st/TrustNo1/Darner

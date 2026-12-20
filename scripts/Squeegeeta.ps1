@@ -343,6 +343,14 @@ $defaults = [ordered]@{
     SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
+    DistanceFloor = 'off'
+    ModelOverride = 'off'
+    RetainIndex = '0'
+    CopyMemo = '0'
+    WatchScan = '0'
+    SlotBits = '0'
+    JitterCeil = '0'
+    ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
@@ -659,6 +667,12 @@ function Start-Game($s, [scriptblock]$Say) {
             # (12-13: fat LTO + x86-64-v3 tried again on this build, run 160946: 3-5 ms slower a frame at the same
             # draws than thin PGO (122149), the title's threads at 9.4 cores against 8.6-8.9. Second time; back.)
             $env:RUSTFLAGS = "-Cprofile-use=$pgoData"
+            if ($s.ProfileKey -eq '1') {
+                # Cargo fingerprints flags, while the merged profile at this path can change in place.
+                $digest = (Get-FileHash -LiteralPath $pgoData -Algorithm SHA256).Hash.ToLowerInvariant()
+                $env:RUSTFLAGS += " --cfg=squeegeeta_profile_$digest"
+                & $Say "Training profile $($digest.Substring(0,12))"
+            }
             $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use'))
             # (The fat-LTO build's folder of 12-12, several GB, is not used any more.)
             $oldUse = Join-Path $here 'target\pgo-use-v3'
@@ -865,6 +879,17 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.SplitSubmit -eq '1' -and -not $gimzzy) { $env_.LARP_SENDPREP = '1' }
     if ($s.PhaseScheduler3 -eq '0' -and -not $gimzzy) {
         foreach ($k in 'LARP_SUBRENDER_LPT', 'LARP_LIGHTING_SPLIT', 'LARP_LIGHTING_BOOST', 'LARP_P11_SPLIT', 'LARP_RT_PHASE_BOOST', 'LARP_LPT_DYNAMIC_POP') { $env_[$k] = '0' }
+    }
+    if ($s.Engine2 -eq 'squeegeeta') {
+        if ($s.Governor4 -in '25', '30' -and $s.DistanceFloor -in '0.8', '0.9') {
+            $env_.LARP_DETAIL_GOVERNOR_FLOOR = $s.DistanceFloor
+        }
+        if ($s.ModelOverride -in 'K', 'L', '0') { $env_.LARP_DLSS_PRESET = $s.ModelOverride }
+        if ($s.RetainIndex -eq '1') { $env_.LARP_SQ_RETAIN = '1' }
+        if ($s.CopyMemo -eq '1') { $env_.LARP_COPY_MEMO = '1' }
+        if ($s.WatchScan -eq '1') { $env_.LARP_SQ_WATCH_SCAN = '1' }
+        if ($s.SlotBits -eq '1') { $env_.LARP_SQ_SLOT_BITS = '1' }
+        if ($s.JitterCeil -eq '1') { $env_.LARP_SQ_JITTER_CEIL = '1' }
     }
     # The recording threads (apps/larp/src/subrender.rs): fixed at the start, so 'alternate' takes 8 and 6 by turns
     # across sessions; the log says which ("recording threads: N"), the frame lines compare them.
@@ -1479,6 +1504,51 @@ $zipBox.AutoSize = $true; $zipBox.BackColor = $pageBack
 $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
+New-Page 'Experiments'
+Add-Section 'Squeegeeta only' 'Changes apply on the next Play. Off restores the original behavior.'
+$RetainIndexRow = Add-Choice 'Keep stable indexes' @((Item 'Off' '0'), (Item 'On' '1')) $settings.RetainIndex 'When a buffer changes, keep unchanged address and entry indexes.'
+$CopyMemoRow = Add-Choice 'Reuse buffer lookups' @((Item 'Off' '0'), (Item 'On' '1')) $settings.CopyMemo 'Reuse buffer lookups within one binding scope. Check for misplaced geometry.'
+$WatchScanRow = Add-Choice 'Adaptive range scan' @((Item 'Off' '0'), (Item 'On' '1')) $settings.WatchScan 'Scan each watched range once when many memory ranges change.'
+$SlotBitsRow = Add-Choice 'Dense slot sorting' @((Item 'Off' '0'), (Item 'On' '1')) $settings.SlotBits 'Remove duplicate slot numbers with a bit set on dense updates.'
+Add-Section 'Picture and build' 'Rebuild on profile change can take several minutes on first use.'
+$distanceRow = Add-Choice 'Minimum draw distance' @((Item 'Off (use Steady frame rate)' 'off'), (Item '80% minimum' '0.8'), (Item '90% minimum' '0.9')) $settings.DistanceFloor 'Requires Steady frame rate. More distant detail can cost FPS or reduce crowds sooner.'
+$modelRow = Add-Choice 'DLSS preset override' @((Item 'Off (original M)' 'off'), (Item 'NVIDIA default' '0'), (Item 'Request K' 'K'), (Item 'Request L' 'L')) $settings.ModelOverride 'Keeps render resolution unchanged. Driver support determines the effective model.'
+$JitterCeilRow = Add-Choice 'Round DLSS phases up' @((Item 'Off' '0'), (Item 'On' '1')) $settings.JitterCeil 'Try this on fine objects in motion. Check fences and foliage for shimmer.'
+$ProfileKeyRow = Add-Choice 'Rebuild on profile change' @((Item 'Off' '0'), (Item 'On' '1')) $settings.ProfileKey 'Only for optimized builds. A different profile triggers a fresh compile. Switching off can also rebuild.'
+
+$resetExperiments = New-Object System.Windows.Forms.Button
+$resetExperiments.Text = 'Turn all experiments off'
+$resetExperiments.Width = 190
+$resetExperiments.Add_Click({
+    foreach ($row in @($RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+        $row.SelectedIndex = 0
+    }
+    $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
+})
+Add-Row '' $resetExperiments
+
+Add-Section 'Recover a previous log' 'After a restart, select a play log to save it as a ZIP on your desktop. No exit code is assumed.'
+$recoverButton = New-Object System.Windows.Forms.Button
+$recoverButton.Text = 'Choose play log...'
+$recoverButton.Width = 190
+$recoverButton.Add_Click({
+    $picker = New-Object System.Windows.Forms.OpenFileDialog
+    try {
+        $picker.InitialDirectory = Join-Path $home_ 'logs'
+        $picker.Filter = 'Play logs (play-*.log)|play-*.log'
+        if ($picker.ShowDialog() -ne 'OK') { return }
+        $source = Get-Item -LiteralPath $picker.FileName -ErrorAction Stop
+        if ($source.Name -notmatch '^play-[0-9]{8}-[0-9]{6}\.log$' -or $source.DirectoryName -ne $picker.InitialDirectory) {
+            throw 'Choose a play log from the launcher logs folder.'
+        }
+        $dest = Join-Path ([Environment]::GetFolderPath('Desktop')) ("squeegeeta-$($source.BaseName)-{0:yyyyMMdd-HHmmss}.zip" -f (Get-Date))
+        Compress-Archive -LiteralPath $source.FullName -DestinationPath $dest -CompressionLevel Optimal -ErrorAction Stop
+        $status.Text = "Saved log only: $dest"
+    } catch { $status.Text = "Could not save log: $($_.Exception.Message)" }
+    finally { $picker.Dispose() }
+})
+Add-Row '' $recoverButton
+
 # ---- Under the tabs: the buttons and the status line
 $status = New-Object System.Windows.Forms.Label
 $status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-Object System.Drawing.Size(500, 26)
@@ -1532,6 +1602,14 @@ function Get-Chosen {
     $s.GameDetail2 = $gameDetail.SelectedItem.Value
     $s.UserEvents = $userEvents.SelectedItem.Value
     $s.Preuse = $preuse.SelectedItem.Value
+    $s.DistanceFloor = $distanceRow.SelectedItem.Value
+    $s.ModelOverride = $modelRow.SelectedItem.Value
+    $s.RetainIndex = $RetainIndexRow.SelectedItem.Value
+    $s.CopyMemo = $CopyMemoRow.SelectedItem.Value
+    $s.WatchScan = $WatchScanRow.SelectedItem.Value
+    $s.SlotBits = $SlotBitsRow.SelectedItem.Value
+    $s.JitterCeil = $JitterCeilRow.SelectedItem.Value
+    $s.ProfileKey = $ProfileKeyRow.SelectedItem.Value
     $s.JoinWake = $joinWake.SelectedItem.Value
     $s.RecordSide = $recordSide.SelectedItem.Value
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value

@@ -453,7 +453,7 @@ pub(crate) struct State {
     /// ([`Seen`]).
     seen: Seen,
     /// Root UAVs bound as one-view tables in this list: (title heap, title
-    /// address; 0 for none, 0) → dynamic slot, and the host copy the slot
+    /// address; 0 for none, 0) â†’ dynamic slot, and the host copy the slot
     /// shows: later draws of the list bring that one up to date, whatever
     /// copy the address would find by then (`shadow.rs` `tails`).
     root_uav_slots: crate::host::FastMap<(usize, u64, u64), RootSlot>,
@@ -1588,9 +1588,9 @@ const LIST_MOST: u32 = 1 << 14;
 
 /// How many of the entries of `table`, a handle that lies in `heap`
 /// ([`crate::descriptor::Heap::index`]), lie in the heap: the first so
-/// many. Entry k, at `table` + 32·k, is at or past the heap's start as
+/// many. Entry k, at `table` + 32Â·k, is at or past the heap's start as
 /// `table` is, so it lies in the heap exactly when it is below the heap's
-/// end ([`crate::descriptor::Heap::end`]): when k < ceil((end − table) / 32).
+/// end ([`crate::descriptor::Heap::end`]): when k < ceil((end âˆ’ table) / 32).
 /// Found once for a table, so that no entry's test divides; past these, an
 /// entry has no record (`State::list_entry` names the null slot).
 fn entries_in(heap: &crate::descriptor::Heap, table: u64) -> u32 {
@@ -1598,7 +1598,7 @@ fn entries_in(heap: &crate::descriptor::Heap, table: u64) -> u32 {
 }
 
 /// How many of the entries of `table` lie in `heap` whole, all 32 bytes
-/// of their record below the heap's end: floor((end − table) / 32). Fewer
+/// of their record below the heap's end: floor((end âˆ’ table) / 32). Fewer
 /// than [`entries_in`] by one for a table whose handle is inside a slot
 /// (its last entry begins in the heap and ends past it); only these
 /// records are read 32 bytes at once.
@@ -1899,6 +1899,7 @@ struct Picked {
 /// copies by the memory it is told for.
 #[derive(Default)]
 struct Picks {
+    slot_bits: Vec<u64>,
     passes: u64,
     /// `passes` when last reported ([`heap_pass_counts`]), and the
     /// microseconds of passes since.
@@ -2002,11 +2003,15 @@ fn forget_heap_at(id: u64) {
 }
 
 impl Picks {
-    fn take(&mut self, slot: u32) -> Option<Picked> {
-        let was = self.slots.remove(&slot)?;
-        if let Some(entry) = was.entry {
-            self.by_entry.remove(&(entry, slot));
-        }
+    // If only the backing copy changes, leave the watch and entry indexes intact.
+    fn refresh_copy(&mut self, slot: u32, picked: Picked) {
+        let old = self.slots.remove(&slot).expect("a retained slot");
+        self.remove_copy(&old);
+        self.add_copy(&picked.copy);
+        self.slots.insert(slot, picked);
+    }
+
+    fn remove_copy(&mut self, was: &Picked) {
         if let Some((shadow, from, to)) = &was.copy {
             let key = std::sync::Arc::as_ptr(shadow) as usize;
             if let Some(span) = self.spans.get_mut(&key) {
@@ -2055,6 +2060,55 @@ impl Picks {
                 self.views -= 1;
             }
         }
+    }
+
+    fn add_copy(&mut self, copy: &Option<(std::sync::Arc<crate::shadow::Shadow>, u64, u64)>) {
+        if let Some((shadow, from, to)) = copy {
+            let mut inserted = false;
+            let next_idx = self.cached_spans.len();
+            let span = self.spans.entry(std::sync::Arc::as_ptr(shadow) as usize).or_insert_with(|| {
+                inserted = true;
+                Span {
+                    shadow: shadow.clone(),
+                    from: Default::default(),
+                    to: Default::default(),
+                    min_from: *from,
+                    max_to: *to,
+                    cached_idx: next_idx,
+                }
+            });
+            *span.from.entry(*from).or_default() += 1;
+            *span.to.entry(*to).or_default() += 1;
+            if inserted {
+                self.span_gen += 1;
+                if self.cache_live {
+                    self.cached_spans.push((shadow.clone(), *from, *to));
+                    self.cached_bytes += to - from;
+                }
+            } else {
+                let (old_from, old_to) = (span.min_from, span.max_to);
+                span.min_from = span.min_from.min(*from);
+                span.max_to = span.max_to.max(*to);
+                if (old_from, old_to) != (span.min_from, span.max_to) {
+                    self.span_gen += 1;
+                    if self.cache_live {
+                        let cached = &mut self.cached_spans[span.cached_idx];
+                        cached.1 = span.min_from;
+                        cached.2 = span.max_to;
+                        self.cached_bytes = self.cached_bytes - (old_to - old_from) + (span.max_to - span.min_from);
+                    }
+                }
+            }
+            self.views += 1;
+        }
+    }
+
+    fn take(&mut self, slot: u32) -> Option<Picked> {
+        let was = self.slots.remove(&slot)?;
+        if let Some(entry) = was.entry {
+            self.by_entry.remove(&(entry, slot));
+        }
+        self.remove_copy(&was);
         let (start, end) = was.watch;
         let bucket = if end.wrapping_sub(start) <= WATCH_SMALL {
             self.by_watch_small.get_mut(&was.watch)
@@ -2097,44 +2151,7 @@ impl Picks {
         if let Some(entry) = picked.entry {
             self.by_entry.insert((entry, slot));
         }
-        if let Some((shadow, from, to)) = &picked.copy {
-            let mut inserted = false;
-            let next_idx = self.cached_spans.len();
-            let span = self.spans.entry(std::sync::Arc::as_ptr(shadow) as usize).or_insert_with(|| {
-                inserted = true;
-                Span {
-                    shadow: shadow.clone(),
-                    from: Default::default(),
-                    to: Default::default(),
-                    min_from: *from,
-                    max_to: *to,
-                    cached_idx: next_idx,
-                }
-            });
-            *span.from.entry(*from).or_default() += 1;
-            *span.to.entry(*to).or_default() += 1;
-            if inserted {
-                self.span_gen += 1;
-                if self.cache_live {
-                    self.cached_spans.push((shadow.clone(), *from, *to));
-                    self.cached_bytes += to - from;
-                }
-            } else {
-                let (old_from, old_to) = (span.min_from, span.max_to);
-                span.min_from = span.min_from.min(*from);
-                span.max_to = span.max_to.max(*to);
-                if (old_from, old_to) != (span.min_from, span.max_to) {
-                    self.span_gen += 1;
-                    if self.cache_live {
-                        let cached = &mut self.cached_spans[span.cached_idx];
-                        cached.1 = span.min_from;
-                        cached.2 = span.max_to;
-                        self.cached_bytes = self.cached_bytes - (old_to - old_from) + (span.max_to - span.min_from);
-                    }
-                }
-            }
-            self.views += 1;
-        }
+        self.add_copy(&picked.copy);
         // (A slot is put only after it was taken: in no bucket now.)
         let (start, end) = picked.watch;
         let at = if end.wrapping_sub(start) <= WATCH_SMALL {
@@ -2174,7 +2191,10 @@ impl Picks {
     /// The slots whose watched range meets one of `changes` ([`joined`]):
     /// pushed onto `out` (a slot may come more than once).
     fn watching(&self, changes: &[(u64, u64)], fast: bool, out: &mut Vec<u32>) {
-        if fast {
+        static ADAPTIVE: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_WATCH_SCAN").as_deref() == Ok("1"));
+        // For many updates, visit each watch once using the existing interval test.
+        if fast && !(*ADAPTIVE && changes.len() > 32 && changes.len() > self.by_watch_small.len() / 4) {
             for &(c_start, c_end) in changes {
                 // A small watch that meets `[c_start, c_end)` begins below
                 // `c_end`, and at most `WATCH_SMALL` before `c_start`.
@@ -2213,6 +2233,48 @@ impl Picks {
             (Some(a), Some(b)) if (a.1, a.2) != (b.1, b.2) => Some(4),
             _ => None,
         }
+    }
+}
+
+// Keep the original ascending order. Limit scratch to 128 KiB per heap and
+// fall back to comparison sorting for sparse input or very large indices.
+fn dense_unique(slots: &mut Vec<u32>, bits: &mut Vec<u64>) -> bool {
+    if slots.len() < 512 {
+        return false;
+    }
+    let words = (slots.iter().copied().max().unwrap_or(0) as usize >> 6) + 1;
+    if words > 16384 || words > slots.len() {
+        return false;
+    }
+    bits.resize(words, 0);
+    for &slot in slots.iter() {
+        bits[slot as usize >> 6] |= 1u64 << (slot & 63);
+    }
+    slots.clear();
+    for (i, word) in bits.iter_mut().enumerate() {
+        while *word != 0 {
+            slots.push((i as u32) * 64 + word.trailing_zeros());
+            *word &= *word - 1;
+        }
+    }
+    true
+}
+
+#[test]
+fn dense_unique_matches_sort() {
+    let mut bits = Vec::new();
+    for limit in [64, 8192, 65, 32768, 1, 4096] {
+        let mut v: Vec<u32> = (0..4096u32).map(|n| n.wrapping_mul(2654435761) % limit).collect();
+        let mut expected = v.clone();
+        expected.sort_unstable();
+        expected.dedup();
+        assert!(dense_unique(&mut v, &mut bits));
+        assert_eq!(v, expected);
+    }
+    for mut v in [vec![], vec![3, 1], vec![u32::MAX; 600]] {
+        let expected = v.clone();
+        assert!(!dense_unique(&mut v, &mut bits));
+        assert_eq!(v, expected);
     }
 }
 
@@ -2271,8 +2333,12 @@ fn heap_pass(
             true
         }
     };
-    slots.sort_unstable();
-    slots.dedup();
+    static DENSE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_SLOT_BITS").as_deref() == Ok("1"));
+    if !*DENSE || !dense_unique(&mut slots, &mut picks.slot_bits) {
+        slots.sort_unstable();
+        slots.dedup();
+    }
     if all {
         why[3] = slots.len() as u64;
     }
@@ -2400,9 +2466,17 @@ fn heap_pass(
         if fast_bind {
             // Only a slot whose answer changed is taken and put again.
             if !same_picked(picks.slots.get(&index), now.as_ref()) {
-                picks.take(index);
-                if let Some(now) = now {
-                    picks.put(index, now);
+                static RETAIN: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RETAIN").as_deref() == Ok("1"));
+                if *RETAIN && let (Some(old), Some(new)) = (picks.slots.get(&index), now.as_ref())
+                    && old.entry == new.entry && old.watch == new.watch
+                {
+                    picks.refresh_copy(index, now.unwrap());
+                } else {
+                    picks.take(index);
+                    if let Some(now) = now {
+                        picks.put(index, now);
+                    }
                 }
             }
         } else if let Some(now) = now {
