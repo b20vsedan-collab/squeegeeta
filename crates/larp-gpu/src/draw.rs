@@ -2357,14 +2357,40 @@ fn heap_pass(
     let all = match (picks.passes, changes, entries) {
         (1.., Some(changes), Some(entries)) => {
             let written = slots.len();
-            for entry in entries {
-                slots.extend(picks.by_entry.range((entry, 0)..=(entry, u32::MAX)).map(|&(_, slot)| slot));
-            }
-            let released = slots.len();
-            if !changes.is_empty() {
-                let changes = joined(changes);
-                picks.watching(&changes, fast_bind, &mut slots);
-            }
+            static SPLIT: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_PARALLEL_INDEX").as_deref() == Ok("1"));
+            let by_entry = &picks.by_entry;
+            let releases = |out: &mut Vec<u32>| {
+                for &entry in &entries {
+                    out.extend(by_entry.range((entry, 0)..=(entry, u32::MAX)).map(|&(_, slot)| slot));
+                }
+            };
+            // Only the immutable release index crosses threads. No host views,
+            // GPU writes, cache mutations or device calls run on the helper.
+            let released = if *SPLIT && entries.len() >= 512 && changes.len() >= 128 {
+                std::thread::scope(|scope| {
+                    let worker = std::thread::Builder::new().name("sq-release-index".into()).spawn_scoped(scope, || {
+                        let mut out = Vec::with_capacity(entries.len());
+                        releases(&mut out);
+                        out
+                    });
+                    picks.watching(&joined(changes), fast_bind, &mut slots);
+                    // A single sort/dedup follows both paths, so append order is immaterial.
+                    let before = slots.len();
+                    match worker {
+                        Ok(job) => slots.extend(job.join().expect("descriptor release scan")),
+                        Err(_) => releases(&mut slots),
+                    }
+                    written + (slots.len() - before)
+                })
+            } else {
+                releases(&mut slots);
+                let n = slots.len();
+                if !changes.is_empty() {
+                    picks.watching(&joined(changes), fast_bind, &mut slots);
+                }
+                n
+            };
             why[0] = written as u64;
             why[1] = (released - written) as u64;
             why[2] = (slots.len() - released) as u64;
@@ -6500,14 +6526,31 @@ impl State {
                     if opened {
                         crate::tablefill::add(crate::tablefill::N::Opened, 1);
                     }
+                    // A full invalidation already visits each entry. Rebuild the
+                    // owed bitmap in that traversal rather than scanning twice.
+                    static FUSE: std::sync::LazyLock<bool> =
+                        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_INDEXED_STAGE").as_deref() == Ok("1"));
+                    let fused = *FUSE;
+                    if fused {
+                        b.owing.clear();
+                        b.owing.resize(b.words.len().div_ceil(64), 0);
+                        b.owed = 0;
+                    }
                     for e in &mut b.entries {
                         match Lasts::of(*e) {
                             Lasts::Counts if emptied => *e |= OWED,
                             Lasts::Opening if opened => *e |= OWED,
                             _ => {}
                         }
+                        if fused && *e & OWED != 0 {
+                            let k = (*e & crate::tablefill::INDEX) as usize;
+                            b.owing[k / 64] |= 1 << (k % 64);
+                            b.owed += 1;
+                        }
                     }
-                    b.owe();
+                    if !fused {
+                        b.owe();
+                    }
                     b.counts = now;
                 }
                 b.owed == 0
@@ -6593,9 +6636,21 @@ impl State {
                 // entry as. A place the layout does not name has no twin:
                 // the title wrote no record there, and it reads the null
                 // slot as in the table's list.
+                static INDEXED: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_INDEXED_STAGE").as_deref() == Ok("1"));
                 let kinds: Vec<Option<ResourceType>> = twins
                     .iter()
-                    .map(|(k, ..)| built.entries.iter().find(|&&e| e & crate::tablefill::INDEX == *k).map(|&e| entry_kind(e)))
+                    .map(|(k, ..)| {
+                        if *INDEXED
+                            && let Some(&pos) = built.at.get(*k as usize)
+                            && let Some(i) = usize::from(pos).checked_sub(1)
+                            && let Some(&word) = built.entries.get(i)
+                            && word & crate::tablefill::INDEX == *k
+                        {
+                            return Some(entry_kind(word));
+                        }
+                        built.entries.iter().find(|&&e| e & crate::tablefill::INDEX == *k).map(|&e| entry_kind(e))
+                    })
                     .collect();
                 if !twins.is_empty() {
                     crate::halves::add(crate::halves::N::Fresh, 1);

@@ -85,7 +85,20 @@ pub fn profile_on_schedule(phase: fn() -> u32) {
             )
         };
         for one in all {
-            profile(one, start, phase);
+            if std::env::var("LARP_SQ_ROLL_PROFILE").as_deref() == Ok("1")
+                && std::env::var("LARP_SQ_LOW_PROFILE").as_deref() == Ok("1")
+            {
+                // Close handles and drop the accumulated stacks between files.
+                // Each segment gets a fresh clock, independent of idle periods.
+                let stem = one.3.strip_suffix(".txt").unwrap_or(&one.3);
+                for part in 1u64.. {
+                    let file = if part == 1 { one.3.clone() } else { format!("{stem}-part{part:03}.txt") };
+                    eprintln!("larp: low FPS segment {part} armed");
+                    profile((Duration::ZERO, one.1 - one.0, one.2, file), Instant::now(), phase);
+                }
+            } else {
+                profile(one, start, phase);
+            }
         }
     });
 }

@@ -1235,3 +1235,31 @@ testing the next change. Parallel writes and pipeline changes deferred.
 Passed offline locked cargo check -p larp, isolated gate/record/sort tests,
 PowerShell parsing and mocked launcher flags and profile lifecycle. Hardware
 validation pending. Existing GPU suite scratch_words issue from batch 100 remains.
+
+## Batch 102 (Dec 21) - Vice City driving, 5800X3D
+
+Player confirmed the sustained lows were city driving. Batch 101 play-20261220-223226
+had 170/1015 five-second gameplay windows under 25, longest stretch about 75.5 s
+at 22.8 FPS. The low-only CPU sample budget ran out well before exit. Leave
+graphics unchanged and FG off until city drives hold at least 25-30 real FPS
+and feel responsive. Compare time below 25, longest stretch, frame pacing and
+heap timings on similar drives. No hardware win established yet.
+
+Launcher defaults City102=1 and Capture102=series. Four separate plays override
+workers and Entry101 (single entry read) in order 7/on, 7/off, 8/off, 8/on.
+After clean exit with 300 logged seconds at 1000+ draws the next step is saved.
+Manual after step four, no auto winner. Short or failed runs repeat. Use the
+same 10-15 minute city drive and leave other switches fixed. Series sets
+LARP_SQ_LOW_PROFILE and LARP_SQ_ROLL_PROFILE with 25 ms sampling and a new
+file every 300 sampled seconds, including -part002 and later in log zips.
+Check disk space on very long runs. Series stops profiling in manual mode.
+
+Independent launcher experiments default on, raw env flags opt in with 1.
+Parallel102 / LARP_SQ_PARALLEL_INDEX splits immutable release lookup from
+watching at 512+ releases and 128+ changes. Check thread creation overhead.
+Stage102 / LARP_SQ_INDEXED_STAGE combines owed mask refresh with table marking
+and uses validated position hints before fallback. Feed102 / LARP_SQ_INLINE_FEED
+keeps the first deferred copy inline, preserving submission order.
+Checked cargo check --locked --offline -p larp, PS parsing, 384 flag combinations,
+mocked city sequence/short/crash and 25 synthetic serial vs parallel scans.
+Existing scratch_words GPU test blocker remains. Next verify real logs and feel.

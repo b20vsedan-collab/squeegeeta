@@ -385,7 +385,12 @@ $defaults = [ordered]@{
                                   # a training run's counts are kept (12-12: the first try's merge used another toolchain)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
     ZipLogs = '1'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
-    Profile101 = 'low'            # low | full | off, consumed after process detection
+    Profile101 = 'off'
+    City102 = '1'                 # 1..4 city comparisons, off returns to manual settings
+    Parallel102 = '1'
+    Stage102 = '1'
+    Feed102 = '1'
+    Capture102 = 'series'         # series | rolling | low | full | off
     Entry101 = '1'                # Batch 101 first comparison: one record read
     Ordered101 = '0'
     MergeWatch = '0'
@@ -895,8 +900,19 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.SlotBits -eq '1') { $env_.LARP_SQ_SLOT_BITS = '1' }
         if ($s.JitterCeil -eq '1') { $env_.LARP_SQ_JITTER_CEIL = '1' }
     }
+    $city = $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.City102 -in '1','2','3','4'
+    $effectiveEntry = $s.Entry101
+    $cityThreads = ''
+    if ($city) {
+        $cityThreads = $(if ($s.City102 -in '1','2') { '7' } else { '8' })
+        $effectiveEntry = $(if ($s.City102 -in '1','4') { '1' } else { '0' })
+        $env_.LARP_SQ_CITY_RUN = $s.City102
+    }
     if ($s.Engine2 -eq 'squeegeeta') {
-        if ($s.Entry101 -eq '1') { $env_.LARP_SQ_SINGLE_ENTRY = '1' }
+        if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
+        if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
+        if ($s.Feed102 -eq '1') { $env_.LARP_SQ_INLINE_FEED = '1' }
+        if ($effectiveEntry -eq '1') { $env_.LARP_SQ_SINGLE_ENTRY = '1' }
         if ($s.Ordered101 -eq '1') { $env_.LARP_SQ_ORDERED_LIST = '1' }
         if ($s.MergeWatch -eq '1') { $env_.LARP_SQ_MERGE_WATCH = '1' }
         if ($s.ReuseSlots -eq '1') { $env_.LARP_SQ_SLOT_REUSE = '1' }
@@ -904,7 +920,7 @@ function Start-Game($s, [scriptblock]$Say) {
     # The recording threads (apps/larp/src/subrender.rs): fixed at the start, so 'alternate' takes 8 and 6 by turns
     # across sessions; the log says which ("recording threads: N"), the frame lines compare them.
     if (-not $gimzzy) {
-        $threads = $s.RecordThreads2
+        $threads = $(if ($city) { $cityThreads } else { $s.RecordThreads2 })
         if ($threads -eq 'alternate78') {
             $threads = $(if ($s.RecordThreadsLast -eq '8') { '7' } else { '8' })
             $s.RecordThreadsLast = $threads
@@ -962,14 +978,19 @@ function Start-Game($s, [scriptblock]$Say) {
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
     $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
-    $lowProfile = $s.Profile101 -eq 'low' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train'
-    $profileThisRun = $s.Profile101 -eq 'full' -or $lowProfile
-    if ($lowProfile -or ($s.Engine2 -eq 'squeegeeta' -and $s.FrameGen2 -in 'fsr-2x', 'fsr-3x', 'mvfg-2x')) {
+    $rolling = $s.Capture102 -eq 'rolling' -or ($city -and $s.Capture102 -eq 'series')
+    $lowProfile = ($rolling -or $s.Capture102 -eq 'low') -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train'
+    $profileThisRun = $s.Capture102 -eq 'full' -or $lowProfile
+    if ($city -or $lowProfile -or ($s.Engine2 -eq 'squeegeeta' -and $s.FrameGen2 -in 'fsr-2x', 'fsr-3x', 'mvfg-2x')) {
         $env_.LARP_SQ_BASE_LOG = '1'
     }
     if ($profileThisRun) {
         # 15 minutes of play: time in menus, paused or loading does not count (LARP_PROFILE_PLAYING).
         $env_.LARP_PROFILE = "0,900,10,$profileFile"
+        if ($lowProfile -and $rolling) {
+            $env_.LARP_PROFILE = "0,300,25,$profileFile"
+            $env_.LARP_SQ_ROLL_PROFILE = '1'
+        }
         $env_.LARP_PROFILE_PLAYING = '1'
         if ($lowProfile) { $env_.LARP_SQ_LOW_PROFILE = '1' }
         if ($s.Engine2 -eq 'squeegeeta') { $env_.LARP_SQ_HEAP_TIMING = '1' }
@@ -1002,16 +1023,17 @@ function Start-Game($s, [scriptblock]$Say) {
         try { [void]$larp.Handle } catch { }
         try { [void][SqAudio]::SetProcessOutput([uint32]$larp.Id, '') } catch { }
     }
-    if ($profileThisRun -and $larp) {
+    if ($profileThisRun -and $larp -and $s.Capture102 -ne 'series') {
         $nextSettings = Read-Settings
-        $nextSettings.Profile101 = 'off'
+        $nextSettings.Capture102 = 'off'
         $nextSettings.Profile = 'False'
         try { Save-Settings $nextSettings } catch { Write-Warning "Profile still armed: $_" }
     }
     $what = $(if ($s.AudioDeviceId) { $s.AudioDeviceName } else { "Windows' default device" })
     $recording = $(if ($lowProfile) { 'Low FPS profile armed (<26 FPS). ' } elseif ($profileThisRun) { 'CPU profile: 15 minutes of gameplay. ' } else { '' })
     $archive = $(if ($s.ZipLogs -eq '0') { 'Local logs only.' } else { 'ZIP on exit.' })
-    & $Say "Running. $recording$archive Sound: $what."
+    $label = $(if ($city) { "City $($s.City102)/4, $cityThreads workers, single read $effectiveEntry. " } else { '' })
+    & $Say "Running. $label$recording$archive Sound: $what."
     return [pscustomobject]@{
         Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
         Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
@@ -1027,7 +1049,34 @@ function Step-Run($run) {
     }
     $ended = $run.Shell.HasExited
     if ($run.Larp) { try { $ended = $ended -and $run.Larp.HasExited } catch { } }
+    if ($ended -and $run.Env.ContainsKey('LARP_SQ_CITY_RUN')) {
+        try { Complete-CityRun $run } catch { Write-Warning "City comparison unchanged: $_" }
+    }
     return $ended
+}
+
+function Complete-CityRun($run) {
+    # Only advance after a clean exit and at least five minutes of measured play.
+    if (!$run.Larp -or $run.Shell.ExitCode -ne 0 -or $run.Larp.ExitCode -ne 0) { return }
+    $seconds = 0.0
+    $reader = [IO.File]::OpenText($run.Log)
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if ($line -match 'Squeegeeta base FPS .*draws=([0-9.]+) seconds=([0-9.]+)' -and [double]$Matches[1] -ge 1000) {
+                $seconds += [Math]::Min(1.75, [double]$Matches[2])
+                if ($seconds -ge 300) { break }
+            }
+        }
+    } finally { $reader.Dispose() }
+    if ($seconds -lt 300) { return }
+    $last = $run.Env.LARP_SQ_CITY_RUN
+    $current = Read-Settings
+    if ($current.City102 -ne $last) { return }
+    $current.City102 = $(if ($last -eq '4') { 'off' } else { [string]([int]$last + 1) })
+    Save-Settings $current
+    if ((Get-Variable cityRow -ErrorAction SilentlyContinue) -and !$cityRow.IsDisposed -and $cityRow.SelectedItem.Value -eq $last) {
+        $cityRow.SelectedIndex = $(if ($last -eq '4') { 0 } else { [int]$last + 1 })
+    }
 }
 
 function Copy-Shared([IO.FileInfo]$File, [string]$To) {
@@ -1061,6 +1110,7 @@ function Save-Run($run, [string]$Note) {
     if ($pgoLog -and $pgoLog.LastWriteTime -ge $run.Started.AddHours(-2)) { $files += $pgoLog }
     if ($run.Profile -and (Test-Path -LiteralPath $run.Profile)) {
         $files += Get-Item -LiteralPath $run.Profile
+        $files += @(Get-ChildItem -LiteralPath (Split-Path $run.Profile) -Filter "profile-$($run.Stamp)-part*.txt" -File)
         # Our own build and its symbols (no game data), so the sampled addresses in larp can be named.
         foreach ($own in $larpExe, [IO.Path]::ChangeExtension($larpExe, 'pdb')) {
             if (Test-Path -LiteralPath $own) { Copy-Item -LiteralPath $own -Destination $work }
@@ -1076,7 +1126,7 @@ function Save-Run($run, [string]$Note) {
         $name = '{0:D2}-{1}' -f $n, $f.Name
         if ($f.Name -eq 'crashes.log') { $name = '{0:D2}-crashes-{1}.log' -f $n, $f.Directory.Name }
         # The profile whole (it is written once more at the end, and packs small); logs keep their two ends.
-        try { if ($f.FullName -eq $run.Profile) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $work $name) } else { Copy-Shared $f (Join-Path $work $name) } } catch { }
+        try { if ($f.FullName -eq $run.Profile -or $f.Name -like "profile-$($run.Stamp)-part*.txt") { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $work $name) } else { Copy-Shared $f (Join-Path $work $name) } } catch { }
     }
     $commit = ''
     if (Get-Command git -ErrorAction SilentlyContinue) { $commit = [string](& git -C $here rev-parse HEAD 2>$null) }
@@ -1517,7 +1567,7 @@ $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (
 Add-Section 'Measuring'
 $abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Game thread priorities held at above normal on/off every 60 s (nothing visible)' 'titlecap'), (Item 'Particles, decals, vehicle detail, lighting, screen-space samples: each on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest13
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
-$profileBox = Add-Choice 'CPU profile once' @((Item 'Off' 'off'), (Item 'Auto: below 26 FPS (Squeegeeta)' 'low'), (Item 'First 15 minutes of gameplay' 'full')) $settings.Profile101 'Auto samples slow gameplay only, up to 15 minutes total. Resets after launch. Excludes Optimize PC training.'
+$profileBox = Add-Choice 'CPU profiling' @((Item 'Off' 'off'), (Item 'Auto throughout city tests' 'series'), (Item 'Auto all session, once' 'rolling'), (Item 'Auto 15 min, once' 'low'), (Item 'First 15 min, once' 'full')) $settings.Capture102 'Auto captures sustained drops below 26 FPS. City tests use five-minute files throughout the drive.'
 # (12-17, user: "a setting to not zip logs every close"): off, the game's end only says where the log is; the
 # 'Zip last run' button makes the ZIP afterwards.
 $zipBox = New-Object System.Windows.Forms.CheckBox
@@ -1526,6 +1576,13 @@ $zipBox.AutoSize = $true; $zipBox.BackColor = $pageBack
 $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
+New-Page 'City test'
+Add-Section 'Vice City driving' 'Overrides Recording threads and Single descriptor read for four runs. Off restores manual choices.'
+$cityRow = Add-Choice 'Next comparison' @((Item 'Off (manual settings)' 'off'), (Item '1 / 4   7 workers, single read on' '1'), (Item '2 / 4   7 workers, single read off' '2'), (Item '3 / 4   8 workers, single read off' '3'), (Item '4 / 4   8 workers, single read on' '4')) $settings.City102 'Advances on a clean exit after 5 minutes of gameplay. Use the same drive for each run.'
+Add-Section 'Renderer experiments' 'Independent switches. Keep these unchanged across the four comparison runs.'
+$parallelRow = Add-Choice 'Parallel index scan' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Parallel102 'Split large batches of released and changed descriptors. GPU writes stay ordered.'
+$stageRow = Add-Choice 'Single-pass staging' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Stage102 'Update pending work while visiting a table and reuse its existing index.'
+$feedRow = Add-Choice 'Inline upload record' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Feed102 'Skip a temporary allocation for single upload announcements.'
 New-Page 'Experiments'
 Add-Section 'Squeegeeta only' 'Changes apply on the next Play. Off restores the original behavior.'
 $entry101Row = Add-Choice 'Single descriptor read' @((Item 'Off' '0'), (Item 'On' '1')) $settings.Entry101 'Reuse the entry number read while resolving the view. Disable if geometry looks wrong.'
@@ -1546,7 +1603,7 @@ $resetExperiments = New-Object System.Windows.Forms.Button
 $resetExperiments.Text = 'Turn all experiments off'
 $resetExperiments.Width = 190
 $resetExperiments.Add_Click({
-    foreach ($row in @($entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+    foreach ($row in @($cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
         $row.SelectedIndex = 0
     }
     $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
@@ -1652,7 +1709,11 @@ function Get-Chosen {
     $s.Governor4 = $governorRow.SelectedItem.Value
     $s.Crowd = $crowdRow.SelectedItem.Value
     $s.Traffic = $trafficRow.SelectedItem.Value
-    $s.Profile101 = $profileBox.SelectedItem.Value
+    $s.City102 = $cityRow.SelectedItem.Value
+    $s.Parallel102 = $parallelRow.SelectedItem.Value
+    $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Feed102 = $feedRow.SelectedItem.Value
+    $s.Capture102 = $profileBox.SelectedItem.Value
     $s.Profile = 'False'
     $s.ZipLogs = $(if ($zipBox.Checked) { '1' } else { '0' })
     # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
@@ -1699,7 +1760,7 @@ Add-Button 'Play' 15 -Primary {
     try {
         $script:run = Start-Game $s $say
         $watch.Start()
-        if ($script:run.Larp -and $script:run.Env.ContainsKey('LARP_PROFILE')) { $profileBox.SelectedIndex = 0 }
+        if ($script:run.Larp -and $script:run.Settings.Capture102 -ne 'series' -and $script:run.Env.ContainsKey('LARP_PROFILE')) { $profileBox.SelectedIndex = 0 }
     } catch { & $say "Could not start: $($_.Exception.Message)" }
 }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }

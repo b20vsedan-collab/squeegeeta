@@ -901,6 +901,11 @@ pub fn written(address: usize, len: usize, event: Event) {
         let (start, from, to) = (heap.start, at.max(heap.start), end.min(heap.end));
         // The range that wants upload memory, and where it begins.
         let mut wanted: Option<(Want, usize)> = None;
+        // Avoid allocating a vector under the feed lock for a single copy.
+        // Stay on the original path for subsequent pieces and retain FIFO order.
+        static INLINE: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_INLINE_FEED").as_deref() == Ok("1"));
+        let mut first = None;
         let mut deferred: Vec<Deferred> = Vec::new();
         if from < to {
             let pieces = outside(from, to, &feed.cards_own);
@@ -908,7 +913,11 @@ pub fn written(address: usize, len: usize, event: Event) {
             for (a, b) in pieces {
                 match feed.queue_deferred(start, a, b, &mut made) {
                     Ok(later) => {
-                        deferred.extend(later);
+                        if *INLINE && first.is_none() {
+                            first = later;
+                        } else {
+                            deferred.extend(later);
+                        }
                         kept += b - a;
                         count(2 * event as usize, 1);
                         count(2 * event as usize + 1, (b - a) as u64);
@@ -937,6 +946,9 @@ pub fn written(address: usize, len: usize, event: Event) {
         drop(feed);
         count(HELD_US, held.elapsed().as_micros() as u64);
         // Their slots are queued; their bytes are taken now, with no lock.
+        if let Some(copy) = first {
+            copy.run();
+        }
         for d in deferred {
             d.run();
         }
