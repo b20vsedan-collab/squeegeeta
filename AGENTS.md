@@ -1309,3 +1309,38 @@ legacy and 32 new toggle sets, copied settings, profile reset, mock INI
 off/2x/off, isolated layout cache and dense/sparse binding comparisons.
 Filtered GPU cargo test still cannot compile two ignored device tests calling
 missing scratch_words. No in-game validation of 104 yet.
+
+## Batch 105 (Dec 21) - high-speed downtown highway
+
+Player confirmed the 33.6 s dip in Batch 104 a8d731dd play-20261221-121235
+was high speed downtown highway. 20:40:45-20:41:19 UTC, 23.72 FPS at 8689
+draws. Mean small_send 6.47 vs 3.29 ms/frame elsewhere, texture drain 1.25
+vs 0.50, mip copies 1.23 vs 0.49, card busy 85%. Three heap timing reports
+averaged 3965 us resolve vs 1559 elsewhere. Correlation only. Separate highway
+stress from ordinary play. Next compare sustained dips, submission times,
+texture stability, GPU busy and draw bands on a similar drive.
+
+City test tab, all four switches default on. Raw LARP_SQ_ flags opt in at 1.
+Texture105 TEXTURE_MATH memoizes immutable layout math in 16 slots per thread.
+Mip105 MIP_BITS tracks completed levels inline for six slices, exact set beyond.
+Clock105 VIEW_CLOCK preserves newer staged view use stamps with fetch_max.
+Upload105 UPLOAD_BATCH reuses ordinary send vectors and validates sorted
+disjoint copies once, preserving fallback for overlaps. If submission time
+worsens compare this off first (extra sort on failed proof). No graphics,
+upscaler, pacing, worker count or FG changes. Rolling low capture armed once
+on upgrade for the user's manual run. FSR trial remains off.
+
+Fork pass Dec 21, selective review, no bulk merge. Ideas adapted locally from
+skuza-oss/vodka a389ba2b (PengVIn 92932246), a39824e1 (fantastic-candy
+60dae478), and recompdev/tequila 8451a731 (keep exact timestamps here).
+VODKA da4549a7, Tequila 109f766b, VGLALALA/vodka-rdna d1d41b3c (802c39c0
+tight-budget geometry), larp-more-better 82a3657a (camera/FG), XSEmu 9f9e1112.
+Darner git.gtahub.st/TrustNo1/Darner bb5fbbd targets older Windows, host 26300.
+Also surveyed available heads for Clancy, Allan, ReVIctory-RU, PengVIn,
+Leila, NVIctory, GIMZZY mirror and victory-bogdy. No verified live history
+from Radicle, gamingwithhomie/larp, VIctory, Foxhound or Mandy.
+
+Passed cargo check --locked --offline -p larp -j 4, isolated copy planner,
+level tracking and frame clock tests on/off, layout comparisons, Windows PS
+parse, 16 toggle combinations and 384 legacy flag checks with copied settings.
+Existing GPU suite scratch_words blocker unchanged. Hardware validation pending.

@@ -343,6 +343,35 @@ struct Name {
 /// brought it.
 type Hashes = BTreeMap<(u32, u32), (u64, Kind, bool)>;
 
+// Batch 105. VODKA a39824e1 uses slice masks. Cover common 2D and
+// cube textures inline, retaining exact sparse tracking for all other pairs.
+struct CompletedLevels {
+    masks: [u32; 6],
+    spill: BTreeSet<(u32, u32)>,
+    inline: bool,
+}
+
+impl CompletedLevels {
+    fn extend(&mut self, parts: Vec<(u32, u32)>) {
+        for (level, slice) in parts {
+            if self.inline && slice < 6 && level < 32 {
+                self.masks[slice as usize] |= 1u32 << level;
+            } else {
+                self.spill.insert((level, slice));
+            }
+        }
+    }
+
+    fn contains(&self, pair: &(u32, u32)) -> bool {
+        let (level, slice) = *pair;
+        if self.inline && slice < 6 && level < 32 {
+            self.masks[slice as usize] & (1u32 << level) != 0
+        } else {
+            self.spill.contains(pair)
+        }
+    }
+}
+
 /// A change of a handle's level set ([`hand_out`], [`set_levels`]).
 struct Change {
     /// Its number in the handle's changes.
@@ -360,7 +389,7 @@ struct Change {
     open: u32,
     issued: bool,
     /// The new levels' pieces detiled from its buffers, (level, slice).
-    done: BTreeSet<(u32, u32)>,
+    done: CompletedLevels,
     /// The name of its texture, if the handle's content has one.
     name: Option<Name>,
     /// Its texture was found in the store ([`Store::find`]): the change is
@@ -597,7 +626,15 @@ fn open_change(store: &mut Store, r: &mut Record, first: u32, new: (u32, u32)) {
         hosted,
         open: 0,
         issued: false,
-        done: BTreeSet::new(),
+        done: CompletedLevels {
+            masks: [0; 6],
+            spill: BTreeSet::new(),
+            inline: {
+                static ENABLED: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_MIP_BITS").as_deref() == Ok("1"));
+                *ENABLED
+            },
+        },
         name,
         found,
         found_hashes,

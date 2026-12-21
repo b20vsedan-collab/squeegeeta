@@ -5,6 +5,7 @@ pub(super) type Info = (usize, usize, u64, u64, u64, usize);
 
 pub(super) enum Runs {
     Direct(usize),
+    Sorted(Vec<usize>),
     Indexed(Vec<Vec<usize>>),
 }
 
@@ -28,19 +29,36 @@ fn linear(n: usize, info: &impl Fn(usize) -> Info) -> bool {
 pub(super) fn prepare(
     n: usize,
     info: impl Fn(usize) -> Info,
+    batch: bool,
     fallback: impl FnOnce() -> Vec<Vec<usize>>,
 ) -> Runs {
     if linear(n, &info) {
-        Runs::Direct(n)
-    } else {
-        Runs::Indexed(fallback())
+        return Runs::Direct(n);
     }
+    static SORT: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_UPLOAD_BATCH").as_deref() == Ok("1"));
+    if batch && n >= 16 && *SORT && let Some(order) = disjoint_order(n, &info) {
+        return Runs::Sorted(order);
+    }
+    Runs::Indexed(fallback())
+}
+
+// Sort once in exactly the final emission order. The linear proof also
+// checks destination offsets across source changes. Overlaps, backward
+// ranges and empty or overflowing spans require the full barrier planner.
+fn disjoint_order(n: usize, info: &impl Fn(usize) -> Info) -> Option<Vec<usize>> {
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_unstable_by_key(|&i| {
+        let c = info(i);
+        (c.0, c.1, c.2)
+    });
+    linear(n, &|i| info(order[i])).then_some(order)
 }
 
 impl Runs {
     pub(super) fn len(&self) -> usize {
         match self {
-            Self::Direct(_) => 1,
+            Self::Direct(_) | Self::Sorted(_) => 1,
             Self::Indexed(r) => r.len(),
         }
     }
@@ -52,6 +70,7 @@ impl Runs {
         copy: impl FnMut(usize, u64),
     ) {
         match self {
+            Self::Sorted(order) => send(order.iter().copied(), info, batch, copy),
             Self::Direct(n) => send(0..*n, info, batch, copy),
             Self::Indexed(r) => emit(&mut r[k], info, batch, copy),
         }
@@ -114,7 +133,7 @@ mod tests {
     fn sequence(v: &[Info], fast: bool, batch: bool) -> Vec<Vec<(usize, u64)>> {
         let fallback = || super::super::copy_runs_core(v.len(), |i| (v[i].0, v[i].2, v[i].4));
         let mut p = if fast {
-            prepare(v.len(), |i| v[i], fallback)
+            prepare(v.len(), |i| v[i], batch, fallback)
         } else {
             Runs::Indexed(fallback())
         };
@@ -125,6 +144,20 @@ mod tests {
                 ops
             })
             .collect()
+    }
+
+    #[test]
+    fn disjoint_batch_matches_full_planner_and_rejects_overlap() {
+        let mut v = (0..256u64).rev().map(|i| {
+            ((i / 16) as usize, (i / 8) as usize, i * 4, i * 4, 4, 0)
+        }).collect::<Vec<Info>>();
+        assert!(disjoint_order(v.len(), &|i| v[i]).is_some());
+        assert_eq!(sequence(&v, true, true), sequence(&v, false, true));
+        v[1].2 = v[0].2;
+        assert!(disjoint_order(v.len(), &|i| v[i]).is_none());
+        assert_eq!(sequence(&v, true, true), sequence(&v, false, true));
+        v[1].2 = u64::MAX;
+        assert!(disjoint_order(v.len(), &|i| v[i]).is_none());
     }
 
     #[test]
@@ -148,7 +181,7 @@ mod tests {
             v[1] = bad;
             assert!(!linear(v.len(), &|i| v[i]));
         }
-        assert_eq!(prepare(0, |_| unreachable!(), Vec::new).len(), 0);
+        assert_eq!(prepare(0, |_| unreachable!(), true, Vec::new).len(), 0);
     }
 
     #[test]

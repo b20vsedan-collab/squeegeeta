@@ -1535,7 +1535,16 @@ fn now() -> u64 {
 /// A use at frame `now` noted in `used`: written only if it is another
 /// frame's, so a view's word is written once a frame, not at every use.
 fn touch(used: &AtomicU64, now: u64) {
-    if used.load(Relaxed) != now {
+    if used.load(Relaxed) == now {
+        return;
+    }
+    // Tequila 8451a731. Avoid aging a fresh stamp when an older worker
+    // finishes late. Keep exact frames, even under the shortest idle policy.
+    static MONOTONIC: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_VIEW_CLOCK").as_deref() == Ok("1"));
+    if *MONOTONIC {
+        used.fetch_max(now, Relaxed);
+    } else {
         used.store(now, Relaxed);
     }
 }

@@ -160,6 +160,10 @@ pub(crate) fn element(format: u32) -> Option<(u64, u64)> {
 /// gives it (`larp-hle`'s `xg` serves the same): the description's
 /// layout field is `0x100 | swizzle mode`, 1 linear, 0 the library's pick.
 pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
+    texture::Texture::new(&normalized_texture(desc)?).ok()
+}
+
+fn normalized_texture(desc: &ResourceDesc) -> Option<texture::TextureDesc> {
     use texture::{Dimension, Swizzle, TextureDesc};
     const TEXTURE_1D: u32 = 2;
     const TEXTURE_2D: u32 = 3;
@@ -180,7 +184,7 @@ pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
         l if l & !0xff == 0x100 => Swizzle(l & 0xff),
         _ => return None,
     };
-    texture::Texture::new(&TextureDesc {
+    Some(TextureDesc {
         dimension,
         width: u32::try_from(desc.width).ok()?,
         height: desc.height,
@@ -190,7 +194,29 @@ pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
         samples: desc.sample_count.max(1),
         swizzle,
     })
-    .ok()
+}
+
+// Batch 105, after VODKA a389ba2b / PengVIn. Only immutable layout math is
+// cached, never GPU memory. Full normalized equality handles all collisions.
+fn inspect_texture<T>(desc: &ResourceDesc, inspect: impl FnOnce(&texture::Texture) -> T) -> Option<T> {
+    static CACHE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_TEXTURE_MATH").as_deref() == Ok("1"));
+    if !*CACHE {
+        return texture_layout(desc).as_ref().map(inspect);
+    }
+    let key = normalized_texture(desc)?;
+    type Slot = Option<(texture::TextureDesc, texture::Texture)>;
+    thread_local! {
+        static RECENT: std::cell::RefCell<[Slot; 16]> = const { std::cell::RefCell::new([const { None }; 16]) };
+    }
+    let hash = key.width ^ key.height.rotate_left(9) ^ key.format.rotate_left(17) ^ key.mips.rotate_left(23);
+    RECENT.with_borrow_mut(|entries| {
+        let slot = &mut entries[(hash.wrapping_mul(0x9e3779b9) >> 28) as usize];
+        if slot.as_ref().is_none_or(|(saved, _)| *saved != key) {
+            *slot = Some((key, texture::Texture::new(&key).ok()?));
+        }
+        slot.as_ref().map(|(_, layout)| inspect(layout))
+    })
 }
 
 /// Bytes and alignment a resource takes: buffers their width (64 KiB
@@ -199,18 +225,18 @@ pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
 /// rounded up to the alignment.
 fn footprint(desc: &ResourceDesc) -> Option<AllocationInfo> {
     if desc.dimension != BUFFER
-        && let Some(t) = texture_layout(desc)
+        && let Some((size, align)) = inspect_texture(desc, |t| (t.size, t.alignment))
     {
         // As the console: the layout's own alignment unless more is asked
         // (4 KiB for 4 KiB modes, where PC says 64 KiB).
         // The title keeps these sizes in its texture tables, and its streaming
         // asserts when they disagree with the streamed layout.
-        let alignment = desc.alignment.max(t.alignment);
+        let alignment = desc.alignment.max(align);
         if !alignment.is_power_of_two() {
             return None;
         }
         return Some(AllocationInfo {
-            size: t.size.checked_next_multiple_of(alignment)?,
+            size: size.checked_next_multiple_of(alignment)?,
             alignment,
         });
     }
@@ -3217,8 +3243,7 @@ pub(crate) fn placed_layout(desc: &[u32; 14]) -> Option<texture::Layout> {
     if d.dimension == BUFFER {
         return None;
     }
-    let t = texture_layout(&d)?;
-    Some(t.planes.first()?.layout.clone())
+    inspect_texture(&d, |t| t.planes.first().map(|plane| plane.layout.clone()))?
 }
 
 /// The description [`placed_host_texture`] makes the host texture of
@@ -3313,11 +3338,13 @@ pub(crate) fn placed_bytes_from(desc: &[u32; 14], first: u32) -> Option<u64> {
         return placed_bytes(desc);
     }
     let whole = placed_bytes(desc)?;
-    let Some(t) = texture_layout(&d).filter(|t| t.planes.len() == 1) else {
-        return Some(whole);
-    };
-    let bytes = t.planes[0].layout.bytes_from(first);
-    Some(bytes.next_multiple_of(t.alignment.max(1)).min(whole))
+    Some(inspect_texture(&d, |t| {
+        if t.planes.len() != 1 {
+            return whole;
+        }
+        let bytes = t.planes[0].layout.bytes_from(first);
+        bytes.next_multiple_of(t.alignment.max(1)).min(whole)
+    }).unwrap_or(whole))
 }
 
 /// The first mip a placed texture's view shows. Every view kind with

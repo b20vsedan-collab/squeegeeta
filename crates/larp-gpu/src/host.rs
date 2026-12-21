@@ -8946,9 +8946,13 @@ impl Host {
         } else {
             Vec::new()
         };
-        let (owned, up): (Vec<_>, Vec<_>) = owned_all
-            .into_iter()
-            .partition(|send| send.copy.readback().is_some());
+        static REUSE: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_UPLOAD_BATCH").as_deref() == Ok("1"));
+        let (owned, up): (Vec<_>, Vec<_>) = if *REUSE && owned_all.iter().all(|s| s.copy.readback().is_none()) {
+            (Vec::new(), owned_all)
+        } else {
+            owned_all.into_iter().partition(|send| send.copy.readback().is_some())
+        };
         let heap = if crate::heapfeed::queued() {
             crate::heapfeed::take_for_send(number)
         } else {
@@ -9391,7 +9395,7 @@ impl Host {
             let c = &copies[i];
             (c.to.as_raw() as usize, c.from.as_raw() as usize, c.at, c.offset, c.len, c.class as usize)
         };
-        let mut runs = copy_stream::prepare(copies.len(), info, || copy_runs(copies));
+        let mut runs = copy_stream::prepare(copies.len(), info, opt, || copy_runs(copies));
         let count = runs.len();
         if count == 0 {
             return;

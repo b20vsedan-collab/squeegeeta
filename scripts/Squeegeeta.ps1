@@ -398,6 +398,10 @@ $defaults = [ordered]@{
     Bind104 = '1'
     Hash104 = '1'
     Trial104 = '0'
+    Texture105 = '1'
+    Mip105 = '1'
+    Upload105 = '1'
+    Clock105 = '1'
     Capture102 = 'series'         # series | rolling | low | full | off
     Entry101 = '1'                # Batch 101 first comparison: one record read
     Ordered101 = '0'
@@ -419,6 +423,11 @@ function Read-Settings {
             }
             # Arm once for the first Batch 104 run, without restarting the four-drive comparison.
             if ($null -eq $saved.PSObject.Properties['Layout104'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            # One drive after updating a completed Batch 104 installation.
+            if ($null -eq $saved.PSObject.Properties['Texture105'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
                 $s.Capture102 = 'rolling'
             }
@@ -933,6 +942,10 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Texture105 -eq '1') { $env_.LARP_SQ_TEXTURE_MATH = '1' }
+        if ($s.Mip105 -eq '1') { $env_.LARP_SQ_MIP_BITS = '1' }
+        if ($s.Upload105 -eq '1') { $env_.LARP_SQ_UPLOAD_BATCH = '1' }
+        if ($s.Clock105 -eq '1') { $env_.LARP_SQ_VIEW_CLOCK = '1' }
         if ($s.Layout104 -eq '1') { $env_.LARP_SQ_LAYOUT_CACHE = '1' }
         if ($s.Read104 -eq '1') { $env_.LARP_SQ_RETAKE_READ = '1' }
         if ($s.Srv104 -eq '1') { $env_.LARP_SQ_KNOWN_SRV = '1' }
@@ -1610,6 +1623,11 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 105' 'High-speed driving. Turn off these four switches to compare against Batch 104.'
+$Texture105Row = Add-Choice 'Cache texture layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Texture105 'Reuse texture dimensions and mip offsets after checking every layout field.'
+$Mip105Row = Add-Choice 'Compact mip tracking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mip105 'Track completed levels without a tree allocation for common textures.'
+$Upload105Row = Add-Choice 'Plan disjoint uploads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Upload105 'Sort disjoint uploads once. Overlapping writes use the normal barrier planner.'
+$Clock105Row = Add-Choice 'Protect recent views' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Clock105 'Prevent late workers from moving the last-used frame backwards.'
 Add-Section 'Batch 104' 'Each change can be tested independently.'
 $Layout104Row = Add-Choice 'Reuse table layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Layout104 'Compare the full layout before reusing parsed entries.'
 $Read104Row = Add-Choice 'Read moved slots once' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Read104 'Use one synchronized descriptor snapshot when revisiting a moved slot.'
@@ -1647,7 +1665,7 @@ $resetExperiments = New-Object System.Windows.Forms.Button
 $resetExperiments.Text = 'Turn all experiments off'
 $resetExperiments.Width = 190
 $resetExperiments.Add_Click({
-    foreach ($row in @($trialRow, $Layout104Row, $Read104Row, $Srv104Row, $Bind104Row, $Hash104Row, $carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+    foreach ($row in @($Texture105Row, $Mip105Row, $Upload105Row, $Clock105Row, $trialRow, $Layout104Row, $Read104Row, $Srv104Row, $Bind104Row, $Hash104Row, $carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
         $row.SelectedIndex = 0
     }
     $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
@@ -1756,6 +1774,10 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Texture105 = $Texture105Row.SelectedItem.Value
+    $s.Mip105 = $Mip105Row.SelectedItem.Value
+    $s.Upload105 = $Upload105Row.SelectedItem.Value
+    $s.Clock105 = $Clock105Row.SelectedItem.Value
     $s.Layout104 = $Layout104Row.SelectedItem.Value
     $s.Read104 = $Read104Row.SelectedItem.Value
     $s.Srv104 = $Srv104Row.SelectedItem.Value
