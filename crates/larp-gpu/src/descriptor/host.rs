@@ -1987,6 +1987,15 @@ impl HostHeap {
         let _ = self.make_from_known(index, handle, By::Write, false, Some((key, known)), None);
     }
 
+    /// Reuse the description only. Force the remake even for an unchanged key:
+    /// the backing resource may have changed. make_from_known checks the slot
+    /// under its stripe and falls back to the current record after a race.
+    pub(crate) fn remake_srv_written(&self, index: u32, handle: u64, key: u64, known: &View) {
+        #[cfg(feature = "diagnostics")]
+        super::RECORDS[super::REMADE].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let _ = self.make_from_known(index, handle, By::Write, true, Some((key, known)), None);
+    }
+
     // The index and the mirrored view come from the same record under the stripe lock.
     pub(crate) fn mirror_with_entry(&self, index: u32, handle: u64, entry: &mut Option<u32>) -> Option<View> {
         *entry = None;

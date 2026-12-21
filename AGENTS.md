@@ -1282,3 +1282,30 @@ low capture once. Preserve graphics and FG off. Next compare city-heavy runs,
 Checked cargo check --locked --offline -p larp -j 4, Windows PS parse, 384
 flag combinations, four toggle pairs and capture reset with copied settings,
 704 standalone pending bitmap comparisons. Existing GPU suite blocker above.
+
+## Batch 104 (Dec 21) - descriptor work and bindings
+
+Batch 103 4e9f5210 drive 110319: 2634 measured seconds, 30.75 FPS, 8.66%
+below 25, 4.96% in 5s+ dips, longest 20.4s. At 7k/8k/9k+ draws averaged
+27.19/25.83/24.79, with 21/38/60 percent below 25. The last band had 43s.
+Matched PDB stage_lists led executable leaf samples. AVX2 reads were mainly
+heapfeed deferred uploads and shadow uploads. Keep those copies coherent.
+
+City test tab, five independent defaults on (raw LARP_SQ_ flags opt in with 1).
+Layout104 LAYOUT_CACHE compares exact transient layout images in 8 slots per
+scratch context. Read104 RETAKE_READ reuses a synchronized whole record for
+a moved slot. Srv104 KNOWN_SRV passes the normalized placed SRV to a forced
+remake with live key validation. Bind104 DENSE_BIND skips clearing overwritten
+prefixes while preserving padding. Hash104 SKIP_REPEAT_HASH bypasses only
+diagnostic repeat counts. Restore counting before comparing repeat rates.
+Completed series with capture off migrates once to rolling low profiling.
+Trial104 defaults off, optional FSR 2x for one launch with FG normally off,
+upscaling enabled, city comparison off. Base FPS logged. Defer until stable
+25-30 real FPS and acceptable input response. Keep 8 workers, single read,
+DLSS Ultra Quality and current graphics. Compare dense drives to 110319.
+
+Passed cargo check --locked --offline -p larp -j 4, Windows PS parse, 384
+legacy and 32 new toggle sets, copied settings, profile reset, mock INI
+off/2x/off, isolated layout cache and dense/sparse binding comparisons.
+Filtered GPU cargo test still cannot compile two ignored device tests calling
+missing scratch_words. No in-game validation of 104 yet.

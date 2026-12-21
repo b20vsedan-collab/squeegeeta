@@ -522,7 +522,14 @@ fn since(seen: &Mutex<[u64; COUNTS]>, frames: f64) -> [f64; COUNTS] {
 }
 
 /// The counts as a report's text.
+pub(crate) fn measure_repeats() -> bool {
+    static SKIP: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_SKIP_REPEAT_HASH").as_deref() == Ok("1"));
+    !*SKIP
+}
+
 fn text(v: &[f64; COUNTS]) -> String {
+    let repeat_note = if measure_repeats() { "" } else { " (repeat measurement disabled)" };
     let at = |n: N| v[n as usize];
     format!(
         "{:.0} fills noted; lists built {:.0} of transient tables, {:.0} of persistent ones ({:.0} entries, {:.0} of \
@@ -535,7 +542,7 @@ fn text(v: &[f64; COUNTS]) -> String {
          set; {:.0} transient lists built from the list of the fill before at their root slot, {:.0} entries carried \
          from it, {:.0} of those lists in its place (no word changed); root arguments at a bind, sent and not sent as \
          the host list had them: tables {:.0} and {:.0}, views {:.0} and {:.0}, blocks of constants {:.0} and {:.0}; transient lists built that repeat one built before in the frame (layout \
-         and records): {:.0}, of them {:.0} with the same words, {:.0} on the same host list{}",
+         and records): {:.0}, of them {:.0} with the same words, {:.0} on the same host list{repeat_note}{}",
         at(N::Fills),
         at(N::BuiltTransient),
         at(N::BuiltPersistent),

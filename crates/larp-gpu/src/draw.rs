@@ -888,6 +888,8 @@ struct Scratch {
     /// The tables' user-data dwords of a stage that reads its tables
     /// through lists, by root parameter ([`State::table_lists`]).
     made: Vec<(u8, u32)>,
+    // Only decoded layout metadata. No heap addresses, live descriptors or offsets.
+    layouts: Option<Box<[Layout104; 8]>>,
     /// [`State::memory_ready`]: the root views' addresses and the root
     /// constants.
     addresses: Vec<u64>,
@@ -903,10 +905,66 @@ struct Scratch {
     viewed: Vec<(u32, ResourceType)>,
 }
 
+#[derive(Default)]
+struct Layout104 {
+    header: [u8; 8],
+    words: Vec<u8>,
+    entries: Vec<u32>,
+    count: Option<u32>,
+}
+
+impl Layout104 {
+    fn decode(&mut self, header: &[u8; 8], words: &[u8], out: &mut Vec<u32>) -> u32 {
+        // The caller cleared out. Compare the full image even at the same address.
+        if let Some(count) = self.count
+            && self.header == *header
+            && self.words == words
+        {
+            out.extend_from_slice(&self.entries);
+            return count;
+        }
+        let count = crate::tablefill::entries_of_image(header, words, out);
+        self.header = *header;
+        self.words.clear();
+        self.words.extend_from_slice(words);
+        self.entries.clone_from(out);
+        self.count = Some(count);
+        count
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn layout104_checks_every_word_and_header_before_reuse() {
+    let mut cache = Layout104::default();
+    for count in [32u16, 64, 96, 1024] {
+        for n in [4u8, 9, 32, 255] {
+            let [lo, hi] = count.to_le_bytes();
+            let mut header = [lo, hi, 0, n, 0, 0, 0, 0];
+            let mut words = vec![0; usize::from(n) * 4];
+            for step in 0..32 {
+                let i = step % usize::from(n);
+                words[i * 4 + 2] = step as u8;
+                if step == 16 {
+                    header[3] -= 1;
+                    header[5] += 1;
+                }
+                let mut expected = Vec::new();
+                let size = crate::tablefill::entries_of_image(&header, &words, &mut expected);
+                for _ in 0..2 {
+                    let mut got = Vec::new();
+                    assert_eq!(cache.decode(&header, &words, &mut got), size);
+                    assert_eq!(got, expected);
+                }
+            }
+        }
+    }
+}
+
 impl Scratch {
     fn clear(&mut self) {
         use crate::host::Reuse;
-        let Scratch { values, made, addresses, constants, rtvs, words, starts, selected, viewed } = self;
+        let Scratch { values, made, addresses, constants, rtvs, words, starts, selected, viewed, layouts: _ } = self;
         values.reuse();
         made.reuse();
         addresses.reuse();
@@ -4554,7 +4612,9 @@ impl State {
             };
             if let Some((param, dwords)) = stage.user_data {
                 let mut values = std::mem::take(&mut self.scratch.values);
-                values.clear();
+                // A dense plan overwrites its entire prefix. Always zero the
+                // alignment padding as well as any holes in a sparse plan.
+                values.truncate(if stage.dense_data { t.host.user_data.len() } else { 0 });
                 values.resize(dwords as usize, 0);
                 for u in &t.host.user_data {
                     if u.root == RootType::Other(larp_shader::emit::USER_VIEW_BIAS) {
@@ -6885,7 +6945,15 @@ impl State {
                 std::mem::swap(&mut built.entries, &mut built.before);
                 built.entries.clear();
                 let count = if fast_stand {
-                    tablefill::entries_of_image(&built.next_header, &built.next_words, &mut built.entries)
+                    static CACHE: std::sync::LazyLock<bool> =
+                        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_LAYOUT_CACHE").as_deref() == Ok("1"));
+                    if *CACHE && built.next_words.len() >= 16 {
+                        let slot = (layout ^ (layout >> 9)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 61;
+                        let cache = self.scratch.layouts.get_or_insert_with(Default::default);
+                        cache[slot as usize].decode(&built.next_header, &built.next_words, &mut built.entries)
+                    } else {
+                        tablefill::entries_of_image(&built.next_header, &built.next_words, &mut built.entries)
+                    }
                 } else {
                     tablefill::entries(described, &mut built.entries)?
                 };
@@ -7122,7 +7190,7 @@ impl State {
             (built.counts, built.count, built.layout, built.made) = (now, count, layout, true);
             tablefill::add(if matches!(described, Described::Persistent(_)) { N::BuiltPersistent } else { N::BuiltTransient }, 1);
             // Squeegeeta (12-17): how many transient lists repeat one built before in the frame (measure only).
-            if matches!(described, Described::Transient(_)) {
+            if matches!(described, Described::Transient(_)) && tablefill::measure_repeats() {
                 let fold = |h: u64, v: u64| (h ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
                 let mut content = fold(0x517C_C1B7_2722_0A95, layout);
                 for r in &built.records[..built.entries.len().min(built.records.len())] {
@@ -7152,6 +7220,9 @@ impl State {
             // the draws recorded before read the list where it lies.
             tablefill::add(N::Retaken, 1);
             let mut changed = false;
+            static RETAKE: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RETAKE_READ").as_deref() == Ok("1"));
+            let reuse_record = *RETAKE;
             for e in &mut built.entries {
                 let k = *e & tablefill::INDEX;
                 // (Bytes named by their place lie there for the run.)
@@ -7163,8 +7234,16 @@ impl State {
                     Own::None => None,
                     own => Some((own, *word)),
                 };
-                let entry =
-                    self.list_entry(list, title(k), host, heap_key, staged_here, handle(k), entry_kind(*e), reads.has(k), kept);
+                // Reuse the same synchronized record for staging and view lookup.
+                // A partial last slot stays on the original reader.
+                let entry = if reuse_record && k < whole && handle(k) != 0 {
+                    let snap = crate::descriptor::read_record::<8>(handle(k));
+                    self.list_entry_read(
+                        list, title(k), host, heap_key, staged_here, handle(k), entry_kind(*e), reads.has(k), kept, Some(snap),
+                    )
+                } else {
+                    self.list_entry(list, title(k), host, heap_key, staged_here, handle(k), entry_kind(*e), reads.has(k), kept)
+                };
                 let Some(entry) = entry else {
                     built.made = false;
                     return None;

@@ -392,6 +392,12 @@ $defaults = [ordered]@{
     Feed102 = '1'
     Carry103 = '1'
     Delta103 = '1'
+    Layout104 = '1'
+    Read104 = '1'
+    Srv104 = '1'
+    Bind104 = '1'
+    Hash104 = '1'
+    Trial104 = '0'
     Capture102 = 'series'         # series | rolling | low | full | off
     Entry101 = '1'                # Batch 101 first comparison: one record read
     Ordered101 = '0'
@@ -409,6 +415,11 @@ function Read-Settings {
             # Arm one rolling drive after the completed Batch 102 series only.
             if ($null -eq $saved.PSObject.Properties['Carry103'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -eq 'series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            # Arm once for the first Batch 104 run, without restarting the four-drive comparison.
+            if ($null -eq $saved.PSObject.Properties['Layout104'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
                 $s.Capture102 = 'rolling'
             }
         } catch { Write-Warning "settings.json could not be read; using the defaults: $($_.Exception.Message)" }
@@ -851,7 +862,10 @@ function Start-Game($s, [scriptblock]$Say) {
         frame_generator = 'default'
         reflex = $s.Reflex
     }
-    if ($s.FrameGen2 -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
+    $trial104 = $s.Trial104 -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and
+        $s.City102 -eq 'off' -and $s.Upscaler -ne 'off' -and $s.FrameGen2 -eq 'off'
+    $effectiveFG = $(if ($trial104) { 'fsr-2x' } else { $s.FrameGen2 })
+    if ($effectiveFG -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
         $picture.frame_generator = $Matches[1]
         $picture.frame_generation = "$($Matches[2])x"
     }
@@ -919,6 +933,11 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Layout104 -eq '1') { $env_.LARP_SQ_LAYOUT_CACHE = '1' }
+        if ($s.Read104 -eq '1') { $env_.LARP_SQ_RETAKE_READ = '1' }
+        if ($s.Srv104 -eq '1') { $env_.LARP_SQ_KNOWN_SRV = '1' }
+        if ($s.Bind104 -eq '1') { $env_.LARP_SQ_DENSE_BIND = '1' }
+        if ($s.Hash104 -eq '1') { $env_.LARP_SQ_SKIP_REPEAT_HASH = '1' }
         if ($s.Delta103 -eq '1') { $env_.LARP_SQ_DELTA_OWED = '1' }
         if ($s.Feed102 -eq '1') { $env_.LARP_SQ_INLINE_FEED = '1' }
         if ($effectiveEntry -eq '1') { $env_.LARP_SQ_SINGLE_ENTRY = '1' }
@@ -990,7 +1009,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $rolling = $s.Capture102 -eq 'rolling' -or ($city -and $s.Capture102 -eq 'series')
     $lowProfile = ($rolling -or $s.Capture102 -eq 'low') -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train'
     $profileThisRun = $s.Capture102 -eq 'full' -or $lowProfile
-    if ($city -or $lowProfile -or ($s.Engine2 -eq 'squeegeeta' -and $s.FrameGen2 -in 'fsr-2x', 'fsr-3x', 'mvfg-2x')) {
+    if ($trial104 -or $city -or $lowProfile -or ($s.Engine2 -eq 'squeegeeta' -and $s.FrameGen2 -in 'fsr-2x', 'fsr-3x', 'mvfg-2x')) {
         $env_.LARP_SQ_BASE_LOG = '1'
     }
     if ($profileThisRun) {
@@ -1032,21 +1051,26 @@ function Start-Game($s, [scriptblock]$Say) {
         try { [void]$larp.Handle } catch { }
         try { [void][SqAudio]::SetProcessOutput([uint32]$larp.Id, '') } catch { }
     }
-    if ($profileThisRun -and $larp -and $s.Capture102 -ne 'series') {
+    $clearCapture = $profileThisRun -and $s.Capture102 -ne 'series'
+    if ($larp -and ($clearCapture -or $trial104)) {
         $nextSettings = Read-Settings
-        $nextSettings.Capture102 = 'off'
-        $nextSettings.Profile = 'False'
+        if ($clearCapture) {
+            $nextSettings.Capture102 = 'off'
+            $nextSettings.Profile = 'False'
+        }
+        if ($trial104) { $nextSettings.Trial104 = '0' }
         try { Save-Settings $nextSettings } catch { Write-Warning "Profile still armed: $_" }
     }
     $what = $(if ($s.AudioDeviceId) { $s.AudioDeviceName } else { "Windows' default device" })
     $recording = $(if ($lowProfile) { 'Low FPS profile armed (<26 FPS). ' } elseif ($profileThisRun) { 'CPU profile: 15 minutes of gameplay. ' } else { '' })
     $archive = $(if ($s.ZipLogs -eq '0') { 'Local logs only.' } else { 'ZIP on exit.' })
     $label = $(if ($city) { "City $($s.City102)/4, $cityThreads workers, single read $effectiveEntry. " } else { '' })
+    if ($trial104) { $label = 'FSR 2x trial. Base FPS logging enabled. ' }
     & $Say "Running. $label$recording$archive Sound: $what."
     return [pscustomobject]@{
         Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
         Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
-        Env = $env_; Done = $false; Profile = $profileFile; Engine = $s.Engine2
+        Trial104 = $trial104; Env = $env_; Done = $false; Profile = $profileFile; Engine = $s.Engine2
     }
 }
 
@@ -1586,6 +1610,14 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 104' 'Each change can be tested independently.'
+$Layout104Row = Add-Choice 'Reuse table layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Layout104 'Compare the full layout before reusing parsed entries.'
+$Read104Row = Add-Choice 'Read moved slots once' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Read104 'Use one synchronized descriptor snapshot when revisiting a moved slot.'
+$Srv104Row = Add-Choice 'Reuse SRV descriptions' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Srv104 'Check the slot and reuse its view description. GPU writes still run.'
+$Bind104Row = Add-Choice 'Trim binding clears' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Bind104 'Only clear padding when the shader fills every preceding word.'
+$Hash104Row = Add-Choice 'Skip repeat statistics' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Hash104 'Skip diagnostic hashes of rebuilt tables. FPS and CPU profiling still work.'
+Add-Section 'Frame generation trial' 'Optional after stable 25-30 base FPS. Leave off for the first drive.'
+$trialRow = Add-Choice 'FSR 2x trial' @((Item 'Off' '0'),(Item 'Next launch only' '1')) $settings.Trial104 'Requires manual city settings, upscaling on and normal frame generation off. Logs real FPS.'
 Add-Section 'Batch 103' 'City driving. Disable either change independently to compare with Batch 102.'
 $carryRow = Add-Choice 'Reuse descriptor flags' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Carry103 'Keep existing flags after an identical record passes the usual checks.'
 $deltaRow = Add-Choice 'Update pending reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Delta103 'Only add newly pending reads on standing tables.'
@@ -1615,7 +1647,7 @@ $resetExperiments = New-Object System.Windows.Forms.Button
 $resetExperiments.Text = 'Turn all experiments off'
 $resetExperiments.Width = 190
 $resetExperiments.Add_Click({
-    foreach ($row in @($carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+    foreach ($row in @($trialRow, $Layout104Row, $Read104Row, $Srv104Row, $Bind104Row, $Hash104Row, $carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
         $row.SelectedIndex = 0
     }
     $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
@@ -1724,6 +1756,12 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Layout104 = $Layout104Row.SelectedItem.Value
+    $s.Read104 = $Read104Row.SelectedItem.Value
+    $s.Srv104 = $Srv104Row.SelectedItem.Value
+    $s.Bind104 = $Bind104Row.SelectedItem.Value
+    $s.Hash104 = $Hash104Row.SelectedItem.Value
+    $s.Trial104 = $trialRow.SelectedItem.Value
     $s.Carry103 = $carryRow.SelectedItem.Value
     $s.Delta103 = $deltaRow.SelectedItem.Value
     $s.Feed102 = $feedRow.SelectedItem.Value
@@ -1774,6 +1812,7 @@ Add-Button 'Play' 15 -Primary {
     try {
         $script:run = Start-Game $s $say
         $watch.Start()
+        if ($script:run.Larp -and $script:run.Trial104) { $trialRow.SelectedIndex = 0 }
         if ($script:run.Larp -and $script:run.Settings.Capture102 -ne 'series' -and $script:run.Env.ContainsKey('LARP_PROFILE')) { $profileBox.SelectedIndex = 0 }
     } catch { & $say "Could not start: $($_.Exception.Message)" }
 }

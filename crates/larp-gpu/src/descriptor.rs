@@ -1828,7 +1828,13 @@ fn placed_record(handle: u64, view: View) {
     if let Some((heap, index)) = shader_slot(handle)
         && let Some(Some(host)) = heap.host.get()
     {
-        host.remake(index, handle, host::By::Write);
+        static KNOWN: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_KNOWN_SRV").as_deref() == Ok("1"));
+        if *KNOWN && matches!(&view, View::Placed(false, ..)) && generation >> KIND_SHIFT == PLACED {
+            host.remake_srv_written(index, handle, u64::from(generation) << 32 | u64::from(i), &view);
+        } else {
+            host.remake(index, handle, host::By::Write);
+        }
         return;
     }
     // (larp PR #424's `mirror_written` is not used here: a placed view's

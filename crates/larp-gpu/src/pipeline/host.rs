@@ -380,6 +380,7 @@ pub(crate) struct Stage {
     pub(crate) shader: Arc<Shader>,
     /// The root parameter of its user data, and its size in dwords.
     pub(crate) user_data: Option<(u32, u32)>,
+    pub(crate) dense_data: bool,
     /// Root parameters of its root views: (title root parameter, ours).
     pub(crate) root_cbvs: Vec<(u8, u32)>,
     pub(crate) root_srvs: Vec<(u8, u32)>,
@@ -728,9 +729,13 @@ impl HostPipeline {
         for (k, &(shader, visibility, quad)) in stages.iter().enumerate() {
             let translated = translation(shader, quad)?;
             let t = &translated.host;
+            static DENSE: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_DENSE_BIND").as_deref() == Ok("1"));
             let mut stage = Stage {
                 shader: shader.clone(),
                 user_data: user_data[k],
+                dense_data: *DENSE
+                    && t.user_data.iter().enumerate().all(|(i, u)| i == u.index as usize),
                 root_cbvs: Vec::new(),
                 root_srvs: Vec::new(),
                 root_uavs: Vec::new(),
