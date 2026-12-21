@@ -390,6 +390,8 @@ $defaults = [ordered]@{
     Parallel102 = '1'
     Stage102 = '1'
     Feed102 = '1'
+    Carry103 = '1'
+    Delta103 = '1'
     Capture102 = 'series'         # series | rolling | low | full | off
     Entry101 = '1'                # Batch 101 first comparison: one record read
     Ordered101 = '0'
@@ -404,6 +406,11 @@ function Read-Settings {
         try {
             $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
             foreach ($p in $saved.PSObject.Properties) { if ($s.Contains($p.Name)) { $s[$p.Name] = [string]$p.Value } }
+            # Arm one rolling drive after the completed Batch 102 series only.
+            if ($null -eq $saved.PSObject.Properties['Carry103'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -eq 'series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
         } catch { Write-Warning "settings.json could not be read; using the defaults: $($_.Exception.Message)" }
     }
     return $s
@@ -911,6 +918,8 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($s.Engine2 -eq 'squeegeeta') {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
+        if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Delta103 -eq '1') { $env_.LARP_SQ_DELTA_OWED = '1' }
         if ($s.Feed102 -eq '1') { $env_.LARP_SQ_INLINE_FEED = '1' }
         if ($effectiveEntry -eq '1') { $env_.LARP_SQ_SINGLE_ENTRY = '1' }
         if ($s.Ordered101 -eq '1') { $env_.LARP_SQ_ORDERED_LIST = '1' }
@@ -1577,6 +1586,9 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 103' 'City driving. Disable either change independently to compare with Batch 102.'
+$carryRow = Add-Choice 'Reuse descriptor flags' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Carry103 'Keep existing flags after an identical record passes the usual checks.'
+$deltaRow = Add-Choice 'Update pending reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Delta103 'Only add newly pending reads on standing tables.'
 Add-Section 'Vice City driving' 'Overrides Recording threads and Single descriptor read for four runs. Off restores manual choices.'
 $cityRow = Add-Choice 'Next comparison' @((Item 'Off (manual settings)' 'off'), (Item '1 / 4   7 workers, single read on' '1'), (Item '2 / 4   7 workers, single read off' '2'), (Item '3 / 4   8 workers, single read off' '3'), (Item '4 / 4   8 workers, single read on' '4')) $settings.City102 'Advances on a clean exit after 5 minutes of gameplay. Use the same drive for each run.'
 Add-Section 'Renderer experiments' 'Independent switches. Keep these unchanged across the four comparison runs.'
@@ -1603,7 +1615,7 @@ $resetExperiments = New-Object System.Windows.Forms.Button
 $resetExperiments.Text = 'Turn all experiments off'
 $resetExperiments.Width = 190
 $resetExperiments.Add_Click({
-    foreach ($row in @($cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+    foreach ($row in @($carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
         $row.SelectedIndex = 0
     }
     $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
@@ -1712,6 +1724,8 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Carry103 = $carryRow.SelectedItem.Value
+    $s.Delta103 = $deltaRow.SelectedItem.Value
     $s.Feed102 = $feedRow.SelectedItem.Value
     $s.Capture102 = $profileBox.SelectedItem.Value
     $s.Profile = 'False'

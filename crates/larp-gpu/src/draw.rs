@@ -6526,30 +6526,32 @@ impl State {
                     if opened {
                         crate::tablefill::add(crate::tablefill::N::Opened, 1);
                     }
-                    // A full invalidation already visits each entry. Rebuild the
-                    // owed bitmap in that traversal rather than scanning twice.
-                    static FUSE: std::sync::LazyLock<bool> =
-                        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_INDEXED_STAGE").as_deref() == Ok("1"));
-                    let fused = *FUSE;
-                    if fused {
-                        b.owing.clear();
-                        b.owing.resize(b.words.len().div_ceil(64), 0);
-                        b.owed = 0;
-                    }
-                    for e in &mut b.entries {
-                        match Lasts::of(*e) {
-                            Lasts::Counts if emptied => *e |= OWED,
-                            Lasts::Opening if opened => *e |= OWED,
-                            _ => {}
+                    if !b.mark_new_owed(emptied, opened) {
+                        // A full invalidation already visits each entry. Rebuild the
+                        // owed bitmap in that traversal rather than scanning twice.
+                        static FUSE: std::sync::LazyLock<bool> =
+                            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_INDEXED_STAGE").as_deref() == Ok("1"));
+                        let fused = *FUSE;
+                        if fused {
+                            b.owing.clear();
+                            b.owing.resize(b.words.len().div_ceil(64), 0);
+                            b.owed = 0;
                         }
-                        if fused && *e & OWED != 0 {
-                            let k = (*e & crate::tablefill::INDEX) as usize;
-                            b.owing[k / 64] |= 1 << (k % 64);
-                            b.owed += 1;
+                        for e in &mut b.entries {
+                            match Lasts::of(*e) {
+                                Lasts::Counts if emptied => *e |= OWED,
+                                Lasts::Opening if opened => *e |= OWED,
+                                _ => {}
+                            }
+                            if fused && *e & OWED != 0 {
+                                let k = (*e & crate::tablefill::INDEX) as usize;
+                                b.owing[k / 64] |= 1 << (k % 64);
+                                b.owed += 1;
+                            }
                         }
-                    }
-                    if !fused {
-                        b.owe();
+                        if !fused {
+                            b.owe();
+                        }
                     }
                     b.counts = now;
                 }
@@ -6929,6 +6931,9 @@ impl State {
             // In place: whether an entry's word went from bytes to another
             // or back (`bytes` is made again from the entries then).
             let mut bytes_moved = false;
+            static CARRY: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_FAST_CARRY").as_deref() == Ok("1"));
+            let fast_carry = in_place && from_before && *CARRY;
             // (Sized at its first bit: a build that carries every entry
             // fills none; readers take a missing word as clear.)
             built.found.clear();
@@ -7003,6 +7008,13 @@ impl State {
                     Some(old) if carries(old) => {
                         #[cfg(feature = "diagnostics")]
                         self.carry_checked(list, title(k), host, heap_key, staged_here, handle(k), old, built.words[k as usize], was_bytes);
+                        // An identical in-place record already has both flags. No word,
+                        // ownership or byte classification changed. Keep pending reads
+                        // pending, and let newly invalidated entries follow the old path.
+                        if fast_carry && (old & OWED != 0 || (!emptied && !opened)) {
+                            carried += 1;
+                            continue;
+                        }
                         let new_e = match Lasts::of(old) {
                             Lasts::Counts if emptied => old | OWED,
                             Lasts::Opening if opened => old | OWED,
@@ -7183,14 +7195,16 @@ impl State {
             if opened {
                 tablefill::add(N::Opened, 1);
             }
-            for e in &mut built.entries {
-                match Lasts::of(*e) {
-                    Lasts::Counts if emptied => *e |= OWED,
-                    Lasts::Opening if opened => *e |= OWED,
-                    _ => {}
+            if !built.mark_new_owed(emptied, opened) {
+                for e in &mut built.entries {
+                    match Lasts::of(*e) {
+                        Lasts::Counts if emptied => *e |= OWED,
+                        Lasts::Opening if opened => *e |= OWED,
+                        _ => {}
+                    }
                 }
+                built.owe();
             }
-            built.owe();
             built.counts = now;
         }
         // Nothing owed by any entry: nothing to read.
@@ -8939,6 +8953,34 @@ fn walked(entry: u32, found: &Entry) -> u32 {
 }
 
 impl Built {
+    // Only for standing tables. Their existing bitmap is current and invalidation
+    // can only add pending work. A rebuilt layout still uses owe().
+    fn mark_new_owed(&mut self, emptied: bool, opened: bool) -> bool {
+        static DELTA: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_DELTA_OWED").as_deref() == Ok("1"));
+        if !*DELTA || self.owing.len() != self.words.len().div_ceil(64) {
+            return false;
+        }
+        if (!emptied && !opened) || self.owed as usize == self.entries.len() {
+            return true;
+        }
+        for e in &mut self.entries {
+            if *e & OWED != 0 {
+                continue;
+            }
+            match Lasts::of(*e) {
+                Lasts::Counts if emptied => {}
+                Lasts::Opening if opened => {}
+                _ => continue,
+            }
+            *e |= OWED;
+            let k = (*e & crate::tablefill::INDEX) as usize;
+            self.owing[k / 64] |= 1 << (k % 64);
+            self.owed += 1;
+        }
+        true
+    }
+
     /// Sets `owed` and `owing` by the entries that are [`OWED`].
     fn owe(&mut self) {
         self.owing.clear();

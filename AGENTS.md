@@ -1263,3 +1263,22 @@ keeps the first deferred copy inline, preserving submission order.
 Checked cargo check --locked --offline -p larp, PS parsing, 384 flag combinations,
 mocked city sequence/short/crash and 25 synthetic serial vs parallel scans.
 Existing scratch_words GPU test blocker remains. Next verify real logs and feel.
+
+## Batch 103 (Dec 21) - dense city driving
+
+Batch 102 b49af730 complete. Player felt little difference and run 4 was less
+city-heavy. In order 7/on, 7/off, 8/off, 8/on, time below 25 was 11.6, 22.5,
+13.3, 6.0 percent. At 7000-7999 draws it was 17.3, 65.9, 24.7, 19.0 percent.
+Keep 8/on provisionally. No causal ranking from mixed drives. Run 4's 24.5 s
+drop averaged 8526 draws. Matched PGO PDB shows stage_lists leading larp.exe
+leaf samples across all four low profiles, concentrated at the stand call site.
+
+Carry103 (LARP_SQ_FAST_CARRY) skips re-flagging verified identical in-place
+carried records with no new invalidation. Delta103 (LARP_SQ_DELTA_OWED)
+updates standing pending bits incrementally. Both default on in launcher,
+independent, raw flags opt in with 1. Completed city series migrates to rolling
+low capture once. Preserve graphics and FG off. Next compare city-heavy runs,
+5s+ dips and draw bands against 080508 and 101223. Hardware gains unverified.
+Checked cargo check --locked --offline -p larp -j 4, Windows PS parse, 384
+flag combinations, four toggle pairs and capture reset with copied settings,
+704 standalone pending bitmap comparisons. Existing GPU suite blocker above.
