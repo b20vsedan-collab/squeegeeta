@@ -16529,6 +16529,7 @@ impl Meter {
         );
         crate::overlay::perf::second(busy, copy_mb);
         crate::hostmem::second();
+        crate::frame::profile_second(fps, draws, elapsed.as_secs_f64());
         crate::sessionwatch::second(elapsed.as_secs_f64(), fps, gpu, draws);
         crate::heapfeed::line(frames);
         crate::submitzones::line(frames);

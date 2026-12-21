@@ -281,6 +281,82 @@ mod tests {
 /// first), for the profiler to wait for play (`LARP_PROFILE_PLAYING`).
 pub static LAST_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+// Use actual one-second frame counters. A stopped renderer cannot keep the
+// sampler active indefinitely. Long individual stalls are reported separately.
+static LOW_PROFILE: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_LOW_PROFILE").as_deref() == Ok("1"));
+static LOW_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PROFILE_EPOCH: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
+
+#[derive(Default)]
+struct LowGate {
+    slow: bool,
+    streak: u8,
+}
+
+impl LowGate {
+    fn tick(&mut self, fps: f64, draws: f64, seconds: f64) -> bool {
+        let crossing = if self.slow { fps >= 28.0 } else { fps < 26.0 };
+        if draws < 1000.0 || seconds > 1.75 || !fps.is_finite() || fps <= 0.0 {
+            *self = Self::default();
+        } else if crossing {
+            self.streak += 1;
+            if self.streak == 2 {
+                self.slow = !self.slow;
+                self.streak = 0;
+            }
+        } else {
+            self.streak = 0;
+        }
+        self.slow
+    }
+}
+
+#[test]
+fn sustained_slow_gameplay_only() {
+    let mut g = LowGate::default();
+    for (fps, draws, secs, expected) in [
+        (24., 5000., 1., false), (29., 5000., 1., false), (25., 5000., 1., false),
+        (25., 5000., 1., true), (27., 5000., 1., true), (28., 5000., 1., true),
+        (29., 5000., 1., false), (22., 5000., 1., false), (22., 5000., 1., true),
+        (20., 200., 1., false), (20., 5000., 1., false), (2., 5000., 5., false),
+        (24., 5000., 1., false),
+    ] {
+        assert_eq!(g.tick(fps, draws, secs), expected);
+    }
+}
+
+pub(crate) fn profile_second(fps: f64, draws: f64, seconds: f64) {
+    static BASE_LOG: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_BASE_LOG").as_deref() == Ok("1"));
+    if *BASE_LOG && draws >= 1000.0 {
+        tracing::info!(fps, draws, seconds, below_floor = fps < 25.0, "Squeegeeta base FPS");
+    }
+    if !*LOW_PROFILE {
+        return;
+    }
+    static GATE: std::sync::LazyLock<std::sync::Mutex<LowGate>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(LowGate::default()));
+    let mut gate = GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let was = gate.slow;
+    let active = gate.tick(fps, draws, seconds);
+    let until = if active { PROFILE_EPOCH.elapsed().as_millis() as u64 + 1500 } else { 0 };
+    LOW_UNTIL.store(until, std::sync::atomic::Ordering::Release);
+    if active != was {
+        tracing::info!(active, fps, draws, "Squeegeeta low FPS window");
+    }
+}
+
+/// Phase one is eligible for the requested capture mode.
+pub fn profile_phase() -> u32 {
+    if *LOW_PROFILE {
+        let until = LOW_UNTIL.load(std::sync::atomic::Ordering::Acquire);
+        u32::from(until > PROFILE_EPOCH.elapsed().as_millis() as u64)
+    } else {
+        u32::from(LAST_DRAWS.load(std::sync::atomic::Ordering::Relaxed) >= 1000)
+    }
+}
+
 /// Waits until `wait` past `sampled` (Squeegeeta 12-16, after Darner's
 /// adcd2c6a / 698373f4): a sleep to 1.5 ms before the deadline, then a spin
 /// to it. `std::thread::sleep` on Windows overshoots by up to a timer tick,

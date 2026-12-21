@@ -1212,3 +1212,26 @@ Verified cargo check --offline --locked -p larp, isolated cursor, slot recycling
 dense sort and watch refresh tests and mocked launcher settings/one-shot behavior.
 cargo test -p larp-gpu --lib blocked by existing HostList::scratch_words references
 in host.rs and pipeline/blobs/hardware_test.rs. No tests disabled. Hardware run pending.
+
+## Batch 101 - automatic slow gameplay capture
+
+Base 6f5c5a24, 5800X3D. Run 202659: 35/804 five-second gameplay intervals below
+25 base FPS, 34 after the 900 s CPU capture. Mean resolve 1118 us vs 51 collect,
+3 sort and 96 spans per pass. Separate 5331 ms pipeline wait at 21:56:19 Pacific,
+pso 729ed15f40ecfb74, loaded from blob. No pipeline or graphics changes here.
+User is open to 2x frame generation once responsiveness and sustained 25-30 real
+FPS are established. Prior FSR 2x test showed ghosting at 20.8 base FPS. Leave
+it off pending evidence. Check responsiveness in game with the user.
+
+Testing > CPU profile once defaults to Auto on this update (Profile101).
+Two consecutive seconds below 26 FPS at >=1000 draws arm sampling, two at >=28
+pause it. A long gap expires the signal. Up to 900 s sampled. Look for Squeegeeta
+base FPS and low FPS window messages in play logs. Auto may produce no profile
+if nothing triggers. Loading and menus detected by draw count are excluded.
+Keep eight workers and Batch 99 settings. Single descriptor read on for this
+test, Skip sorted lists off. Both can be disabled. Performance includes 7/8
+alternation. Check geometry, low-window stacks, frame pacing and heap time before
+testing the next change. Parallel writes and pipeline changes deferred.
+Passed offline locked cargo check -p larp, isolated gate/record/sort tests,
+PowerShell parsing and mocked launcher flags and profile lifecycle. Hardware
+validation pending. Existing GPU suite scratch_words issue from batch 100 remains.

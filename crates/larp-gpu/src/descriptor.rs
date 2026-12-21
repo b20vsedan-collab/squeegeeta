@@ -1495,7 +1495,10 @@ pub(crate) fn entry_at(handle: u64) -> Option<u32> {
     if handle == 0 {
         return None;
     }
-    let [tag, i, generation] = read_record::<3>(handle);
+    entry_from_words(read_record::<3>(handle))
+}
+
+fn entry_from_words([tag, i, generation]: [u32; 3]) -> Option<u32> {
     (tag == VIEW_TAG && generation >> KIND_SHIFT == 0).then_some(i)
 }
 

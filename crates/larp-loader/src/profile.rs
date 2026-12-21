@@ -104,11 +104,26 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
     // phase 1 (playing): time in menus or loading moves the end later.
     let playing_only = std::env::var("LARP_PROFILE_PLAYING").is_ok_and(|v| v.trim() == "1");
     let mut to = to;
+    let low = std::env::var("LARP_SQ_LOW_PROFILE").as_deref() == Ok("1");
+    let mut dirty = false;
+    let mut saved_low = false;
     let mut said = false;
+    if low { eprintln!("larp: low FPS profile armed; waiting for two seconds below 26 FPS"); }
     while start.elapsed() < to {
         let round = Instant::now();
-        if playing_only && phase() == 0 {
-            std::thread::sleep(Duration::from_millis(500));
+        let sample_phase = phase();
+        if playing_only && sample_phase == 0 {
+            if low && dirty && (!saved_low || round >= save_at) {
+                if let Err(e) = write(&file, &threads, &counts, &phases, rounds) {
+                    eprintln!("larp: the low FPS profile was not written: {e}");
+                } else {
+                    eprintln!("larp: low FPS profile saved, {rounds} rounds");
+                }
+                dirty = false;
+                saved_low = true;
+                save_at = Instant::now() + SAVE;
+            }
+            std::thread::sleep(Duration::from_millis(if low { 100 } else { 500 }));
             to += round.elapsed();
             continue;
         }
@@ -120,14 +135,14 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
             choose_at = round + CHOOSE;
             choose(&mut threads, &mut chosen);
         }
-        let phase = phase();
-        *phases.entry(phase).or_default() += 1;
+        dirty = low;
+        *phases.entry(sample_phase).or_default() += 1;
         for id in &chosen {
             if let Some(t) = threads.get_mut(id) {
                 let (frames, _) = frames_of(t.handle);
                 t.samples += 1;
                 if !frames.is_empty() {
-                    *counts.entry((*id, phase, frames)).or_default() += 1;
+                    *counts.entry((*id, sample_phase, frames)).or_default() += 1;
                 }
             }
         }
@@ -136,6 +151,9 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
             save_at = round + SAVE;
             if let Err(e) = write(&file, &threads, &counts, &phases, rounds) {
                 eprintln!("larp: the profile was not written: {e}");
+            } else {
+                dirty = false;
+                saved_low = true;
             }
         }
         std::thread::sleep(every.saturating_sub(round.elapsed()));

@@ -2422,6 +2422,9 @@ fn heap_pass(
     // it is named below.
     static GONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let mut alive = !GONE.load(Ordering::Relaxed) && crate::descriptor::host::device_removed().is_none();
+    static ENTRY: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_SINGLE_ENTRY").as_deref() == Ok("1"));
+    let single_entry = *ENTRY;
     for (n, &index) in slots.iter().enumerate() {
         // With the switch on, what was kept of the slot stays in place
         // until the look shows it changed (most named slots have not).
@@ -2433,7 +2436,14 @@ fn heap_pass(
         let swept = (n >= named)
             .then(|| (host.buffer_changed(index), crate::descriptor::stage::seq(), crate::descriptor::ended_count()));
         let handle = heap.handle(index);
-        let view = handle.and_then(|handle| host.mirror(index, handle, true));
+        let mut entry = None;
+        let view = handle.and_then(|handle| {
+            if single_entry {
+                host.mirror_with_entry(index, handle, &mut entry)
+            } else {
+                host.mirror(index, handle, true)
+            }
+        });
         let now = match (&view, handle) {
             (Some(view), Some(handle)) => {
                 // Every 64 views while the device lives (a cheap query).
@@ -2461,7 +2471,7 @@ fn heap_pass(
                         }
                         (shadow.shared(), address, address + len)
                     });
-                    Picked { copy, watch, entry: crate::descriptor::entry_at(handle) }
+                    Picked { copy, watch, entry: if single_entry { entry } else { crate::descriptor::entry_at(handle) } }
                 })
             }
             _ => None,
@@ -6444,7 +6454,11 @@ impl State {
                     index.byte_offset.wrapping_add(constant << index.shift) / 32
                 }));
                 selected.extend_from_slice(&table_plan.halves);
-                selected.sort_unstable();
+                static ORDERED: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_ORDERED_LIST").as_deref() == Ok("1"));
+                if !*ORDERED || !selected.is_sorted() {
+                    selected.sort_unstable();
+                }
                 selected.dedup();
                 if selected.last().is_some_and(|&k| k >= LIST_MOST) {
                     once!(slot, "table entry: one selected past the most a list holds is not written");

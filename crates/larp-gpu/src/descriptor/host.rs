@@ -1984,11 +1984,17 @@ impl HostHeap {
     /// `known` is used as it is, not looked up and copied again. Else the
     /// record found is judged as [`HostHeap::mirror_by`] judges it.
     pub(crate) fn mirror_written(&self, index: u32, handle: u64, key: u64, known: &View) {
-        let _ = self.make_from_known(index, handle, By::Write, false, Some((key, known)));
+        let _ = self.make_from_known(index, handle, By::Write, false, Some((key, known)), None);
+    }
+
+    // The index and the mirrored view come from the same record under the stripe lock.
+    pub(crate) fn mirror_with_entry(&self, index: u32, handle: u64, entry: &mut Option<u32>) -> Option<View> {
+        *entry = None;
+        self.make_from_known(index, handle, By::Draw, false, None, Some(entry)).map(std::borrow::Cow::into_owned)
     }
 
     fn make_from(&self, index: u32, handle: u64, by: By, again: bool) -> Option<View> {
-        self.make_from_known(index, handle, by, again, None).map(std::borrow::Cow::into_owned)
+        self.make_from_known(index, handle, by, again, None, None).map(std::borrow::Cow::into_owned)
     }
 
     /// [`HostHeap::mirror_by`]; `again`: the record is taken for changed
@@ -2016,6 +2022,7 @@ impl HostHeap {
         by: By,
         again: bool,
         known: Option<(u64, &'k View)>,
+        entry: Option<&mut Option<u32>>,
     ) -> Option<std::borrow::Cow<'k, View>> {
         let _zone = larp_tracy::zone_fine!("views: mirror a title slot");
         let for_draw = by == By::Draw;
@@ -2063,6 +2070,9 @@ impl HostHeap {
         };
         let prev_made = self.made[index as usize].load(std::sync::atomic::Ordering::Relaxed);
         let [tag, i, generation] = super::read_record::<3>(handle);
+        if handle != 0 && let Some(entry) = entry {
+            *entry = super::entry_from_words([tag, i, generation]);
+        }
         // Generations start at 1, so a made slot's key is never 0.
         let key = u64::from(generation) << 32 | u64::from(i);
         let view = if tag != VIEW_TAG {
