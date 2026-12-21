@@ -382,12 +382,96 @@ fn sleep_enabled() -> bool {
     })
 }
 
+// One bounded in-session experiment. No driver mode changes and no
+// changes to markers. An expired presentation heartbeat restores normal sleep.
+static COMPARE: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_PACE_COMPARE").as_deref() == Ok("1"));
+static BYPASS_UNTIL: AtomicU64 = AtomicU64::new(0);
+static PACE_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+static NORMAL_TICKS: AtomicU64 = AtomicU64::new(0);
+static OPEN_TICKS: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+struct PaceTrial {
+    elapsed: u32,
+    settling: u32,
+    bypass: bool,
+}
+
+impl PaceTrial {
+    // Eight eligible seconds per block. ABBA balances gradual scene changes.
+    fn step(&mut self, eligible: bool, clean: bool) -> (bool, bool) {
+        let sample = eligible && clean && self.settling == 0 && self.elapsed < 128;
+        if eligible && self.elapsed < 128 {
+            self.elapsed += 1;
+            self.settling = self.settling.saturating_sub(1);
+        }
+        let next = eligible && self.elapsed < 128 && matches!((self.elapsed / 8) % 4, 1 | 2);
+        if next != self.bypass || !eligible || self.elapsed % 8 == 0 {
+            self.settling = 2;
+        }
+        self.bypass = next;
+        (sample, next)
+    }
+}
+
+pub(crate) fn pace_second(fps: f64, draws: f64, seconds: f64) {
+    if !*COMPARE { return; }
+    static TRIAL: Mutex<PaceTrial> = Mutex::new(PaceTrial { elapsed: 0, settling: 2, bypass: false });
+    let mut trial = TRIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    if trial.elapsed >= 128 { return; }
+    let normal = NORMAL_TICKS.swap(0, Relaxed);
+    let open = OPEN_TICKS.swap(0, Relaxed);
+    let eligible = draws >= 3500.0 && (0.75..=1.75).contains(&seconds) && fps >= 15.0
+        && normal + open >= 5 && ACTIVE.load(Relaxed) && crate::dlssfg::asked_count() == 0;
+    let bypass = trial.bypass;
+    let clean = if bypass { normal == 0 } else { open == 0 };
+    let (sample, next) = trial.step(eligible, clean);
+    BYPASS_UNTIL.store(if next { PACE_START.elapsed().as_millis() as u64 + 1800 } else { 0 }, Relaxed);
+    if eligible {
+        tracing::info!(bypass, sample, normal, open, fps, draws, seconds, elapsed = trial.elapsed, "Squeegeeta pacing");
+    }
+    if trial.elapsed == 128 {
+        tracing::info!("Squeegeeta pacing complete, normal Reflex sleep restored");
+    }
+}
+
+fn tick_sleep(streamline: bool) -> bool {
+    if !sleep_enabled() { return false; }
+    if !*COMPARE || streamline { return true; }
+    let deadline = BYPASS_UNTIL.load(Relaxed);
+    if deadline != 0 && (PACE_START.elapsed().as_millis() as u64) < deadline && crate::dlssfg::asked_count() == 0 {
+        OPEN_TICKS.fetch_add(1, Relaxed);
+        return false;
+    }
+    NORMAL_TICKS.fetch_add(1, Relaxed);
+    true
+}
+
+#[test]
+fn pacing_returns_to_normal_and_excludes_transitions() {
+    let mut trial = PaceTrial { settling: 2, ..PaceTrial::default() };
+    let mut samples = [0; 2];
+    for _ in 0..128 {
+        let mode = trial.bypass as usize;
+        let (sample, _) = trial.step(true, true);
+        if sample { samples[mode] += 1; }
+    }
+    assert_eq!(samples, [48, 48]);
+    assert_eq!(trial.step(true, true), (false, false));
+    let mut trial = PaceTrial { elapsed: 10, bypass: true, settling: 0 };
+    assert_eq!(trial.step(false, false), (false, false));
+    assert_eq!(trial.elapsed, 10);
+    assert_eq!(trial.step(true, true), (false, true));
+    assert_eq!(trial.step(true, false), (false, true));
+}
+
 /// The title's update thread is about to run a game tick: the driver's
 /// sleep, then the simulation of a new frame begins.
 pub fn tick_begin() {
     let Some(api) = api() else { return };
     let frame = number();
-    if sleep_enabled() {
+    if tick_sleep(api.streamline) {
         let _zone = larp_tracy::zone!("Reflex: the driver's sleep before the game tick");
         let before = Instant::now();
         let refused = if api.streamline {

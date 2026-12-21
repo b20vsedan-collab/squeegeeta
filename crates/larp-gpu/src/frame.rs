@@ -327,6 +327,7 @@ fn sustained_slow_gameplay_only() {
 }
 
 pub(crate) fn profile_second(fps: f64, draws: f64, seconds: f64) {
+    crate::reflex::pace_second(fps, draws, seconds);
     static BASE_LOG: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("LARP_SQ_BASE_LOG").as_deref() == Ok("1"));
     if *BASE_LOG && draws >= 1000.0 {

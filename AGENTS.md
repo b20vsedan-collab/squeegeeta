@@ -1344,3 +1344,30 @@ Passed cargo check --locked --offline -p larp -j 4, isolated copy planner,
 level tracking and frame clock tests on/off, layout comparisons, Windows PS
 parse, 16 toggle combinations and 384 legacy flag checks with copied settings.
 Existing GPU suite scratch_words blocker unchanged. Hardware validation pending.
+
+## Batch 106 (Dec 21) - automatic pacing comparison after ReBAR restored
+
+ReBAR went from GPU_UPLOAD available to unavailable across the Dec 19 CPU
+swap on identical 67698f9d binaries. Now back. Same 17cad2c5 before/after
+132822 vs 140830 at 7k+ draws: medians of five-second samples 26.85 vs 29.1
+FPS, small_send 6.60 vs 0.73 ms, prep 9.30 vs 3.45 ms. Player felt a big
+improvement. Use the restored path as baseline. Verify actual startup log,
+not just LARP_FED_DIRECT request. Launcher checks startup for fallback.
+No more timed route chores. User prefers ordinary play.
+
+City test Local106 (LARP_SQ_LOCAL_FOUND) keeps first 64 descriptor found bits
+local with larger slots still in the bitmap. Default on. Pace106 once
+(LARP_SQ_PACE_COMPARE) compares the pre-tick Reflex wait with skipping it,
+preserving markers. No FG or training during comparison. Eight eligible
+seconds per block, ABBA four times, first two excluded per block, returns
+to normal after 128 eligible seconds. Bypass expires without fresh presents.
+Launcher summary weights each 1k draw bin by lesser exposure, 4 samples each
+minimum and 12 seconds overlap overall. Compare sample=true rows, sustained
+dips and player feedback, not just FPS. No direct input latency measurement.
+One rolling low capture after upgrade, graphics unchanged, optional FSR trial
+separate and off. Do not enable FG by default. Check 106 in-game logs next.
+
+Passed cargo check --locked --offline -p larp -j 4, isolated pacing and
+bitmap equivalence tests, launcher PS parse, legacy flags, copied settings,
+FG exclusion, profile/compare reset, synthetic summary and both actual
+ReBAR logs. GPU suite scratch_words issue from prior batches still open.

@@ -6896,6 +6896,12 @@ impl State {
             _ => 0,
         };
         let stands = self.stands(built, list, heap_key, writes);
+        // Only a rebuild uses found. The first 64 slots fit in a register.
+        // Larger indices keep the original bitmap with its original indexing.
+        static LOCAL: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_LOCAL_FOUND").as_deref() == Ok("1"));
+        let local = !stands && *LOCAL;
+        let mut first_found = 0u64;
         // The entries with a record: those in the heap ([`entries_in`]).
         let in_heap = entries_in(heap, table);
         let whole = whole_entries_in(heap, table);
@@ -7114,7 +7120,9 @@ impl State {
                     Some(old) if Own::of(old) != Own::Place => Some((Own::of(old), built.words[k as usize])),
                     _ => None,
                 };
-                if from_before {
+                if from_before && local && k < 64 {
+                    first_found |= 1u64 << k;
+                } else if from_before {
                     if built.found.is_empty() {
                         built.found.resize(built.words.len().div_ceil(64), 0);
                     }
@@ -7309,14 +7317,17 @@ impl State {
             }
         };
         for at in 0..built.owing.len().min(reads.bits.len()) {
-            let mut both = built.owing[at] & reads.bits[at] & !built.found.get(at).copied().unwrap_or(0);
+            let found = if local && at == 0 { first_found } else { built.found.get(at).copied().unwrap_or(0) };
+            let mut both = built.owing[at] & reads.bits[at] & !found;
             while both != 0 {
                 work(self, built, at as u32 * 64 + both.trailing_zeros());
                 both &= both - 1;
             }
         }
         for &k in reads.picks {
-            if !reads.names(k) && built.owes(k) && !built.found.get(k as usize / 64).is_some_and(|w| w & 1 << (k % 64) != 0) {
+            if reads.names(k) || !built.owes(k) { continue; }
+            let found = if local && k < 64 { first_found } else { built.found.get(k as usize / 64).copied().unwrap_or(0) };
+            if found & (1u64 << (k % 64)) == 0 {
                 work(self, built, k);
             }
         }

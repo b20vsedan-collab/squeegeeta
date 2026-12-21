@@ -398,6 +398,8 @@ $defaults = [ordered]@{
     Bind104 = '1'
     Hash104 = '1'
     Trial104 = '0'
+    Local106 = '1'
+    Pace106 = 'once'
     Texture105 = '1'
     Mip105 = '1'
     Upload105 = '1'
@@ -428,6 +430,10 @@ function Read-Settings {
             }
             # One drive after updating a completed Batch 104 installation.
             if ($null -eq $saved.PSObject.Properties['Texture105'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Pace106'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
                 $s.Capture102 = 'rolling'
             }
@@ -942,6 +948,7 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Local106 -eq '1') { $env_.LARP_SQ_LOCAL_FOUND = '1' }
         if ($s.Texture105 -eq '1') { $env_.LARP_SQ_TEXTURE_MATH = '1' }
         if ($s.Mip105 -eq '1') { $env_.LARP_SQ_MIP_BITS = '1' }
         if ($s.Upload105 -eq '1') { $env_.LARP_SQ_UPLOAD_BATCH = '1' }
@@ -1019,6 +1026,12 @@ function Start-Game($s, [scriptblock]$Say) {
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $log = Join-Path $home_ "logs\play-$stamp.log"
     $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
+    $pace106 = $s.Pace106 -eq 'once' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and
+        $s.City102 -eq 'off' -and $effectiveFG -eq 'off' -and $s.Reflex -in 'on','boost'
+    if ($pace106) {
+        $env_.LARP_SQ_PACE_COMPARE = '1'
+        $env_.LARP_SQ_BASE_LOG = '1'
+    }
     $rolling = $s.Capture102 -eq 'rolling' -or ($city -and $s.Capture102 -eq 'series')
     $lowProfile = ($rolling -or $s.Capture102 -eq 'low') -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train'
     $profileThisRun = $s.Capture102 -eq 'full' -or $lowProfile
@@ -1065,12 +1078,13 @@ function Start-Game($s, [scriptblock]$Say) {
         try { [void][SqAudio]::SetProcessOutput([uint32]$larp.Id, '') } catch { }
     }
     $clearCapture = $profileThisRun -and $s.Capture102 -ne 'series'
-    if ($larp -and ($clearCapture -or $trial104)) {
+    if ($larp -and ($clearCapture -or $trial104 -or $pace106)) {
         $nextSettings = Read-Settings
         if ($clearCapture) {
             $nextSettings.Capture102 = 'off'
             $nextSettings.Profile = 'False'
         }
+        if ($pace106) { $nextSettings.Pace106 = 'off' }
         if ($trial104) { $nextSettings.Trial104 = '0' }
         try { Save-Settings $nextSettings } catch { Write-Warning "Profile still armed: $_" }
     }
@@ -1078,6 +1092,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $recording = $(if ($lowProfile) { 'Low FPS profile armed (<26 FPS). ' } elseif ($profileThisRun) { 'CPU profile: 15 minutes of gameplay. ' } else { '' })
     $archive = $(if ($s.ZipLogs -eq '0') { 'Local logs only.' } else { 'ZIP on exit.' })
     $label = $(if ($city) { "City $($s.City102)/4, $cityThreads workers, single read $effectiveEntry. " } else { '' })
+    if ($pace106) { $label = 'Reflex wait comparison. ' }
     if ($trial104) { $label = 'FSR 2x trial. Base FPS logging enabled. ' }
     & $Say "Running. $label$recording$archive Sound: $what."
     return [pscustomobject]@{
@@ -1088,6 +1103,51 @@ function Start-Game($s, [scriptblock]$Say) {
 }
 
 # Once a second while the game runs: maximizes its window when it shows (Display "maximized"); true once it ended.
+# A requested direct heap can fall back after a BIOS change. Check what
+# actually happened, without blocking the game or showing a modal dialog.
+function Get-UploadState($file) {
+    $stream = [IO.File]::Open($file, 'Open', 'Read', [IO.FileShare]::ReadWrite)
+    try {
+        $buf = New-Object byte[] 524288
+        $n = $stream.Read($buf, 0, $buf.Length)
+        $text = [Text.Encoding]::UTF8.GetString($buf, 0, $n)
+        if ($text -match 'fed through the copy queue|card memory the CPU maps supported=false') { return 'fallback' }
+        if ($text -match 'straight into it, mapped \(LARP_FED_DIRECT\)') { return 'direct' }
+        return 'pending'
+    } finally { $stream.Dispose() }
+}
+
+# Give the two modes equal weight within each 1000-draw band.
+# Require four samples per side per band and 12 comparable seconds overall.
+function Get-PaceResult($file) {
+    $bands = @{}
+    $reader = [IO.File]::OpenText($file)
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if ($line -notmatch 'Squeegeeta pacing .*bypass=(true|false) sample=true .*fps=([\d.]+) draws=([\d.]+) seconds=([\d.]+)') { continue }
+            $index = $(if ($Matches[1] -eq 'true') { 3 } else { 0 })
+            $band = [Math]::Floor([double]$Matches[3] / 1000)
+            if (!$bands.ContainsKey($band)) { $bands[$band] = [double[]]@(0,0,0,0,0,0) }
+            $pair = $bands[$band]
+            $pair[$index] += 1
+            $pair[($index+1)] += [double]$Matches[4]
+            $pair[($index+2)] += [double]$Matches[2] * [double]$Matches[4]
+        }
+    } finally { $reader.Dispose() }
+    $duration = 0.0
+    $normal = 0.0
+    $open = 0.0
+    foreach ($pair in $bands.Values) {
+        if ($pair[0] -lt 4 -or $pair[3] -lt 4) { continue }
+        $weight = [Math]::Min($pair[1], $pair[4])
+        $duration += $weight
+        $normal += $weight * $pair[2] / $pair[1]
+        $open += $weight * $pair[5] / $pair[4]
+    }
+    if ($duration -lt 12) { return 'Too little comparable gameplay. Normal Reflex restored.' }
+    return ('Matched FPS, normal wait {0:F1}, wait skipped {1:F1}. Normal Reflex restored.' -f ($normal/$duration), ($open/$duration))
+}
+
 function Step-Run($run) {
     if ($run.Done) { return $true }
     if ($run.Maximize -and -not $run.Maximized -and $run.Larp) {
@@ -1623,6 +1683,9 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 106' 'Automatic comparison during ordinary play. Normal Reflex timing returns after 128 active seconds.'
+$paceRow = Add-Choice 'Reflex wait comparison' @((Item 'Off' 'off'),(Item 'Next eligible launch' 'once')) $settings.Pace106 'Alternates the driver wait only. Requires Reflex on, manual city mode and frame generation off. Input feel may change briefly.'
+$localRow = Add-Choice 'Local descriptor mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Local106 'Track the first 64 slots without allocating or clearing a full table bitmap.'
 Add-Section 'Batch 105' 'High-speed driving. Turn off these four switches to compare against Batch 104.'
 $Texture105Row = Add-Choice 'Cache texture layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Texture105 'Reuse texture dimensions and mip offsets after checking every layout field.'
 $Mip105Row = Add-Choice 'Compact mip tracking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mip105 'Track completed levels without a tree allocation for common textures.'
@@ -1665,7 +1728,7 @@ $resetExperiments = New-Object System.Windows.Forms.Button
 $resetExperiments.Text = 'Turn all experiments off'
 $resetExperiments.Width = 190
 $resetExperiments.Add_Click({
-    foreach ($row in @($Texture105Row, $Mip105Row, $Upload105Row, $Clock105Row, $trialRow, $Layout104Row, $Read104Row, $Srv104Row, $Bind104Row, $Hash104Row, $carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+    foreach ($row in @($paceRow, $localRow, $Texture105Row, $Mip105Row, $Upload105Row, $Clock105Row, $trialRow, $Layout104Row, $Read104Row, $Srv104Row, $Bind104Row, $Hash104Row, $carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
         $row.SelectedIndex = 0
     }
     $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
@@ -1774,6 +1837,8 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Pace106 = $paceRow.SelectedItem.Value
+    $s.Local106 = $localRow.SelectedItem.Value
     $s.Texture105 = $Texture105Row.SelectedItem.Value
     $s.Mip105 = $Mip105Row.SelectedItem.Value
     $s.Upload105 = $Upload105Row.SelectedItem.Value
@@ -1811,7 +1876,23 @@ $script:lastRun = $null
 $watch = New-Object System.Windows.Forms.Timer
 $watch.Interval = 1000
 $watch.Add_Tick({
-    if (-not $script:run -or -not (Step-Run $script:run)) { return }
+    if (-not $script:run) { return }
+    if ($script:uploadChecks -lt 12 -and $script:run.Env.LARP_FED_DIRECT -eq '1') {
+        $script:uploadChecks++
+        try {
+            $state106 = Get-UploadState $script:run.Log
+            if ($state106 -eq 'fallback') {
+                $script:uploadWarning = $true
+                $status.ForeColor = [Drawing.Color]::DarkRed
+                $status.Text = 'Direct GPU uploads unavailable. Check Resizable BAR after play.'
+                $script:uploadChecks = 12
+            } elseif ($state106 -eq 'direct') {
+                $script:uploadChecks = 12
+                $status.Text = 'Direct GPU uploads active. ' + $status.Text
+            }
+        } catch { }
+    }
+    if (-not (Step-Run $script:run)) { return }
     $watch.Stop()
     $r = $script:run; $script:run = $null; $r.Done = $true
     $form.Activate()
@@ -1820,6 +1901,10 @@ $watch.Add_Tick({
         if (Complete-PgoTraining $say) { $saved = Read-Settings; $saved.Pgo3 = 'on'; Save-Settings $saved }
     }
     $script:lastRun = $r
+    if ($script:uploadWarning -and -not $zipBox.Checked) { & $say 'Direct uploads fell back. Check Resizable BAR in NVIDIA System Information.'; return }
+    if (-not $zipBox.Checked -and $r.Env.ContainsKey('LARP_SQ_PACE_COMPARE')) {
+        try { & $say (Get-PaceResult $r.Log); return } catch { Write-Warning "Pacing summary unavailable: $_" }
+    }
     if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped ('Zip last run' makes the ZIP). Log: $($r.Log)"; return }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(
@@ -1834,6 +1919,10 @@ Add-Button 'Play' 15 -Primary {
     try {
         $script:run = Start-Game $s $say
         $watch.Start()
+        $script:uploadChecks = 0
+        $script:uploadWarning = $false
+        $status.ForeColor = $muted
+        if ($script:run.Larp -and $script:run.Env.ContainsKey('LARP_SQ_PACE_COMPARE')) { $paceRow.SelectedIndex = 0 }
         if ($script:run.Larp -and $script:run.Trial104) { $trialRow.SelectedIndex = 0 }
         if ($script:run.Larp -and $script:run.Settings.Capture102 -ne 'series' -and $script:run.Env.ContainsKey('LARP_PROFILE')) { $profileBox.SelectedIndex = 0 }
     } catch { & $say "Could not start: $($_.Exception.Message)" }
