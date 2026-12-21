@@ -1899,6 +1899,8 @@ struct Picked {
 /// copies by the memory it is told for.
 #[derive(Default)]
 struct Picks {
+    slot_scratch: Vec<u32>,
+    profile_us: [u64; 4],
     slot_bits: Vec<u64>,
     passes: u64,
     /// `passes` when last reported ([`heap_pass_counts`]), and the
@@ -2193,6 +2195,8 @@ impl Picks {
     fn watching(&self, changes: &[(u64, u64)], fast: bool, out: &mut Vec<u32>) {
         static ADAPTIVE: std::sync::LazyLock<bool> =
             std::sync::LazyLock::new(|| std::env::var("LARP_SQ_WATCH_SCAN").as_deref() == Ok("1"));
+        static MERGE: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_MERGE_WATCH").as_deref() == Ok("1"));
         // For many updates, visit each watch once using the existing interval test.
         if fast && !(*ADAPTIVE && changes.len() > 32 && changes.len() > self.by_watch_small.len() / 4) {
             for &(c_start, c_end) in changes {
@@ -2202,6 +2206,18 @@ impl Picks {
                     if end > c_start {
                         out.extend_from_slice(at);
                     }
+                }
+            }
+        } else if *MERGE {
+            // Small watches are ordered by start. Joined changes are disjoint, so a
+            // change ending before this start cannot intersect any subsequent watch.
+            let mut pending = changes;
+            for (&watch, at) in &self.by_watch_small {
+                if cursor_meets(&mut pending, watch) {
+                    out.extend_from_slice(at);
+                }
+                if pending.is_empty() {
+                    break;
                 }
             }
         } else {
@@ -2232,6 +2248,28 @@ impl Picks {
             (Some(a), Some(b)) if !std::sync::Arc::ptr_eq(&a.0, &b.0) => Some(3),
             (Some(a), Some(b)) if (a.1, a.2) != (b.1, b.2) => Some(4),
             _ => None,
+        }
+    }
+}
+
+fn cursor_meets(pending: &mut &[(u64, u64)], (start, end): (u64, u64)) -> bool {
+    while let Some(&(lo, hi)) = pending.first() {
+        if hi > start {
+            return lo < end;
+        }
+        *pending = &pending[1..];
+    }
+    false
+}
+
+#[test]
+fn cursor_matches_partition_search() {
+    let changes: Vec<_> = (0..256u64).map(|i| (i * 13, i * 13 + 7)).collect();
+    let mut pending = changes.as_slice();
+    for start in 0..3500 {
+        for len in [0, 1, 5, 13, 100, 4096] {
+            let w = (start, start + len);
+            assert_eq!(cursor_meets(&mut pending, w), meets(&changes, w));
         }
     }
 }
@@ -2309,7 +2347,12 @@ fn heap_pass(
     let ended = crate::descriptor::ended_count();
     let changes = crate::descriptor::stage::changes_in(picks.seq, seq);
     let entries = crate::descriptor::ended_in(picks.ended, ended);
-    let mut slots = host.buffer_changes();
+    static REUSE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_SLOT_REUSE").as_deref() == Ok("1"));
+    static TIMING: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_HEAP_TIMING").as_deref() == Ok("1"));
+    let scratch = (*REUSE).then(|| std::mem::take(&mut picks.slot_scratch));
+    let mut slots = host.buffer_changes(scratch);
     let mut why = [0u64; 5];
     let all = match (picks.passes, changes, entries) {
         (1.., Some(changes), Some(entries)) => {
@@ -2333,12 +2376,14 @@ fn heap_pass(
             true
         }
     };
+    let collect_us = if *TIMING { started.elapsed().as_micros() as u64 } else { 0 };
     static DENSE: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("LARP_SQ_SLOT_BITS").as_deref() == Ok("1"));
     if !*DENSE || !dense_unique(&mut slots, &mut picks.slot_bits) {
         slots.sort_unstable();
         slots.dedup();
     }
+    let ordered_us = if *TIMING { started.elapsed().as_micros() as u64 } else { 0 };
     if all {
         why[3] = slots.len() as u64;
     }
@@ -2483,7 +2528,8 @@ fn heap_pass(
             picks.put(index, now);
         }
     }
-// Per host copy, the span its picked views cover ([`Picks`]' own).
+    let resolved_us = if *TIMING { started.elapsed().as_micros() as u64 } else { 0 };
+    // Per host copy, the span its picked views cover ([`Picks`]' own).
     let views = picks.views;
     // Memory that is not write-watched is copied whole by every refresh.
     // It was once refreshed only every 120 frames (unmapped pages read
@@ -2521,6 +2567,18 @@ fn heap_pass(
     };
     let bytes: u64 = spans.bytes;
     let micros = started.elapsed().as_micros() as u64;
+    if *TIMING {
+        let costs = [collect_us, ordered_us - collect_us, resolved_us - ordered_us, micros - resolved_us];
+        for (sum, cost) in picks.profile_us.iter_mut().zip(costs) {
+            *sum += cost;
+        }
+        if picks.passes % 256 == 0 {
+            let [collect_us, sort_us, resolve_us, spans_us] = picks.profile_us.map(|n| n / 256);
+            tracing::info!(heap = host.id(), collect_us, sort_us, resolve_us, spans_us,
+                "Squeegeeta heap: mean microseconds per pass over 256 passes");
+            picks.profile_us = [0; 4];
+        }
+    }
     picks.micros += micros;
     HEAP_PASS_VIEWS[0].fetch_add(slots.len() as u64, Ordering::Relaxed);
     HEAP_PASS_VIEWS[1].fetch_add(spans.all.len() as u64, Ordering::Relaxed);
@@ -2540,6 +2598,11 @@ fn heap_pass(
             ms = started.elapsed().as_millis(),
             "buffer views picked by index: those of the heap made ready"
         );
+    }
+    // Retain at most 512 KiB per heap, never the first full sweep if larger.
+    if *REUSE && slots.capacity() <= 131072 {
+        slots.clear();
+        picks.slot_scratch = slots;
     }
     spans
 }

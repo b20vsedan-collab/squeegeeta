@@ -385,7 +385,9 @@ $defaults = [ordered]@{
                                   # a training run's counts are kept (12-12: the first try's merge used another toolchain)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
     ZipLogs = '1'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
-    ProfileNext4 = '1'            # 1: the next run is profiled whatever the box says (asked by the assistant; cleared once run)
+    ProfileNext100 = '1'          # Batch 100: arm one gameplay profile, cancellable on Testing.
+    MergeWatch = '0'
+    ReuseSlots = '0'
 }
 
 function Read-Settings {
@@ -891,6 +893,10 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.SlotBits -eq '1') { $env_.LARP_SQ_SLOT_BITS = '1' }
         if ($s.JitterCeil -eq '1') { $env_.LARP_SQ_JITTER_CEIL = '1' }
     }
+    if ($s.Engine2 -eq 'squeegeeta') {
+        if ($s.MergeWatch -eq '1') { $env_.LARP_SQ_MERGE_WATCH = '1' }
+        if ($s.ReuseSlots -eq '1') { $env_.LARP_SQ_SLOT_REUSE = '1' }
+    }
     # The recording threads (apps/larp/src/subrender.rs): fixed at the start, so 'alternate' takes 8 and 6 by turns
     # across sessions; the log says which ("recording threads: N"), the frame lines compare them.
     if (-not $gimzzy) {
@@ -949,11 +955,12 @@ function Start-Game($s, [scriptblock]$Say) {
     $log = Join-Path $home_ "logs\play-$stamp.log"
     $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
     # From 2 minutes after the start (past the shaders and the save's loading) to 15, every 10 ms; saved every 15 s.
-    if ($s.Profile -eq 'True' -or $s.ProfileNext4 -eq '1') {
+    $profileThisRun = $s.Profile -eq 'True' -or ($s.ProfileNext100 -eq '1' -and $s.Engine2 -eq 'squeegeeta')
+    if ($profileThisRun) {
         # 15 minutes of play: time in menus, paused or loading does not count (LARP_PROFILE_PLAYING).
         $env_.LARP_PROFILE = "0,900,10,$profileFile"
         $env_.LARP_PROFILE_PLAYING = '1'
-        if ($s.ProfileNext4 -eq '1') { $s.ProfileNext4 = '0'; Save-Settings $s }
+        if ($s.Engine2 -eq 'squeegeeta') { $env_.LARP_SQ_HEAP_TIMING = '1' }
     }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
@@ -983,8 +990,16 @@ function Start-Game($s, [scriptblock]$Say) {
         try { [void]$larp.Handle } catch { }
         try { [void][SqAudio]::SetProcessOutput([uint32]$larp.Id, '') } catch { }
     }
+    if ($profileThisRun -and $larp) {
+        $nextSettings = Read-Settings
+        $nextSettings.ProfileNext100 = '0'
+        $nextSettings.Profile = 'False'
+        try { Save-Settings $nextSettings } catch { Write-Warning "Profile still armed: $_" }
+    }
     $what = $(if ($s.AudioDeviceId) { $s.AudioDeviceName } else { "Windows' default device" })
-    & $Say "Running. Sound: $what. When the game closes (or crashes) a ZIP of its logs goes to your desktop."
+    $recording = $(if ($profileThisRun) { 'CPU profile: 15 minutes of gameplay. ' } else { '' })
+    $archive = $(if ($s.ZipLogs -eq '0') { 'Local logs only.' } else { 'ZIP on exit.' })
+    & $Say "Running. $recording$archive Sound: $what."
     return [pscustomobject]@{
         Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
         Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
@@ -1466,7 +1481,7 @@ $recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'pr
 $joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
 $userEvents = Add-Choice 'Wake-up events' @((Item 'User mode (recommended)' '1'), (Item 'Windows' '0')) $settings.UserEvents
 $signalSpin = Add-Choice 'Thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Spin 20 us first' '20'), (Item 'Spin 50 us first' '50')) $settings.SignalSpin2
-$recordThreadsRow = Add-Choice 'Recording threads' @((Item 'Testing: 8 and 6 by turns, one per session' 'alternate'), (Item '8 (the most)' '8'), (Item '6' '6'), (Item "5 (the game's own)" '5')) $settings.RecordThreads2 'How many threads record the game''s draw calls. More threads share the work; on a 6-core CPU fewer may fight less for the cores.'
+$recordThreadsRow = Add-Choice 'Recording threads' @((Item 'Testing: 8 and 6 by turns, one per session' 'alternate'), (Item '8 (the most)' '8'), (Item '7' '7'), (Item '6' '6'), (Item "5 (the game's own)" '5')) $settings.RecordThreads2 'How many threads record the game''s draw calls. More threads share the work; try fewer if other threads compete for CPU time.'
 $sleepRow = Add-Choice 'Game polling sleeps' @((Item "As the game asks (2 ms, recommended)" '0'), (Item 'Shorter (1 ms; no gain measured)' '1'), (Item 'Testing: both, 60 s each' 'ab')) $settings.SleepShort2 'The game''s threads that wait for work by sleeping 2 ms at a time sleep 1 ms, and so notice sooner.'
 $quickPolls = Add-Choice 'Thread polling' @((Item 'Fast (recommended)' '1'), (Item 'Windows' '0')) $settings.QuickPolls
 Add-Section 'Graphics card'
@@ -1491,10 +1506,10 @@ Add-Section 'Measuring'
 $abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Game thread priorities held at above normal on/off every 60 s (nothing visible)' 'titlecap'), (Item 'Particles, decals, vehicle detail, lighting, screen-space samples: each on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest13
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
 $profileBox = New-Object System.Windows.Forms.CheckBox
-$profileBox.Text = 'Record a CPU profile this run'
+$profileBox.Text = 'CPU profile once (15 min of gameplay)'
 $profileBox.AutoSize = $true; $profileBox.BackColor = $pageBack
 # Unticked at every opening (a profiled run is slower, asked for one run at a time), unless one is due.
-$profileBox.Checked = ($settings.ProfileNext4 -eq '1')
+$profileBox.Checked = ($settings.ProfileNext100 -eq '1' -and $settings.Engine2 -eq 'squeegeeta') -or $settings.Profile -eq 'True'
 Add-Row '' $profileBox
 # (12-17, user: "a setting to not zip logs every close"): off, the game's end only says where the log is; the
 # 'Zip last run' button makes the ZIP afterwards.
@@ -1506,6 +1521,8 @@ Add-Row '' $zipBox
 
 New-Page 'Experiments'
 Add-Section 'Squeegeeta only' 'Changes apply on the next Play. Off restores the original behavior.'
+$mergeRow = Add-Choice 'Single-pass ranges' @((Item 'Off' '0'), (Item 'On' '1')) $settings.MergeWatch 'Scan sorted memory changes once during a full range scan. Use with Adaptive range scan.'
+$reuseRow = Add-Choice 'Reuse slot storage' @((Item 'Off' '0'), (Item 'On' '1')) $settings.ReuseSlots 'Reuse temporary slot storage across frames, up to 512 KiB per heap.'
 $RetainIndexRow = Add-Choice 'Keep stable indexes' @((Item 'Off' '0'), (Item 'On' '1')) $settings.RetainIndex 'When a buffer changes, keep unchanged address and entry indexes.'
 $CopyMemoRow = Add-Choice 'Reuse buffer lookups' @((Item 'Off' '0'), (Item 'On' '1')) $settings.CopyMemo 'Reuse buffer lookups within one binding scope. Check for misplaced geometry.'
 $WatchScanRow = Add-Choice 'Adaptive range scan' @((Item 'Off' '0'), (Item 'On' '1')) $settings.WatchScan 'Scan each watched range once when many memory ranges change.'
@@ -1520,7 +1537,7 @@ $resetExperiments = New-Object System.Windows.Forms.Button
 $resetExperiments.Text = 'Turn all experiments off'
 $resetExperiments.Width = 190
 $resetExperiments.Add_Click({
-    foreach ($row in @($RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+    foreach ($row in @($mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
         $row.SelectedIndex = 0
     }
     $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
@@ -1604,6 +1621,8 @@ function Get-Chosen {
     $s.Preuse = $preuse.SelectedItem.Value
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.ModelOverride = $modelRow.SelectedItem.Value
+    $s.MergeWatch = $mergeRow.SelectedItem.Value
+    $s.ReuseSlots = $reuseRow.SelectedItem.Value
     $s.RetainIndex = $RetainIndexRow.SelectedItem.Value
     $s.CopyMemo = $CopyMemoRow.SelectedItem.Value
     $s.WatchScan = $WatchScanRow.SelectedItem.Value
@@ -1622,6 +1641,7 @@ function Get-Chosen {
     $s.Governor4 = $governorRow.SelectedItem.Value
     $s.Crowd = $crowdRow.SelectedItem.Value
     $s.Traffic = $trafficRow.SelectedItem.Value
+    $s.ProfileNext100 = '0'
     $s.Profile = [string]$profileBox.Checked
     $s.ZipLogs = $(if ($zipBox.Checked) { '1' } else { '0' })
     # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
@@ -1665,7 +1685,8 @@ $watch.Add_Tick({
 Add-Button 'Play' 15 -Primary {
     if ($script:run) { & $say 'The game is already running.'; return }
     $s = Get-Chosen; Save-Settings $s
-    try { $script:run = Start-Game $s $say; $watch.Start() } catch { & $say "Could not start: $($_.Exception.Message)" }
+    try { $script:run = Start-Game $s $say; $watch.Start()
+        if ($script:run.Larp) { $profileBox.Checked = $false } } catch { & $say "Could not start: $($_.Exception.Message)" }
 }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
 Add-Button 'Shader fix' 235 {

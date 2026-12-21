@@ -1193,3 +1193,22 @@ Fork locations for later checks:
 - https://github.com/larp-more-better/larp-more-better
 - https://github.com/recompdev/tequila
 - https://git.gtahub.st/TrustNo1/Darner
+
+## Batch 100 (2026-12-20) - Vice City CPU profile
+
+Base 2374f921. Run 192958, Chapter 3 transition per user, exact location unknown.
+30/225 five-second samples below 25 FPS in the 3500-9999 draw band after warmup.
+Median reported GPU busy 84% in those slow samples. The user liked the picture.
+Keep 70% governor floor, 14-phase DLSS at 1472 to 1920, 8 workers and Batch 99 CPU
+switches. No graphics changes. New experiments off for the baseline. The Testing
+checkbox arms the first Squeegeeta run on this build via ProfileNext100, cleared
+on successful process detection. No PGO training. Sample 900 s of gameplay and log
+mean heap phase timings per 256 passes. Match profile and play files by timestamp.
+Check pauses, low GPU intervals, CPU hot stacks and resolve vs collection costs
+before introducing parallel writes. Compare Reuse slot storage and Single-pass
+ranges individually, then 7 recording threads if needed. No performance claims yet.
+
+Verified cargo check --offline --locked -p larp, isolated cursor, slot recycling,
+dense sort and watch refresh tests and mocked launcher settings/one-shot behavior.
+cargo test -p larp-gpu --lib blocked by existing HostList::scratch_words references
+in host.rs and pipeline/blobs/hardware_test.rs. No tests disabled. Hardware run pending.

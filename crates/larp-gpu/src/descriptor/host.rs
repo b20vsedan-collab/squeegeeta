@@ -1528,9 +1528,17 @@ impl HostHeap {
     /// The title slots whose buffer view was written, or went, since the
     /// last call: of both the locked set and the bitmap, whichever mode
     /// marked them (a switch flipped between marks loses none).
-    pub(crate) fn buffer_changes(&self) -> Vec<u32> {
+    pub(crate) fn buffer_changes(&self, scratch: Option<Vec<u32>>) -> Vec<u32> {
         use std::sync::atomic::Ordering::AcqRel;
-        let mut out: Vec<u32> = {
+        let mut out: Vec<u32> = if let Some(mut out) = scratch {
+            out.clear();
+            let changed = {
+                let mut changed = self.changed.lock().unwrap_or_else(|e| e.into_inner());
+                std::mem::take(&mut *changed)
+            };
+            out.extend(changed);
+            out
+        } else {
             let mut changed = self.changed.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *changed).into_iter().collect()
         };
