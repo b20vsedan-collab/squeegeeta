@@ -324,6 +324,39 @@ pub struct UserData {
     pub dword: u32,
 }
 
+// Scoped to a single optional translation. Never alter the cached shader.
+thread_local! {
+    static MESH_TAIL109: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Specialize only unused trailing arbitrary outputs. Never renumber a
+/// retained row, change a primitive output, or rewrite a pixel shader.
+pub fn mesh_tail109(source: &[u8], cached: &HostShader, pixel: &[u8]) -> Option<Vec<u8>> {
+    let ps = Container::parse(pixel).ok()?;
+    let inputs = signature(ps.part(FourCC::ISG1)?.data).ok()?;
+    let ms = Container::parse(source).ok()?;
+    let outputs = signature(ms.part(FourCC::OSG1)?.data).ok()?;
+    let keep = outputs.iter().rposition(|o| o.kind != 0 || inputs.iter().any(|p|
+        p.name.eq_ignore_ascii_case(&o.name) && p.index == o.index || p.row == o.row
+    ))? + 1;
+    if keep == outputs.len() || outputs[keep..].iter().any(|o| o.row.is_none() || o.half) { return None; }
+    // Require every arbitrary pixel input to be covered by a retained row.
+    if !inputs.iter().filter(|p| p.kind == 0).all(|p| outputs[..keep].iter().any(|o|
+        o.kind == 0 && p.name.eq_ignore_ascii_case(&o.name) && p.index == o.index
+        && p.row == o.row && p.comp == o.comp && p.col == o.col && p.cols <= o.cols
+    )) { return None; }
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) { MESH_TAIL109.with(|v| v.set(self.0)); }
+    }
+    let _restore = Restore(MESH_TAIL109.with(|v| v.replace(Some(keep))));
+    let mut linked = translate(source).ok()?;
+    if linked.dxil == cached.dxil { return None; }
+    let code = std::mem::replace(&mut linked.dxil, cached.dxil.clone());
+    (linked == *cached).then_some(code)
+}
+
+
 /// Translates the vertex, pixel, compute or mesh program of a console
 /// shader container.
 pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
@@ -978,6 +1011,9 @@ fn emit_program(
     let pixel = native.stage == HwStage::Ps;
     let mut inputs = sig(FourCC::ISG1)?;
     let mut outputs = sig(FourCC::OSG1)?;
+    if native.stage == HwStage::Ms && let Some(n) = MESH_TAIL109.with(|v| v.get()) {
+        outputs.truncate(n);
+    }
     // Interpolation as the console container's PSV0 declares it, falling back
     // to DXC's defaults when no PSV0 is present; pixel inputs that are read
     // also get the mode their barycentrics say.

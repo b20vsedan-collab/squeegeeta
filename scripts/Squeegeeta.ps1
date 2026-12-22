@@ -399,6 +399,15 @@ $defaults = [ordered]@{
     Hash104 = '1'
     Trial104 = '0'
     Local106 = '1'
+    Setup109 = '1'
+    Index109 = '1'
+    Set109 = '1'
+    Upload109 = '1'
+    Barrier109 = '1'
+    Range109 = '1'
+    Probe109 = '1'
+    Handoff109 = '0'
+    Mesh109 = '0'
     Setup108 = '1'
     Reset108 = '1'
     Record108 = '1'
@@ -437,6 +446,13 @@ function Read-Settings {
             # One drive after updating a completed Batch 104 installation.
             if ($null -eq $saved.PSObject.Properties['Texture105'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup109'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
                 $s.Capture102 = 'rolling'
             }
             if ($null -eq $saved.PSObject.Properties['Setup108'] -and $s.City102 -eq 'off' -and
@@ -960,6 +976,14 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Index109 -eq '1') { $env_.LARP_SQ_INDEX109 = '1' }
+        if ($s.Set109 -eq '1') { $env_.LARP_SQ_SET109 = '1' }
+        if ($s.Upload109 -eq '1') { $env_.LARP_SQ_UPLOAD109 = '1' }
+        if ($s.Barrier109 -eq '1') { $env_.LARP_SQ_BARRIER109 = '1' }
+        if ($s.Range109 -eq '1') { $env_.LARP_SQ_RANGE109 = '1' }
+        if ($s.Probe109 -eq '1') { $env_.LARP_SQ_PROBE109 = '1' }
+        if ($s.Handoff109 -eq '1') { $env_.LARP_SQ_HANDOFF109 = '1' }
+        if ($s.Mesh109 -eq '1') { $env_.LARP_SQ_MESH109 = '1' }
         if ($s.Reset108 -eq '1') { $env_.LARP_SQ_RESET108 = '1' }
         if ($s.Record108 -eq '1') { $env_.LARP_SQ_RECORD108 = '1' }
         if ($s.Finish107 -eq '1') { $env_.LARP_SQ_FINISH107 = '1' }
@@ -1699,6 +1723,15 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 109' 'Streaming and draw processing. Disable all eight to use the Batch 108 paths.'
+$rowIndex109 = Add-Choice 'Large mip batches' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Index109 'Use a texture index after 64 unique textures. Keep smaller batches linear.'
+$rowSet109 = Add-Choice 'Texture deduplication' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Set109 'Use hashed membership while preserving first-seen order.'
+$rowUpload109 = Add-Choice 'Upload scratch reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Upload109 'Recycle empty barrier storage between texture uploads.'
+$rowBarrier109 = Add-Choice 'Mip barrier reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Barrier109 'Keep barrier capacity between copies without moving any barriers.'
+$rowRange109 = Add-Choice 'Descriptor blocks' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Range109 'Check 32 transient descriptors at a time. Requires fast carry.'
+$rowProbe109 = Add-Choice 'Streaming diagnostics' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Probe109 'Log mip batch peaks and submission lock waits.'
+$rowHandoff109 = Add-Choice 'Short lock spin' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Handoff109 'Experimental. Try the same submit lock briefly before blocking.'
+$rowMesh109 = Add-Choice 'Mesh output linking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mesh109 'Experimental. Omit unused trailing mesh outputs. May recompile shaders.'
 Add-Section 'Batch 108' 'Downtown driving. Turn both off for the previous draw path.'
 $reset108Row = Add-Choice 'Sparse table reset' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Reset108 'Reset bound slots and skip trimming discarded tables.'
 $record108Row = Add-Choice 'Early descriptor reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Record108 'Keep unchanged transient records when fast carry is eligible.'
@@ -1859,6 +1892,14 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Index109 = $rowIndex109.SelectedItem.Value
+    $s.Set109 = $rowSet109.SelectedItem.Value
+    $s.Upload109 = $rowUpload109.SelectedItem.Value
+    $s.Barrier109 = $rowBarrier109.SelectedItem.Value
+    $s.Range109 = $rowRange109.SelectedItem.Value
+    $s.Probe109 = $rowProbe109.SelectedItem.Value
+    $s.Handoff109 = $rowHandoff109.SelectedItem.Value
+    $s.Mesh109 = $rowMesh109.SelectedItem.Value
     $s.Reset108 = $reset108Row.SelectedItem.Value
     $s.Record108 = $record108Row.SelectedItem.Value
     $s.Finish107 = $finishRow.SelectedItem.Value

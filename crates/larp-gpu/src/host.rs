@@ -5671,6 +5671,18 @@ pub(crate) const KEEP_BYTES: usize = 256 << 10;
 pub(crate) type FastHash = std::hash::BuildHasherDefault<crate::descriptor::stage::KeyHasher>;
 pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, FastHash>;
 pub(crate) type FastSet<K> = std::collections::HashSet<K, FastHash>;
+// Per-thread empty storage only. A nested drain obtains another empty vector.
+thread_local! {
+    static UPLOAD109: std::cell::Cell<Vec<D3D12_RESOURCE_BARRIER>> = const { std::cell::Cell::new(Vec::new()) };
+}
+fn batch109_flag(key: &str) -> bool { std::env::var(key).as_deref() == Ok("1") }
+static INDEX109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_INDEX109"));
+static SET109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_SET109"));
+static UP109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_UPLOAD109"));
+static BARRIER109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_BARRIER109"));
+static PROBE109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_PROBE109"));
+const MIP_INDEX_AT: usize = 64;
+
 
 /// Emptied for the next use, with its capacity kept up to [`KEEP_BYTES`].
 /// The elements are dropped in the same order either way.
@@ -9670,6 +9682,8 @@ impl Host {
             // Each texture moves once to the copy state and once out of it,
             // however many uploads of it the drain has.
             let mut seen = std::collections::BTreeSet::new();
+            let mut fast = FastSet::default();
+            let hashed = *SET109;
             // (Each with its texture, made here if neither the texture
             // thread nor a slot needed it yet; one the host had no memory
             // for has no copy and no state.)
@@ -9677,16 +9691,18 @@ impl Host {
                 .uploads
                 .iter()
                 .map(|u| &*u.hosted)
-                .filter(|h| seen.insert(std::ptr::from_ref(*h) as usize))
+                .filter(|h| {
+                    let key = std::ptr::from_ref(*h) as usize;
+                    if hashed { fast.insert(key) } else { seen.insert(key) }
+                })
                 .filter_map(|h| Some((h, h.texture(crate::texevents::Maker::Drain)?)))
                 .collect();
-            let to_copy: Vec<D3D12_RESOURCE_BARRIER> = textures
-                .iter()
-                .filter(|(h, _)| h.ready())
-                .map(|(_, texture)| transition(texture, read, D3D12_RESOURCE_STATE_COPY_DEST))
-                .collect();
-            let to_read: Vec<D3D12_RESOURCE_BARRIER> =
-                textures.iter().map(|(_, texture)| transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, read)).collect();
+            let reuse = *UP109;
+            let mut to_copy = if reuse { UPLOAD109.with(|v| v.take()) } else { Vec::new() };
+            to_copy.extend(textures.iter().filter(|(h, _)| h.ready())
+                .map(|(_, texture)| transition(texture, read, D3D12_RESOURCE_STATE_COPY_DEST)));
+            let to_read = || textures.iter().map(|(_, texture)| transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, read));
+            let separate: Vec<_> = if reuse { Vec::new() } else { to_read().collect() };
             // SAFETY: the list's last submission finished; live textures and
             // upload buffers (retired below, held by the drain until then),
             // footprints inside them.
@@ -9712,8 +9728,13 @@ impl Host {
                             list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
                         }
                     }
-                    if !to_read.is_empty() {
-                        list.ResourceBarrier(&to_read);
+                    if reuse {
+                        // ResourceBarrier consumes its input before returning.
+                        to_copy.clear();
+                        to_copy.extend(to_read());
+                        if !to_copy.is_empty() { list.ResourceBarrier(&to_copy); }
+                    } else if !separate.is_empty() {
+                        list.ResourceBarrier(&separate);
                     }
                     crate::cardzones::layer_close(&list);
                     crate::submitzones::host(|| -> windows::core::Result<()> {
@@ -9726,6 +9747,10 @@ impl Host {
             };
             if let Err(e) = sent {
                 fail(format_args!("the texture events' uploads could not be sent ({e})"));
+            }
+            if reuse && to_copy.capacity() <= 4096 {
+                to_copy.clear();
+                UPLOAD109.with(|v| v.set(to_copy));
             }
             for (h, _) in &textures {
                 h.set_sent(number);
@@ -9778,13 +9803,22 @@ impl Host {
             state: D3D12_RESOURCE_STATES,
         }
         // (A texture the host had no memory for has no copy and no state.)
-        fn find(seen: &mut Vec<Seen>, hosted: &std::sync::Arc<Hosted>) -> Option<usize> {
-            if let Some(i) = seen.iter().position(|s| std::sync::Arc::ptr_eq(&s.hosted, hosted)) {
+        fn find(seen: &mut Vec<Seen>, index: &mut Option<FastMap<usize, usize>>, hosted: &std::sync::Arc<Hosted>) -> Option<usize> {
+            let key = std::sync::Arc::as_ptr(hosted) as usize;
+            if seen.len() == MIP_INDEX_AT && index.is_none() && *INDEX109 {
+                *index = Some(seen.iter().enumerate().map(|(i, s)| (std::sync::Arc::as_ptr(&s.hosted) as usize, i)).collect());
+            }
+            // The ordered vector owns each Arc for the full batch, so keys cannot be recycled.
+            if let Some(i) = match index.as_ref() {
+                Some(map) => map.get(&key).copied(),
+                None => seen.iter().position(|s| std::sync::Arc::ptr_eq(&s.hosted, hosted)),
+            } {
                 return Some(i);
             }
             let texture = hosted.texture(crate::texevents::Maker::Drain)?.clone();
             let state = if hosted.ready() { hosted.rest() } else { D3D12_RESOURCE_STATE_COPY_DEST };
             seen.push(Seen { hosted: hosted.clone(), texture, state });
+            if let Some(map) = index { map.insert(key, seen.len() - 1); }
             Some(seen.len() - 1)
         }
         fn move_to(seen: &mut [Seen], i: usize, state: D3D12_RESOURCE_STATES, barriers: &mut Vec<D3D12_RESOURCE_BARRIER>) {
@@ -9799,6 +9833,8 @@ impl Host {
         };
         crate::cardzones::layer(&list, true, "layer: mip handles' copies");
         let mut seen: Vec<Seen> = Vec::new();
+        let mut index = None;
+        let recycle = *BARRIER109;
         let mut shows = Vec::new();
         let mut buffers = Vec::new();
         // SAFETY: the list's last submission finished; live textures and
@@ -9811,10 +9847,15 @@ impl Host {
                     match op {
                         Op::Upload { into, buffer, copies } => {
                             buffers.push(buffer.clone());
-                            let Some(i) = find(&mut seen, into) else { continue };
+                            let Some(i) = find(&mut seen, &mut index, into) else { continue };
                             move_to(&mut seen, i, D3D12_RESOURCE_STATE_COPY_DEST, &mut barriers);
                             if !barriers.is_empty() {
-                                list.ResourceBarrier(&std::mem::take(&mut barriers));
+                                if recycle {
+                                    list.ResourceBarrier(&barriers);
+                                    barriers.clear();
+                                } else {
+                                    list.ResourceBarrier(&std::mem::take(&mut barriers));
+                                }
                             }
                             for &(subresource, footprint) in copies {
                                 let to = D3D12_TEXTURE_COPY_LOCATION {
@@ -9831,13 +9872,18 @@ impl Host {
                             }
                         }
                         Op::Copy { from, into, subresources } => {
-                            let (Some(f), Some(i)) = (find(&mut seen, from), find(&mut seen, into)) else {
+                            let (Some(f), Some(i)) = (find(&mut seen, &mut index, from), find(&mut seen, &mut index, into)) else {
                                 continue;
                             };
                             move_to(&mut seen, f, D3D12_RESOURCE_STATE_COPY_SOURCE, &mut barriers);
                             move_to(&mut seen, i, D3D12_RESOURCE_STATE_COPY_DEST, &mut barriers);
                             if !barriers.is_empty() {
-                                list.ResourceBarrier(&std::mem::take(&mut barriers));
+                                if recycle {
+                                    list.ResourceBarrier(&barriers);
+                                    barriers.clear();
+                                } else {
+                                    list.ResourceBarrier(&std::mem::take(&mut barriers));
+                                }
                             }
                             for &(source, destination) in subresources {
                                 let to = D3D12_TEXTURE_COPY_LOCATION {
@@ -9854,7 +9900,7 @@ impl Host {
                             }
                         }
                         Op::Shows { handle, hosted } => {
-                            let _ = find(&mut seen, hosted);
+                            let _ = find(&mut seen, &mut index, hosted);
                             shows.push((*handle, hosted.clone()));
                         }
                     }
@@ -9895,6 +9941,12 @@ impl Host {
         self.card_sent(crate::queues::GRAPHICS);
         // Until this submission has finished (it is counted started).
         retire_each_upload_buffer(buffers);
+        if *PROBE109 {
+            static MAX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            if seen.len() > MAX.fetch_max(seen.len(), std::sync::atomic::Ordering::Relaxed) {
+                tracing::info!(textures = seen.len(), operations = ops.len(), indexed = index.is_some(), "Batch 109 mip batch high water");
+            }
+        }
         drop(seen);
         drop(ops);
         drop(_record);
@@ -12013,7 +12065,36 @@ impl Host {
         crate::submitzones::to(crate::submitzones::Place::Sweep);
         self.sweep(late);
         crate::submitzones::to(crate::submitzones::Place::Lock);
-        let mut submitted = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
+        static HANDOFF: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_HANDOFF109"));
+        let handoff = *HANDOFF;
+        let timer = (*PROBE109).then(std::time::Instant::now);
+        // Optional bounded handoff. Always take the same mutex before any
+        // scheduling decision. Never move work across queue or fence boundaries.
+        let mut submitted = if handoff {
+            let mut acquired = None;
+            for _ in 0..8 {
+                match self.submitted.try_lock() {
+                    Ok(g) => { acquired = Some(g); break; }
+                    Err(std::sync::TryLockError::Poisoned(e)) => { acquired = Some(e.into_inner()); break; }
+                    Err(std::sync::TryLockError::WouldBlock) => std::hint::spin_loop(),
+                }
+            }
+            acquired.unwrap_or_else(|| self.submitted.lock().unwrap_or_else(|e| e.into_inner()))
+        } else {
+            self.submitted.lock().unwrap_or_else(|e| e.into_inner())
+        };
+        let waited = timer.map(|t| t.elapsed().as_micros() as u64);
+        if let Some(us) = waited {
+            use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+            static N: AtomicU64 = AtomicU64::new(0);
+            static US: AtomicU64 = AtomicU64::new(0);
+            static PEAK: AtomicU64 = AtomicU64::new(0);
+            US.fetch_add(us, Relaxed);
+            PEAK.fetch_max(us, Relaxed);
+            if N.fetch_add(1, Relaxed) % 4096 == 4095 {
+                tracing::info!(wait_us = US.swap(0, Relaxed), max_us = PEAK.swap(0, Relaxed), "Batch 109 submit lock per 4096");
+            }
+        }
         let sent = self.submit_locked(&mut submitted, runs, late, own, queue, after)?;
         Some((submitted, sent))
     }

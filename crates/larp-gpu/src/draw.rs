@@ -7053,7 +7053,42 @@ impl State {
             // (Sized at its first bit: a build that carries every entry
             // fills none; readers take a missing word as clear.)
             built.found.clear();
-            for i in 0..built.entries.len() {
+            // Only a transient fill with a verified unchanged layout may use
+            // this path. Walk exact snapshots in blocks. Each set bit requires
+            // the normal entry processing, including all invalidations.
+            static RANGE: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RANGE109").as_deref() == Ok("1"));
+            let ranges = *RANGE && fast_carry && !emptied && !opened && !cfg!(feature = "diagnostics")
+                && built.entries.len() >= 16 && matches!(described, Described::Transient(_));
+            let mut pending = 0u32;
+            let mut end = 0usize;
+            while end < built.entries.len() || pending != 0 {
+                let i = if ranges {
+                    if pending == 0 {
+                        let start = end;
+                        end = (start + 32).min(built.entries.len());
+                        for j in start..end {
+                            let word = built.entries[j];
+                            let key = word & tablefill::INDEX;
+                            if word & CARRIABLE != 0 && key < whole && key < in_heap {
+                                // SAFETY: same whole, immutable transient record as below.
+                                let bytes = unsafe { (handle(key) as *const [u64; 4]).read_unaligned() };
+                                if built.records[j].as_ref() == Some(&bytes) {
+                                    carried += 1;
+                                    continue;
+                                }
+                            }
+                            pending |= 1 << (j - start);
+                        }
+                        if pending == 0 { continue; }
+                    }
+                    let bit = pending.trailing_zeros() as usize;
+                    pending &= pending - 1;
+                    ((end - 1) & !31) + bit
+                } else {
+                    end += 1;
+                    end - 1
+                };
                 let e = built.entries[i];
                 let k = e & tablefill::INDEX;
                 let slot = k as TableSlot;

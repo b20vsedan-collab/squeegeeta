@@ -1395,3 +1395,22 @@ passed all switch pairs and one-shot reset. GPU lib test build blocked by
 two stale scratch_words hardware tests. With those temporarily excluded in
 test copy only, draw:: passed 23, ignored 2 both on and off. No FPS claim
 until measured. Compare 9k+ draw windows with 107 FG-off mean 25.65 FPS.
+
+## Batch 109 (Dec 21, based on 1bf777cebd87)
+108 native 9k+ draw samples averaged 26.34 FPS, 31.83% below 25.
+Texture drain and mip recording medians rose from 0.49/0.43 to 0.81/0.79 ms
+in slower samples. These are all-thread times. Index109 starts indexing after
+64 unique textures. Set109 keeps first-seen order. Upload109 and Barrier109
+reuse empty storage, Range109 checks exact records in 32-entry masks on
+stable transient fills only. Probe109 logs peak mip sizes and lock waits
+per 4096 submissions. Look for Batch 109 in the play log. All six on.
+Handoff109 (8 bounded lock attempts) and Mesh109 (local trailing mesh
+output specialization with ABI check and PSO fallback) experimental, off.
+No new queue ordering. City test has eight switches. Manual upgrade arms
+one rolling low profile, normal Reflex unchanged, FG and trial off.
+cargo check --locked --offline -p larp -j 4 passed. Launcher copied-settings
+test all 256 combinations and one-shot reset passed. Extracted loop tests
+4386 descriptor cases and 20513 mip operations. draw:: and pipeline::manifest::
+38 passed / 2 ignored each on/off in test copy excluding the two stale
+scratch_words hardware tests only. Two existing mesh tests passed, no
+hardware validation of specialization or gameplay measurements yet.
