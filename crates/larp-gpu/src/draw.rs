@@ -6566,6 +6566,16 @@ impl State {
             // finds them taken); then, if no entry the stage reads is owed,
             // `stand` would read nothing and the list stands as it is.
             // `LARP_WIDE_STAND=0` keeps the narrow path.
+            static FINISH: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_FINISH107").as_deref() == Ok("1"));
+            let finish_here = *FINISH;
+            let finish = |b: &mut Built| {
+                b.found.clear();
+                crate::tablefill::add(crate::tablefill::N::Found, 1);
+                if b.owed == 0 {
+                    crate::tablefill::add(crate::tablefill::N::Skipped, 1);
+                }
+            };
             let standing = fast_stand && {
                 let writes = match described {
                     Described::Persistent(i) => crate::tablefill::writes(i),
@@ -6615,17 +6625,18 @@ impl State {
                     }
                     b.counts = now;
                 }
-                b.owed == 0
+                let ready = b.owed == 0
                     || ((0..b.owing.len().min(reads.bits.len())).all(|i| b.owing[i] & reads.bits[i] == 0)
-                        && reads.picks.iter().all(|&k| reads.names(k) || !b.owes(k)))
+                        && reads.picks.iter().all(|&k| reads.names(k) || !b.owes(k)));
+                // Reuse the current borrow, avoiding another persistent map lookup.
+                if ready && finish_here {
+                    finish(b);
+                }
+                ready
             };
             if standing {
-                let b = self.built_mut(compute, at);
-                b.found.clear();
-                let skipped = b.owed == 0;
-                crate::tablefill::add(crate::tablefill::N::Found, 1);
-                if skipped {
-                    crate::tablefill::add(crate::tablefill::N::Skipped, 1);
+                if !finish_here {
+                    finish(self.built_mut(compute, at));
                 }
             } else {
                 let lent = self.lent.take().unwrap_or_default();
@@ -6648,6 +6659,19 @@ impl State {
             // and whose word its program takes as a slot alone
             // (`slot_views`): each with the class the layout names it as.
             let fast_bind = self.mode.fast_bind;
+            // The original placement needs no scratch if no view can match.
+            // Diagnostics still inspect the placed words below in their usual path.
+            #[cfg(not(feature = "diagnostics"))]
+            {
+                static DIRECT: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_PLACE107").as_deref() == Ok("1"));
+                if *DIRECT && twins.is_empty() && reach as usize <= len
+                    && (built.bytes.is_empty() || (!table_plan.every_slot && table_plan.slot_bits.is_empty()))
+                {
+                    starts.push(Placed { slot, source: Source::Table(at), len, chunk: built.chunk, offset: built.offset });
+                    continue;
+                }
+            }
             let viewed_scratch = if fast_bind {
                 let mut v = std::mem::take(&mut self.scratch.viewed);
                 v.clear();

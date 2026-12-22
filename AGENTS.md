@@ -1371,3 +1371,13 @@ Passed cargo check --locked --offline -p larp -j 4, isolated pacing and
 bitmap equivalence tests, launcher PS parse, legacy flags, copied settings,
 FG exclusion, profile/compare reset, synthetic summary and both actual
 ReBAR logs. GPU suite scratch_words issue from prior batches still open.
+
+## Batch 107 (Dec 21, based on 1d08e9a7)
+106 direct uploads verified, 33.2 base FPS in active samples, one 14.2s dip
+at ~95% GPU busy. Keep normal Reflex and graphics. Finish107 reuses a valid
+table borrow. Place107 skips scratch for unmodified lists. Disable both and
+leave FG off to compare with 106. Existing manual setup gets a single FSR
+2x trial with rolling low capture. Persistent FG remains off. Compare base
+FPS and responsiveness on ordinary play. No in-game 107 results yet.
+Passed cargo check --offline -p larp and copied-settings launcher tests for
+four flag combinations, FSR selection, profiling and one-shot reset.
