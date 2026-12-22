@@ -1381,3 +1381,17 @@ leave FG off to compare with 106. Existing manual setup gets a single FSR
 FPS and responsiveness on ordinary play. No in-game 107 results yet.
 Passed cargo check --offline -p larp and copied-settings launcher tests for
 four flag combinations, FSR selection, profiling and one-shot reset.
+
+## Batch 108 (Dec 21, based on c8f7be77cd45)
+162236 run, FG off at 16:28:18-21 Pacific, highway minimum 23.1 FPS,
+peak 12233 draws/frame. Five-second host window 24.1 FPS, 88% GPU busy,
+8 ms prep. Whole-session CPU samples led by stage_lists. FSR ghosted,
+MVFG rejected, Ditto unavailable. No automatic FG trial. Normal Reflex.
+Reset108 skips unbound table resets and discarded box trims. Record108
+shortcuts equal whole transient records under existing fast carry guards.
+Both can be switched off. One rolling low profile for manual settings.
+cargo check --locked --offline -p larp -j 4 passed. Copied launcher settings
+passed all switch pairs and one-shot reset. GPU lib test build blocked by
+two stale scratch_words hardware tests. With those temporarily excluded in
+test copy only, draw:: passed 23, ignored 2 both on and off. No FPS claim
+until measured. Compare 9k+ draw windows with 107 FG-off mean 25.65 FPS.

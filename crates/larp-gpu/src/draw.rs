@@ -1037,6 +1037,10 @@ impl State {
         // bind (the tables stay described).
         self.table_slots.iter_mut().flatten().for_each(|s| s.built.reuse());
         for (_, mut b) in self.persistent.drain() {
+            // Overflow boxes drop here. Only retained boxes need capacity trimming.
+            if *LEAN_RESET && self.built_pool.len() >= BUILT_POOL_MOST {
+                continue;
+            }
             b.reuse();
             if self.built_pool.len() < BUILT_POOL_MOST {
                 self.built_pool.push(b);
@@ -1247,6 +1251,7 @@ impl Reads<'_> {
 /// (a persistent table's is the state's, [`State::persistent`]).
 #[derive(Default)]
 struct SlotTable {
+    touched: bool,
     table: u64,
     described: Described,
     built: Box<Built>,
@@ -1260,6 +1265,8 @@ struct SlotTable {
 const BUILT_KEEP_BYTES: usize = 32 << 10;
 /// Max recycled [`Built`] boxes kept per idle [`State`].
 const BUILT_POOL_MOST: usize = 8;
+static LEAN_RESET: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RESET108").as_deref() == Ok("1"));
 
 fn reuse_built_vec<T>(v: &mut Vec<T>) {
     if v.capacity().saturating_mul(std::mem::size_of::<T>()) > BUILT_KEEP_BYTES {
@@ -1290,6 +1297,7 @@ impl Built {
 
 impl SlotTable {
     fn forget(&mut self) {
+        self.touched = false;
         self.table = 0;
         self.described = Described::None;
         self.built.reuse();
@@ -3453,8 +3461,14 @@ impl State {
         seen.clear();
         root_uav_slots.reuse();
         // (Kept with bounded vectors' room: a list reset forgets them.)
-        table_slots.iter_mut().flatten().for_each(SlotTable::forget);
+        // Every table binding marks its slot, including zero handles and
+        // transitions from transient to persistent. Gaps remain at default.
+        table_slots.iter_mut().flatten().filter(|s| !*LEAN_RESET || s.touched).for_each(SlotTable::forget);
         for (_, mut b) in persistent.drain() {
+            // Overflow boxes drop here. Only retained boxes need capacity trimming.
+            if *LEAN_RESET && built_pool.len() >= BUILT_POOL_MOST {
+                continue;
+            }
             b.reuse();
             if built_pool.len() < BUILT_POOL_MOST {
                 built_pool.push(b);
@@ -3761,6 +3775,7 @@ impl State {
             slots.resize_with(s + 1, SlotTable::default);
         }
         let at = &mut slots[s];
+        at.touched = true;
         if let Some(layout) = crate::tablefill::noted(handle) {
             // (Whether the list of the fill before stands: a build from it.)
             at.built.prior = at.built.made;
@@ -7032,6 +7047,9 @@ impl State {
             static CARRY: std::sync::LazyLock<bool> =
                 std::sync::LazyLock::new(|| std::env::var("LARP_SQ_FAST_CARRY").as_deref() == Ok("1"));
             let fast_carry = in_place && from_before && *CARRY;
+            static EARLY: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RECORD108").as_deref() == Ok("1"));
+            let early = fast_carry && *EARLY && !cfg!(feature = "diagnostics");
             // (Sized at its first bit: a build that carries every entry
             // fills none; readers take a missing word as clear.)
             built.found.clear();
@@ -7074,6 +7092,15 @@ impl State {
                         // SAFETY: an entry of a transient table, whole in
                         // the view heap (`k < whole`): 32 bytes.
                         let record = unsafe { (handle(k) as *const [u64; 4]).read_unaligned() };
+                        // Whole transient records only. An unchanged entry already
+                        // marked owed stays pending. Preserve normal invalidation
+                        // for any newly expired lifetime and all diagnostic walks.
+                        if early && e & CARRIABLE != 0 && (e & OWED != 0 || (!emptied && !opened))
+                            && built.records[i].as_ref() == Some(&record)
+                        {
+                            carried += 1;
+                            continue;
+                        }
                         // SAFETY: 32 bytes either way.
                         (Some(record), fast_records.then(|| unsafe { std::mem::transmute::<[u64; 4], [u32; 8]>(record) }))
                     }

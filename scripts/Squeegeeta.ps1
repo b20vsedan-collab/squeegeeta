@@ -399,6 +399,9 @@ $defaults = [ordered]@{
     Hash104 = '1'
     Trial104 = '0'
     Local106 = '1'
+    Setup108 = '1'
+    Reset108 = '1'
+    Record108 = '1'
     Finish107 = '1'
     Place107 = '1'
     Setup107 = '1'
@@ -436,9 +439,9 @@ function Read-Settings {
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
                 $s.Capture102 = 'rolling'
             }
-            if ($null -eq $saved.PSObject.Properties['Setup107'] -and $s.City102 -eq 'off' -and
-                $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.FrameGen2 -eq 'off' -and $s.Upscaler -ne 'off') {
-                $s.Trial104 = '1'
+            if ($null -eq $saved.PSObject.Properties['Setup108'] -and $s.City102 -eq 'off' -and
+                $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Trial104 = '0'
                 $s.Pace106 = 'off'
                 if ($s.Capture102 -in 'off','series') { $s.Capture102 = 'rolling' }
             }
@@ -957,6 +960,8 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Reset108 -eq '1') { $env_.LARP_SQ_RESET108 = '1' }
+        if ($s.Record108 -eq '1') { $env_.LARP_SQ_RECORD108 = '1' }
         if ($s.Finish107 -eq '1') { $env_.LARP_SQ_FINISH107 = '1' }
         if ($s.Place107 -eq '1') { $env_.LARP_SQ_PLACE107 = '1' }
         if ($s.Local106 -eq '1') { $env_.LARP_SQ_LOCAL_FOUND = '1' }
@@ -1694,6 +1699,9 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 108' 'Downtown driving. Turn both off for the previous draw path.'
+$reset108Row = Add-Choice 'Sparse table reset' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Reset108 'Reset bound slots and skip trimming discarded tables.'
+$record108Row = Add-Choice 'Early descriptor reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Record108 'Keep unchanged transient records when fast carry is eligible.'
 Add-Section 'Batch 107' 'Independent draw optimizations. Disable both for Batch 106 behavior.'
 $finishRow = Add-Choice 'Reuse table lookup' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Finish107 'Finish validated tables without a second lookup.'
 $placeRow = Add-Choice 'Direct table placement' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Place107 'Skip scratch work when no view needs remapping.'
@@ -1851,6 +1859,8 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Reset108 = $reset108Row.SelectedItem.Value
+    $s.Record108 = $record108Row.SelectedItem.Value
     $s.Finish107 = $finishRow.SelectedItem.Value
     $s.Place107 = $placeRow.SelectedItem.Value
     $s.Pace106 = $paceRow.SelectedItem.Value
