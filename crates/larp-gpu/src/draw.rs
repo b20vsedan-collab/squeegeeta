@@ -1192,6 +1192,30 @@ struct Built {
     next_words: Vec<u8>,
 }
 
+// A root slot may appear more than once. Reverse insertion preserves
+// the first match of the linear walk. Large slots keep that walk.
+fn root_index110(made: &[(u8, u32)]) -> [u8; 64] {
+    let mut index = [u8::MAX; 64];
+    for (pos, &(slot, _)) in made.iter().enumerate().rev() {
+        if let Some(place) = index.get_mut(slot as usize) {
+            *place = pos as u8;
+        }
+    }
+    index
+}
+
+#[test]
+fn root_index110_matches_first_including_duplicates() {
+    for count in 6..=255usize {
+        let made: Vec<_> = (0..count).map(|i| (((i * 19) % 73) as u8, i as u32)).collect();
+        let idx = root_index110(&made);
+        for k in 0..64 {
+            assert_eq!(made.get(idx[k] as usize), made.iter().find(|m| m.0 as usize == k));
+        }
+    }
+}
+
+
 /// In an entry of [`Built::entries`] (kept in both switch modes, set again
 /// at every write of an entry): its word names bytes of the fed heap by
 /// their place (its slot is in [`Built::bytes`]).
@@ -4626,6 +4650,9 @@ impl State {
                 None
             };
             if let Some((param, dwords)) = stage.user_data {
+                static ROOT110: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_ROOT110").as_deref() == Ok("1"));
+                let index = (made.len() >= 6 && made.len() <= 255 && *ROOT110).then(|| root_index110(&made));
                 let mut values = std::mem::take(&mut self.scratch.values);
                 // A dense plan overwrites its entire prefix. Always zero the
                 // alignment padding as well as any holes in a sparse plan.
@@ -4649,7 +4676,9 @@ impl State {
                         continue;
                     }
                     // (Only a table's word is among those lists made.)
-                    let listed = if !fast_stand || u.root == RootType::Table {
+                    let listed = if u.root == RootType::Table && u.slot < 64 && let Some(ref map) = index {
+                        made.get(map[u.slot as usize] as usize)
+                    } else if !fast_stand || u.root == RootType::Table {
                         made.iter().find(|m| m.0 == u.slot && u.root == RootType::Table)
                     } else {
                         None
@@ -7317,10 +7346,21 @@ impl State {
             static RETAKE: std::sync::LazyLock<bool> =
                 std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RETAKE_READ").as_deref() == Ok("1"));
             let reuse_record = *RETAKE;
+            static BYTES110: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_BYTES110").as_deref() == Ok("1"));
+            // Reconstruct from the actual byte slots, preserving duplicates and
+            // out-of-range semantics for all transient and persistent layouts.
+            let byte_mask = (built.bytes.len() >= 4 && *BYTES110).then(|| {
+                built.bytes.iter().filter(|&&k| k < 64).fold(0u64, |m, &k| m | (1u64 << k))
+            });
             for e in &mut built.entries {
                 let k = *e & tablefill::INDEX;
                 // (Bytes named by their place lie there for the run.)
-                if built.bytes.contains(&(k as TableSlot)) {
+                let is_byte = match byte_mask {
+                    Some(mask) if k < 64 => mask & (1u64 << k) != 0,
+                    _ => built.bytes.contains(&(k as TableSlot)),
+                };
+                if is_byte {
                     continue;
                 }
                 let word = &mut built.words[k as usize];

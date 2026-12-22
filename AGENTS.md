@@ -1414,3 +1414,18 @@ test all 256 combinations and one-shot reset passed. Extracted loop tests
 38 passed / 2 ignored each on/off in test copy excluding the two stale
 scratch_words hardware tests only. Two existing mesh tests passed, no
 hardware validation of specialization or gameplay measurements yet.
+
+## Batch 110 (based on fb6fcdbc37fa)
+109 ordinary play only. The largest batch (3688) preceded first base FPS
+by 19s. No highway win established. Warn about shader warm-up on updates.
+City test switches default on. Retire110 keeps all owners in a single
+retirement for 8+ uploads. Mips110 recycles bounded pointer maps. Root110
+indexes larger table sets, Bytes110 masks low byte slots on retake. Lock110
+reports cumulative acquisition counts, total/max nanoseconds and >=100us
+on direct, deferred, own and settle. Probe109 adds 256-drain mip windows.
+Manual setup arms one rolling profile, FG off, existing picture unchanged.
+Check route logs and correlate mip windows with normal driving. No timed run.
+Passed cargo check --locked --offline -p larp -j 4 and 32 copied settings
+combinations with reset. GPU subset 41 passed, 2 ignored each on/off incl.
+first-slot and retirement lifetime tests. Excluded two obsolete scratch_words
+hardware tests only in temporary copy, restored. No live FPS results yet.

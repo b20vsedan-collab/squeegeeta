@@ -5681,6 +5681,9 @@ static SET109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_
 static UP109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_UPLOAD109"));
 static BARRIER109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_BARRIER109"));
 static PROBE109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_PROBE109"));
+static LOCK110: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_LOCK110"));
+static RETIRE110: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_RETIRE110"));
+static MIPS110: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_MIPS110"));
 const MIP_INDEX_AT: usize = 64;
 
 
@@ -7930,7 +7933,7 @@ pub(crate) fn settle_now(why: usize) {
         return;
     };
     let locking = crate::submitzones::within(crate::submitzones::Kind::Lock);
-    let mut submitted = host.submitted.lock().unwrap_or_else(|e| e.into_inner());
+    let mut submitted = host.lock110(3);
     drop(locking);
     host.settle(&mut submitted, why);
 }
@@ -9759,10 +9762,13 @@ impl Host {
             self.card_sent(crate::queues::GRAPHICS);
         }
         // Until this submission has finished (it is counted started).
-        // (Squeegeeta: PR #424's pooled upload buffers; each retired as before.)
-        retire_each_upload_buffer(
-            drained.uploads.into_iter().filter_map(|upload| upload.buffer()),
-        );
+        let grouped = *RETIRE110 && drained.uploads.len() >= 8;
+        let uploads = drained.uploads.into_iter().filter_map(|upload| upload.buffer());
+        if grouped {
+            retire_upload_group110(uploads.collect());
+        } else {
+            retire_each_upload_buffer(uploads);
+        }
         for handle in drained.mirrors {
             crate::descriptor::mirror_now(handle);
         }
@@ -9803,10 +9809,13 @@ impl Host {
             state: D3D12_RESOURCE_STATES,
         }
         // (A texture the host had no memory for has no copy and no state.)
-        fn find(seen: &mut Vec<Seen>, index: &mut Option<FastMap<usize, usize>>, hosted: &std::sync::Arc<Hosted>) -> Option<usize> {
+        fn find(seen: &mut Vec<Seen>, index: &mut Option<FastMap<usize, usize>>, reuse: bool, hosted: &std::sync::Arc<Hosted>) -> Option<usize> {
             let key = std::sync::Arc::as_ptr(hosted) as usize;
             if seen.len() == MIP_INDEX_AT && index.is_none() && *INDEX109 {
-                *index = Some(seen.iter().enumerate().map(|(i, s)| (std::sync::Arc::as_ptr(&s.hosted) as usize, i)).collect());
+                let mut map = if reuse { SPARE110.with(|c| c.take()).unwrap_or_default() } else { FastMap::default() };
+                map.reserve(seen.len());
+                map.extend(seen.iter().enumerate().map(|(i, s)| (std::sync::Arc::as_ptr(&s.hosted) as usize, i)));
+                *index = Some(map);
             }
             // The ordered vector owns each Arc for the full batch, so keys cannot be recycled.
             if let Some(i) = match index.as_ref() {
@@ -9832,6 +9841,12 @@ impl Host {
             fail(format_args!("no host list for the mip handles' copies"));
         };
         crate::cardzones::layer(&list, true, "layer: mip handles' copies");
+        // Reuse the per-thread pointer index without retaining textures.
+        // A nested send sees an empty cell. Cap retained capacity after spikes.
+        thread_local! {
+            static SPARE110: std::cell::Cell<Option<FastMap<usize, usize>>> = const { std::cell::Cell::new(None) };
+        }
+        let reuse = *MIPS110 && *INDEX109 && ops.len() >= MIP_INDEX_AT;
         let mut seen: Vec<Seen> = Vec::new();
         let mut index = None;
         let recycle = *BARRIER109;
@@ -9847,7 +9862,7 @@ impl Host {
                     match op {
                         Op::Upload { into, buffer, copies } => {
                             buffers.push(buffer.clone());
-                            let Some(i) = find(&mut seen, &mut index, into) else { continue };
+                            let Some(i) = find(&mut seen, &mut index, reuse, into) else { continue };
                             move_to(&mut seen, i, D3D12_RESOURCE_STATE_COPY_DEST, &mut barriers);
                             if !barriers.is_empty() {
                                 if recycle {
@@ -9872,7 +9887,7 @@ impl Host {
                             }
                         }
                         Op::Copy { from, into, subresources } => {
-                            let (Some(f), Some(i)) = (find(&mut seen, &mut index, from), find(&mut seen, &mut index, into)) else {
+                            let (Some(f), Some(i)) = (find(&mut seen, &mut index, reuse, from), find(&mut seen, &mut index, reuse, into)) else {
                                 continue;
                             };
                             move_to(&mut seen, f, D3D12_RESOURCE_STATE_COPY_SOURCE, &mut barriers);
@@ -9900,7 +9915,7 @@ impl Host {
                             }
                         }
                         Op::Shows { handle, hosted } => {
-                            let _ = find(&mut seen, &mut index, hosted);
+                            let _ = find(&mut seen, &mut index, reuse, hosted);
                             shows.push((*handle, hosted.clone()));
                         }
                     }
@@ -9940,12 +9955,32 @@ impl Host {
         keep_small(number, (lease, list), Vec::new());
         self.card_sent(crate::queues::GRAPHICS);
         // Until this submission has finished (it is counted started).
-        retire_each_upload_buffer(buffers);
+        if *RETIRE110 && buffers.len() >= 8 {
+            retire_upload_group110(buffers);
+        } else {
+            retire_each_upload_buffer(buffers);
+        }
         if *PROBE109 {
+            use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+            static BATCHES: AtomicU64 = AtomicU64::new(0);
+            static INDEXED: AtomicU64 = AtomicU64::new(0);
+            static OPS: AtomicU64 = AtomicU64::new(0);
+            static WINDOW: AtomicU64 = AtomicU64::new(0);
+            INDEXED.fetch_add(u64::from(index.is_some()), Relaxed);
+            OPS.fetch_add(ops.len() as u64, Relaxed);
+            WINDOW.fetch_max(seen.len() as u64, Relaxed);
+            if BATCHES.fetch_add(1, Relaxed) % 256 == 255 {
+                tracing::info!(indexed = INDEXED.swap(0, Relaxed), operations = OPS.swap(0, Relaxed),
+                    peak_textures = WINDOW.swap(0, Relaxed), "Batch 110 mip window per 256 drains");
+            }
             static MAX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             if seen.len() > MAX.fetch_max(seen.len(), std::sync::atomic::Ordering::Relaxed) {
                 tracing::info!(textures = seen.len(), operations = ops.len(), indexed = index.is_some(), "Batch 109 mip batch high water");
             }
+        }
+        if reuse && let Some(mut map) = index && map.capacity() <= 8192 && map.capacity() <= 4 * map.len() {
+            map.clear();
+            SPARE110.with(|c| c.set(Some(map)));
         }
         drop(seen);
         drop(ops);
@@ -11818,7 +11853,7 @@ impl Host {
     /// so report the total only once the submission lock has been released.
     fn send_late(&self, queue: usize, send: impl FnOnce(&mut [u64; 2]) -> usize) {
         self.sweep(true);
-        let mut submitted = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
+        let mut submitted = self.lock110(1);
         let n_lists = send(&mut submitted);
         drop(submitted);
         if queue == crate::queues::GRAPHICS && n_lists != 0 {
@@ -11956,7 +11991,7 @@ impl Host {
         late_threads();
         self.sweep(true);
         let active = enter_submit_guard();
-        let mut submitted = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
+        let mut submitted = self.lock110(2);
         let was_working = working(true);
         submitting(1, 1);
         let number = active.advance_started();
@@ -12065,12 +12100,20 @@ impl Host {
         crate::submitzones::to(crate::submitzones::Place::Sweep);
         self.sweep(late);
         crate::submitzones::to(crate::submitzones::Place::Lock);
+        let mut submitted = self.lock110(0);
+        let sent = self.submit_locked(&mut submitted, runs, late, own, queue, after)?;
+        Some((submitted, sent))
+    }
+
+    // Measure the lock actually used by deferred execution, presentation
+    // and settlement, including the first acquisition on short paths.
+    fn lock110(&self, path: usize) -> std::sync::MutexGuard<'_, [u64; 2]> {
         static HANDOFF: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_HANDOFF109"));
-        let handoff = *HANDOFF;
-        let timer = (*PROBE109).then(std::time::Instant::now);
+        let handoff = path == 0 && *HANDOFF;
+        let timer = (*LOCK110).then(std::time::Instant::now);
         // Optional bounded handoff. Always take the same mutex before any
         // scheduling decision. Never move work across queue or fence boundaries.
-        let mut submitted = if handoff {
+        let submitted = if handoff {
             let mut acquired = None;
             for _ in 0..8 {
                 match self.submitted.try_lock() {
@@ -12083,20 +12126,24 @@ impl Host {
         } else {
             self.submitted.lock().unwrap_or_else(|e| e.into_inner())
         };
-        let waited = timer.map(|t| t.elapsed().as_micros() as u64);
-        if let Some(us) = waited {
+        if let Some(start) = timer {
             use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-            static N: AtomicU64 = AtomicU64::new(0);
-            static US: AtomicU64 = AtomicU64::new(0);
-            static PEAK: AtomicU64 = AtomicU64::new(0);
-            US.fetch_add(us, Relaxed);
-            PEAK.fetch_max(us, Relaxed);
-            if N.fetch_add(1, Relaxed) % 4096 == 4095 {
-                tracing::info!(wait_us = US.swap(0, Relaxed), max_us = PEAK.swap(0, Relaxed), "Batch 109 submit lock per 4096");
+            static COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+            static TOTAL: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+            static MAX: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+            static SLOW: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+            let ns = start.elapsed().as_nanos() as u64;
+            let count = COUNT[path].fetch_add(1, Relaxed) + 1;
+            let total = TOTAL[path].fetch_add(ns, Relaxed) + ns;
+            let peak = MAX[path].fetch_max(ns, Relaxed).max(ns);
+            if ns >= 100_000 { SLOW[path].fetch_add(1, Relaxed); }
+            if count == 1 || count == 64 || count % 2048 == 0 {
+                tracing::info!(route = ["direct", "deferred", "own", "settle"][path], count,
+                    total_ns = total, max_ns = peak, over_100us = SLOW[path].load(Relaxed),
+                    "Batch 110 cumulative submit lock");
             }
         }
-        let sent = self.submit_locked(&mut submitted, runs, late, own, queue, after)?;
-        Some((submitted, sent))
+        submitted
     }
 
     fn submit_locked(
@@ -17884,6 +17931,20 @@ mod execute_own_retirement_tests {
     }
 
     #[test]
+    fn upload110_keeps_every_owner_until_completion() {
+        let _state = StateGuard::enter(10, 10);
+        let owner = Arc::new(());
+        let guard = enter_submit_guard();
+        assert_eq!(guard.advance_started(), 11);
+        super::retire_upload_group110(vec![owner.clone(); 256]);
+        bury(10);
+        assert_eq!(Arc::strong_count(&owner), 257);
+        FINISHED.store(11, Ordering::SeqCst);
+        bury(11);
+        assert_eq!(Arc::strong_count(&owner), 1);
+    }
+
+    #[test]
     fn execute_own_active_guard_defers_retire_until_submission_finishes() {
         let _state = StateGuard::enter(10, 10);
 
@@ -22169,6 +22230,12 @@ fn dedup_buffers_by_key<T>(
         }
     }
     (unique, total_bytes)
+}
+
+// A single drain has already submitted every copy. Keep every owned and
+// pooled reference (including duplicates) alive through the same retire gate.
+fn retire_upload_group110<T: Send + 'static>(buffers: Vec<T>) {
+    if !buffers.is_empty() { retire(buffers); }
 }
 
 /// Deduplicates upload `ID3D12Resource` handles by raw COM pointer and retires

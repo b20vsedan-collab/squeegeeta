@@ -399,6 +399,12 @@ $defaults = [ordered]@{
     Hash104 = '1'
     Trial104 = '0'
     Local106 = '1'
+    Setup110 = '1'
+    Retire110 = '1'
+    Mips110 = '1'
+    Root110 = '1'
+    Bytes110 = '1'
+    Lock110 = '1'
     Setup109 = '1'
     Index109 = '1'
     Set109 = '1'
@@ -446,6 +452,13 @@ function Read-Settings {
             # One drive after updating a completed Batch 104 installation.
             if ($null -eq $saved.PSObject.Properties['Texture105'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup110'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
                 $s.Capture102 = 'rolling'
             }
             if ($null -eq $saved.PSObject.Properties['Setup109'] -and $s.Engine2 -eq 'squeegeeta' -and
@@ -748,9 +761,9 @@ function Start-Game($s, [scriptblock]$Say) {
             $oldUse = Join-Path $here 'target\pgo-use-v3'
             if (Test-Path -LiteralPath $oldUse) { Remove-Item -LiteralPath $oldUse -Recurse -Force -ErrorAction SilentlyContinue }
             $script:larpExe = $pgoUseExe
-            & $Say 'Building the optimized larp.exe (several minutes after an update)...'
+            & $Say 'Building optimized larp.exe. An update may take several minutes and repeat shader warm-up.'
         } else {
-            & $Say 'Building larp.exe (minutes the first time and after an update)...'
+            & $Say 'Building larp.exe. An update may take several minutes and repeat shader warm-up.'
         }
         Push-Location $here
         # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
@@ -976,6 +989,11 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Retire110 -eq '1') { $env_.LARP_SQ_RETIRE110 = '1' }
+        if ($s.Mips110 -eq '1') { $env_.LARP_SQ_MIPS110 = '1' }
+        if ($s.Root110 -eq '1') { $env_.LARP_SQ_ROOT110 = '1' }
+        if ($s.Bytes110 -eq '1') { $env_.LARP_SQ_BYTES110 = '1' }
+        if ($s.Lock110 -eq '1') { $env_.LARP_SQ_LOCK110 = '1' }
         if ($s.Index109 -eq '1') { $env_.LARP_SQ_INDEX109 = '1' }
         if ($s.Set109 -eq '1') { $env_.LARP_SQ_SET109 = '1' }
         if ($s.Upload109 -eq '1') { $env_.LARP_SQ_UPLOAD109 = '1' }
@@ -1723,6 +1741,12 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 110' 'First launch may repeat shader warm-up. Turn these five off for the previous processing paths.'
+$rowRetire110 = Add-Choice 'Grouped upload release' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Retire110 'Keep all upload owners until their shared completion gate.'
+$rowMips110 = Add-Choice 'Reuse mip index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mips110 'Recycle bounded empty maps between large texture batches.'
+$rowRoot110 = Add-Choice 'Root table index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Root110 'Index six or more root tables per stage.'
+$rowBytes110 = Add-Choice 'Byte slot mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Bytes110 'Speed up descriptor refresh for changed slot locations.'
+$rowLock110 = Add-Choice 'Submission timing' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Lock110 'Measure direct, deferred, presentation and fence lock waits.'
 Add-Section 'Batch 109' 'Streaming and draw processing. Disable all eight to use the Batch 108 paths.'
 $rowIndex109 = Add-Choice 'Large mip batches' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Index109 'Use a texture index after 64 unique textures. Keep smaller batches linear.'
 $rowSet109 = Add-Choice 'Texture deduplication' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Set109 'Use hashed membership while preserving first-seen order.'
@@ -1892,6 +1916,11 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Retire110 = $rowRetire110.SelectedItem.Value
+    $s.Mips110 = $rowMips110.SelectedItem.Value
+    $s.Root110 = $rowRoot110.SelectedItem.Value
+    $s.Bytes110 = $rowBytes110.SelectedItem.Value
+    $s.Lock110 = $rowLock110.SelectedItem.Value
     $s.Index109 = $rowIndex109.SelectedItem.Value
     $s.Set109 = $rowSet109.SelectedItem.Value
     $s.Upload109 = $rowUpload109.SelectedItem.Value
