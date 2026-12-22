@@ -5681,6 +5681,33 @@ static SET109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_
 static UP109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_UPLOAD109"));
 static BARRIER109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_BARRIER109"));
 static PROBE109: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_PROBE109"));
+fn same_region111(a: &D3D12_PLACED_SUBRESOURCE_FOOTPRINT, b: &D3D12_PLACED_SUBRESOURCE_FOOTPRINT) -> bool {
+    // Offsets and pitches describe the source, never the destination.
+    let a = &a.Footprint;
+    let b = &b.Footprint;
+    a.Format == b.Format && a.Width == b.Width && a.Height == b.Height && a.Depth == b.Depth
+}
+
+#[test]
+fn region111_matches_destination_only() {
+    let mut a = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+    a.Footprint.Width = 16;
+    a.Footprint.Height = 32;
+    a.Footprint.Depth = 1;
+    let mut b = a;
+    b.Footprint.RowPitch = 512;
+    b.Offset = 1024;
+    assert!(same_region111(&a, &b));
+    b.Footprint.Height -= 1;
+    assert!(!same_region111(&a, &b));
+    b = a;
+    b.Footprint.Depth += 1;
+    assert!(!same_region111(&a, &b));
+    b = a;
+    b.Footprint.Width += 1;
+    assert!(!same_region111(&a, &b));
+}
+
 static LOCK110: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_LOCK110"));
 static RETIRE110: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_RETIRE110"));
 static MIPS110: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_MIPS110"));
@@ -9714,10 +9741,22 @@ impl Host {
                     if !to_copy.is_empty() {
                         list.ResourceBarrier(&to_copy);
                     }
-                    for upload in &drained.uploads {
-                        let Some((buffer, copies)) = upload.copies() else { continue };
+                    static STREAM: std::sync::LazyLock<bool> =
+                        std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_STREAM111"));
+                    static FOLD: std::sync::LazyLock<bool> =
+                        std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_FOLD111"));
+                    let stream = *STREAM;
+                    let fold = *FOLD;
+                    let mut folded = 0u64;
+                    for (i, upload) in drained.uploads.iter().enumerate() {
+                        if fold && drained.uploads.get(i + 1).is_some_and(|next| upload.replaced111(next)) {
+                            folded += 1;
+                            continue;
+                        }
+                        let Some((buffer, mut copies)) = upload.copies111() else { continue };
                         let Some(texture) = upload.hosted.made() else { continue };
-                        for (subresource, footprint) in copies {
+                        let saved = if stream { Vec::new() } else { copies.by_ref().collect() };
+                        for (subresource, footprint) in saved.into_iter().chain(copies) {
                             let to = D3D12_TEXTURE_COPY_LOCATION {
                                 pResource: std::mem::transmute_copy(texture),
                                 Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
@@ -9730,6 +9769,9 @@ impl Host {
                             };
                             list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
                         }
+                    }
+                    if *PROBE109 {
+                        crate::texevents::report111(drained.uploads.len(), folded);
                     }
                     if reuse {
                         // ResourceBarrier consumes its input before returning.
@@ -9810,6 +9852,12 @@ impl Host {
         }
         // (A texture the host had no memory for has no copy and no state.)
         fn find(seen: &mut Vec<Seen>, index: &mut Option<FastMap<usize, usize>>, reuse: bool, hosted: &std::sync::Arc<Hosted>) -> Option<usize> {
+            // Upload/Copy followed by Shows commonly revisits the last destination.
+            static TAIL: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_TAIL111"));
+            if *TAIL && seen.last().is_some_and(|s| std::sync::Arc::ptr_eq(&s.hosted, hosted)) {
+                return Some(seen.len() - 1);
+            }
             let key = std::sync::Arc::as_ptr(hosted) as usize;
             if seen.len() == MIP_INDEX_AT && index.is_none() && *INDEX109 {
                 let mut map = if reuse { SPARE110.with(|c| c.take()).unwrap_or_default() } else { FastMap::default() };
@@ -9847,6 +9895,7 @@ impl Host {
             static SPARE110: std::cell::Cell<Option<FastMap<usize, usize>>> = const { std::cell::Cell::new(None) };
         }
         let reuse = *MIPS110 && *INDEX109 && ops.len() >= MIP_INDEX_AT;
+        let mut skipped111 = 0u64;
         let mut seen: Vec<Seen> = Vec::new();
         let mut index = None;
         let recycle = *BARRIER109;
@@ -9858,7 +9907,10 @@ impl Host {
         let sent = unsafe {
             (|| -> windows::core::Result<()> {
                 let mut barriers = Vec::new();
-                for op in &ops {
+                static SKIP: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| batch109_flag("LARP_SQ_FOLD111"));
+                let fold = *SKIP;
+                for (pos, op) in ops.iter().enumerate() {
                     match op {
                         Op::Upload { into, buffer, copies } => {
                             buffers.push(buffer.clone());
@@ -9872,7 +9924,22 @@ impl Host {
                                     list.ResourceBarrier(&std::mem::take(&mut barriers));
                                 }
                             }
+                            // A following upload of the same complete subresource
+                            // wins. Do not cross copies, handle publication or any
+                            // other operation. Both buffers remain held until retirement.
+                            let next = if fold {
+                                match ops.get(pos + 1) {
+                                    Some(Op::Upload { into: dst, copies: parts, .. })
+                                        if std::sync::Arc::ptr_eq(into, dst) && parts.len() <= 16 => Some(parts),
+                                    _ => None,
+                                }
+                            } else { None };
                             for &(subresource, footprint) in copies {
+                                if next.is_some_and(|parts| parts.iter().any(|(sub, other)|
+                                    *sub == subresource && same_region111(other, &footprint))) {
+                                    skipped111 += 1;
+                                    continue;
+                                }
                                 let to = D3D12_TEXTURE_COPY_LOCATION {
                                     pResource: std::mem::transmute_copy(&seen[i].texture),
                                     Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
@@ -9962,6 +10029,8 @@ impl Host {
         }
         if *PROBE109 {
             use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+            static SKIPPED111: AtomicU64 = AtomicU64::new(0);
+            if skipped111 > 0 { SKIPPED111.fetch_add(skipped111, Relaxed); }
             static BATCHES: AtomicU64 = AtomicU64::new(0);
             static INDEXED: AtomicU64 = AtomicU64::new(0);
             static OPS: AtomicU64 = AtomicU64::new(0);
@@ -9971,7 +10040,7 @@ impl Host {
             WINDOW.fetch_max(seen.len() as u64, Relaxed);
             if BATCHES.fetch_add(1, Relaxed) % 256 == 255 {
                 tracing::info!(indexed = INDEXED.swap(0, Relaxed), operations = OPS.swap(0, Relaxed),
-                    peak_textures = WINDOW.swap(0, Relaxed), "Batch 110 mip window per 256 drains");
+                    peak_textures = WINDOW.swap(0, Relaxed), skipped_mips = SKIPPED111.swap(0, Relaxed), "Batch 110 mip window per 256 drains");
             }
             static MAX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             if seen.len() > MAX.fetch_max(seen.len(), std::sync::atomic::Ordering::Relaxed) {

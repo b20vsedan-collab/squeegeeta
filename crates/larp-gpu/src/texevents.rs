@@ -958,6 +958,41 @@ fn read_late(late: &Late, by_drain: bool) {
 
 /// Hands `late` to the texture thread, started at the first one. Without
 /// the thread the drain reads it.
+static EXTRA111: AtomicU64 = AtomicU64::new(0);
+static PENDING111: AtomicU64 = AtomicU64::new(0);
+static PEAK111: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn report111(uploads: usize, folded: u64) {
+    static TOTAL: AtomicU64 = AtomicU64::new(0);
+    static SKIP: AtomicU64 = AtomicU64::new(0);
+    static N: AtomicU64 = AtomicU64::new(0);
+    TOTAL.fetch_add(uploads as u64, Relaxed);
+    SKIP.fetch_add(folded, Relaxed);
+    if N.fetch_add(1, Relaxed) % 256 == 255 {
+        tracing::info!(uploads = TOTAL.swap(0, Relaxed), folded = SKIP.swap(0, Relaxed),
+            pending = PENDING111.swap(0, Relaxed), handed = EXTRA111.swap(0, Relaxed),
+            peak = PEAK111.swap(0, Relaxed), "Batch 111 texture window per 256 drains");
+    }
+}
+
+// One overflow reader with no backlog. The ordinary queue still owns every
+// request and its release state. A drain that wins the race can take it as usual.
+fn burst_reader111(late: &Arc<Late>) -> bool {
+    use std::sync::mpsc::{sync_channel, SyncSender};
+    static HELPER: OnceLock<Option<SyncSender<Arc<Late>>>> = OnceLock::new();
+    let helper = HELPER.get_or_init(|| {
+        let (tx, rx) = sync_channel::<Arc<Late>>(0);
+        match std::thread::Builder::new().name("larp-texture-burst".into()).spawn(move || {
+            crate::host::frame_thread();
+            for item in rx { read_late(&item, false); }
+        }) {
+            Ok(_) => Some(tx),
+            Err(e) => { tracing::warn!(%e, "Batch 111 texture helper unavailable"); None }
+        }
+    });
+    helper.as_ref().is_some_and(|tx| tx.try_send(late.clone()).is_ok())
+}
+
 fn send_late(late: &Arc<Late>) {
     static THREAD: OnceLock<Option<Mutex<std::sync::mpsc::Sender<Arc<Late>>>>> = OnceLock::new();
     let thread = THREAD.get_or_init(|| {
@@ -3702,20 +3737,27 @@ impl Upload {
 
     /// The upload buffer, and per subresource of the host texture the
     /// footprint of its bytes in it.
-    pub(crate) fn copies(&self) -> Option<(&ID3D12Resource, Vec<(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)>)> {
+    pub(crate) fn copies111(&self) -> Option<(&ID3D12Resource,
+        impl Iterator<Item = (u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)> + '_)> {
         let (buffer, offset, shape) = self.from.as_ref()?;
         let f = shape.footprints.get()?.as_ref()?;
-        let copies = f
-            .parts
-            .iter()
-            .zip(&f.subresources)
-            .map(|(p, &sub)| {
-                let mut footprint = p.footprint;
-                footprint.Offset += offset;
-                (sub, footprint)
-            })
-            .collect();
-        Some((buffer.resource(), copies))
+        Some((buffer.resource(), f.parts.iter().zip(&f.subresources).map(move |(p, &sub)| {
+            let mut footprint = p.footprint;
+            footprint.Offset += offset;
+            (sub, footprint)
+        })))
+    }
+
+    // Only adjacent, valid uploads of the very same complete footprint set
+    // into the identical texture may supersede one another. Both buffers
+    // stay retained by the normal submission retirement path.
+    pub(crate) fn replaced111(&self, next: &Self) -> bool {
+        if !Arc::ptr_eq(&self.hosted, &next.hosted) { return false; }
+        match (&self.from, &next.from) {
+            (Some((_, _, a)), Some((_, _, b))) => Arc::ptr_eq(a, b)
+                && b.footprints.get().is_some_and(Option::is_some),
+            _ => false,
+        }
     }
 }
 
@@ -3754,8 +3796,32 @@ pub(crate) fn take() -> Option<Drained> {
             let unread = |p: &&Pending| matches!(*p.late.state(), Bytes::Waiting | Bytes::Reading);
             q.uploads.iter().filter(unread).map(|p| p.late.clone()).collect()
         });
+        static ASYNC111: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_ASYNC111").as_deref() == Ok("1"));
+        static STEAL111: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_STEAL111").as_deref() == Ok("1"));
+        let parallel = unread.len() >= 4 && *ASYNC111;
+        let steal = unread.len() >= 2 && *STEAL111;
+        let mut handed = 0usize;
+        if parallel || steal {
+            // The main reader advances from the front. Process independent
+            // waiting items first, then join every reader before taking the
+            // queue in original order. No copy or descriptor is reordered.
+            for task in unread.iter().rev() {
+                if !matches!(*task.state(), Bytes::Waiting) { continue; }
+                if parallel && burst_reader111(task) { handed += 1; continue; }
+                if steal { read_late(task, true); }
+            }
+        }
         for late in &unread {
-            read_late(late, true);
+            if !(parallel || steal) || matches!(*late.state(), Bytes::Waiting | Bytes::Reading) {
+                read_late(late, true);
+            }
+        }
+        if !unread.is_empty() && (parallel || steal) {
+            PENDING111.fetch_add(unread.len() as u64, Relaxed);
+            PEAK111.fetch_max(unread.len() as u64, Relaxed);
+            EXTRA111.fetch_add(handed as u64, Relaxed);
         }
         let taken = with_queue(|q| {
             if q.uploads.iter().any(|p| matches!(*p.late.state(), Bytes::Waiting | Bytes::Reading)) {

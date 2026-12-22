@@ -399,6 +399,15 @@ $defaults = [ordered]@{
     Hash104 = '1'
     Trial104 = '0'
     Local106 = '1'
+    Setup111 = '1'
+    Async111 = '1'
+    Steal111 = '1'
+    Stream111 = '1'
+    Fold111 = '1'
+    Shape111 = '1'
+    Once111 = '1'
+    Direct111 = '1'
+    Tail111 = '1'
     Setup110 = '1'
     Retire110 = '1'
     Mips110 = '1'
@@ -452,6 +461,13 @@ function Read-Settings {
             # One drive after updating a completed Batch 104 installation.
             if ($null -eq $saved.PSObject.Properties['Texture105'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup111'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
                 $s.Capture102 = 'rolling'
             }
             if ($null -eq $saved.PSObject.Properties['Setup110'] -and $s.Engine2 -eq 'squeegeeta' -and
@@ -989,6 +1005,14 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Async111 -eq '1') { $env_.LARP_SQ_ASYNC111 = '1' }
+        if ($s.Steal111 -eq '1') { $env_.LARP_SQ_STEAL111 = '1' }
+        if ($s.Stream111 -eq '1') { $env_.LARP_SQ_STREAM111 = '1' }
+        if ($s.Fold111 -eq '1') { $env_.LARP_SQ_FOLD111 = '1' }
+        if ($s.Shape111 -eq '1') { $env_.LARP_SQ_SHAPE111 = '1' }
+        if ($s.Once111 -eq '1') { $env_.LARP_SQ_ONCE111 = '1' }
+        if ($s.Direct111 -eq '1') { $env_.LARP_SQ_DIRECT111 = '1' }
+        if ($s.Tail111 -eq '1') { $env_.LARP_SQ_TAIL111 = '1' }
         if ($s.Retire110 -eq '1') { $env_.LARP_SQ_RETIRE110 = '1' }
         if ($s.Mips110 -eq '1') { $env_.LARP_SQ_MIPS110 = '1' }
         if ($s.Root110 -eq '1') { $env_.LARP_SQ_ROOT110 = '1' }
@@ -1741,6 +1765,15 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 111' 'Shader warm-up may repeat on first launch. Disable all eight for Batch 110 behavior.'
+$rowAsync111 = Add-Choice 'Burst texture reader' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Async111 'Offer unfinished textures to an idle helper. No extra backlog.'
+$rowSteal111 = Add-Choice 'Parallel drain work' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Steal111 'Process pending textures before waiting for the front reader.'
+$rowStream111 = Add-Choice 'Stream copy commands' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Stream111 'Record texture copies without building a temporary list per upload.'
+$rowFold111 = Add-Choice 'Skip overwritten copies' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Fold111 'Only skip adjacent writes to matching texture regions.'
+$rowShape111 = Add-Choice 'Reuse descriptor shapes' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Shape111 'Check the last exact view shape before hashing.'
+$rowOnce111 = Add-Choice 'Single mip decode' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Once111 'Reuse decoded level zero for compatible CPU and GPU images.'
+$rowDirect111 = Add-Choice 'Direct mip file reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Direct111 'Read plain files directly into private mip buffers.'
+$rowTail111 = Add-Choice 'Recent mip destination' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Tail111 'Check the last texture before searching the whole batch.'
 Add-Section 'Batch 110' 'First launch may repeat shader warm-up. Turn these five off for the previous processing paths.'
 $rowRetire110 = Add-Choice 'Grouped upload release' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Retire110 'Keep all upload owners until their shared completion gate.'
 $rowMips110 = Add-Choice 'Reuse mip index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mips110 'Recycle bounded empty maps between large texture batches.'
@@ -1916,6 +1949,14 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Async111 = $rowAsync111.SelectedItem.Value
+    $s.Steal111 = $rowSteal111.SelectedItem.Value
+    $s.Stream111 = $rowStream111.SelectedItem.Value
+    $s.Fold111 = $rowFold111.SelectedItem.Value
+    $s.Shape111 = $rowShape111.SelectedItem.Value
+    $s.Once111 = $rowOnce111.SelectedItem.Value
+    $s.Direct111 = $rowDirect111.SelectedItem.Value
+    $s.Tail111 = $rowTail111.SelectedItem.Value
     $s.Retire110 = $rowRetire110.SelectedItem.Value
     $s.Mips110 = $rowMips110.SelectedItem.Value
     $s.Root110 = $rowRoot110.SelectedItem.Value

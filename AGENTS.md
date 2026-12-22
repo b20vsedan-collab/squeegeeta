@@ -1429,3 +1429,23 @@ Passed cargo check --locked --offline -p larp -j 4 and 32 copied settings
 combinations with reset. GPU subset 41 passed, 2 ignored each on/off incl.
 first-slot and retirement lifetime tests. Excluded two obsolete scratch_words
 hardware tests only in temporary copy, restored. No live FPS results yet.
+
+## Batch 111 (based on 2238a1d2bb09)
+110 21:03 event was explosions, not a highway reference. No lock bottleneck.
+Manual City test defaults on, one rolling low profile, FG off, graphics kept.
+Warn about shader warm-up. Async111 uses an idle helper with no backlog,
+Steal111 works from the back before waiting. Upload order stays unchanged.
+Fold111 suppresses adjacent matching writes, Stream111 removes temporary
+copy lists, Tail111 checks the last destination, Shape111 caches one exact
+shape per thread. Check texture window pending/handed/folded and mip
+skipped_mips. Disable Async/Steal if hitching or Fold if visual problems.
+Direct111 and Once111 adapted from GPL VODKA with tests:
+https://github.com/skuza-oss/vodka/commit/7971c019
+https://github.com/skuza-oss/vodka/commit/3377e4e9
+Reviewed VODKA da4549a7, RDNA db1ed58b, Tequila d2f9bf17, larp-more-better
+82a3657a. Darner shader option 128 separate. Radicle, Foxhound, Mandy and
+gamingwithhomie not verified. No measured FPS claim before ordinary play.
+cargo check --locked --offline -p larp -j 4 passed. 256 launcher combinations
+and copied settings reset passed. GPU subset 54 pass/2 ignored, storage 2
+pass in each mode. Excluded two stale scratch_words hardware tests from
+test copy only, restored. No GPU play or hardware concurrency validation.
