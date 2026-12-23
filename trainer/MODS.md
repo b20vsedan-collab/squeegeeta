@@ -87,7 +87,7 @@ Waves of zombies in a zone you hold; every kill pays, spend it in the shop or th
 Your story world, emptied and overrun. Turn **Wasteland** on in the Mods tab (Zombie mode off) and press Play: the game
 loads straight into it, on its own copy of your save. Turn it off to get your normal world and settings back.
 
-- Heavy fog held all session; no traffic, no people, no police, trains or boats; you are never wanted. Parked cars
+- Heavy fog for 12 minutes, then 8 of a lighter gloom (mist, fog or drizzle) where the skyline shows, round again; no traffic, no people, no police, trains or boats; you are never wanted. Parked cars
   stay. Dynamic Weather pauses for the session.
 - The clock is held at dusk (19:00): sunset light through the fog. Zombies come at you from the fog, 40 to 65 m out.
   Let the clock run (menu > Time) for day, dusk and night: few by day, more at dusk, most and fastest at night. Shots
@@ -95,7 +95,7 @@ loads straight into it, on its own copy of your save. Turn it off to get your no
 - A dog follows you, rides along in your car (out of sight) and gets out with you, and goes for zombies that get
   within 14 m of you. It can't be hurt; menu > Call your pet brings it back if it's lost.
 - Top centre: days survived (30 minutes alive at dusk, or each dawn with the clock running), kills, zombies near you.
-- **F4 > Lua mods > Wasteland:** pick your dog, call it back, dusk held or the clock running, zombie numbers (Low, Normal, High), zombies off, the
+- **F4 > Lua mods > Wasteland:** pick your dog, call it back, dusk held or the clock running, the weather (rotate, heavy fog only, lighter only), zombie numbers (Low, Normal, High), zombies off, the
   counter on or off, reset days and kills.
-- Cars someone is driving, and people, are cleared out to 160 m round you from the moment you load and all the time
-  after; parked cars stay as wrecks.
+- Cars with anyone in them (out to 600 m) and people (out to 300 m) are cleared from the moment you load and all the
+  time after; parked cars stay as wrecks. Phone Jason (or Lucia) and they won't come: the other lead is kept away.

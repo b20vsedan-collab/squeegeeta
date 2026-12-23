@@ -1,7 +1,7 @@
 -- Wasteland: story mode with the city emptied and the dead walking. Installed by the Squeegeeta Trainer only for a
 -- Wasteland session (its own save copy); ViceMenu's settings for that session hold the weather (heavy fog) and turn
 -- traffic, pedestrians, police, trains and boats off. This mod keeps them off every frame, spawns zombies round the
--- player, gives the player a dog that fights them, and counts kills and days.
+-- player, rotates the weather between heavy fog and a lighter gloom, gives the player a dog that fights them, and counts kills and days.
 -- (0.3, user: breaks between waves to move between zones, loot, safehouses.) The dead come in hordes: a calm of 3
 -- minutes (a few stragglers; supply crates appear on the map), a warning, then a horde of 4. Safehouses (the place the
 -- session starts, and up to 2 more claimed from the menu) keep them away and heal you. WastelandCore.asi (C++) holds
@@ -51,6 +51,7 @@ local cfg = {
   hud = vh.store.get("hud", true),
   zombies = vh.store.get("zombies", true),
   time = vh.store.get("time", 1),
+  weather = vh.store.get("weather", 1),
 }
 local aliveSince
 local kills = vh.store.get("kills", 0)
@@ -112,49 +113,36 @@ local function holdWorldOften(me)
   pcall(n, DISABLE_ROAD_POPULATION, true, true)
 end
 
--- (0.4, user: cars driving at the start killed it.) The multipliers above stop new traffic, not the cars and people
--- already in the world when the save loads. Lua can't list them, so a grid of points out to 160 m is swept with the
--- game's "closest" queries: a vehicle with someone at the wheel (not the player's) goes with its driver, a person
--- who isn't the player, the dog or a zombie (those are mission entities) goes. Parked cars stay as wrecks.
-local pet, petName
-local SWEEP = {{0, 0}}
-for _, r in ipairs({35, 70, 105, 140, 160}) do
-  for k = 0, 7 do SWEEP[#SWEEP + 1] = {math.cos(k * math.pi / 4) * r, math.sin(k * math.pi / 4) * r} end
-end
-local sweepAt, swept = 1, {cars = 0, people = 0, since = 0}
-local function sweepPoint(me, mine, c, off)
-  local at = {x = c.x + off[1], y = c.y + off[2], z = c.z}
-  local okV, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", at, 30.0, 0, 70) -- 70: ViceMenu's and Kerosene's flags
-  if okV and not v then okV, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", at, 30.0, 0, 0) end
-  if okV and v and v ~= mine and not n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", v) then
-    local driver = n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", v, -1)
-    if (driver and driver ~= me) or n("ENTITY::GET_ENTITY_SPEED", v) > 1.0 then
-      if driver and driver ~= me then vh.delete_entity(driver) end
-      if vh.delete_entity(v) then swept.cars = swept.cars + 1 end
+-- (0.6, user: rotate between the dead-city fog and a lighter, still gloomy look for skyline shots, not so gradually
+-- that it goes unnoticed.) ViceMenu's hold is off for Wasteland sessions; this holds the weather instead, with the call
+-- ViceMenu uses (set at once and kept: tried in game by ViceHook), so a change is quick. Heavy fog 12 minutes, then
+-- 8 minutes of mist, fog or drizzle, round again.
+local LOOKS = {
+  {name = "dead city", ms = 12 * 60000, weathers = {"am_fog"}},
+  {name = "skyline", ms = 8 * 60000, weathers = {"am_misty_au", "fog", "am_drizzle"}},
+}
+local WEATHER_MODES = {"Rotate", "Heavy fog only", "Lighter only"}
+local look, lookUntil, weatherNow = 1, 0, nil
+local function holdWeather()
+  local now, mode = vh.ticks(), cfg.weather or 1
+  if mode == 1 then
+    if now >= lookUntil then
+      local first = lookUntil == 0
+      if not first then look = look % #LOOKS + 1 end
+      lookUntil = now + LOOKS[look].ms
+      local w = LOOKS[look].weathers
+      weatherNow = w[math.random(#w)]
+      if not first then vh.hud.toast(look == 2 and "The fog lifts a little." or "The fog rolls back in.", 4) end
+    end
+  else
+    local want = mode == 2 and 1 or 2
+    if look ~= want or not weatherNow then
+      look = want
+      local w = LOOKS[look].weathers
+      weatherNow = w[math.random(#w)]
     end
   end
-  local out = vh.buffer(16)
-  local okP, found = pcall(n, "PED::GET_CLOSEST_PED", at, 30.0, true, true, out, false, false, false, false) -- as ViceMenu
-  if okP and found then
-    local p = out:entity(0)
-    if p and p ~= me and not (pet and p == pet) and not n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", p) and not n("PED::IS_PED_A_PLAYER", p)
-      and n("PED::IS_PED_HUMAN", p) and not n("PED::IS_PED_IN_ANY_VEHICLE", p, false, false, false) then
-      if vh.delete_entity(p) then swept.people = swept.people + 1 end
-    end
-  end
-end
-local function sweep(me, points)
-  local c = pos(me)
-  local mine = n("PED::GET_VEHICLE_PED_IS_USING", me, false)
-  for _ = 1, points do
-    sweepPoint(me, mine, c, SWEEP[sweepAt])
-    sweepAt = sweepAt % #SWEEP + 1
-  end
-  local now = vh.ticks()
-  if now - swept.since > 30000 and (swept.cars > 0 or swept.people > 0) then
-    vh.log(string.format("Wasteland: cleared %d moving cars and %d people", swept.cars, swept.people))
-    swept.cars, swept.people, swept.since = 0, 0, now
-  end
+  pcall(n, "MISC::SET_WEATHER_TYPE", vh.joaat(weatherNow), true, true, true, 0.0, true, false)
 end
 
 local function groundAt(x, y, fromZ)
@@ -225,6 +213,7 @@ end
 -- deaf to the world's events so it keeps its orders, tuned to fight rather than flee, riding along hidden in the
 -- player's car (this game won't seat an animal) and out beside them again, brought back when it falls behind. It
 -- can't be hurt. (0.4 used ViceHook's npc library: left standing when the player drove off, it turned on them.)
+local pet, petName
 local petTask, petTarget, petTaskAt, petCar = nil, nil, 0, nil
 local function besideMe(me)
   return n("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0.8, y = -1.4, z = 0})
@@ -492,7 +481,7 @@ vh.every(500, function()
   if not me or dead(me) then return end
   local mePos = pos(me)
   holdWorldOften(me)
-  sweep(me, 12)
+  holdWeather()
   holdClock()
   updateCycle(me, mePos)
   updateSafe(me, mePos)
@@ -519,18 +508,8 @@ local function clock(ms)
   local s = math.max(0, ms // 1000)
   return string.format("%d:%02d", s // 60, s % 60)
 end
-local startSweeps, playerSince = 0, nil
 vh.on_frame(function()
   holdWorldThisFrame()
-  -- The first 120 frames from 1 s after the player is there sweep the whole grid each frame (the "closest" queries
-  -- fault while the world is still loading, Kerosene found): the traffic is gone as the picture comes up.
-  if startSweeps < 120 then
-    local me = player()
-    if me then
-      playerSince = playerSince or vh.ticks()
-      if vh.ticks() - playerSince > 1000 then startSweeps = startSweeps + 1 sweep(me, #SWEEP) end
-    end
-  end
   -- A crate within reach: E (A on the pad) searches it.
   local me = player()
   local near
@@ -561,7 +540,6 @@ end)
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
   clearZombies()
-  startSweeps, playerSince = 0, nil
   aliveSince = vh.ticks()
   setPhase("calm", CALM_MS) -- a calm to get back on your feet
   vh.after(3000, spawnPet)
@@ -598,6 +576,11 @@ menu:choice("Time", TIMES, cfg.time, function(i)
   cfg.time = i
   vh.store.set("time", i)
   if i ~= 1 then n("CLOCK::PAUSE_CLOCK", false, false) end
+end)
+menu:choice("Weather", WEATHER_MODES, cfg.weather, function(i)
+  cfg.weather = i
+  vh.store.set("weather", i)
+  lookUntil, weatherNow = 0, nil
 end)
 menu:choice("Zombies", levels, cfg.density, function(i) cfg.density = i vh.store.set("density", i) end)
 menu:toggle("Zombies on", cfg.zombies, function(on)

@@ -157,7 +157,8 @@ function Set-WastelandSession($Root,[bool]$On) {
         if (!(Test-Path -LiteralPath $story)) {
             if (Test-Path -LiteralPath $ini) { Copy-Item -LiteralPath $ini -Destination $story } else { Set-Content -LiteralPath $story -Value ';none' }
         }
-        Write-MenuValues $ini @{ weather = 5; holdWeather = 1; traffic = 0; peds = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
+        # (0.6) holdWeather 0: Wasteland's Lua mod holds and rotates the weather itself.
+        Write-MenuValues $ini @{ weather = 5; holdWeather = 0; traffic = 0; peds = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
         New-Item -ItemType Directory -Force $script | Out-Null
         foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
         if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }
