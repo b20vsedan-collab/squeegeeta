@@ -614,7 +614,7 @@ vh.on_frame(function()
   local wave = cycle.phase == "horde" and string.format("HORDE %d  %s LEFT", hordes + 1, clock(left))
     or string.format("CALM  HORDE %d IN %s", hordes + 1, clock(left))
   vh.draw.text(string.format("%s  |  DAY %d  |  KILLS %d  |  NEAR %d%s", wave, days, kills, aliveCount(), inSafe and "  |  SAFE" or ""),
-    0.5, 0.012, 0.02, cycle.phase == "horde" and 0xFFFF7060 or 0xFFD8D8D8, 1) -- top centre, off the health bar
+    0.5, 0.012, 0.02, cycle.phase == "horde" and 0xFF7060FF or 0xE6E6E6FF, 1) -- colours are 0xRRGGBBAA -- top centre, off the health bar
 end)
 
 -- After a death: the ones round the old body go, the dog comes back.
@@ -685,6 +685,7 @@ local function bringCar(i)
   vh.entity_owner(car, OWNER)
   if player() == me then n("PED::SET_PED_INTO_VEHICLE", me, car, -1) end
 end
+local KIT_TEXT = {"Machete and pistol.", "Baseball bat and Verro shotgun.", "Combat knife, pistol and assault rifle.", "Machete, VF5 SMG and Verro shotgun."}
 local function names(list) local t = {} for i, x in ipairs(list) do t[i] = x[1] end return t end
 local function cycleIndex(i, d, count) return (i - 1 + d) % count + 1 end
 
@@ -692,9 +693,10 @@ local function cycleIndex(i, d, count) return (i - 1 + d) % count + 1 end
 local TABS = {
   {"LOADOUT", function()
     local rows = {
-      {"Kit", KITS[ui.kit][1], function(d) if d ~= 0 then ui.kit = cycleIndex(ui.kit, d, #KITS) else vh.after(0, function() equipKit(ui.kit) end) end end},
+      {"Kit", KITS[ui.kit][1], function(d) if d ~= 0 then ui.kit = cycleIndex(ui.kit, d, #KITS) else vh.after(0, function() equipKit(ui.kit) end) end end,
+        KIT_TEXT[ui.kit] .. " Left/right to choose, select to equip (with full ammo)."},
       {"Refill all ammo", nil, function(d) if d == 0 then local me = player() if me then refill(me) say("Ammo full.") end end end},
-      {"Infinite ammo", ui.infinite and "ON" or "OFF", function() ui.infinite = not ui.infinite end},
+      {"Infinite ammo", ui.infinite and "ON" or "OFF", function() ui.infinite = not ui.infinite end, "Every gun you carry kept full."},
     }
     for _, f in ipairs(FINDS) do
       rows[#rows + 1] = {"Take: " .. f[1], nil, function(d) if d == 0 then vh.after(0, function()
@@ -706,7 +708,8 @@ local TABS = {
   end},
   {"VEHICLE", function()
     return {
-      {"Vehicle", CARS[ui.car][1], function(d) if d ~= 0 then ui.car = cycleIndex(ui.car, d, #CARS) else ui.close() vh.after(0, function() bringCar(ui.car) end) end end},
+      {"Vehicle", CARS[ui.car][1], function(d) if d ~= 0 then ui.car = cycleIndex(ui.car, d, #CARS) else ui.close() vh.after(0, function() bringCar(ui.car) end) end end,
+        "Left/right to choose, select to have it in front of you with you at the wheel."},
       {"Repair my vehicle", nil, function(d)
         local me = player()
         local car = me and n("PED::GET_VEHICLE_PED_IS_USING", me, false)
@@ -751,7 +754,7 @@ local TABS = {
         cfg.zombies = not cfg.zombies vh.store.set("zombies", cfg.zombies)
         if not cfg.zombies then clearZombies() end
       end},
-      {"Skip to the next horde", nil, function(d) if d == 0 then setPhase("calm", WARN_MS + 1000) ui.close() end end},
+      {"Skip to the next horde", nil, function(d) if d == 0 then setPhase("calm", WARN_MS + 1000) ui.close() end end, "The siren sounds and the horde comes 30 seconds later."},
     }
   end},
   {"SAFEHOUSES", function()
@@ -810,10 +813,11 @@ local function key(k) return vh.key_pressed(k) end
 
 menuFrame = function()
   local p = vh.pad()
-  -- Open: F3, or View held 0.6 s.
+  -- Open: F3, View held 0.6 s, or LB + RB + d-pad down (not right: RB + right opens ViceMenu, LB + right the camera).
   if not ui.open then
     if p and p.back then backSince = backSince or vh.ticks() else backSince = nil end
-    if key("F3") or (backSince and vh.ticks() - backSince > 600) then backSince = nil openMenu() end
+    local combo = p and p.lb and p.rb and padEdge(p, "down")
+    if key("F3") or combo or (backSince and vh.ticks() - backSince > 600) then backSince = nil openMenu() end
     padWas = p or {}
     return false
   end
@@ -833,27 +837,37 @@ menuFrame = function()
   padWas = p or {}
   if not ui.open then return true end
 
-  -- Draw: blurred game, tabs across the top, rows below.
-  local WHITE, DIM, ACCENT, PANEL = 0xFFEDEDED, 0xFF8A8A8A, 0xFFE0463A, 0xB0101010
-  vh.draw.blur(0, 0, 1, 1, 0.012, 0x99000000)
-  vh.draw.text("WASTELAND", 0.07, 0.07, 0.055, WHITE, 0)
-  vh.draw.text(string.format("PAUSED   |   HORDE %d   |   DAY %d   |   %d KILLED", hordes + 1, days, kills), 0.07, 0.135, 0.02, DIM, 0)
-  local x = 0.07
+  -- Draw (colours are 0xRRGGBBAA): a solid dark panel over the blurred game, white text, the chosen tab and row as
+  -- solid red bars, a help line for the row, and the buttons for the controller when one is in use.
+  local WHITE, SOFT, DIM, RED, PANEL, ROW = 0xFFFFFFFF, 0xD0D0D0FF, 0x8C8C8CFF, 0xC8352AFF, 0x0C0D10EB, 0xFFFFFF14
+  local X, W = 0.06, 0.5
+  vh.draw.blur(0, 0, 1, 1, 0.01, 0x00000066)
+  vh.draw.rect(X - 0.02, 0.05, W + 0.04, 0.9, PANEL)
+  vh.draw.rect(X - 0.02, 0.05, 0.006, 0.9, RED)
+  vh.draw.text("WASTELAND", X, 0.075, 0.05, WHITE, 0)
+  vh.draw.text(string.format("PAUSED  -  HORDE %d  -  DAY %d  -  %d KILLED", hordes + 1, days, kills), X, 0.14, 0.02, SOFT, 0)
+  -- Tabs: two rows of up to four, wide enough to read.
+  local tw, th = W / 4, 0.042
   for i, t in ipairs(TABS) do
-    local w = 0.012 * #t[1] + 0.03
-    if i == ui.tab then vh.draw.rect(x, 0.18, w, 0.04, ACCENT) end
-    vh.draw.text(t[1], x + w / 2, 0.188, 0.02, i == ui.tab and WHITE or DIM, 1)
-    x = x + w + 0.008
+    local col, line = (i - 1) % 4, (i - 1) // 4
+    local tx, ty = X + col * tw, 0.185 + line * (th + 0.008)
+    vh.draw.rect(tx + 0.002, ty, tw - 0.004, th, i == ui.tab and RED or ROW)
+    vh.draw.text(t[1], tx + tw / 2, ty + 0.009, 0.019, i == ui.tab and WHITE or SOFT, 1)
   end
-  vh.draw.rect(0.07, 0.235, 0.5, 0.004, ACCENT)
+  local top = 0.185 + 2 * (th + 0.008) + 0.012
   for i, r in ipairs(rows) do
-    local y = 0.26 + (i - 1) * 0.05
-    if i == ui.row then vh.draw.rect(0.07, y - 0.006, 0.5, 0.044, PANEL) vh.draw.rect(0.07, y - 0.006, 0.005, 0.044, ACCENT) end
-    vh.draw.text(r[1], 0.085, y, 0.022, (i == ui.row or not r[3]) and WHITE or DIM, 0)
-    if r[2] then vh.draw.text((r[3] and "<  " or "") .. r[2] .. (r[3] and "  >" or ""), 0.56, y, 0.022, i == ui.row and WHITE or DIM, 2) end
+    local y = top + (i - 1) * 0.052
+    local sel = i == ui.row
+    vh.draw.rect(X, y, W, 0.046, sel and RED or ROW)
+    vh.draw.text(r[1], X + 0.014, y + 0.01, 0.024, (sel or r[3]) and WHITE or SOFT, 0)
+    if r[2] then vh.draw.text((r[3] and "<  " or "") .. r[2] .. (r[3] and "  >" or ""), X + W - 0.014, y + 0.01, 0.024, WHITE, 2) end
   end
-  vh.draw.text("Q/E or LB/RB  tab     Up/Down  row     Left/Right  change     Enter or A  select     Backspace, B or F3  resume",
-    0.07, 0.92, 0.016, DIM, 0)
+  local cur = rows[ui.row]
+  if cur and cur[4] then vh.draw.text(cur[4], X, 0.84, 0.019, SOFT, 0) end
+  local onPad = p ~= nil and (p.kind == "xbox" or p.kind == "playstation")
+  local hint = onPad and "LB / RB  tab      D-pad  move and change      A  select      B  back to the game"
+    or "Q / E  tab      Arrows  move and change      Enter  select      Backspace or F3  back to the game"
+  vh.draw.text(hint, X, 0.9, 0.018, SOFT, 0)
   return true
 end
 

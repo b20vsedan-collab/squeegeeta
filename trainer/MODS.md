@@ -103,7 +103,7 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
   no spawns within 70 m, you heal inside, safe in a calm; a horde can break in.
 - A dog follows you, rides along in cars, fights for you, and can't be hurt. Jason (or Lucia) won't come when phoned.
 - Your criminal profile is held: killing zombies won't make you a psycho.
-- **F3, or hold View on a pad: the Wasteland menu.** The game pauses (timers too). Tabs (Q/E or LB/RB): Loadout,
+- **F3, LB + RB + d-pad down, or hold View: the Wasteland menu.** The game pauses (timers too). Tabs (Q/E or LB/RB): Loadout,
   Vehicle, Character, Dog, World, Safehouses (claim, go to one, give one up), Stats. Up/down, left/right, Enter or A,
   Backspace, B or F3 to resume.
 - Top centre: the horde clock, day, kills, zombies near you, and SAFE in a safehouse.
