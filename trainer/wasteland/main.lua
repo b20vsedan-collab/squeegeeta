@@ -64,7 +64,6 @@ local safeMarkers = {}
 local crates = {} -- {obj=, marker=, kind=, at=, label=}
 local prompt, promptCrate
 local inSafe = false
-local pet, petName, petDownAt
 local lastHour
 
 local function player()
@@ -112,6 +111,50 @@ local function holdWorldOften(me)
   n("PLAYER::CLEAR_PLAYER_WANTED_LEVEL", me)
   n("PLAYER::SET_POLICE_IGNORE_PLAYER", me, true)
   pcall(n, DISABLE_ROAD_POPULATION, true, true)
+end
+
+-- (0.4, user: cars driving at the start killed it.) The multipliers above stop new traffic, not the cars and people
+-- already in the world when the save loads. Lua can't list them, so a grid of points out to 160 m is swept with the
+-- game's "closest" queries: a vehicle with someone at the wheel (not the player's) goes with its driver, a person
+-- who isn't the player, the dog or a zombie (those are mission entities) goes. Parked cars stay as wrecks.
+local pet, petName, petDownAt
+local SWEEP = {{0, 0}}
+for _, r in ipairs({35, 70, 105, 140, 160}) do
+  for k = 0, 7 do SWEEP[#SWEEP + 1] = {math.cos(k * math.pi / 4) * r, math.sin(k * math.pi / 4) * r} end
+end
+local sweepAt, swept = 1, {cars = 0, people = 0, since = 0}
+local function sweepPoint(me, mine, c, off)
+  local at = {x = c.x + off[1], y = c.y + off[2], z = c.z}
+  local okV, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", at, 30.0, 0, 127)
+  if okV and v and v ~= mine and not n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", v) then
+    local driver = n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", v, -1)
+    if (driver and driver ~= me) or n("ENTITY::GET_ENTITY_SPEED", v) > 1.0 then
+      if driver and driver ~= me then vh.delete_entity(driver) end
+      if vh.delete_entity(v) then swept.cars = swept.cars + 1 end
+    end
+  end
+  local out = vh.buffer(16)
+  local okP, found = pcall(n, "PED::GET_CLOSEST_PED", at, 30.0, true, true, out, false, true, true, false)
+  if okP and found then
+    local p = out:entity(0)
+    if p and p ~= me and not (pet and p == pet.ped) and not n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", p) and not n("PED::IS_PED_A_PLAYER", p)
+      and n("PED::IS_PED_HUMAN", p) and not n("PED::IS_PED_IN_ANY_VEHICLE", p, false, false, false) then
+      if vh.delete_entity(p) then swept.people = swept.people + 1 end
+    end
+  end
+end
+local function sweep(me, points)
+  local c = pos(me)
+  local mine = n("PED::GET_VEHICLE_PED_IS_USING", me, false)
+  for _ = 1, points do
+    sweepPoint(me, mine, c, SWEEP[sweepAt])
+    sweepAt = sweepAt % #SWEEP + 1
+  end
+  local now = vh.ticks()
+  if now - swept.since > 30000 and (swept.cars > 0 or swept.people > 0) then
+    vh.log(string.format("Wasteland: cleared %d moving cars and %d people", swept.cars, swept.people))
+    swept.cars, swept.people, swept.since = 0, 0, now
+  end
 end
 
 local function groundAt(x, y, fromZ)
@@ -404,6 +447,7 @@ vh.every(500, function()
   if not me or dead(me) then return end
   local mePos = pos(me)
   holdWorldOften(me)
+  sweep(me, 12)
   holdClock()
   updateCycle(me, mePos)
   updateSafe(me, mePos)
@@ -430,8 +474,13 @@ local function clock(ms)
   local s = math.max(0, ms // 1000)
   return string.format("%d:%02d", s // 60, s % 60)
 end
+local startSweeps = 0
 vh.on_frame(function()
   holdWorldThisFrame()
+  if startSweeps < 120 then -- the first 120 frames sweep the whole grid each frame: gone before they're seen
+    local me = player()
+    if me then startSweeps = startSweeps + 1 sweep(me, #SWEEP) end
+  end
   -- A crate within reach: E (A on the pad) searches it.
   local me = player()
   local near
@@ -462,6 +511,7 @@ end)
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
   clearZombies()
+  startSweeps = 0
   aliveSince = vh.ticks()
   setPhase("calm", CALM_MS) -- a calm to get back on your feet
   vh.after(3000, spawnPet)

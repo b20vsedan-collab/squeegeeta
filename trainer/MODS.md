@@ -96,5 +96,5 @@ loads straight into it, on its own copy of your save. Turn it off to get your no
 - Top left: days survived (30 minutes alive at dusk, or each dawn with the clock running), kills, zombies near you.
 - **F4 > Lua mods > Wasteland:** pick your dog, call it back, dusk held or the clock running, zombie numbers (Low, Normal, High), zombies off, the
   counter on or off, reset days and kills.
-- People already standing near you when the game loads stay until you move away; ViceMenu's World > Clear the area
-  (50 m) removes them.
+- Cars someone is driving, and people, are cleared out to 160 m round you from the moment you load and all the time
+  after; parked cars stay as wrecks.
