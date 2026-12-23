@@ -11,8 +11,8 @@ $script:cameraRevision='eff001642730be63197f6c2136c72f4f2671569b'
 # it "an app stays dark"; plugins\ViceLivingLink.asi starts it). Every other script and program in a mod's archive is
 # never unpacked nor copied; the archive itself is checked against its release's SHA-256 first.
 $script:allowedPrograms=@('ViceLiving\phone\ViceLivingPhone.exe')
-# A package unpacked under older rules (12-23: Vice Living without its phone host) is unpacked again once.
-$script:packageLayout=2
+# A package unpacked under older rules is unpacked again once (2: Vice Living's phone host; 3: its pages' .js files).
+$script:packageLayout=3
 function Test-AllowedProgram([string]$rel) {
     foreach ($a in $script:allowedPrograms) { if ($rel.EndsWith($a,[StringComparison]::OrdinalIgnoreCase)) { return $true } }
     return $false
@@ -40,7 +40,9 @@ function Expand-ModZip($file,$to) {
             # (12-23) Scripts and programs are never unpacked: Deploy-Mod copies none of them (Copy-ModTree skips them),
             # and a mod's own install.ps1 on disk is what antivirus quarantined mid-unpack (Bitdefender,
             # CMD:Heur...Pantera, on Vice Living's), failing the whole setup with "access denied".
-            if ($name -match '\.(ps1|psm1|cmd|bat|vbs|js|wsf|lnk|msi|reg|exe)$' -and !(Test-AllowedProgram $name)) { continue }
+            # (Not .js: mods' web pages need theirs, e.g. Vice Living's phone apps read phone\sdk\vl-phone.js; 12-23 a
+            # skipped .js left every app blank. Only what Windows itself runs is left out.)
+            if ($name -match '\.(ps1|psm1|cmd|bat|vbs|wsf|lnk|msi|reg|exe)$' -and !(Test-AllowedProgram $name)) { continue }
             $dest=[IO.Path]::GetFullPath("$to\$name")
             if (!$dest.StartsWith("$to\",[StringComparison]::OrdinalIgnoreCase)) { throw 'Archive path outside staging' }
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))

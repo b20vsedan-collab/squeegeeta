@@ -1563,3 +1563,9 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   folder); an "Antivirus exceptions" button (Invoke-SqFix antivirus) shows Get-SqAntivirusHelp (what may be flagged:
   larp.exe, the scripts, ViceHook/.asi/VISE/ViceLivingPhone.exe; Bitdefender and Windows Security steps) and puts both
   paths on the clipboard. Setup-Squeegeeta prints the same text. The Trainer inherits it (generated from the launcher).
+- Batch 115d (first Trainer play with mods on the user's PC): ViceHook 0.30.0 loaded all of them (ViceLiving,
+  PersistentCars, DynamicWeatherSeasons, SimpleCamera, ViceMenu, ViceLua/ViceLuau; VISE up, Living's checks passed,
+  WebView2 present). The phone apps stayed blank: ViceLivingPhone.log "cannot read sdk\vl-phone.js": the 115 unpack
+  filter skipped .js, which the phone pages need. .js no longer skipped (only what Windows runs: ps1, psm1, cmd, bat,
+  vbs, wsf, lnk, msi, reg, exe); package layout 3, so Play re-unpacks once. ViceHook.log also says ViceHook v0.31.0
+  is out (installed 0.30.0): the Trainer's Install-Menu only installs it when missing; no update path yet.
