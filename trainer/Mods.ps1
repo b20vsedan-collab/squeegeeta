@@ -7,6 +7,16 @@ $script:packages=[ordered]@{
     VISE=@('letilav0/VISE','^VISE-Runner-Bundle-.*-windows-x64\.zip$','vise_core')
 }
 $script:cameraRevision='eff001642730be63197f6c2136c72f4f2671569b'
+# (12-23) The only programs a mod may bring: Vice Living's phone host, which draws its phone apps (its README: without
+# it "an app stays dark"; plugins\ViceLivingLink.asi starts it). Every other script and program in a mod's archive is
+# never unpacked nor copied; the archive itself is checked against its release's SHA-256 first.
+$script:allowedPrograms=@('ViceLiving\phone\ViceLivingPhone.exe')
+# A package unpacked under older rules (12-23: Vice Living without its phone host) is unpacked again once.
+$script:packageLayout=2
+function Test-AllowedProgram([string]$rel) {
+    foreach ($a in $script:allowedPrograms) { if ($rel.EndsWith($a,[StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
 function Get-ModRelease($id) {
     $repo=$script:packages[$id][0]
     $release=Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{'User-Agent'='SqueegeetaTrainer'} -TimeoutSec 30
@@ -30,7 +40,7 @@ function Expand-ModZip($file,$to) {
             # (12-23) Scripts and programs are never unpacked: Deploy-Mod copies none of them (Copy-ModTree skips them),
             # and a mod's own install.ps1 on disk is what antivirus quarantined mid-unpack (Bitdefender,
             # CMD:Heur...Pantera, on Vice Living's), failing the whole setup with "access denied".
-            if ($name -match '\.(ps1|psm1|cmd|bat|vbs|js|wsf|lnk|msi|reg|exe)$') { continue }
+            if ($name -match '\.(ps1|psm1|cmd|bat|vbs|js|wsf|lnk|msi|reg|exe)$' -and !(Test-AllowedProgram $name)) { continue }
             $dest=[IO.Path]::GetFullPath("$to\$name")
             if (!$dest.StartsWith("$to\",[StringComparison]::OrdinalIgnoreCase)) { throw 'Archive path outside staging' }
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
@@ -44,23 +54,33 @@ function Expand-ModZip($file,$to) {
 function Build-Camera($stage) {
     $repo=$script:packages.Camera[0]
     $src="$stage\source"
-    & git clone --quiet --no-checkout "https://github.com/$repo.git" $src
-    if ($LASTEXITCODE) { throw 'Camera source download failed' }
-    & git -C $src checkout --quiet --detach $script:cameraRevision
-    if ($LASTEXITCODE -or (git -C $src rev-parse HEAD) -ne $script:cameraRevision) { throw 'Camera source revision mismatch' }
+    if (!(Get-Command git -ErrorAction SilentlyContinue)) { throw 'Simple Camera is built from source and needs Git: Check my PC > Install missing software.' }
+    # (12-23) Native tools write progress and warnings to stderr, which Windows PowerShell 5.1 turns into a terminating
+    # error under ErrorActionPreference Stop: each step is judged by its exit code instead.
+    $eap=$ErrorActionPreference; $ErrorActionPreference='Continue'
+    try {
+        & git clone --quiet --no-checkout "https://github.com/$repo.git" $src 2>$null
+        if ($LASTEXITCODE) { throw 'Camera source download failed (offline, or GitHub unreachable).' }
+        & git -C $src checkout --quiet --detach $script:cameraRevision 2>$null
+        if ($LASTEXITCODE -or (& git -C $src rev-parse HEAD 2>$null) -ne $script:cameraRevision) { throw 'Camera source revision mismatch' }
+    } finally { $ErrorActionPreference=$eap }
     $file="$src\src\menu.cpp"
     $code=[IO.File]::ReadAllText($file)
     $combo='input::padDown(0x0200) && input::padPressed(0x0008)'
     if (!$code.Contains($combo)) { throw 'Unknown camera input mapping' }
     [IO.File]::WriteAllText($file,$code.Replace($combo,$combo.Replace('0200','0100')).Replace('RB + D-pad Right','LB + D-pad Right'))
-    & "$PSScriptRoot\BuildCamera.cmd" $src > "$stage\camera-build.log" 2>&1
-    if ($LASTEXITCODE -or !(Test-Path "$src\build\SimpleCamera.asi")) { throw "Camera build failed. See $stage\camera-build.log" }
+    # Built through cmd.exe with its own redirection, so the compiler's output reaches the log and not PowerShell.
+    & cmd.exe /d /c "`"$PSScriptRoot\BuildCamera.cmd`" `"$src`" > `"$stage\camera-build.log`" 2>&1"
+    $code=$LASTEXITCODE
+    if ($code -in 2,3) { throw 'Simple Camera is built from source and needs Microsoft''s C++ build tools: Check my PC > Install missing software, then Install / update enabled.' }
+    if ($code -or !(Test-Path "$src\build\SimpleCamera.asi")) { throw "Camera build failed (code $code). See $stage\camera-build.log" }
     Copy-Item "$src\build\SimpleCamera.asi" "$stage\payload"
 }
 function Get-ModPackage($root,$id,$refresh) {
     $cache="$root\packages\$id"
     $record=Read-ObjectFile "$cache\installed.json"
-    if (!$refresh -and $record.folder -and (Test-Path "$cache\$($record.folder)\payload")) { return $record }
+    $current=$record.folder -and [int]$record.layout -eq $script:packageLayout -and (Test-Path "$cache\$($record.folder)\payload")
+    if (!$refresh -and $current) { return $record }
     $folder=[guid]::NewGuid().ToString()
     $stage="$cache\$folder"
     $payload="$stage\payload"
@@ -72,7 +92,7 @@ function Get-ModPackage($root,$id,$refresh) {
         $version=$asset.browser_download_url.Split('/')[-2]
         $digest=$asset.digest.Substring(7)
     }
-    if ($record.digest -eq $digest -and (Test-Path "$cache\$($record.folder)\payload")) { return $record }
+    if ($record.digest -eq $digest -and $current) { return $record }
     [void][IO.Directory]::CreateDirectory($payload)
     if ($id -eq 'Camera') { Build-Camera $stage }
     else {
@@ -83,13 +103,14 @@ function Get-ModPackage($root,$id,$refresh) {
         else { Expand-ModZip $file $payload }
         Remove-Item -LiteralPath $file
     }
-    return @{version=$version;folder=$folder;digest=$digest}
+    return @{version=$version;folder=$folder;digest=$digest;layout=$script:packageLayout}
 }
 function Copy-ModTree($from,$to,$filter) {
     if (!(Test-Path -LiteralPath $from)) { return }
     foreach ($file in Get-ChildItem -LiteralPath $from -File -Recurse) {
         $rel=$file.FullName.Substring($from.Length+1)
-        if ($rel -notmatch $filter -or $rel -match '\.(exe|cmd|ps1|bat|vbs|lnk|msi)$') { continue }
+        if ($rel -notmatch $filter) { continue }
+        if ($rel -match '\.(exe|cmd|ps1|bat|vbs|lnk|msi)$' -and !($rel -match '\.exe$' -and (Test-AllowedProgram "$(Split-Path -Leaf $to)\$rel"))) { continue }
         $dest="$to\$rel"
         if ((Test-Path -LiteralPath $dest) -and $rel -match '\.(ini|json|db|sqlite|sav|dat|season)$|zones\.txt$') { continue }
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))

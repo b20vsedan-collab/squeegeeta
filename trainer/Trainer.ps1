@@ -1,9 +1,28 @@
-param([switch]$CheckOnly)
+param([switch]$CheckOnly,[switch]$NoUpdate)
 $ErrorActionPreference='Stop'
 # (12-23) Run from the repository's trainer\ folder, so it updates with the launcher; an older installed copy outside
 # the repository still finds the repository at its old place.
 $repo=Split-Path -Parent $PSScriptRoot
 if (!(Test-Path "$repo\scripts\Squeegeeta.ps1")) { $repo='D:\GTA6\Squeegeeta\squeegeeta' }
+# (12-23, parity with the launcher) The latest of the branch at opening, as the launcher's own check does: git fetch
+# with 15 s at most, a fast-forward only (local changes or a diverged branch are left alone), then this script again
+# from the updated files. The note goes to the window's foot.
+$env:SQ_TRAINER_UPDATE_NOTE=''
+if (!$CheckOnly -and !$NoUpdate -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $eap=$ErrorActionPreference; $ErrorActionPreference='Continue'
+    try {
+        $fetch=Start-Process -FilePath git -ArgumentList '-C',"`"$repo`"",'fetch','--quiet','origin','rtx3080-baseline' -WindowStyle Hidden -PassThru
+        $null=$fetch.Handle
+        if (!$fetch.WaitForExit(15000)) { try { $fetch.Kill() } catch { }; $env:SQ_TRAINER_UPDATE_NOTE='Update check timed out: playing the build here.' }
+        elseif ($fetch.ExitCode) { $env:SQ_TRAINER_UPDATE_NOTE='Update check failed (offline?): playing the build here.' }
+        elseif ([int](& git -C $repo rev-list --count 'HEAD..FETCH_HEAD' 2>$null) -gt 0) {
+            $out=& git -C $repo merge --ff-only --quiet FETCH_HEAD 2>&1 | ForEach-Object { "$_" }
+            if ($LASTEXITCODE -eq 0) { $ErrorActionPreference=$eap; & $PSCommandPath -NoUpdate; return }
+            $env:SQ_TRAINER_UPDATE_NOTE="Update not applied ($(($out | Select-Object -Last 1))): playing the build here."
+        } else { $env:SQ_TRAINER_UPDATE_NOTE='Up to date.' }
+    } catch { $env:SQ_TRAINER_UPDATE_NOTE="Update check failed: $($_.Exception.Message)" }
+    finally { $ErrorActionPreference=$eap }
+} elseif ($NoUpdate) { $env:SQ_TRAINER_UPDATE_NOTE='Updated to the latest build.' }
 . "$repo\scripts\SetupCheck.ps1"
 . "$PSScriptRoot\Runtime.ps1"
 . "$PSScriptRoot\Profiles.ps1"
@@ -72,14 +91,19 @@ Patch '        $script:run = Start-Game $s $say' @'
         $script:run = Start-Game $s $say
 '@
 Patch 'Save-Settings (Get-Chosen); & $say "Saved to $settingsFile"' 'try { Save-Startup; Save-ModChoices; Save-Settings (Get-Chosen); & $say "Trainer settings saved for next launch." } catch { & $say $_.Exception.Message }'
-$start=$src.IndexOf("Add-Button 'Update + reload' 455 {")
-$end=$src.IndexOf("`n}",$start)
-if ($start -lt 0 -or $end -le $start) { throw 'Cannot locate update control' }
-$src=$src.Remove($start,$end+2-$start).Insert($start,'Add-Button ''Trainer files'' 455 { Start-Process explorer.exe -ArgumentList (''"''+$home_+''"'') }')
+# Update + reload as in the launcher (it reopens the Trainer, which regenerates from the updated launcher), and the
+# Trainer's own folder beside it.
+Patch '[void]$form.ShowDialog()' @'
+Add-Button 'Trainer files' 675 { Start-Process explorer.exe -ArgumentList ('"'+$home_+'"') }
+[void]$form.ShowDialog()
+'@
+# (One line, so a checkout with CRLF line ends matches too.)
+Patch "    & `$PSCommandPath -Updated" "    & (Join-Path `$PSScriptRoot 'Trainer.ps1') -NoUpdate"
+Patch "`$script:updateNote = 'Updated to the latest build.'" "`$script:updateNote = `$env:SQ_TRAINER_UPDATE_NOTE"
 if (!$src.Contains('New-SqueegeetaShortcuts') -and $src.Contains("'Squeegeeta.lnk'")) {
     Patch "'Squeegeeta.lnk'" "'Squeegeeta Trainer.lnk'"
 }
-$src=$src.Replace('Updated to the latest build.','Trainer uses the local build.').Replace('A "Squeegeeta" shortcut','A "Squeegeeta Trainer" shortcut')
+$src=$src.Replace('A "Squeegeeta" shortcut','A "Squeegeeta Trainer" shortcut')
 $src=$src.Replace(' -File `"$PSCommandPath`""',' -File `"$PSScriptRoot\Trainer.ps1`""')
 $errors=$null
 [void][Management.Automation.Language.Parser]::ParseInput($src,[ref]$null,[ref]$errors)

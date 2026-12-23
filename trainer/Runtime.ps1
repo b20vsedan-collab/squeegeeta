@@ -1,3 +1,12 @@
+# Microsoft Edge WebView2, which Vice Living's phone host draws its apps with (Windows 11 has it; Windows 10 may not).
+function Test-WebView2 {
+    foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+                   'HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') {
+        $v=(Get-ItemProperty $k -Name pv -ErrorAction SilentlyContinue).pv
+        if ($v -and $v -ne '0.0.0.0') { return $true }
+    }
+    return $false
+}
 function Check-Game($Game) {
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Game))
     try {

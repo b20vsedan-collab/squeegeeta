@@ -46,6 +46,12 @@ function Run-ModSetup([bool]$refresh) {
         [void]$worker.EndInvoke($task)
         if ($worker.HadErrors) { throw $worker.Streams.Error[0] }
         $script:modMessage.Text='Ready for next launch'
+        # (12-23) Vice Living's phone apps are drawn with WebView2: without it they stay dark, with nothing said.
+        if ($script:modPrefs.Living -and !$script:modPrefs.Zombies -and !(Test-WebView2)) {
+            $script:modMessage.Text='Phone apps need WebView2'
+            $answer=[Windows.Forms.MessageBox]::Show('Vice Living''s phone apps need Microsoft Edge WebView2, which this PC does not have. Open its download page now?','Vice Living','YesNo','Information')
+            if ($answer -eq 'Yes') { Start-Process 'https://developer.microsoft.com/microsoft-edge/webview2/' }
+        }
     } catch {
         $script:modMessage.Text='Setup failed'
         [IO.File]::WriteAllText("$home_\mod-error.txt",$_.Exception.Message)
@@ -57,7 +63,7 @@ function Run-ModSetup([bool]$refresh) {
     }
 }
 Add-Section 'City life' 'Vice Living adds phone apps via VISE. Open the phone with D-pad Up. Use F2 for parking slots and saved vehicles.'
-Add-ModRow Living 'Vice Living' 'Requires VISE and WebView2. VISE is installed alongside the private runner.'
+Add-ModRow Living 'Vice Living' 'Requires VISE and WebView2 (checked at setup). If phone apps stay dark, your antivirus may have stopped ViceLivingPhone.exe: Check my PC names the exceptions.'
 Add-ModRow Cars 'Persistent Cars' 'Use F2. Avoid storing the same car in two garages.'
 Add-Section 'World and camera' 'F12 or RB + Left for weather. F1 or LB + Right for free camera. ViceMenu keeps RB + Right.'
 Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trainer World tab.'

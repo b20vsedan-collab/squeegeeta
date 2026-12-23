@@ -1538,3 +1538,19 @@ User pushed the Trainer's scripts (7cf35035, trainer/). The first one-folder mov
   same; the launcher sets CurrentUser RemoteSigned at start (when the Trainer shortcut exists) and remakes the
   shortcuts with the flag where a policy forbids it. User told to run Set-ExecutionPolicy -Scope CurrentUser
   RemoteSigned once. OS name: the registry's "Windows 10" ProductName shown as Windows 11 from build 22000.
+
+## Batch 115 (Dec 23, Claude) - the Trainer's mod setup on any PC, launcher parity
+
+Running the Trainer's own Sync-Mods on the user's PC (read for diagnosis, not a fix): VISE, Living (v1.18), Cars and
+Weather installed once scripts were no longer unpacked; Camera failed. Fixes, all in the Trainer's code:
+- Camera: vcvars64.bat calls vswhere.exe by name and Build Tools do not put Visual Studio\Installer on PATH
+  (BuildCamera.cmd adds it); Windows PowerShell 5.1 under ErrorActionPreference Stop turned that stderr line into a
+  terminating error through `> log 2>&1` (the build runs through cmd.exe /c with cmd's own redirection now, git under
+  Continue, judged by exit codes). Exit codes 2/3 (no VS C++ tools) say to use Check my PC > Install missing software.
+- Vice Living's phone host mods\ViceLiving\phone\ViceLivingPhone.exe was never deployed (Copy-ModTree has skipped every
+  .exe since the Trainer began): allowed by exact path ($script:allowedPrograms), nothing else. Packages carry
+  layout=2; older records are unpacked again once. WebView2 (the phone host draws with it) checked after setup
+  (Runtime.ps1 Test-WebView2) with a link to Microsoft's download.
+- Parity: the Trainer checks for updates when it opens (Trainer.ps1, 15 s fetch, fast-forward only, then itself again
+  with -NoUpdate; the note reaches the window's foot), keeps Update + reload (reopens Trainer.ps1) and adds Trainer
+  files as an extra button. Patches stay single-line so a CRLF checkout matches (tested both ways in pwsh).
