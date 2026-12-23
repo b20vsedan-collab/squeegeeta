@@ -947,9 +947,21 @@ alarmed = function(car)
   vh.hud.toast("The alarm carries. They're coming.", 4)
 end
 alarmActive = function() return vh.ticks() < alarmUntil end
+-- (0.18, user: bicycles are leg-powered: they just work.) No fuel for these (ViceMenu's bicycles group, less the
+-- mobility scooter and the two that look electric).
+local PEDAL = {aphid = true, bmx = true, cruiser = true, crusher = true, lombike = true, nimbe = true, scorcher = true,
+  tribike = true, wheelchair = true}
+local pedalOf = {}
+local function isPedal(car)
+  if pedalOf[car] == nil then
+    local name = vh.model_name(vh.model_key(car))
+    pedalOf[car] = name ~= nil and PEDAL[name] == true
+  end
+  return pedalOf[car]
+end
 updateFuel = function(me, mePos)
   local car = n("PED::GET_VEHICLE_PED_IS_USING", me, false)
-  if not car then fuelCar, fuelLast = nil, nil return end
+  if not car or isPedal(car) then fuelCar, fuelLast = nil, nil return end
   local f = tankOf(car)
   if car ~= fuelCar then
     fuelCar, fuelLast = car, mePos

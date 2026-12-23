@@ -38,10 +38,14 @@ struct Vector3 {
     float x = 0, y = 0, z = 0, w = 0;
 };
 using ScriptListFn = int (*)(uint32_t*, uint32_t*, int);
+using WorldFn = int (*)(int, Entity*, int);
+using OwnerGetFn = int (*)(Entity, char*, int);
 using InitFn = void (*)(uint64_t);
 using PushFn = void (*)(uint64_t);
 using CallFn = uint64_t* (*)();
 ScriptListFn g_scriptList = nullptr;
+WorldFn g_world = nullptr;
+OwnerGetFn g_ownerGet = nullptr;
 InitFn g_init = nullptr;
 PushFn g_push = nullptr;
 CallFn g_call = nullptr;
@@ -184,6 +188,7 @@ constexpr uint64_t SET_MISSION_ENTITY = 0xF7D1A79123E63D77ull, DELETE_PED = 0x06
 constexpr uint64_t DELETE_VEHICLE = 0x73B58F071DF56F62ull, DELETE_ENTITY = 0x42E65B68B32C7387ull;
 constexpr uint64_t SET_COORDS = 0xF9F5FD94F97BC258ull, FREEZE = 0x294E68AB82610485ull;
 constexpr uint64_t TERMINATE_THREAD = 0xBF15E5AD7812AD51ull;
+constexpr uint64_t IS_ENTITY_DEAD = 0x18AFB44582A4E077ull;
 }  // namespace id
 
 bool exists(const Entity& e) { return e.valid() && call<bool>(id::DOES_ENTITY_EXIST, e); }
@@ -221,6 +226,49 @@ void keepLeadAway(const Entity& me) {
     call<void>(id::FREEZE, lead, true);
     if (exists(car) && car != mine) remove(car);
     logf("the other lead turned up %.0f m off: sent back below the map", dist(lp, c));
+}
+
+// ---- people the game's scenes bring (0.18, user: came round a corner to two cops pulling someone over; the zombies
+// killed them, took their guns and shot at me) -------------------------------------------------------------------------
+// The engine makes no ambient people (crowds 0), so a person near the player who isn't the player, the other lead, or
+// Wasteland's (its zombies and dog, tagged "Wasteland") came with a scene: every 2 s, from ViceHook's list of the
+// peds with a script handle (worldGetAll: a read of the ped pool, nothing searched), each within 400 m goes, with
+// the vehicle they sit in (unless it is Wasteland's). Their guns go with them.
+int g_peopleGone = 0;
+DWORD g_peopleSaid = 0;
+bool ours(const Entity& e) {
+    if (!g_ownerGet) return false;
+    char tag[64] = {};
+    return g_ownerGet(e, tag, sizeof(tag)) > 0 && strcmp(tag, "Wasteland") == 0;
+}
+void clearScenePeople(const Entity& me) {
+    if (!g_world) return;
+    static Entity peds[512];
+    int n = g_world(0, peds, 512);  // VH_WORLD_PEDS
+    if (n <= 0) return;
+    if (n > 512) n = 512;
+    const Entity lead = call<Entity>(id::SECONDARY_PLAYER_PED);
+    const Vector3 c = coords(me);
+    for (int i = 0; i < n; ++i) {
+        const Entity p = peds[i];
+        if (p == me || p == lead || !exists(p) || !call<bool>(id::IS_PED_HUMAN, p) || call<bool>(id::IS_PED_A_PLAYER, p)) continue;
+        if (ours(p) || dist(coords(p), c) > 400.f) continue;
+        const Entity car = call<Entity>(id::VEHICLE_PED_IS_USING, p, false);
+        if (exists(car) && !ours(car) && car != call<Entity>(id::VEHICLE_PED_IS_USING, me, false)) {
+            for (int s = -1; s < 6; ++s) {
+                const Entity o = call<Entity>(id::PED_IN_SEAT, car, s);
+                if (o.valid() && o != me && o != lead && !ours(o)) remove(o);
+            }
+            remove(car);
+        }
+        if (remove(p)) ++g_peopleGone;
+    }
+    const DWORD now = GetTickCount();
+    if (g_peopleGone && now - g_peopleSaid > 30000) {
+        logf("scenes: %d people cleared", g_peopleGone);
+        g_peopleGone = 0;
+        g_peopleSaid = now;
+    }
 }
 
 // ---- the game's scripts (0.16, user: "dynamic scenes" still appear on the drive) -----------------------------------
@@ -284,7 +332,7 @@ void watchScripts(const Entity& me) {
 }
 
 void scriptMain() {
-    DWORD started = GetTickCount(), lastGuard = 0, lastScripts = 0;
+    DWORD started = GetTickCount(), lastGuard = 0, lastScripts = 0, lastPeople = 0;
     loadBlockList();
     for (;;) {
         const DWORD now = GetTickCount();
@@ -299,6 +347,12 @@ void scriptMain() {
             lastScripts = now;
             const Entity me = call<Entity>(id::PLAYER_PED_ID);
             if (exists(me)) watchScripts(me);
+        }
+        // People from the game's scenes, every 2 s while the player is there.
+        if (g_init && now - lastPeople >= 2000) {
+            lastPeople = now;
+            const Entity me = call<Entity>(id::PLAYER_PED_ID);
+            if (exists(me)) clearScenePeople(me);
         }
         // The other lead, once a second while the player is there.
         if (g_init && now - g_lastLead >= 1000) {
@@ -327,6 +381,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         g_base = vh ? reinterpret_cast<BaseFn>(GetProcAddress(vh, "getGameBase")) : nullptr;
         g_init = vh ? reinterpret_cast<InitFn>(GetProcAddress(vh, "nativeInit")) : nullptr;
         g_scriptList = vh ? reinterpret_cast<ScriptListFn>(GetProcAddress(vh, "scriptList")) : nullptr;
+        g_world = vh ? reinterpret_cast<WorldFn>(GetProcAddress(vh, "worldGetAll")) : nullptr;
+        g_ownerGet = vh ? reinterpret_cast<OwnerGetFn>(GetProcAddress(vh, "entityOwnerGet")) : nullptr;
         g_push = vh ? reinterpret_cast<PushFn>(GetProcAddress(vh, "nativePush64")) : nullptr;
         g_call = vh ? reinterpret_cast<CallFn>(GetProcAddress(vh, "nativeCall")) : nullptr;
         if (!reg || !g_wait || !g_base || !g_init || !g_push || !g_call) {

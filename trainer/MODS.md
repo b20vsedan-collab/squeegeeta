@@ -129,6 +129,8 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
 - **Fuel:** most found cars are empty (they won't start), some have a few per cent, a rare one 15-25 %; your starting vehicle
   and goal rewards come full. Fuel shows on screen while you drive. Jerry cans (2 at the start, 2 from each fuel goal,
   sometimes in ammo crates) add 40 %: F3 > Loadout > Use a jerry can.
+- **The game's own scenes** (a traffic stop, an argument) bring people with them; Wasteland clears anyone who isn't
+  you or its own within 400 m (with the car they're in), so no one is left to arm the dead. Bicycles need no fuel.
 - **Car alarms:** get into a car whose alarm goes off and every pack within 150 m comes, with a horde's worth more
   for 45 s.
 - Your criminal profile is held: killing zombies won't make you a psycho.
