@@ -10,8 +10,10 @@
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
 local OWNER = "Wasteland"
-local updateFuel, useJerryCan, fuelOf, addJerry, alarmed, alarmActive -- fuel and car alarms (below)
+local updateFuel, useJerryCan, fuelOf, addJerry, alarmed, alarmActive, setTank -- fuel and car alarms (below)
 local run, currentGoal -- the run and its current goal (below)
+local pushing = false -- holding a goal: they come close and fast
+local alarmUntil = 0 -- a car alarm or gunfire: a horde's push until then
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
@@ -27,7 +29,7 @@ local PETS = {
 -- How many zombies at once near the player, by day and by night. The cap is what costs frames: every zombie near the
 -- player is AI the game runs each frame.
 local DENSITY = {{"Low", 6, 9, 12}, {"Normal", 10, 14, 18}, {"High", 14, 20, 26}} -- day, dusk, night
-local RUNNERS = {day = 0.08, dusk = 0.2, night = 0.35}
+local RUNNERS = {day = 0.1, dusk = 0.22, night = 0.35}
 -- (User: dusk, not pure night.) The clock is held at 19:00 unless the menu lets it run. With the clock held, a day
 -- survived is 30 minutes alive.
 local DUSK_HOUR, DAY_MS = 19, 30 * 60 * 1000
@@ -243,6 +245,19 @@ local function clearZombies()
   zombies = {}
 end
 
+-- (0.17, user: some should run, varying difficulty.) Each zombie has a pace: a shambler walks (at 65-90 % of a walk),
+-- a jogger jogs, a runner runs straight at you; runners more often at dusk and night, in hordes and later in a run.
+local function pickPace(extra)
+  local r = math.random()
+  local run = math.min(0.6, RUNNERS[phase()] + extra)
+  if r < run then return "run", 1.05 + math.random() * 0.2 end
+  if r < run + 0.3 then return "jog", 0.9 + math.random() * 0.1 end
+  return "walk", 0.65 + math.random() * 0.25
+end
+local function chase(p, me, pace)
+  if pace == "run" then n("TASK::TASK_COMBAT_PED", p, me, 0, 0, 0, 0)
+  else n("TASK::TASK_GO_TO_ENTITY", p, me, -1, 1.5, pace == "jog" and 2.0 or 1.0) end
+end
 local function setupZombie(p, me, runner)
   n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", p, true, true)
   n("ENTITY::SET_ENTITY_VISIBLE", p, true)
@@ -268,7 +283,7 @@ end
 -- (0.11, user: hordes already around that can be drawn.) Lurkers: packs of 3 to 5 standing and shuffling about in
 -- the fog 55 to 110 m out, always, calm or horde. They come for you when you get within 20 m, shoot within 60 m of
 -- them, or hurt one; then they are ordinary hunters. Kept apart from the wave count.
-local LURK = {6, 10, 14} -- by the Zombies setting
+local LURK = {10, 16, 24} -- by the Zombies setting (0.17: more, a zombie land)
 local function lurkerCount()
   local c = 0
   for _, z in ipairs(zombies) do if z.idle and not z.deadAt then c = c + 1 end end
@@ -278,16 +293,18 @@ local function wake(z, me, now)
   z.idle = false
   z.engaged = z.runner
   z.nextTask = now + 500
-  if z.runner then n("TASK::TASK_COMBAT_PED", z.ped, me, 0, 0, 0, 0) else n("TASK::TASK_GO_TO_ENTITY", z.ped, me, -1, 1.5, 1.0) end
+  chase(z.ped, me, z.pace or (z.runner and "run" or "walk"))
 end
 
 local spawning = false
 local function spawnZombie(me)
   local c = pos(me)
   local at
+  local near, far = SPAWN_NEAR, SPAWN_FAR
+  if pushing then near, far = 25, 40 end -- (0.17) at a goal they come from close
   for _ = 1, 10 do
     local a = math.random() * 2 * math.pi
-    local d = SPAWN_NEAR + math.random() * (SPAWN_FAR - SPAWN_NEAR)
+    local d = near + math.random() * (far - near)
     local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
     local gz = groundAt(x, y, c.z + 25.0)
     -- Same level as the player (not a roof, not under a bridge).
@@ -302,11 +319,13 @@ local function spawnZombie(me)
   vh.entity_owner(p, OWNER)
   me = player()
   if not me then return vh.delete_entity(p) end
-  local runner = math.random() < RUNNERS[phase()] + (cycle.phase == "horde" and 0.1 or 0) + runThreat().runners
+  local pace, rate = pickPace((cycle.phase == "horde" and 0.1 or 0) + runThreat().runners + (pushing and 0.25 or 0))
+  local runner = pace == "run"
   setupZombie(p, me, runner)
+  if pace == "jog" then chase(p, me, "jog") end
   if not gaitTried then tryGaits(p) else applyGait(p) end
   local now = vh.ticks()
-  zombies[#zombies + 1] = {ped = p, runner = runner, engaged = runner, nextTask = now + 2500, born = now, lastNear = now}
+  zombies[#zombies + 1] = {ped = p, runner = runner, pace = pace, rate = rate, engaged = runner, nextTask = now + 2500, born = now, lastNear = now}
 end
 
 -- The dog, kept the way Vice Living keeps its pets (pets.cpp): on the player's side and shielded from their shots,
@@ -319,7 +338,7 @@ local function spawnPack(me)
   local center
   for _ = 1, 8 do
     local a = math.random() * 2 * math.pi
-    local d = 55 + math.random() * 55
+    local d = 55 + math.random() * 105
     local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
     local gz = groundAt(x, y, c.z + 25.0)
     local clear = true
@@ -331,7 +350,7 @@ local function spawnPack(me)
   if packCenter and vh.ticks() - packCenter.at < 12000 and packCenter.left > 0 then
     center = packCenter
   else
-    packCenter = {x = center.x, y = center.y, z = center.z, at = vh.ticks(), left = math.random(3, 5)}
+    packCenter = {x = center.x, y = center.y, z = center.z, at = vh.ticks(), left = math.random(4, 7)}
   end
   packCenter.left = packCenter.left - 1
   for _ = 1, 1 do
@@ -341,11 +360,12 @@ local function spawnPack(me)
       vh.entity_owner(p, OWNER)
       me = player()
       if not me then return vh.delete_entity(p) end
-      setupZombie(p, me, math.random() < 0.15)
+      local pace, rate = pickPace(0)
+      setupZombie(p, me, pace == "run")
       applyGait(p)
       n("TASK::TASK_WANDER_IN_AREA", p, center, 7.0, 2.0, 6.0, false) -- stands about, shuffles
       local now = vh.ticks()
-      zombies[#zombies + 1] = {ped = p, idle = true, runner = false, engaged = false, nextTask = now, born = now, lastNear = now,
+      zombies[#zombies + 1] = {ped = p, idle = true, runner = pace == "run", pace = pace, rate = rate, engaged = false, nextTask = now, born = now, lastNear = now,
         hp = n("ENTITY::GET_ENTITY_HEALTH", p)}
     end
   end
@@ -460,7 +480,7 @@ local function updateZombies(me, mePos)
               if o.idle and o.ped and not o.deadAt and dist(pos(o.ped), zp) < 15 then wake(o, me, now) end
             end
             pcall(vh.audio.play_at, string.format("yell%d.wav", math.random(YELLS)), zp, 40, {volume = 1.0})
-          elseif d > 160 then
+          elseif d > 220 then
             removeZombie(z)
             z.deadAt = now
           end
@@ -482,7 +502,7 @@ local function updateZombies(me, mePos)
             if not n("PED::IS_PED_IN_COMBAT", z.ped, me) then n("TASK::TASK_COMBAT_PED", z.ped, me, 0, 0, 0, 0) end
             z.nextTask = now + 2500
           else
-            n("TASK::TASK_GO_TO_ENTITY", z.ped, me, -1, 1.5, 1.0)
+            chase(z.ped, me, z.pace == "jog" and "jog" or "walk")
             z.nextTask = now + 5000
           end
         end
@@ -636,7 +656,7 @@ local STARTS = {
   {"Port Gellhorn", -6330, 4108}, {"Grassrivers", -4733, -2424}, {"Kalaga", -3158, 6921},
 }
 local TASKS = {
-  gas = {"Siphon fuel at the gas station in %s", 25, 35}, shop = {"Scavenge supplies in %s", 25, 35},
+  gas = {"Fuel up the vehicle left at the service station in %s", 25, 35}, shop = {"Scavenge supplies in %s", 25, 35},
   poi = {"Hold out in %s and signal for rescue", 75, 45}, property = {"Clear and hold a building in %s", 60, 45},
 }
 local GOAL_KINDS = {"gas", "shop", "poi", "shop", "gas", "property"}
@@ -723,18 +743,19 @@ local function spawnBeside(model, label, ahead)
   if m then vh.marker_colour(m, "light_blue") vh.after(90000, function() vh.marker_remove(m) end) end
   return car
 end
-local function giveReward(goalIndex, total)
+local function giveReward(goalIndex, total, noCar)
   local tier = math.min(4, math.max(1, math.ceil(goalIndex * 4 / math.max(1, total))))
   local pickList = REWARD_TIERS[tier]
   local car = pickList[math.random(#pickList)]
   local gun = REWARD_GUNS[math.min(#REWARD_GUNS, tier)]
   vh.after(0, function()
-    local got = spawnBeside(car[2], car[1])
+    local got = not noCar and goalIndex >= total and spawnBeside(car[2], car[1]) -- a car only as the last goal's prize
     local me = player()
     local armed = me and vh.give_weapon(me, gun[2])
     if me then refill(me) end
     local function a(x) return (x:match("^[AEIOUaeiou]") and "an " or "a ") .. x end
-    say(string.format("Left here for you: %s%s.", got and a(car[1]) or "nothing on wheels", armed and (" and " .. a(gun[1])) or ""))
+    if got then say(string.format("Left here for you: %s%s.", a(car[1]), armed and (" and " .. a(gun[1])) or ""))
+    elseif armed then say("Found here: " .. a(gun[1]) .. ".") end
   end)
 end
 
@@ -812,13 +833,39 @@ local function startRun(place)
   end)
 end
 
+-- (0.17, user: a gas-station goal sent me to an EV charger; the vehicle should already be there.) The map data can't
+-- tell a gas station from a charger, so the goal is the vehicle: within 200 m of a station goal, the vehicle is placed
+-- at it, out of fuel; holding the goal fuels it and it is yours (rarer as the run goes on). Other goals give a weapon.
+local function placeGoalCar(g)
+  g.carPlaced = true
+  local tier = math.min(4, math.max(1, math.ceil(run.at * 4 / math.max(1, #run.goals))))
+  local pickList = REWARD_TIERS[tier]
+  local pick = pickList[math.random(#pickList)]
+  vh.after(0, function()
+    local key = vh.find_model(pick[2])
+    local gz = groundAt(g.x, g.y, 500.0)
+    if not key or not gz then g.carPlaced = false return end
+    local car = vh.spawn_vehicle(key, {x = g.x, y = g.y, z = gz + 0.5}, math.random() * 2 * math.pi)
+    if not car then return end
+    n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", car, true, true)
+    vh.entity_owner(car, OWNER)
+    setTank(car, 0)
+    g.car, g.carName = car, pick[1]
+    local m = vh.marker_add_for and vh.marker_add_for(car, "friendly")
+    if m then vh.marker_colour(m, "light_blue") g.carMarker = m end
+    vh.hud.toast("A " .. pick[1] .. " is at the station, dry.", 4)
+  end)
+end
+
 local function updateRun(me, mePos)
-  if cfg.runMode ~= 1 or not run or run.won then holding = false return end
+  if cfg.runMode ~= 1 or not run or run.won then holding = false pushing = false return end
   local g = currentGoal()
+  if g and g.kind == "gas" and not g.carPlaced and d2(mePos, g) < 200 then placeGoalCar(g) end
   local dist2 = d2(mePos, g)
   local reach, hold = goalReach(g), goalHold(g)
   local was = holding
   holding = dist2 < reach
+  pushing = holding
   if holding then
     if not was then vh.hud.toast(g.evac and "The last stand. Hold on." or "They hear you. Hold your ground.", 4) end
     run.held = run.held + 0.5
@@ -831,7 +878,13 @@ local function updateRun(me, mePos)
         n("ENTITY::SET_ENTITY_HEALTH", me2, n("ENTITY::GET_ENTITY_MAX_HEALTH", me2, false), nil, false, false)
         refill(me2)
       end
-      if cfg.rewards and run.at <= #run.goals + 1 then giveReward(run.at - 1, #run.goals) end
+      local doneGoal = run.goals[run.at - 1]
+      if doneGoal and doneGoal.car then
+        setTank(doneGoal.car, 100)
+        if doneGoal.carMarker then vh.marker_remove(doneGoal.carMarker) end
+        say("Fuelled: the " .. doneGoal.carName .. " is yours.")
+      end
+      if cfg.rewards and run.at <= #run.goals + 1 then giveReward(run.at - 1, #run.goals, doneGoal and doneGoal.kind == "gas") end
       local done = run.goals[run.at - 1]
       if done and done.kind == "gas" then addJerry(2) say("Two jerry cans filled. F3 > Loadout to use one.") end
       if run.at == 2 and not pet then -- (user) the dog: found at the first goal, as it gets harder
@@ -883,7 +936,6 @@ local function stall(car)
   n("VEHICLE::SET_VEHICLE_ENGINE_ON", car, false, true, true)
   n("VEHICLE::SET_VEHICLE_UNDRIVEABLE", car, true)
 end
-local alarmUntil = 0
 alarmed = function(car)
   local me = player()
   if not me then return end
@@ -919,6 +971,10 @@ updateFuel = function(me, mePos)
   fuelLast = mePos
 end
 fuelOf = function() return fuelCar and tanks[fuelCar] end
+setTank = function(car, v)
+  tanks[car] = v
+  if v > 0 then n("VEHICLE::SET_VEHICLE_UNDRIVEABLE", car, false) else stall(car) end
+end
 addJerry = function(k) jerry = jerry + k end
 useJerryCan = function()
   local me = player()
@@ -1031,6 +1087,7 @@ vh.every(1200, function()
   if aliveCount() >= cap then return end
   spawning = true
   local ok, err = pcall(timed, "spawnZombie", spawnZombie, me)
+  if ok and pushing and aliveCount() < cap then ok, err = pcall(spawnZombie, me) end -- twice as fast at a goal
   spawning = false
   if not ok then vh.log("Wasteland: spawn failed: " .. tostring(err)) end
 end)
@@ -1082,13 +1139,27 @@ steadyAgain = function()
   end
 end
 
+-- (0.17, user: shooting or noise should draw the packs that haven't noticed you.) A shot wakes every pack within
+-- 120 m (one check a frame, acted on at most every 1.5 s), and the spawner pushes as in a horde for 20 s.
+local lastNoise = 0
+local function noise(me)
+  local now = vh.ticks()
+  if now - lastNoise < 1500 or not n("PED::IS_PED_SHOOTING", me) then return end
+  lastNoise = now
+  local mp = pos(me)
+  for _, z in ipairs(zombies) do
+    if z.idle and z.ped and not z.deadAt and dist(pos(z.ped), mp) < 120 then wake(z, me, now) end
+  end
+  if alarmUntil then alarmUntil = math.max(alarmUntil, now + 20000) end
+end
+
 local menuFrame -- the pause menu, below
 vh.on_frame(function()
   if menuFrame and menuFrame() then return end
   local driver = player()
-  if driver then rams(driver) end
+  if driver then rams(driver) noise(driver) end
   for _, z in ipairs(zombies) do
-    if z.ped and not z.deadAt then n("PED::SET_PED_MOVE_RATE_OVERRIDE", z.ped, z.runner and 1.1 or 0.78) end
+    if z.ped and not z.deadAt then n("PED::SET_PED_MOVE_RATE_OVERRIDE", z.ped, z.rate or (z.runner and 1.1 or 0.78)) end
   end
   -- A crate within reach: E (A on the pad) searches it.
   local me = player()

@@ -114,8 +114,11 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
 - **The empty city** is set at the engine: crowds and traffic 0, so the game makes no people or cars, at no cost a
   frame. Parked cars may go with the traffic too. The graphics are the Trainer's lighter mods profile.
 - Fog all session, rotating with a lighter gloom; police, trains and boats off; never wanted. Dynamic Weather pauses.
-- Packs of 3 to 5 lurk about the city in the fog (55 to 110 m out, calm or horde): they come for you when you get
-  within 20 m, shoot near them (60 m), or hurt one, and the whole pack comes. Walkers move with the game's own injured
+- Packs of 4 to 7 lurk about the city in the fog (55 to 160 m out, calm or horde; up to 10, 16 or 24 lurkers by the
+  Zombies setting): they come for you when you get within 20 m or hurt one, and any shot of yours wakes every pack
+  within 120 m and pushes the spawner for 20 s. Zombies have a pace: shamblers, joggers and runners (more runners at
+  dusk and night, in hordes, later in a run, and at a goal you're holding, where they also come from 25-40 m, twice as
+  fast). Service-station goals have a vehicle waiting, dry: hold the goal and it's fuelled and yours. Walkers move with the game's own injured
   gait.
 - The dead come out of the fog 40 to 65 m away, groan, yell up close, shamble. Calm (supply crates on the map: yellow
   ammo, green medical; E or A to search), a 30-second siren, a horde. Safehouses (where you start, and up to 2 more):
