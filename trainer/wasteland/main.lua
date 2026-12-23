@@ -8,7 +8,10 @@
 -- the criminal profile so killing them doesn't make you a psycho.
 -- How a zombie is made (models, combat attributes, tasks, no ragdoll) follows Leonida Undead (MIT, ssyst3mfr), which
 -- proved it in this game build.
-local n, say = vh.native, vh.notify
+-- (0.23, user: no status pop-ups.) Statuses go to the log only; the story's opening, its radio lines and the end of
+-- a run are the only words on screen.
+local n = vh.native
+local function say(text) vh.log("Wasteland: " .. tostring(text)) end
 local OWNER = "Wasteland"
 local updateFuel, useJerryCan, fuelOf, addJerry, alarmed, alarmActive, setTank -- fuel and car alarms (below)
 local run, currentGoal -- the run and its current goal (below)
@@ -171,7 +174,7 @@ local function holdWeather()
       lookUntil = now + LOOKS[look].ms
       local w = LOOKS[look].weathers
       weatherNow = w[math.random(#w)]
-      if not first then vh.hud.toast(look == 2 and "The fog lifts a little." or "The fog rolls back in.", 4) end
+      if not first then say(look == 2 and "The fog lifts a little." or "The fog rolls back in.", 4) end
     end
   else
     local want = mode == 2 and 1 or 2
@@ -581,7 +584,7 @@ local function updateSafe(me, mePos)
     local hp, max = n("ENTITY::GET_ENTITY_HEALTH", me), n("ENTITY::GET_ENTITY_MAX_HEALTH", me, false)
     if hp < max then n("ENTITY::SET_ENTITY_HEALTH", me, math.min(max, hp + 4), nil, false, false) end
   end
-  if inSafe and not was then vh.hud.toast("Safehouse: you heal here.", 3) end
+  if inSafe and not was then say("Safehouse: you heal here.", 3) end
 end
 
 -- Supply crates, placed in each calm away from the player.
@@ -933,7 +936,7 @@ local function placeGoalCar(g)
     g.car, g.carName = car, pick[1]
     local m = vh.marker_add_for and vh.marker_add_for(car, "friendly")
     if m then vh.marker_colour(m, "light_blue") g.carMarker = m end
-    vh.hud.toast((pick[1]:match("^[AEIOU]") and "An " or "A ") .. pick[1] .. " is at the station, dry.", 4)
+    say((pick[1]:match("^[AEIOU]") and "An " or "A ") .. pick[1] .. " is at the station, dry.", 4)
   end)
 end
 
@@ -991,7 +994,7 @@ local function updateRun(me, mePos)
   holding = dist2 < reach
   pushing = holding
   if holding then
-    if not was then vh.hud.subtitle(g.evac and "The last stand. Hold on." or "You're there: stay in the area. They hear you.", 4) end
+    if not was then say(g.evac and "The last stand. Hold on." or "You're there: stay in the area. They hear you.", 4) end
     if not g.lootDone then -- supplies about the goal
       g.lootDone = true
       vh.after(0, function() local p2 = player() if p2 then for _ = 1, 3 do placeCrate(p2, nil, {x = g.x, y = g.y, z = mePos.z}) end end end)
@@ -1052,7 +1055,7 @@ local function updateRun(me, mePos)
   local text = cur and goalText(cur) or ""
   if text ~= lastObjective then
     lastObjective = text
-    if text ~= "" then vh.hud.subtitle((cur.evac and "Last: " or string.format("Goal %d of %d: ", run.at, #run.goals)) .. text, 6) end
+    if text ~= "" then say((cur.evac and "Last: " or string.format("Goal %d of %d: ", run.at, #run.goals)) .. text, 6) end
   end
 end
 
@@ -1084,7 +1087,7 @@ alarmed = function(car)
   for _, z in ipairs(zombies) do
     if z.idle and z.ped and not z.deadAt and dist(pos(z.ped), cp) < 150 then wake(z, me, now) end
   end
-  vh.hud.toast("The alarm carries. They're coming.", 4)
+  say("The alarm carries. They're coming.", 4)
 end
 alarmActive = function() return vh.ticks() < alarmUntil end
 -- (0.18, user: bicycles are leg-powered: they just work.) No fuel for these (ViceMenu's bicycles group, less the
@@ -1113,12 +1116,12 @@ updateFuel = function(me, mePos)
         if ok and ringing then alarmed(car) end
       end)
     end
-    if f <= 0 then stall(car) vh.hud.toast("Empty tank. It won't start.", 3) end
+    if f <= 0 then stall(car) say("Empty tank. It won't start.", 3) end
     return
   end
   if f > 0 then
     tanks[car] = math.max(0, f - dist(mePos, fuelLast) / 60)
-    if tanks[car] <= 0 then stall(car) vh.hud.toast("Out of fuel.", 3) end
+    if tanks[car] <= 0 then stall(car) say("Out of fuel.", 3) end
   else stall(car) end
   fuelLast = mePos
 end
@@ -1161,12 +1164,12 @@ local function updateCycle(me, mePos)
   if cycle.phase == "calm" then
     if not cycle.warned and cycle.endsAt - now <= WARN_MS then
       cycle.warned = true
-      vh.hud.subtitle("The horde is coming. 30 seconds. Get to a safehouse or find high ground.", 6)
+      say("The horde is coming. 30 seconds. Get to a safehouse or find high ground.", 6)
       pcall(vh.audio.play, "siren.wav", {volume = 0.7})
     end
     if now >= cycle.endsAt then
       setPhase("horde", HORDE_MS)
-      vh.hud.toast("Horde " .. (hordes + 1) .. "!", 4)
+      say("Horde " .. (hordes + 1) .. "!", 4)
     end
   elseif now >= cycle.endsAt then
     hordes = hordes + 1
@@ -1308,7 +1311,8 @@ end
 -- (0.21d) The HUD: the panel at the top left, recorded into a layer twice a second and drawn each frame (no flicker);
 -- the arrow and the goal bar are live. Nothing is drawn in the world (it looked bad and cost frames).
 local H = {layer = nil, at = 0} -- the HUD's state
-local PX, PW, PY = 0.035, 0.22, 0.02 -- (0.21d: right of the game's round icon at the top left)
+local PW, PY = 0.24, 0.015
+local PX = 0.5 - PW / 2 -- (0.23, user: centred at the top)
 function H.record(g, mePos)
   local WHITE, SOFT, RED, BG = 0xFFFFFFFF, 0xC8C8C8FF, 0xFF6A5AFF, 0x0C0D10B0
   local layer = vh.layer_begin(H.layer)
