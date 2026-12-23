@@ -90,7 +90,18 @@ function Move-SqLegacyData([string]$Repo, [scriptblock]$Say = { param($t) Write-
 
 # PowerShell runs scripts on disk for this user (the setting developers use: RemoteSigned, CurrentUser), so the
 # launcher starts without -ExecutionPolicy Bypass. False when a policy of the machine or the organisation forbids it.
-function Test-SqScriptPolicy { (Get-ExecutionPolicy) -in 'RemoteSigned', 'Unrestricted', 'Bypass' }
+# The policy a new PowerShell (a shortcut's) starts under: the first set of the group policies, CurrentUser and
+# LocalMachine. Not Get-ExecutionPolicy alone, which also counts this process's own -ExecutionPolicy Bypass (12-23: a
+# launcher started from an old shortcut read "Bypass" and made shortcuts without the flag that a Restricted PC needs).
+function Get-SqScriptPolicy {
+    $list = Get-ExecutionPolicy -List
+    foreach ($scope in 'MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine') {
+        $p = [string]($list | Where-Object { [string]$_.Scope -eq $scope } | Select-Object -First 1).ExecutionPolicy
+        if ($p -and $p -ne 'Undefined') { return $p }
+    }
+    return 'Restricted'   # Windows' own default on desktop Windows
+}
+function Test-SqScriptPolicy { (Get-SqScriptPolicy) -in 'RemoteSigned', 'Unrestricted', 'Bypass' }
 function Set-SqScriptPolicy {
     if (Test-SqScriptPolicy) { return $true }
     try { Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force -ErrorAction Stop } catch { }
@@ -215,7 +226,9 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     $c = @()
 
     # ---- Windows
-    $os = "$($Hw.OsName) $($Hw.Display) (build $($Hw.Build))"
+    # (The registry's ProductName still says Windows 10 on Windows 11: the build tells them apart.)
+    $osName = $(if ($Hw.Build -ge 22000) { $Hw.OsName -replace 'Windows 10', 'Windows 11' } else { $Hw.OsName })
+    $os = "$osName $($Hw.Display) (build $($Hw.Build))"
     if ($Hw.Build -ge 26100) { $c += New-SqCheck 'Windows' 'Windows version' 'ok' $os }
     elseif ($Hw.Build -ge 22000) { $c += New-SqCheck 'Windows' 'Windows version' 'warn' $os 'Update to Windows 11 24H2 or newer (Settings > Windows Update): the fast GPU upload path needs it.' }
     else { $c += New-SqCheck 'Windows' 'Windows version' 'warn' $os 'Windows 11 24H2 or newer is recommended: on Windows 10 the fast GPU upload path is not available.' }
@@ -257,8 +270,8 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     }
 
     # ---- Scripts and antivirus
-    if (Test-SqScriptPolicy) { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'ok' "Allowed ($(Get-ExecutionPolicy))" }
-    else { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'warn' "Blocked ($(Get-ExecutionPolicy))" 'Allow local scripts for this user (RemoteSigned): the shortcut then needs no bypass flag.' 'execpolicy' }
+    if (Test-SqScriptPolicy) { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'ok' "Allowed ($(Get-SqScriptPolicy))" }
+    else { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'warn' "Blocked ($(Get-SqScriptPolicy))" 'Allow local scripts for this user (RemoteSigned): the shortcut then needs no bypass flag.' 'execpolicy' }
     $av = Get-SqAntivirus
     $folder = Split-Path -Parent $Repo
     $gameDir = $(if ($gx = Get-SqGameExe $Repo) { Split-Path -Parent $gx } else { 'the game folder' })
@@ -378,7 +391,7 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
             return (Invoke-SqDownloadRun 'https://aka.ms/vs/17/release/vs_BuildTools.exe' 'vs_BuildTools.exe' ($vsArgs -split ' ') -Elevate)
         }
         'execpolicy' {
-            if (Set-SqScriptPolicy) { & $Say "Local scripts allowed for this user ($(Get-ExecutionPolicy))."; return $true }
+            if (Set-SqScriptPolicy) { & $Say "Local scripts allowed for this user ($(Get-SqScriptPolicy))."; return $true }
             & $Say 'A policy of this PC or your organisation keeps scripts blocked: the shortcut keeps the bypass flag.'
             return $false
         }

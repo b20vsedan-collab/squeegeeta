@@ -100,7 +100,10 @@ $trainerLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SqueeGTA VI 
 if ((Test-Path -LiteralPath $trainerLink) -and (Test-Path -LiteralPath (Join-Path $trainerTools 'Shortcuts.ps1'))) {
     try {
         $oldArgs = (New-Object -ComObject WScript.Shell).CreateShortcut($trainerLink).Arguments
-        if ($oldArgs -match 'SqueegeetaTrainer\\launcher|WindowStyle Hidden') {
+        # (Also when scripts are not allowed for this user: shortcuts made by the 12-23 build read this process's own
+        # Bypass as the PC's and left the flag off; allowed now, or made again with the flag where a policy forbids it.)
+        $policyOk = Set-SqScriptPolicy
+        if ($oldArgs -match 'SqueegeetaTrainer\\launcher|WindowStyle Hidden' -or (-not $policyOk -and $oldArgs -notmatch 'ExecutionPolicy')) {
             . (Join-Path $trainerTools 'Shortcuts.ps1')
             New-SqueegeetaShortcuts $here $trainerTools ([Environment]::GetFolderPath('Desktop'))
         }

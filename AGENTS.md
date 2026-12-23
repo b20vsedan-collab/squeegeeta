@@ -1531,3 +1531,10 @@ User pushed the Trainer's scripts (7cf35035, trainer/). The first one-folder mov
   unpacked (Copy-ModTree never deployed them); an access-denied unpack says the antivirus blocked which file.
   Note: Copy-ModTree has always skipped .exe, so Vice Living's ViceLivingPhone.exe (its phone host) is not deployed;
   the phone apps may need it.
+- Batch 114b (first Check my PC on the user's PC): the script policy row read "Allowed (Bypass)" from this process's
+  own -ExecutionPolicy Bypass (an old shortcut started it), so the shortcuts the launcher remade had no bypass flag and
+  CurrentUser was never set: they could not start on a Restricted PC. Get-SqScriptPolicy now reads the policy a new
+  PowerShell starts under (MachinePolicy, UserPolicy, CurrentUser, LocalMachine; default Restricted); Shortcuts.ps1 the
+  same; the launcher sets CurrentUser RemoteSigned at start (when the Trainer shortcut exists) and remakes the
+  shortcuts with the flag where a policy forbids it. User told to run Set-ExecutionPolicy -Scope CurrentUser
+  RemoteSigned once. OS name: the registry's "Windows 10" ProductName shown as Windows 11 from build 22000.
