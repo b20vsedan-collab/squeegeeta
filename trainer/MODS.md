@@ -81,3 +81,19 @@ Waves of zombies in a zone you hold; every kill pays, spend it in the shop or th
   moves, Enter or Right confirms. In solo play the menu and the box pause the zombies.
 - Co-op (up to 4): F4 > Lobby settings > Create lobby gives an invite code; friends use Join lobby. It needs UDP port
   27420 open (UPnP, or open it in your router).
+
+## Wasteland (our own)
+
+Your story world, emptied and overrun. Turn **Wasteland** on in the Mods tab (Zombie mode off) and press Play: the game
+loads straight into it, on its own copy of your save. Turn it off to get your normal world and settings back.
+
+- Heavy fog held all session; no traffic, no people, no police, trains or boats; you are never wanted. Parked cars
+  stay. Dynamic Weather pauses for the session.
+- Zombies come at you from the fog, 40 to 65 m out. More, and more runners, at night (21:00 to 6:00). Shots to the head
+  put them down fastest; they don't fall over from body shots.
+- A dog follows you and goes for zombies that get within 14 m of you. If it dies, another finds you in 2 minutes.
+- Top left: days survived (each dawn), kills, zombies near you.
+- **F4 > Lua mods > Wasteland:** pick your dog, call it back, zombie numbers (Low, Normal, High), zombies off, the
+  counter on or off, reset days and kills.
+- People already standing near you when the game loads stay until you move away; ViceMenu's World > Clear the area
+  (50 m) removes them.

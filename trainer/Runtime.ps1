@@ -48,8 +48,40 @@ function Expand-Verified($Bundle,$Archive,$Out) {
         if ('ViceHook.dll' -notin $seen -or 'ViceMenu.asi' -notin $seen) { throw 'Missing trainer binaries' }
     } finally { $zip.Dispose() }
 }
+# (12-23) A newer ViceHook release replaces the installed one, at most once in 12 hours and never blocking Play (offline,
+# GitHub down, a check that fails: the installed one stays; the reason is in vicehook-update.txt). Same checks as the
+# first install (bundle SHA-256, release URL, each file's size and SHA-256). Only ViceHook's own four files change;
+# ViceMenu.ini, scripts and other mods stay. Wasteland needs 0.31.0 (vh.delete_entity, the npc library).
+function Update-Menu($Root) {
+    $mods = Join-Path $Root 'mods'
+    $stamp = Join-Path $Root 'vicehook-checked.txt'
+    if ((Test-Path $stamp) -and ((Get-Date) - (Get-Item $stamp).LastWriteTime).TotalHours -lt 12) { return }
+    $installed = Get-Content "$mods\bundle.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    $stage = Join-Path $Root ([guid]::NewGuid().ToString())
+    try {
+        New-Item -ItemType Directory -Force "$stage\mods" | Out-Null
+        $ProgressPreference = 'SilentlyContinue'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $url = 'https://github.com/0x000NULL/vicehook/releases/latest/download/vicehook-bundle.json'
+        Invoke-WebRequest -UseBasicParsing $url -OutFile "$stage\bundle.json" -TimeoutSec 20
+        Invoke-WebRequest -UseBasicParsing "$url.sha256" -OutFile "$stage\hash" -TimeoutSec 20
+        if ((Get-Content "$stage\hash" -Raw).Trim().Split(' ')[0] -ne (Get-FileHash "$stage\bundle.json").Hash) { throw 'Manifest checksum mismatch' }
+        $bundle = Get-Content "$stage\bundle.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        Set-Content -LiteralPath $stamp -Value "checked: latest $($bundle.version), installed $($installed.version)"
+        if ([version]$bundle.version -le [version]$installed.version) { return }
+        if ($bundle.zip.url -cnotmatch '^https://github\.com/0x000NULL/vicehook/releases/download/v[0-9.]+/[a-zA-Z0-9._-]+\.zip$') { throw 'Unexpected release URL' }
+        Invoke-WebRequest -UseBasicParsing $bundle.zip.url -OutFile "$stage\release.zip" -TimeoutSec 150
+        Expand-Verified $bundle "$stage\release.zip" "$stage\mods"
+        foreach ($f in $bundle.files) { $file = [IO.Path]::GetFileName($f.path); Copy-Item -LiteralPath "$stage\mods\$file" -Destination "$mods\$file" -Force }
+        Copy-Item "$stage\bundle.json" "$mods\bundle.json" -Force
+        Set-Content -LiteralPath (Join-Path $Root 'vicehook-update.txt') -Value "$(Get-Date -Format s): ViceHook $($installed.version) -> $($bundle.version)"
+    } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+}
 function Install-Menu($Root) {
     $mods = Join-Path $Root 'mods'
+    if (Test-Path "$mods\bundle.json") {
+        try { Update-Menu $Root } catch { Set-Content -LiteralPath (Join-Path $Root 'vicehook-update.txt') -Value "$(Get-Date -Format s): update not applied: $($_.Exception.Message)" }
+    }
     if (!(Test-Path $mods)) {
         $stage = Join-Path $Root ([guid]::NewGuid().ToString())
         $outDir = New-Item -ItemType Directory -Path "$stage\mods" -Force
@@ -88,6 +120,37 @@ function Set-ViceHookInFrame($Mods) {
     else { $text = $text.TrimEnd() + "`r`n`r`n[overlay]`r`nin_frame=1`r`n" }
     # ASCII: a UTF-8 mark in front would make Windows misread the file's first line (ViceHook's docs).
     [IO.File]::WriteAllText($ini, $text, [Text.Encoding]::ASCII)
+}
+# (12-23) Wasteland, a session of its own (its own save copy, wasteland\data): our Lua mod (trainer\wasteland) in
+# mods\scripts\Wasteland, ViceMenu's settings for it (heavy fog held, no traffic, pedestrians, police, trains or boats,
+# never wanted) over a copy of the player's own (ViceMenu.story.ini), and Dynamic Weather parked (it would change the
+# weather). Off puts all three back. Called with $false before the startup settings are written, so those reach the
+# player's own ViceMenu.ini, then with $true for a Wasteland session.
+function Set-WastelandSession($Root,[bool]$On) {
+    $mods = Join-Path $Root 'mods'
+    $ini = Join-Path $mods 'ViceMenu.ini'
+    $story = Join-Path $mods 'ViceMenu.story.ini'
+    $script = Join-Path $mods 'scripts\Wasteland'
+    $weather = Join-Path $mods 'DynamicWeatherSeasons.asi'
+    $parked = "$weather.wasteland-off"
+    if ($On) {
+        if (!(Test-Path -LiteralPath $story)) {
+            if (Test-Path -LiteralPath $ini) { Copy-Item -LiteralPath $ini -Destination $story } else { Set-Content -LiteralPath $story -Value ';none' }
+        }
+        Write-MenuValues $ini @{ weather = 5; holdWeather = 1; traffic = 0; peds = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
+        New-Item -ItemType Directory -Force $script | Out-Null
+        foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
+        if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }
+    } else {
+        if (Test-Path -LiteralPath $story) {
+            if ((Get-Content -LiteralPath $story -Raw).Trim() -eq ';none') { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $story -Force }
+            else { Move-Item -LiteralPath $story -Destination $ini -Force }
+        }
+        if (Test-Path -LiteralPath $script) { Remove-Item -LiteralPath $script -Recurse -Force }
+        if (Test-Path -LiteralPath $parked) {
+            if (Test-Path -LiteralPath $weather) { Remove-Item -LiteralPath $parked -Force } else { Move-Item -LiteralPath $parked -Destination $weather }
+        }
+    }
 }
 function Prepare-Engine($Root,$Exe,$Game,$prefs) {
     Check-Game $Game

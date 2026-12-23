@@ -50,7 +50,8 @@ Patch '$cache = Join-Path $larpRoot ''cache''; $data = Join-Path $larpRoot ''dat
 $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $home_ 'data'
         if ($s.TrainerMode -eq '1') {
             & $Say 'Preparing ViceHook and verifying files. First download may take a minute...'
-            if (!$script:modPrefs.Zombies -and $script:modPrefs.Weather -and $script:trainerControls.holdWeather.SelectedIndex -eq 1) {
+            if ($script:modPrefs.Zombies -and $script:modPrefs.Wasteland) { throw 'Zombie mode and Wasteland are separate sessions: turn one of them off on the Mods tab.' }
+            if (!$script:modPrefs.Zombies -and !$script:modPrefs.Wasteland -and $script:modPrefs.Weather -and $script:trainerControls.holdWeather.SelectedIndex -eq 1) {
                 throw 'Turn off Keep this weather in Trainer > World before enabling dynamic weather.'
             }
             $engineExe = Prepare-Engine $home_ $larpExe $game $script:modPrefs
@@ -58,7 +59,15 @@ $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $home_ 'data'
             if ($script:modPrefs.Zombies) {
                 $data="$home_\undead\data"
                 if (!(Test-Path "$data\7952987A\saves")) { [void](Copy-Progress "$home_\undead" "$home_\data\7952987A") }
-            } else { Apply-Startup $home_ $script:catalog.fields }
+            } else {
+                Set-WastelandSession $home_ $false
+                Apply-Startup $home_ $script:catalog.fields
+                if ($script:modPrefs.Wasteland) {
+                    Set-WastelandSession $home_ $true
+                    $data="$home_\wasteland\data"
+                    if (!(Test-Path "$data\7952987A\saves")) { [void](Copy-Progress "$home_\wasteland" "$home_\data\7952987A") }
+                }
+            }
         }
 '@
 Patch 'function Start-Game($s, [scriptblock]$Say) {' @'

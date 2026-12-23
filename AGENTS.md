@@ -1577,3 +1577,13 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   Set-ViceHookInFrame writes ViceHook.ini [overlay] in_frame=1 (ViceHook's own option since 0.14.0: menus drawn into
   the game's picture; falls back to its window when it sees no frames for 2 s) unless the file sets in_frame itself;
   run at each Trainer Play (mods\ and undead\mods\). Not measured yet.
+- Batch 116 (Dec 23): **Wasteland**, our own zombie mode (user's own use): trainer\wasteland\main.lua (ViceMenu Lua,
+  min ViceHook 0.31.0). Its own session and save copy (wasteland\data, like Zombie mode's undead\data). Runtime.ps1
+  Set-WastelandSession swaps in ViceMenu settings for it (weather 5 heavy fog held, traffic/peds 0, no cops, trains,
+  boats, never wanted) over ViceMenu.story.ini, parks DynamicWeatherSeasons.asi, deploys mods\scripts\Wasteland; off
+  restores all three (round trip tested byte for byte). The mod: density 0 every frame; zombies spawned 40-65 m out
+  from Leonida Undead's three models with its setup (combat attributes 7/23/43, no ragdoll, go-to then combat at 7 m),
+  caps by density/day/night, despawn at 140 m or stuck; a dog (npc library, friend) that fights zombies within 14 m;
+  days (dawn) and kills in vh.store. Tested in lua5.4 against a stubbed vh, not yet in game. Install-Menu now updates
+  ViceHook (Update-Menu, at most every 12 h, same checks, non-blocking; vicehook-update.txt says what happened).
+  Not done: ambient peds already present at load (Lua can't list peds), city ambience audio, doors, mission markers.
