@@ -1558,3 +1558,8 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   mods, VISE and livingbin's plugins/scripts/profiles go to backups\mods-<time>; packages\ and mod-error.txt are
   deleted; saves, settings, mods.json, livingbin\larp.exe and the ViceMenu trainer stay. Labels go back to
   "Not installed". Tested on a mock folder in pwsh. For testing the setup as on a new PC.
+- Batch 115c: Check my PC: Antivirus row a warning when a non-Microsoft antivirus is installed; two rows with the
+  exact exception folders and what each holds (Get-SqExceptionFolders: the folder holding repo and data, the game's
+  folder); an "Antivirus exceptions" button (Invoke-SqFix antivirus) shows Get-SqAntivirusHelp (what may be flagged:
+  larp.exe, the scripts, ViceHook/.asi/VISE/ViceLivingPhone.exe; Bitdefender and Windows Security steps) and puts both
+  paths on the clipboard. Setup-Squeegeeta prints the same text. The Trainer inherits it (generated from the launcher).

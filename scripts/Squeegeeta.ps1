@@ -2165,6 +2165,7 @@ function Show-PcCheck {
         foreach ($c in $todo) { try { [void](Invoke-SqFix $c.Action $here (Read-Settings) $sayHere) } catch { & $sayHere "$($c.Name): $($_.Exception.Message)" } }
         & $fill
     }
+    & $addButton 'Antivirus exceptions' { try { [void](Invoke-SqFix 'antivirus' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message } }
     & $addButton 'Export runtime' { try { [void](Invoke-SqFix 'runtime-export' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message } }
     & $addButton 'Import runtime' { try { [void](Invoke-SqFix 'runtime-import' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message }; & $fill }
     & $addButton 'Copy report' {

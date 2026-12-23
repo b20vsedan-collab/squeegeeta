@@ -127,6 +127,8 @@ foreach ($c in $checks) {
     Say ("  {0}  {1}: {2}" -f $mark, $c.Name, $c.Detail) $color
     if ($c.Status -in 'warn', 'fail' -and $c.Fix) { Say ("        {0}" -f $c.Fix) 'DarkGray' }
 }
+Say ''
+Say (Get-SqAntivirusHelp $RepoDir) 'Yellow'
 $blocking = @($checks | Where-Object { $_.Status -eq 'fail' })
 Say ''
 if ($blocking.Count) { Say "$($blocking.Count) thing(s) above still need fixing (FIX). The launcher's Check my PC shows them again." 'Yellow' }

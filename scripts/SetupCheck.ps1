@@ -108,6 +108,43 @@ function Set-SqScriptPolicy {
     return (Test-SqScriptPolicy)
 }
 
+# The folders an antivirus should leave alone for Squeegeeta, with what is in each.
+function Get-SqExceptionFolders([string]$Repo) {
+    $gx = Get-SqGameExe $Repo
+    @(
+        [pscustomobject]@{ Name = 'Exception: Squeegeeta folder'; Path = (Split-Path -Parent $Repo)
+            Why = 'larp.exe and its build, the launcher and Trainer scripts, the Trainer''s mods (ViceHook, Vice Living''s phone program), saves, settings and the shader cache' },
+        [pscustomobject]@{ Name = 'Exception: game folder'; Path = $(if ($gx) { Split-Path -Parent $gx } else { '(pick the game first)' })
+            Why = 'the game''s files, which larp loads and patches in memory' }
+    )
+}
+
+# What to tell the player about antivirus: where the files are, what may be flagged, how to add exceptions.
+function Get-SqAntivirusHelp([string]$Repo) {
+    $ex = Get-SqExceptionFolders $Repo
+    $av = Get-SqAntivirus
+    $lines = @(
+        'Antivirus and Squeegeeta',
+        '',
+        'larp loads the game into its own memory and patches it, and the Trainer''s mods load into the game. Behaviour-based',
+        'antivirus (Bitdefender''s Advanced Threat Defense, for example) can mistake that for malware, quarantine a file and',
+        'stop the game or a mod with "access denied" or a crash. Files that may be flagged:',
+        '  - larp.exe (built on this PC, so no antivirus has seen it before)',
+        '  - the launcher and Trainer PowerShell scripts',
+        '  - mod files: ViceHook.dll, .asi mods, VISE (vise_core.dll, xinput1_4.dll), ViceLivingPhone.exe',
+        '',
+        'Add these two folders as exceptions (both the antivirus scan and any behaviour or threat-defense feature):'
+    )
+    foreach ($e in $ex) { $lines += "  $($e.Path)"; $lines += "      ($($e.Why))" }
+    $lines += ''
+    $lines += 'Bitdefender: Protection > Antivirus > Settings > Manage exceptions > Add an exception: paste a folder and turn on'
+    $lines += '  both Antivirus and Advanced Threat Defense for it (Online Threat Prevention is not needed).'
+    $lines += 'Windows Security: Virus & threat protection > Manage settings > Exclusions > Add an exclusion > Folder.'
+    $lines += "Detected here: $(if ($av) { $av -join ', ' } else { 'none reported' })."
+    $lines += 'If something was already quarantined: restore it from the antivirus''s quarantine, then Play again.'
+    return ($lines -join "`r`n")
+}
+
 # The antivirus products Windows knows of (Security Center), by name.
 function Get-SqAntivirus {
     @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | ForEach-Object { $_.displayName } | Select-Object -Unique)
@@ -273,13 +310,13 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     if (Test-SqScriptPolicy) { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'ok' "Allowed ($(Get-SqScriptPolicy))" }
     else { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'warn' "Blocked ($(Get-SqScriptPolicy))" 'Allow local scripts for this user (RemoteSigned): the shortcut then needs no bypass flag.' 'execpolicy' }
     $av = Get-SqAntivirus
-    $folder = Split-Path -Parent $Repo
-    $gameDir = $(if ($gx = Get-SqGameExe $Repo) { Split-Path -Parent $gx } else { 'the game folder' })
+    $ex = Get-SqExceptionFolders $Repo
     $avText = $(if ($av) { $av -join ', ' } else { 'None reported' })
-    $avFix = $(if ($av | Where-Object { $_ -notmatch 'Windows Defender|Microsoft Defender' }) {
-        "Add two exceptions (in Bitdefender: Protection > Advanced Threat Defense and Antivirus > Manage exceptions): $folder and $gameDir. larp loads and patches the game in memory, which behaviour checks can mistake for malware."
-    } else { "If Windows Security ever blocks larp.exe, allow it there; or add $folder and $gameDir as exclusions." })
-    $c += New-SqCheck 'Windows' 'Antivirus' 'info' $avText $avFix
+    $thirdParty = [bool]($av | Where-Object { $_ -notmatch 'Windows Defender|Microsoft Defender' })
+    $avFix = 'Add the two folders below as exceptions (Antivirus exceptions button). larp loads and patches the game in memory, and ' +
+        'mods load into it, which behaviour checks can mistake for malware.'
+    $c += New-SqCheck 'Antivirus' 'Antivirus' $(if ($thirdParty) { 'warn' } else { 'info' }) $avText $avFix 'antivirus'
+    foreach ($e in $ex) { $c += New-SqCheck 'Antivirus' $e.Name 'info' $e.Path "Exception: $($e.Why)" 'antivirus' }
 
     # ---- Software to build Squeegeeta
     if (Test-SqCommand git) { $c += New-SqCheck 'Software' 'Git' 'ok' ((& git --version 2>$null) -replace 'git version ', '') }
@@ -389,6 +426,14 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
             $vsArgs = '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
             if ($hasWinget) { return (Invoke-SqWinget 'Microsoft.VisualStudio.2022.BuildTools' @('--override', $vsArgs)) }
             return (Invoke-SqDownloadRun 'https://aka.ms/vs/17/release/vs_BuildTools.exe' 'vs_BuildTools.exe' ($vsArgs -split ' ') -Elevate)
+        }
+        'antivirus' {
+            # The explanation, with both folders on the clipboard (one per line) to paste into the antivirus.
+            $paths = (Get-SqExceptionFolders $Repo | ForEach-Object { $_.Path }) -join "`r`n"
+            try { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::SetText($paths) } catch { }
+            & $Say 'The two folders are on the clipboard.'
+            try { [void][System.Windows.Forms.MessageBox]::Show((Get-SqAntivirusHelp $Repo) + "`r`n`r`n(The two folders are on the clipboard.)", 'Antivirus exceptions') } catch { Write-Host (Get-SqAntivirusHelp $Repo) }
+            return $false
         }
         'execpolicy' {
             if (Set-SqScriptPolicy) { & $Say "Local scripts allowed for this user ($(Get-SqScriptPolicy))."; return $true }

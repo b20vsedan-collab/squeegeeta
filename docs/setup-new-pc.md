@@ -27,8 +27,9 @@ two exceptions, and nothing else is needed:
 - `%USERPROFILE%\Squeegeeta` (Squeegeeta, its saves, settings and shader cache all live in it)
 - the folder that holds `game_scarlett_master.exe`
 
-In Bitdefender: Protection > Advanced Threat Defense > Manage exceptions, and Protection > Antivirus > Manage
-exceptions. Check my PC shows the exact folders for your PC.
+In Bitdefender: Protection > Antivirus > Settings > Manage exceptions > Add an exception, with both Antivirus and
+Advanced Threat Defense turned on for it. Check my PC lists the two folders for your PC, and its **Antivirus
+exceptions** button explains what may be flagged and copies both paths.
 
 ## 2. The larp runtime folder
 
