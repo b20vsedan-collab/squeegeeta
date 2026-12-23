@@ -161,14 +161,17 @@ function Set-WastelandSession($Root,[bool]$On) {
         # values: the engine makes no people or cars in a Wasteland session (Get-SessionGraphics).
         Write-MenuValues $ini @{ weather = 5; holdWeather = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
         New-Item -ItemType Directory -Force $script | Out-Null
-        foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
+        foreach ($file in 'main.lua','manifest.ini','places.lua') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
         # Progress (days, kills, safehouses, the F3 menu's choices) kept between sessions outside the script folder.
         $kept = Join-Path $Root 'wasteland\store.json'
         if (Test-Path -LiteralPath $kept) { Copy-Item -LiteralPath $kept -Destination (Join-Path $script 'store.json') -Force }
         # The Wasteland tab's choices (WastelandPanel.ps1), read by main.lua at load; Start over is for this launch.
         $mode = Read-ObjectFile (Join-Path $Root 'wasteland-mode.json')
         Write-ProfileText (Join-Path $script 'settings.txt') ((@($mode.Keys | Sort-Object | ForEach-Object { "$_=$([int]$mode[$_])" })) -join "`r`n")
-        if ([int]$mode.reset -eq 1) { $mode.reset = 0; Write-ProfileText (Join-Path $Root 'wasteland-mode.json') ($mode | ConvertTo-Json) }
+        if ([int]$mode.reset -eq 1 -or [int]$mode.newRun -eq 1) {
+            $mode.reset = 0; $mode.newRun = 0
+            Write-ProfileText (Join-Path $Root 'wasteland-mode.json') ($mode | ConvertTo-Json)
+        }
         # Its sounds (made by wasteland\tools\make_sounds.py): groans, yells, the horde siren.
         Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'wasteland\sounds') -Filter *.wav -ErrorAction SilentlyContinue | Copy-Item -Destination $script -Force
         if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }

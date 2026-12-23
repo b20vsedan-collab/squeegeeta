@@ -95,6 +95,15 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
 - **Its Trainer tab** is the Trainer's (F4 ViceMenu works in Wasteland: spawn vehicles, weapons, props), with the
   mode's own settings at the end: where a session starts (where the save left you, or safehouse 1), your safehouses
   (listed, and cleared for a fresh start), start invincible.
+- **A run** (the default; Endless survival is the other mode): pick a start (Vice Beach, Hamlet, Belville, Port
+  Gellhorn, Grassrivers, Kalaga, or random) and an evacuation (VCIA airport, Mile Zero Air Station, Corsair Key,
+  Bonanza, or random) on the Wasteland tab, and 2 to 6 goals on the way. You are taken to the start, which becomes
+  your first safehouse. Only the current goal is on your map (gold): siphon fuel at a gas station, scavenge supplies at
+  a shop, hold out and signal at a point of interest, clear and hold a building. Do it by holding your ground there
+  until its clock runs out (25 to 75 s; stepping away pauses it) while the noise brings a horde. Each goal done heals
+  and resupplies you and makes them worse: more at once, more runners, shorter calms. Then the evacuation shows
+  (green): the last stand, 3 minutes against everything. A run carries on between sessions until you are out; F3 >
+  Run, or the launcher's "Start a new run", begins another.
 - **The empty city** is set at the engine: crowds and traffic 0, so the game makes no people or cars, at no cost a
   frame. Parked cars may go with the traffic too. The graphics are the Trainer's lighter mods profile.
 - Fog all session, rotating with a lighter gloom; police, trains and boats off; never wanted. Dynamic Weather pauses.
@@ -103,7 +112,7 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
   no spawns within 70 m, you heal inside, safe in a calm; a horde can break in.
 - A dog follows you, rides along in cars, fights for you, and can't be hurt. Jason (or Lucia) won't come when phoned.
 - Your criminal profile is held: killing zombies won't make you a psycho.
-- **F3, LB + RB + d-pad down, or hold View: the Wasteland menu.** The game pauses (timers too). Tabs (Q/E or LB/RB): Loadout,
+- **F3, LB + RB + d-pad down, or hold View: the Wasteland menu.** The game pauses (timers too). Tabs (Q/E or LB/RB): Run (where you are going, the threat, a new run), Loadout,
   Vehicle, Character, Dog, World, Safehouses (claim, go to one, give one up), Stats. Up/down, left/right, Enter or A,
   Backspace, B or F3 to resume.
 - Top centre: the horde clock, day, kills, zombies near you, and SAFE in a safehouse.

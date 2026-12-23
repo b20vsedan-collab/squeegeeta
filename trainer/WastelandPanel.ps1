@@ -3,6 +3,12 @@
 # (Runtime.ps1 Set-WastelandSession), which wins at the start of a session; the F3 menu in game changes things for that
 # session. Features added to the mode get their settings here.
 # (wlPrefs, wlRows and Add-WlChoice come from WastelandTrainer.ps1, dot-sourced first on the Trainer tab.)
+Add-Section 'The run' 'Get from a start to an evacuation point, through goals done in order. Only the current goal is on your map; the evacuation shows once every goal is done. Each goal done brings more of them, faster.'
+Add-WlChoice runMode 'Mode' @((Item 'Run to the evacuation (goals)' '1'),(Item 'Endless survival' '0')) '1' ''
+Add-WlChoice startAt 'Start' @((Item 'Random' '0'),(Item 'Vice Beach' '1'),(Item 'Hamlet' '2'),(Item 'Belville' '3'),(Item 'Port Gellhorn' '4'),(Item 'Grassrivers' '5'),(Item 'Kalaga' '6')) '0' 'You are taken there when a run starts.'
+Add-WlChoice endAt 'Evacuation' @((Item 'Random (the farther of two)' '0'),(Item 'VCIA airport' '1'),(Item 'Mile Zero Air Station' '2'),(Item 'Corsair Key' '3'),(Item 'Bonanza' '4')) '0' ''
+Add-WlChoice goals 'Goals on the way' @((Item '2' '2'),(Item '3' '3'),(Item '4' '4'),(Item '5' '5'),(Item '6' '6')) '4' 'Gas stations (fuel), shops (supplies), points of interest (hold out and signal).'
+Add-WlChoice newRun 'Next launch' @((Item 'Carry on with my run' '0'),(Item 'Start a new run' '1')) '0' 'A run carries on between sessions until you are evacuated.'
 Add-Section 'The dead' 'They come out of the fog 40 to 65 m away. Each one near you is AI the game runs every frame: more of them costs frames.'
 Add-WlChoice density 'Zombies at once' @((Item 'Low: 6 by day, 9 at dusk, 12 at night' '1'),(Item 'Normal: 10, 14, 18' '2'),(Item 'High: 14, 20, 26' '3')) '2' 'Day, dusk and night counts. In a calm only 3 stragglers.'
 Add-WlChoice toughness 'Toughness' @((Item 'Weak (200 health)' '1'),(Item 'Normal (260)' '2'),(Item 'Tough (400)' '3')) '2' 'Head shots put any of them down fastest.'
@@ -25,4 +31,5 @@ function Save-WastelandChoices {
     Write-ProfileText "$home_\wasteland-mode.json" ($script:wlPrefs|ConvertTo-Json)
     # Start over is for one launch: saved as asked, the choice goes back to Keep.
     if ($script:wlRows.reset.SelectedIndex -ne 0) { $script:wlRows.reset.SelectedIndex=0 }
+    if ($script:wlRows.newRun.SelectedIndex -ne 0) { $script:wlRows.newRun.SelectedIndex=0 }
 }
