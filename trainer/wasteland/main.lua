@@ -1329,9 +1329,19 @@ hudFrame = function()
   local gz = H.goalGround(g, mePos2)
   local base = {x = g.x, y = g.y, z = gz}
   local GOLD = g.evac and 0x5CE07AFF or 0xF2C14EFF
-  dd.line(base, {x = g.x, y = g.y, z = gz + 80}, GOLD, 0.004)
+  dd.line(base, {x = g.x, y = g.y, z = gz + 80}, GOLD, 0.0022)
   local dm = math.sqrt(dx * dx + dy * dy)
-  if dm < 150 then dd.sphere({x = g.x, y = g.y, z = gz + 1}, goalReach(g), GOLD) end
+  -- (0.21b, user: "tf is this" - the area as debugdraw's sphere: three upright wireframe circles 30 m across.) A flat
+  -- ring on the ground instead, 24 short segments at the goal's height, from 60 m.
+  if dm < 60 then
+    local r, prev = goalReach(g), nil
+    for k = 0, 24 do
+      local a = k / 24 * 2 * math.pi
+      local pt = {x = g.x + math.cos(a) * r, y = g.y + math.sin(a) * r, z = gz + 0.3}
+      if prev then dd.line(prev, pt, GOLD, 0.0018) end
+      prev = pt
+    end
+  end
   local sx, sy = dd.project({x = g.x, y = g.y, z = gz + 3})
   if sx and sx > 0.02 and sx < 0.98 and sy > 0.04 and sy < 0.96 then
     vh.draw.poly({sx, sy + 0.012, sx - 0.007, sy - 0.004, sx + 0.007, sy - 0.004}, GOLD)
