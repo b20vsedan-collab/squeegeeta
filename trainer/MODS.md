@@ -88,9 +88,9 @@ Wasteland has its own launcher, **SqueeGTA VI Wasteland** (trainer\Wasteland.ps1
 the desktop beside the Trainer's). It uses the Trainer's mods and data, on its own copy of your save and with its own
 settings. The Trainer itself no longer has Zombie mode or Wasteland.
 
-- **Its Wasteland tab** (it opens on it; the start button is called Wasteland): zombies at once, toughness, voices,
+- **Its tabs:** Wasteland (it opens on it; the start button is called Wasteland), Mods, Trainer, Engine. **Wasteland:** zombies at once, toughness, voices,
   calm and horde lengths, supply crates, time (dusk held or the clock running), weather (rotate, heavy fog, lighter
-  gloom), dog, starting kit, Start over for the next launch, and below them the mods to use (as the Trainer's Mods tab).
+  gloom), dog, starting kit, stats start over for the next launch. **Mods:** the ones to use in Wasteland (as the Trainer's Mods tab).
   New features get their settings here.
 - **Its Trainer tab** is the Trainer's (F4 ViceMenu works in Wasteland: spawn vehicles, weapons, props), with the
   mode's own settings at the end: where a session starts (where the save left you, or safehouse 1), your safehouses
@@ -112,6 +112,9 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
 - **The empty city** is set at the engine: crowds and traffic 0, so the game makes no people or cars, at no cost a
   frame. Parked cars may go with the traffic too. The graphics are the Trainer's lighter mods profile.
 - Fog all session, rotating with a lighter gloom; police, trains and boats off; never wanted. Dynamic Weather pauses.
+- Packs of 3 to 5 lurk about the city in the fog (55 to 110 m out, calm or horde): they come for you when you get
+  within 20 m, shoot near them (60 m), or hurt one, and the whole pack comes. Walkers move with the game's own injured
+  gait.
 - The dead come out of the fog 40 to 65 m away, groan, yell up close, shamble. Calm (supply crates on the map: yellow
   ammo, green medical; E or A to search), a 30-second siren, a horde. Safehouses (where you start, and up to 2 more):
   no spawns within 70 m, you heal inside, safe in a calm; a horde can break in.

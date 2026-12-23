@@ -126,7 +126,7 @@ local function holdClock()
 end
 local function aliveCount()
   local c = 0
-  for _, z in ipairs(zombies) do if not z.deadAt then c = c + 1 end end
+  for _, z in ipairs(zombies) do if not z.deadAt and not z.idle then c = c + 1 end end -- hunters (lurkers apart)
   return c
 end
 
@@ -262,6 +262,22 @@ local function setupZombie(p, me, runner)
   else n("TASK::TASK_GO_TO_ENTITY", p, me, -1, 1.5, 1.0) end
 end
 
+-- (0.11, user: hordes already around that can be drawn.) Lurkers: packs of 3 to 5 standing and shuffling about in
+-- the fog 55 to 110 m out, always, calm or horde. They come for you when you get within 20 m, shoot within 60 m of
+-- them, or hurt one; then they are ordinary hunters. Kept apart from the wave count.
+local LURK = {6, 10, 14} -- by the Zombies setting
+local function lurkerCount()
+  local c = 0
+  for _, z in ipairs(zombies) do if z.idle and not z.deadAt then c = c + 1 end end
+  return c
+end
+local function wake(z, me, now)
+  z.idle = false
+  z.engaged = z.runner
+  z.nextTask = now + 500
+  if z.runner then n("TASK::TASK_COMBAT_PED", z.ped, me, 0, 0, 0, 0) else n("TASK::TASK_GO_TO_ENTITY", z.ped, me, -1, 1.5, 1.0) end
+end
+
 local spawning = false
 local function spawnZombie(me)
   local c = pos(me)
@@ -294,6 +310,37 @@ end
 -- deaf to the world's events so it keeps its orders, tuned to fight rather than flee, riding along hidden in the
 -- player's car (this game won't seat an animal) and out beside them again, brought back when it falls behind. It
 -- can't be hurt. (0.4 used ViceHook's npc library: left standing when the player drove off, it turned on them.)
+local function spawnPack(me)
+  local c = pos(me)
+  local center
+  for _ = 1, 8 do
+    local a = math.random() * 2 * math.pi
+    local d = 55 + math.random() * 55
+    local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
+    local gz = groundAt(x, y, c.z + 25.0)
+    local clear = true
+    for _, h in ipairs(safehouses) do if gz and dist(h, {x = x, y = y, z = gz}) < SAFE_SPAWN_R then clear = false end end
+    if clear and gz and math.abs(gz - c.z) < 10 then center = {x = x, y = y, z = gz} break end
+  end
+  if not center then return end
+  local count = math.random(3, 5)
+  for _ = 1, count do
+    local at = {x = center.x + (math.random() * 2 - 1) * 5, y = center.y + (math.random() * 2 - 1) * 5, z = center.z + 0.2}
+    local p = vh.spawn_ped(ZOMBIES[math.random(#ZOMBIES)], at, math.random() * 2 * math.pi)
+    if p then
+      vh.entity_owner(p, OWNER)
+      me = player()
+      if not me then return vh.delete_entity(p) end
+      setupZombie(p, me, math.random() < 0.15)
+      applyGait(p)
+      n("TASK::TASK_WANDER_IN_AREA", p, center, 7.0, 2.0, 6.0, false) -- stands about, shuffles
+      local now = vh.ticks()
+      zombies[#zombies + 1] = {ped = p, idle = true, runner = false, engaged = false, nextTask = now, born = now, lastNear = now,
+        hp = n("ENTITY::GET_ENTITY_HEALTH", p)}
+    end
+  end
+end
+
 local pet, petName
 local petTask, petTarget, petTaskAt, petCar = nil, nil, 0, nil
 local function besideMe(me)
@@ -394,6 +441,21 @@ local function updateZombies(me, mePos)
         local d = dist(zp, mePos)
         if d < 25 then z.lastNear = now end
         speak(z, d, now)
+        if z.idle then
+          z.lastNear = now
+          local hurt = n("ENTITY::GET_ENTITY_HEALTH", z.ped) < (z.hp or 0)
+          if d < 20 or hurt or (d < 60 and n("PED::IS_PED_SHOOTING", me)) then
+            -- the whole pack comes
+            for _, o in ipairs(zombies) do
+              if o.idle and o.ped and not o.deadAt and dist(pos(o.ped), zp) < 15 then wake(o, me, now) end
+            end
+            pcall(vh.audio.play_at, string.format("yell%d.wav", math.random(YELLS)), zp, 40, {volume = 1.0})
+          elseif d > 160 then
+            removeZombie(z)
+            z.deadAt = now
+          end
+          goto continue
+        end
         local atSafe = false
         for _, h in ipairs(safehouses) do if dist(h, zp) < SAFE_R then atSafe = true end end
         if atSafe and cycle.phase == "calm" then
@@ -416,6 +478,7 @@ local function updateZombies(me, mePos)
         end
       end
     end
+    ::continue::
   end
   -- Bodies stay 8 s.
   local keep = {}
@@ -474,7 +537,7 @@ local function updateSafe(me, mePos)
     local hp, max = n("ENTITY::GET_ENTITY_HEALTH", me), n("ENTITY::GET_ENTITY_MAX_HEALTH", me, false)
     if hp < max then n("ENTITY::SET_ENTITY_HEALTH", me, math.min(max, hp + 4), nil, false, false) end
   end
-  if inSafe ~= was then vh.hud.toast(inSafe and "Safehouse: you heal here." or "You left the safehouse.") end
+  if inSafe and not was then vh.hud.toast("Safehouse: you heal here.", 3) end
 end
 
 -- Supply crates, placed in each calm away from the player.
@@ -638,22 +701,32 @@ local function giveReward(goalIndex, total)
   end)
 end
 
--- Put the player at x, y on the ground: high up and held still until the ground there has loaded.
+-- Put the player at x, y on the ground. (0.11, user: spawned in the air and splatted.) Held still above the spot,
+-- invincible, while the game is asked to load the ground there; placed once the ground is found twice in a row, and
+-- kept invincible for 8 s after, so a short drop can't kill.
 local function placeAt(x, y)
   local me = player()
   if not me then return end
-  n("ENTITY::SET_ENTITY_COORDS", me, {x = x, y = y, z = 400.0}, false, false, false, false, -1.0)
+  n("ENTITY::SET_ENTITY_INVINCIBLE", me, true)
+  n("ENTITY::SET_ENTITY_COORDS", me, {x = x, y = y, z = 150.0}, false, false, false, false, -1.0)
   n("ENTITY::FREEZE_ENTITY_POSITION", me, true)
-  for _ = 1, 60 do
+  local spot, last
+  for _ = 1, 160 do -- up to 24 s
+    pcall(n, "STREAMING::REQUEST_COLLISION_AT_COORD", {x = x, y = y, z = 30.0})
     vh.wait(150)
     local gz = groundAt(x, y, 1000.0)
-    if gz then
-      n("ENTITY::SET_ENTITY_COORDS", me, {x = x, y = y, z = gz + 1.0}, false, false, false, false, -1.0)
-      n("ENTITY::FREEZE_ENTITY_POSITION", me, false)
-      return {x = x, y = y, z = gz + 1.0}
-    end
+    if gz and last and math.abs(gz - last) < 0.5 then spot = {x = x, y = y, z = gz + 0.6} break end
+    last = gz
   end
+  if spot then n("ENTITY::SET_ENTITY_COORDS", me, spot, false, false, false, false, -1.0)
+  else vh.log("Wasteland: no ground found at the start after 24 s: let down where it stands") end
+  vh.wait(500)
   n("ENTITY::FREEZE_ENTITY_POSITION", me, false)
+  vh.after(8000, function()
+    local p = player()
+    if p and not ui.invincible then n("ENTITY::SET_ENTITY_INVINCIBLE", p, false) end
+  end)
+  return spot
 end
 
 local function goalText(g)
@@ -804,6 +877,17 @@ vh.every(500, function()
   updateDay()
   updateRun(me, mePos)
   strayTraffic(me)
+end)
+
+-- Lurking packs kept round the player.
+vh.every(2500, function()
+  if spawning or not cfg.zombies or ui.open then return end
+  local me = player()
+  if not me or dead(me) or lurkerCount() >= (LURK[cfg.density] or 10) then return end
+  spawning = true
+  local ok, err = pcall(spawnPack, me)
+  spawning = false
+  if not ok then vh.log("Wasteland: pack failed: " .. tostring(err)) end
 end)
 
 vh.every(1200, function()

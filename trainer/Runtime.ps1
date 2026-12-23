@@ -159,7 +159,8 @@ function Set-WastelandSession($Root,[bool]$On) {
         }
         # (0.6) holdWeather 0: Wasteland's Lua mod holds and rotates the weather itself. (0.8) No traffic or peds
         # values: the engine makes no people or cars in a Wasteland session (Get-SessionGraphics).
-        Write-MenuValues $ini @{ weather = 5; holdWeather = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
+        # saveWarning 0: no "Saving with mods on" at every autosave (Wasteland's save is its own copy).
+        Write-MenuValues $ini @{ weather = 5; holdWeather = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1; saveWarning = 0 }
         New-Item -ItemType Directory -Force $script | Out-Null
         foreach ($file in 'main.lua','manifest.ini','places.lua') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
         # Progress (days, kills, safehouses, the F3 menu's choices) kept between sessions outside the script folder.
@@ -210,12 +211,21 @@ function Get-SessionGraphics($s, $prefs, [bool]$Wasteland) {
     if ($Wasteland) { $o.Crowd = '0'; $o.Traffic = '0' }
     return $o
 }
+# (12-23, user: pop-ups at the bottom about mods.) ViceHook's own update check off ([updates] check=0): the launcher
+# keeps ViceHook up to date itself (Update-Menu), so its in-game notice only repeats that.
+function Set-ViceHookQuiet($Mods) {
+    $ini = Join-Path $Mods 'ViceHook.ini'
+    if (!(Test-Path -LiteralPath $ini)) { return }
+    $text = [IO.File]::ReadAllText($ini)
+    $quiet = [regex]::Replace($text, '(?im)^([ \t]*check[ \t]*=[ \t]*)1', '${1}0')
+    if ($quiet -ne $text) { [IO.File]::WriteAllText($ini, $quiet, [Text.Encoding]::ASCII) }
+}
 function Prepare-Engine($Root,$Exe,$Game,$prefs) {
     Check-Game $Game
     if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'Close the running game first.' }
     if (Get-ChildItem "$env:LOCALAPPDATA\larp\mods" -File -Filter *.dll -ErrorAction SilentlyContinue) { throw 'Global larp mods detected. Resolve the conflict before launching.' }
     if (!$prefs.Zombies) { Install-Menu $Root }
-    foreach ($m in "$Root\mods","$Root\undead\mods") { Set-ViceHookInFrame $m }
+    foreach ($m in "$Root\mods","$Root\undead\mods") { Set-ViceHookInFrame $m; Set-ViceHookQuiet $m }
     $dest=if ($prefs.Zombies) { "$Root\undead\bin" } elseif ($prefs.Living) { "$Root\livingbin" } else { "$Root\bin" }
     $bin = New-Item -ItemType Directory -Force $dest
     $source = Split-Path $Exe

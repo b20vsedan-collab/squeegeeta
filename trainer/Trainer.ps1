@@ -106,14 +106,13 @@ Patch "New-Page 'Picture'" @'
 New-Page 'Trainer'
 . "$PSScriptRoot\Panel.ps1"
 if ($env:SQ_WASTELAND -eq '1') {
-    # The Trainer tab's Wasteland settings (safehouses, where a session starts), then one Wasteland tab: the mode's
-    # settings and the mods' optional ones (the Trainer's Mods tab, renamed and moved to the front).
+    # The Trainer tab's Wasteland settings (safehouses, where a session starts), a Wasteland tab with the mode's own
+    # settings, and the mods on their own tab beside it.
     . "$PSScriptRoot\WastelandTrainer.ps1"
     New-Page 'Wasteland'
     . "$PSScriptRoot\WastelandPanel.ps1"
-} else {
-    New-Page 'Mods'
 }
+New-Page 'Mods'
 . "$PSScriptRoot\ModPanel.ps1"
 New-Page 'Picture'
 '@
@@ -139,7 +138,7 @@ Add-Button 'Trainer files' 675 { Start-Process explorer.exe -ArgumentList ('"'+$
 # gone.)
 $all = @($tabs.TabPages)
 foreach ($pg in $all) { if ($pg.Text -eq 'Play') { $pg.Text = 'Engine' } }
-$first = $(if ($env:SQ_WASTELAND -eq '1') { @('Wasteland','Trainer','Engine') } else { @('Trainer','Mods','Engine') })
+$first = $(if ($env:SQ_WASTELAND -eq '1') { @('Wasteland','Mods','Trainer','Engine') } else { @('Trainer','Mods','Engine') })
 $ordered = @()
 foreach ($name in $first) { $ordered += @($all | Where-Object { $_.Text -eq $name }) }
 $ordered += @($all | Where-Object { $first -notcontains $_.Text })

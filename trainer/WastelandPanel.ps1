@@ -26,7 +26,7 @@ Add-WlChoice time 'Time' @((Item 'Dusk, held' '1'),(Item 'Clock runs (day, dusk,
 Add-WlChoice weather 'Weather' @((Item 'Rotate: heavy fog 12 min, lighter gloom 8 min' '1'),(Item 'Heavy fog only' '2'),(Item 'Lighter gloom only' '3')) '1' ''
 Add-Section 'You' 'Your dog follows, rides along in cars and fights for you. It cannot be hurt.'
 Add-WlChoice pet 'Dog' @((Item 'Rottweiler' '1'),(Item 'Doberman' '2'),(Item 'Pit bull' '3'),(Item 'German shepherd' '4'),(Item 'Malinois' '5')) '1' ''
-Add-WlChoice reset 'Next launch' @((Item 'Keep my progress' '0'),(Item 'Start over: days, kills, safehouses' '1')) '0' 'Start over applies to the next launch only.'
+Add-WlChoice reset 'Stats next launch' @((Item 'Keep them' '0'),(Item 'Start over: days, kills, safehouses' '1')) '0' 'For the next launch only.'
 Add-Section 'In game' 'F3, or hold View on a pad: the Wasteland menu (the game pauses): loadout, vehicle, character, dog, world, safehouses, stats.'
 
 function Save-WastelandChoices {
