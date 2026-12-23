@@ -10,6 +10,7 @@
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
 local OWNER = "Wasteland"
+local updateFuel, useJerryCan, fuelOf, addJerry -- fuel (below)
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
@@ -311,6 +312,7 @@ end
 -- deaf to the world's events so it keeps its orders, tuned to fight rather than flee, riding along hidden in the
 -- player's car (this game won't seat an animal) and out beside them again, brought back when it falls behind. It
 -- can't be hurt. (0.4 used ViceHook's npc library: left standing when the player drove off, it turned on them.)
+local packCenter
 local function spawnPack(me)
   local c = pos(me)
   local center
@@ -324,8 +326,14 @@ local function spawnPack(me)
     if clear and gz and math.abs(gz - c.z) < 10 then center = {x = x, y = y, z = gz} break end
   end
   if not center then return end
-  local count = math.random(3, 5)
-  for _ = 1, count do
+  -- (0.14) One zombie a tick: a pack builds over a few ticks round the same spot.
+  if packCenter and vh.ticks() - packCenter.at < 12000 and packCenter.left > 0 then
+    center = packCenter
+  else
+    packCenter = {x = center.x, y = center.y, z = center.z, at = vh.ticks(), left = math.random(3, 5)}
+  end
+  packCenter.left = packCenter.left - 1
+  for _ = 1, 1 do
     local at = {x = center.x + (math.random() * 2 - 1) * 5, y = center.y + (math.random() * 2 - 1) * 5, z = center.z + 0.2}
     local p = vh.spawn_ped(ZOMBIES[math.random(#ZOMBIES)], at, math.random() * 2 * math.pi)
     if p then
@@ -589,6 +597,7 @@ local function loot(c)
       local f = FINDS[math.random(#FINDS)]
       if vh.give_weapon(me, f[2]) then found[#found + 1] = f[1] end
     end
+    if math.random() < 0.5 then addJerry(1) say("A jerry can, too.") end
     say(#found > 0 and ("Found: " .. (found[#found] == "ammo" and "ammo for your guns" or found[#found] .. " and ammo")) or "The crate was picked clean.")
   end
 end
@@ -773,6 +782,7 @@ local function startRun(place)
     if me and cfg.startAmmo >= 1 then refill(me) end
     if cfg.startAmmo == 2 then ui.infinite = true end
     if cfg.startCar > 0 then spawnBeside(START_CARS[cfg.startCar][2], START_CARS[cfg.startCar][1]) end
+    addJerry(2)
     say(string.format("A run from %s to %s: %d goals on the way. The first is on your map.", s[1], ENDS[run.finish][1], #run.goals))
   end)
 end
@@ -797,6 +807,8 @@ local function updateRun(me, mePos)
         refill(me2)
       end
       if cfg.rewards and run.at <= #run.goals + 1 then giveReward(run.at - 1, #run.goals) end
+      local done = run.goals[run.at - 1]
+      if done and done.kind == "gas" then addJerry(2) say("Two jerry cans filled. F3 > Loadout to use one.") end
       if run.at == 2 and not pet then -- (user) the dog: found at the first goal, as it gets harder
         vh.after(1500, function() spawnPet() say("A dog has been waiting here. It follows you now.") end)
       end
@@ -824,29 +836,50 @@ local function updateRun(me, mePos)
   if text ~= lastObjective then vh.hud.objective(text, 0) lastObjective = text end
 end
 
--- A bus or a straggler the scripts drive: the closest occupied vehicle near the player, every 2 s (one call).
-local lastStray = 0
-local function strayTraffic(me)
-  local now = vh.ticks()
-  if now - lastStray < 2000 then return end
-  lastStray = now
-  local here = pos(me)
-  -- (0.13) A car of the game's or of another mod beside the player, empty (the character's own car, a kept car):
-  -- not part of a run.
-  local okN, near = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", here, 40.0, 0, 70)
-  if okN and near and near ~= n("PED::GET_VEHICLE_PED_IS_USING", me, false) and n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", near)
-    and vh.entity_owner(near) ~= OWNER and not n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", near, -1) then
-    vh.delete_entity(near)
+-- (0.14, user: cars at hand plus a key cloner make it easy; most found cars should be empty or nearly.) The game has
+-- no fuel a mod can read, so the mod keeps its own: when the player gets into a vehicle, its tank is decided once
+-- (yours: the starting vehicle and rewards, full; found ones: 70 % empty, the rest 5 to 20 %). It burns about 1 %
+-- per 60 m; at empty the engine dies and won't start. Jerry cans (supply crates, fuel goals) add 40 % (F3 > Loadout).
+local tanks = {} -- vehicle -> fuel 0..100
+local fuelCar, fuelLast, jerry = nil, nil, 0
+local function tankOf(car)
+  if tanks[car] == nil then
+    if vh.entity_owner(car) == OWNER then tanks[car] = 100
+    elseif math.random() < 0.7 then tanks[car] = 0
+    else tanks[car] = math.random(5, 20) end
   end
-  local ok, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", here, 150.0, 0, 70)
-  if not ok or not v or v == n("PED::GET_VEHICLE_PED_IS_USING", me, false) or n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", v) then return end
-  local driver = n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", v, -1)
-  if not driver or driver == me then return end
-  for seat = -1, 5 do
-    local o = n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", v, seat)
-    if o and o ~= me then vh.delete_entity(o) end
+  return tanks[car]
+end
+local function stall(car)
+  n("VEHICLE::SET_VEHICLE_ENGINE_ON", car, false, true, true)
+  n("VEHICLE::SET_VEHICLE_UNDRIVEABLE", car, true)
+end
+updateFuel = function(me, mePos)
+  local car = n("PED::GET_VEHICLE_PED_IS_USING", me, false)
+  if not car then fuelCar, fuelLast = nil, nil return end
+  local f = tankOf(car)
+  if car ~= fuelCar then
+    fuelCar, fuelLast = car, mePos
+    if f <= 0 then stall(car) vh.hud.toast("Empty tank. It won't start.", 3) end
+    return
   end
-  vh.delete_entity(v)
+  if f > 0 then
+    tanks[car] = math.max(0, f - dist(mePos, fuelLast) / 60)
+    if tanks[car] <= 0 then stall(car) vh.hud.toast("Out of fuel.", 3) end
+  else stall(car) end
+  fuelLast = mePos
+end
+fuelOf = function() return fuelCar and tanks[fuelCar] end
+addJerry = function(k) jerry = jerry + k end
+useJerryCan = function()
+  local me = player()
+  local car = me and n("PED::GET_VEHICLE_PED_IS_USING", me, false)
+  if not car then return say("Get in a vehicle first.") end
+  if jerry < 1 then return say("No jerry cans.") end
+  jerry = jerry - 1
+  tanks[car] = math.min(100, tankOf(car) + 40)
+  n("VEHICLE::SET_VEHICLE_UNDRIVEABLE", car, false)
+  say(string.format("Refuelled: %d %%. %d jerry can%s left.", math.floor(tanks[car]), jerry, jerry == 1 and "" or "s"))
 end
 
 -- (0.13, user: free aim, no lock-on even when firing without aiming.) The game's targeting mode, held: 3 is free aim
@@ -891,33 +924,46 @@ local function updateCycle(me, mePos)
   end
 end
 
+-- (0.14, user: hitching hard: ~200 ms frames every 2-3 s.) Each part of the loop is timed; one over 15 ms is named in
+-- ViceHook.log (at most once a minute each), so a stall points at its cause.
+local slowSaid = {}
+local function timed(name, fn, ...)
+  local t0 = vh.ticks()
+  fn(...)
+  local took = vh.ticks() - t0
+  if took > 15 and vh.ticks() - (slowSaid[name] or -60000) > 60000 then
+    slowSaid[name] = vh.ticks()
+    vh.log(string.format("Wasteland: slow: %s took %d ms", name, took))
+  end
+end
+
 vh.every(500, function()
   if ui.open then return end
   local me = player()
   if not me or dead(me) then return end
   local mePos = pos(me)
-  holdWorldOften(me)
-  holdWeather()
-  holdClock()
-  updateCycle(me, mePos)
-  updateSafe(me, mePos)
-  updateZombies(me, mePos)
-  steadyAgain()
-  moveVoices()
-  updatePet(me, mePos)
-  updateDay()
-  updateRun(me, mePos)
-  strayTraffic(me)
-  holdAim()
+  timed("holdWorldOften", holdWorldOften, me)
+  timed("holdWeather", holdWeather)
+  timed("holdClock", holdClock)
+  timed("updateCycle", updateCycle, me, mePos)
+  timed("updateSafe", updateSafe, me, mePos)
+  timed("updateZombies", updateZombies, me, mePos)
+  timed("steadyAgain", steadyAgain)
+  timed("moveVoices", moveVoices)
+  timed("updatePet", updatePet, me, mePos)
+  timed("updateDay", updateDay)
+  timed("updateRun", updateRun, me, mePos)
+  timed("holdAim", holdAim)
+  timed("updateFuel", updateFuel, me, mePos)
 end)
 
--- Lurking packs kept round the player.
-vh.every(2500, function()
+-- Lurking packs kept round the player (a zombie every 1.2 s while short).
+vh.every(1200, function()
   if spawning or not cfg.zombies or ui.open then return end
   local me = player()
   if not me or dead(me) or lurkerCount() >= (LURK[cfg.density] or 10) then return end
   spawning = true
-  local ok, err = pcall(spawnPack, me)
+  local ok, err = pcall(timed, "spawnPack", spawnPack, me)
   spawning = false
   if not ok then vh.log("Wasteland: pack failed: " .. tostring(err)) end
 end)
@@ -934,7 +980,7 @@ vh.every(1200, function()
   cap = math.min(cap, ({18, 28, 40})[cfg.density] or 28) -- what the CPU can carry
   if aliveCount() >= cap then return end
   spawning = true
-  local ok, err = pcall(spawnZombie, me)
+  local ok, err = pcall(timed, "spawnZombie", spawnZombie, me)
   spawning = false
   if not ok then vh.log("Wasteland: spawn failed: " .. tostring(err)) end
 end)
@@ -1017,6 +1063,10 @@ vh.on_frame(function()
   local left = cycle.endsAt - vh.ticks()
   local wave = cycle.phase == "horde" and string.format("HORDE %d  %s LEFT", hordes + 1, clock(left))
     or string.format("CALM  HORDE %d IN %s", hordes + 1, clock(left))
+  local fuel = fuelOf()
+  if fuel then
+    vh.draw.text(string.format("FUEL %d%%   JERRY CANS %d", math.floor(fuel + 0.5), jerry), 0.5, 0.04, 0.02, fuel < 10 and 0xFF7060FF or 0xE6E6E6FF, 1)
+  end
   local goalTag = (cfg.runMode == 1 and run and not run.won) and (run.at > #run.goals and "  |  EVAC" or string.format("  |  GOAL %d/%d", run.at, #run.goals)) or ""
   vh.draw.text(string.format("%s%s  |  DAY %d  |  KILLS %d  |  NEAR %d%s", wave, goalTag, days, kills, aliveCount(), inSafe and "  |  SAFE" or ""),
     0.5, 0.012, 0.02, cycle.phase == "horde" and 0xFF7060FF or 0xE6E6E6FF, 1) -- colours are 0xRRGGBBAA -- top centre, off the health bar
@@ -1135,6 +1185,7 @@ local TABS = {
     local rows = {
       {"Kit", KITS[ui.kit][1], function(d) if d ~= 0 then ui.kit = cycleIndex(ui.kit, d, #KITS) else vh.after(0, function() equipKit(ui.kit) end) end end,
         KIT_TEXT[ui.kit] .. " Left/right to choose, select to equip (with full ammo)."},
+      {"Use a jerry can (" .. jerry .. ")", nil, function(d) if d == 0 then useJerryCan() end end, "Adds 40 % to the vehicle you are in."},
       {"Refill all ammo", nil, function(d) if d == 0 then local me = player() if me then refill(me) say("Ammo full.") end end end},
       {"Infinite ammo", ui.infinite and "ON" or "OFF", function() ui.infinite = not ui.infinite end, "Every gun you carry kept full."},
     }

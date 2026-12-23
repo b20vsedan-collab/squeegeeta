@@ -121,6 +121,9 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
 - In a run the dog waits for you at the first goal (in Endless survival it starts with you); it follows you, rides
   along in cars, fights for you, and can't be hurt. Free aim (no lock-on, also when firing without aiming) unless
   the Wasteland tab says otherwise. Wasteland has its own mod choices (Persistent Cars off at first). Jason (or Lucia) won't come when phoned.
+- **Fuel:** found cars are mostly empty (they won't start) or nearly so (a few hundred metres); your starting vehicle
+  and goal rewards come full. Fuel shows on screen while you drive. Jerry cans (2 at the start, 2 from each fuel goal,
+  sometimes in ammo crates) add 40 %: F3 > Loadout > Use a jerry can.
 - Your criminal profile is held: killing zombies won't make you a psycho.
 - **F3, LB + RB + d-pad down, or hold View: the Wasteland menu.** The game pauses (timers too). Tabs (Q/E or LB/RB): Run (where you are going, the threat, a new run), Loadout,
   Vehicle, Character, Dog, World, Safehouses (claim, go to one, give one up), Stats. Up/down, left/right, Enter or A,
