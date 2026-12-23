@@ -1569,3 +1569,11 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   filter skipped .js, which the phone pages need. .js no longer skipped (only what Windows runs: ps1, psm1, cmd, bat,
   vbs, wsf, lnk, msi, reg, exe); package layout 3, so Play re-unpacks once. ViceHook.log also says ViceHook v0.31.0
   is out (installed 0.30.0): the Trainer's Install-Menu only installs it when missing; no update path yet.
+- Batch 115e (user: the first Trainer drive felt sluggish at ~30 fps): nothing extra ran (no profile, no A/B, frame
+  generation off, thread report off; same settings as the regular launcher). Frames the same (median 32.6 ms) but less
+  even: frame-to-frame change p95 14.8 ms against 10.4 / 12.0 / 12.6 in the last three regular runs (only 32 five-second
+  lines, so indicative). ViceHook draws in its own topmost window over the borderless game, always present, which
+  takes the game off Windows' direct path (composited: a frame more of delay, less even pacing). Runtime.ps1
+  Set-ViceHookInFrame writes ViceHook.ini [overlay] in_frame=1 (ViceHook's own option since 0.14.0: menus drawn into
+  the game's picture; falls back to its window when it sees no frames for 2 s) unless the file sets in_frame itself;
+  run at each Trainer Play (mods\ and undead\mods\). Not measured yet.

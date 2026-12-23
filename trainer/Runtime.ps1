@@ -72,11 +72,29 @@ function Install-Menu($Root) {
     $lua = New-Item -ItemType Directory -Force "$mods\scripts\Squeegeeta"
     foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $lua.FullName -Force }
 }
+# (12-23) ViceHook draws its menus in a window kept above the game, even with the menu closed. A window over a
+# borderless game stops Windows from showing the game's frames directly (composited instead): a frame more of input
+# delay and less even pacing (the user's first Trainer drive felt sluggish at ~30 fps: frame-to-frame change p95 14.8
+# ms against 10.4-12.6 without mods). ViceHook's own option `[overlay] in_frame=1` (its docs/wiki/vicehook-ini.md, since
+# 0.14.0) draws them into the game's picture instead and goes back to its window by itself when it sees no frames.
+# Set where ViceHook.ini has no in_frame of its own; a value someone wrote stays.
+function Set-ViceHookInFrame($Mods) {
+    if (!(Test-Path -LiteralPath (Join-Path $Mods 'ViceHook.dll'))) { return }
+    $ini = Join-Path $Mods 'ViceHook.ini'
+    $text = if (Test-Path -LiteralPath $ini) { [IO.File]::ReadAllText($ini) } else { "; ViceHook.ini (the Squeegeeta Trainer set [overlay] in_frame)`r`n" }
+    if ($text -match '(?im)^\s*in_frame\s*=') { return }
+    $section = '(?im)^([ \t]*\[overlay\][ \t]*)(?=\r?$)'
+    if ($text -match $section) { $text = ([regex]$section).Replace($text, "`$1`r`nin_frame=1", 1) }
+    else { $text = $text.TrimEnd() + "`r`n`r`n[overlay]`r`nin_frame=1`r`n" }
+    # ASCII: a UTF-8 mark in front would make Windows misread the file's first line (ViceHook's docs).
+    [IO.File]::WriteAllText($ini, $text, [Text.Encoding]::ASCII)
+}
 function Prepare-Engine($Root,$Exe,$Game,$prefs) {
     Check-Game $Game
     if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'Close the running game first.' }
     if (Get-ChildItem "$env:LOCALAPPDATA\larp\mods" -File -Filter *.dll -ErrorAction SilentlyContinue) { throw 'Global larp mods detected. Resolve the conflict before launching.' }
     if (!$prefs.Zombies) { Install-Menu $Root }
+    foreach ($m in "$Root\mods","$Root\undead\mods") { Set-ViceHookInFrame $m }
     $dest=if ($prefs.Zombies) { "$Root\undead\bin" } elseif ($prefs.Living) { "$Root\livingbin" } else { "$Root\bin" }
     $bin = New-Item -ItemType Directory -Force $dest
     $source = Split-Path $Exe
