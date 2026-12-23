@@ -1554,3 +1554,7 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
 - Parity: the Trainer checks for updates when it opens (Trainer.ps1, 15 s fetch, fast-forward only, then itself again
   with -NoUpdate; the note reaches the window's foot), keeps Update + reload (reopens Trainer.ps1) and adds Trainer
   files as an extra button. Patches stay single-line so a CRLF checkout matches (tested both ways in pwsh).
+- Batch 115b: Mods > "Uninstall mods" (Mods.ps1 Remove-Mods): the five mods' .asi and data folders, Leonida Undead's
+  mods, VISE and livingbin's plugins/scripts/profiles go to backups\mods-<time>; packages\ and mod-error.txt are
+  deleted; saves, settings, mods.json, livingbin\larp.exe and the ViceMenu trainer stay. Labels go back to
+  "Not installed". Tested on a mock folder in pwsh. For testing the setup as on a new PC.

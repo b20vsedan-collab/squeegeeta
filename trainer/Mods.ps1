@@ -176,3 +176,36 @@ function Sync-Mods($root,$prefs,$refresh,$report) {
         } catch { throw "$id - $($_.Exception.Message)" }
     }
 }
+
+# (12-23, user: an uninstall button, to test the setup as on a new PC) Every mod this launcher installs taken out:
+# the five mods' .asi and data folders, VISE and the files Vice Living put beside it (livingbin's plugins\ and
+# scripts\), Leonida Undead's mods, and every downloaded package. Saves, the Trainer's settings and the ViceMenu
+# trainer (mods\ViceHook.dll and its scripts) stay. What a mod keeps of the player's (homes, garages, seasons) is
+# moved to backups\mods-<time>, not deleted; downloads are deleted (fetched again). Returns the backup folder.
+function Remove-Mods($root) {
+    if (Get-Process larp -ErrorAction SilentlyContinue) { throw 'Close the game before removing mods.' }
+    $backup="$root\backups\mods-$(Get-Date -Format yyyyMMdd-HHmmss)"
+    $moved=0
+    $keep={
+        param($path)
+        if (!(Test-Path -LiteralPath $path)) { return }
+        $rel=$path.Substring($root.Length+1)
+        $to="$backup\$rel"
+        New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
+        Move-Item -LiteralPath $path -Destination $to -Force
+        $script:removedCount++
+    }
+    $script:removedCount=0
+    foreach ($id in $script:packages.Keys) {
+        if ($id -eq 'VISE') { continue }
+        $name=$script:packages[$id][2]
+        $mods=if ($id -eq 'Zombies') { "$root\undead\mods" } else { "$root\mods" }
+        & $keep "$mods\$name.asi"
+        & $keep "$mods\$name"
+    }
+    & $keep "$root\undead\mods"
+    foreach ($item in 'vise_core.dll','xinput1_4.dll','vise.ini','profiles','plugins','scripts') { & $keep "$root\livingbin\$item" }
+    if (Test-Path -LiteralPath "$root\packages") { Remove-Item -LiteralPath "$root\packages" -Recurse -Force }
+    if (Test-Path -LiteralPath "$root\mod-error.txt") { Remove-Item -LiteralPath "$root\mod-error.txt" -Force }
+    return [pscustomobject]@{ Backup=$(if ($script:removedCount) { $backup } else { '' }); Count=$script:removedCount }
+}

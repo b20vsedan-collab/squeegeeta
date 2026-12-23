@@ -15,7 +15,7 @@ function Add-ModRow($key,$title,$note) {
 function Show-ModVersions {
     foreach ($id in $script:modLabels.Keys) {
         $rec=Read-ObjectFile "$home_\packages\$id\installed.json"
-        if ($rec.version) { $script:modLabels[$id].Text=$rec.version }
+        $script:modLabels[$id].Text=if ($rec.version) { $rec.version } else { 'Not installed' }
     }
 }
 function Save-ModChoices {
@@ -76,6 +76,11 @@ $modInstall.Text='Install / update enabled'
 $modInstall.Width=214
 $modInstall.Height=29
 Add-Row 'GitHub releases' $modInstall
+$modRemove=New-Object Windows.Forms.Button
+$modRemove.Text='Uninstall mods'
+$modRemove.Width=214
+$modRemove.Height=29
+Add-Row 'Start over' $modRemove 'Removes every installed mod and download, as on a new PC. Saves, Trainer settings and the ViceMenu trainer stay; mod data (homes, garages, seasons) moves to backups.'
 $script:modMessage=New-Object Windows.Forms.Label
 $script:modMessage.Width=218
 $script:modMessage.Text='Trainer must be on to play mods'
@@ -103,6 +108,21 @@ $modInstall.Add_Click({
         Run-ModSetup $true
         & $say 'Mod setup complete. Press Play to launch.'
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Mod setup failed') }
+})
+$modRemove.Add_Click({
+    $answer=[Windows.Forms.MessageBox]::Show(("Remove every installed mod (Vice Living, Persistent Cars, Weather and seasons, Simple Camera, " +
+        "Leonida Undead), VISE and all downloaded packages?`n`nYour saves, Trainer settings and the ViceMenu trainer stay. What the mods kept " +
+        "(homes, garages, seasons) moves to the backups folder. Install / update enabled, or Play, installs them again from scratch."),
+        'Uninstall mods','YesNo','Warning')
+    if ($answer -ne 'Yes') { return }
+    try {
+        # (Mods.ps1 is loaded for the setup's worker only: here as well, for this.)
+        . "$PSScriptRoot\Mods.ps1"
+        $r=Remove-Mods $home_
+        Show-ModVersions
+        $script:modMessage.Text='Mods removed'
+        & $say $(if ($r.Backup) { "Mods removed. Their data: $($r.Backup)" } else { 'Mods removed (nothing of theirs to keep).' })
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Uninstall mods') }
 })
 function Set-ModAvailability {
     $normal=$script:modRows.Zombies.SelectedIndex -ne 1
