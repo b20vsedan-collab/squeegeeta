@@ -161,6 +161,8 @@ function Set-WastelandSession($Root,[bool]$On) {
         Write-MenuValues $ini @{ weather = 5; holdWeather = 0; traffic = 0; peds = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
         New-Item -ItemType Directory -Force $script | Out-Null
         foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
+        # Its sounds (made by wasteland\tools\make_sounds.py): groans, yells, the horde siren.
+        Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'wasteland\sounds') -Filter *.wav -ErrorAction SilentlyContinue | Copy-Item -Destination $script -Force
         if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }
         $core = Get-WastelandCore $Root
         if ($core) { Copy-Item -LiteralPath $core -Destination (Join-Path $mods 'WastelandCore.asi') -Force }

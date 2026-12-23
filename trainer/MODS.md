@@ -95,7 +95,14 @@ loads straight into it, on its own copy of your save. Turn it off to get your no
 - A dog follows you, rides along in your car (out of sight) and gets out with you, and goes for zombies that get
   within 14 m of you. It can't be hurt; menu > Call your pet brings it back if it's lost.
 - Top centre: days survived (30 minutes alive at dusk, or each dawn with the clock running), kills, zombies near you.
+- The dead groan, and yell when they're on you; walkers shamble. A siren sounds 30 seconds before a horde.
+- **F3, or hold View on a pad: the Wasteland menu.** The game pauses (the horde and weather timers too). Tabs (Q/E or
+  LB/RB): Loadout (kits: Survivor, Scavenger, Soldier, Rampage; refill ammo; infinite ammo; single weapons), Vehicle
+  (rusty pickup, off-roader, SUV, jeep, ambulance, fire truck, dirt bikes: brought to you, you at the wheel; repair),
+  Character (heal, invincible), Dog (breed, call), World (weather, time, zombie numbers, zombies on, skip to the horde),
+  Safehouses (claim, go to one, give one up), Stats. Up/down picks a row, left/right changes it, Enter or A does it,
+  Backspace, B or F3 resumes.
 - **F4 > Lua mods > Wasteland:** pick your dog, call it back, dusk held or the clock running, the weather (rotate, heavy fog only, lighter only), zombie numbers (Low, Normal, High), zombies off, the
   counter on or off, reset days and kills.
-- Cars with anyone in them (out to 600 m) and people (out to 300 m) are cleared from the moment you load and all the
+- Cars with anyone in them (out to 1,500 m) and people (out to 500 m) are cleared from the moment you load and all the
   time after; parked cars stay as wrecks. Phone Jason (or Lucia) and they won't come: the other lead is kept away.

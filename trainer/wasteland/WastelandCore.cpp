@@ -5,7 +5,7 @@
 // own save copy.
 //
 // (0.6) It also keeps the streets empty, which Lua can't do well: Lua has no list of the world's cars and people, and
-// the "closest vehicle" query only finds some. Every half second (every 150 ms for the first 20 s) the cars and people
+// the "closest vehicle" query only finds some. Cars out to 1,500 m and people out to 500 m: every half second (every 150 ms for the first 20 s) the cars and people
 // round the player are found three ways, as Leonida Undead's sweep does: ViceHook's worldGetAll (entities with a
 // script handle), the game's own entities-near-a-point query (item sets), and each ped's list of nearby peds and
 // vehicles. A car with anyone in it (not the player) goes with its occupants; a person who isn't the player goes.
@@ -277,7 +277,7 @@ void nearPoint(const Vector3& c, float r, int type) {  // type 1 peds, 2 vehicle
 
 int g_carsGone = 0, g_peopleGone = 0, g_leadSent = 0;
 DWORD g_lastReport = 0;
-constexpr float kPeopleR = 300.f, kCarsR = 600.f;
+constexpr float kPeopleR = 500.f, kCarsR = 1500.f;  // (0.7, user: a car still seen now and then) Leonida's 1500 m for cars
 
 void sweep(const Entity& me) {
     const Vector3 c = coords(me);

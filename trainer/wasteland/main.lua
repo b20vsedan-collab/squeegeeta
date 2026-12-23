@@ -64,6 +64,7 @@ local safeMarkers = {}
 local crates = {} -- {obj=, marker=, kind=, at=, label=}
 local prompt, promptCrate
 local inSafe = false
+local ui = {open = false} -- the pause menu's state (filled in with the menu, below)
 local lastHour
 
 local function player()
@@ -151,6 +152,58 @@ local function groundAt(x, y, fromZ)
   if ok and found then return z:f32(0) end
 end
 
+-- (0.7, user: they act like people.) Voices: our own groans and yells (tools\make_sounds.py), played from each
+-- zombie, a yell more often up close. ViceHook plays at most 16 sounds per mod: 10 for voices.
+local GROANS, YELLS, MAX_VOICES = 12, 5, 10
+local voices = {}
+local function voicesPlaying()
+  local keep = {}
+  for _, v in ipairs(voices) do if vh.audio.playing(v.id) then keep[#keep + 1] = v end end
+  voices = keep
+  return #voices
+end
+local function speak(z, d, now)
+  if now < (z.nextVoice or 0) or d > 40 or voicesPlaying() >= MAX_VOICES then return end
+  local yell = d < 5 and math.random() < 0.4
+  local file = yell and string.format("yell%d.wav", math.random(YELLS)) or string.format("groan%02d.wav", math.random(GROANS))
+  local ok, id = pcall(vh.audio.play_at, file, pos(z.ped), yell and 30 or 38, {volume = yell and 1.0 or 0.85})
+  if ok and id then voices[#voices + 1] = {id = id, z = z} end
+  z.nextVoice = now + math.random(2500, 7000) * (z.runner and 0.6 or 1)
+end
+local function moveVoices()
+  for _, v in ipairs(voices) do
+    if v.z.ped and vh.audio.playing(v.id) then vh.audio.move(v.id, pos(v.z.ped)) end
+  end
+end
+
+-- How a zombie moves: walkers slowed to a shamble (the rate is held every frame), runners a little quick. GTA VI has no
+-- GTA V walk styles; its "emotional presets" may hold an injured or drunk gait, but their names aren't known, so the
+-- first zombie tries a few and ViceHook.log says which the game takes (then every zombie gets it).
+local GAITS = {"injuredextreme", "drunkextreme", "semiconscious", "injuredmedium", "drunkmedium", "dazed", "sick", "exhausted"}
+local gait, gaitTried = nil, false
+local function tryGaits(p)
+  gaitTried = true
+  vh.after(0, function()
+    for _, name in ipairs(GAITS) do
+      for _, key in ipairs({name, "ep_" .. name, "emotional_preset_" .. name}) do
+        local h = vh.joaat(key)
+        pcall(n, "PED::_REQUEST_PED_EMOTIONAL_PRESET", p, h)
+        vh.wait(150)
+        local ok, loaded = pcall(n, "PED::_HAS_PED_EMOTIONAL_PRESET_LOADED", p, h)
+        if ok and loaded then
+          gait = h
+          vh.log("Wasteland: gait preset found: " .. key)
+          return
+        end
+      end
+    end
+    vh.log("Wasteland: none of the gait presets loaded (names unknown in this build)")
+  end)
+end
+local function applyGait(p)
+  if gait then pcall(n, "PED::_PED_EMOTIONAL_PRESET_LOCO_MOTION", p, gait, nil, -1, 0) end
+end
+
 local function removeZombie(z)
   if z.ped then vh.delete_entity(z.ped) end
   z.ped = nil
@@ -205,6 +258,7 @@ local function spawnZombie(me)
   if not me then return vh.delete_entity(p) end
   local runner = math.random() < RUNNERS[phase()] + (cycle.phase == "horde" and 0.1 or 0)
   setupZombie(p, me, runner)
+  if not gaitTried then tryGaits(p) else applyGait(p) end
   local now = vh.ticks()
   zombies[#zombies + 1] = {ped = p, runner = runner, engaged = runner, nextTask = now + 2500, born = now, lastNear = now}
 end
@@ -312,6 +366,7 @@ local function updateZombies(me, mePos)
         local zp = pos(z.ped)
         local d = dist(zp, mePos)
         if d < 25 then z.lastNear = now end
+        speak(z, d, now)
         local atSafe = false
         for _, h in ipairs(safehouses) do if dist(h, zp) < SAFE_R then atSafe = true end end
         if atSafe and cycle.phase == "calm" then
@@ -458,6 +513,7 @@ local function updateCycle(me, mePos)
     if not cycle.warned and cycle.endsAt - now <= WARN_MS then
       cycle.warned = true
       vh.hud.subtitle("The horde is coming. 30 seconds. Get to a safehouse or find high ground.", 6)
+      pcall(vh.audio.play, "siren.wav", {volume = 0.7})
     end
     if now >= cycle.endsAt then
       setPhase("horde", HORDE_MS)
@@ -477,6 +533,7 @@ local function updateCycle(me, mePos)
 end
 
 vh.every(500, function()
+  if ui.open then return end
   local me = player()
   if not me or dead(me) then return end
   local mePos = pos(me)
@@ -486,12 +543,13 @@ vh.every(500, function()
   updateCycle(me, mePos)
   updateSafe(me, mePos)
   updateZombies(me, mePos)
+  moveVoices()
   updatePet(me, mePos)
   updateDay()
 end)
 
 vh.every(1200, function()
-  if spawning or not cfg.zombies then return end
+  if spawning or not cfg.zombies or ui.open then return end
   local me = player()
   if not me or dead(me) then return end
   local d = DENSITY[cfg.density] or DENSITY[2]
@@ -508,8 +566,13 @@ local function clock(ms)
   local s = math.max(0, ms // 1000)
   return string.format("%d:%02d", s // 60, s % 60)
 end
+local menuFrame -- the pause menu, below
 vh.on_frame(function()
   holdWorldThisFrame()
+  if menuFrame and menuFrame() then return end
+  for _, z in ipairs(zombies) do
+    if z.ped and not z.deadAt then n("PED::SET_PED_MOVE_RATE_OVERRIDE", z.ped, z.runner and 1.1 or 0.78) end
+  end
   -- A crate within reach: E (A on the pad) searches it.
   local me = player()
   local near
@@ -546,6 +609,8 @@ vh.on("player_spawned", function()
 end)
 
 vh.on_unload(function()
+  ui.close()
+  for _, v in ipairs(voices) do vh.audio.stop(v.id) end
   clearZombies()
   if pet then vh.delete_entity(pet) end
   for _, c in ipairs(crates) do removeCrate(c) end
@@ -561,6 +626,226 @@ vh.after(5000, function()
   if me then for _ = 1, CRATES_PER_CALM do placeCrate(me) end end
   spawnPet()
   say("Wasteland. The city is gone quiet. Horde " .. (hordes + 1) .. " comes in 3 minutes: supplies are on the map.")
+end)
+
+-- ===================================================================================================================
+-- (0.7, user: a pause menu like a shooter's, with the options that make sense here.) F3, or hold View on a pad: the
+-- world stops (time scale 0), the game behind is blurred, and the game gets no input. LB/RB or Q/E change the tab,
+-- up/down the row, left/right a choice, A/Enter does it, B/Backspace or F3 closes. Timers (horde, weather) stand still
+-- while it is open.
+local KITS = {
+  {"Survivor", {0xED6E6008, 0x7F0243FE}},             -- machete, pistol
+  {"Scavenger", {0x29E48687, 0x218CBD7D}},            -- baseball bat, Verro shotgun
+  {"Soldier", {0x4969611C, 0x7F0243FE, 0xA13BCF8E}},  -- combat knife, pistol, assault rifle
+  {"Rampage", {0xED6E6008, 0x9B877501, 0x218CBD7D}},  -- machete, VF5 SMG, Verro shotgun
+}
+local CARS = {
+  {"Rusty pickup", "rebel"}, {"Off-roader", "kamacho"}, {"SUV", "granger"}, {"Jeep", "mesa"},
+  {"Ambulance", "ambulance"}, {"Fire truck", "firetruk2"}, {"Dirt bike", "manchez"}, {"Enduro bike", "enduro"},
+}
+ui.tab, ui.row, ui.kit, ui.car, ui.infinite, ui.invincible, ui.openedAt = 1, 1, 1, 1, false, false, 0
+local function refill(me)
+  for _, w in ipairs(vh.ped_ammo(me) or {}) do
+    local full = math.max(w.magazine_size or 0, 10) * 12
+    vh.ped_ammo_set(me, w.weapon, math.min(w.magazine_size or w.rounds, full), full)
+  end
+end
+local function equipKit(i)
+  local me = player()
+  if not me then return end
+  for _, w in ipairs(KITS[i][2]) do vh.give_weapon(me, w) end
+  refill(me)
+  say(KITS[i][1] .. " kit equipped.")
+end
+local function bringCar(i)
+  local me = player()
+  local key = me and vh.find_model(CARS[i][2])
+  if not key then return say("No " .. CARS[i][1] .. " in this game's list.") end
+  local at = n("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0, y = 6, z = 0})
+  local car = vh.spawn_vehicle(key, at, n("ENTITY::GET_ENTITY_HEADING", me))
+  if not car then return say("The game refused the " .. CARS[i][1] .. ".") end
+  n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", car, true, true) -- so the street sweep leaves it
+  vh.entity_owner(car, OWNER)
+  if player() == me then n("PED::SET_PED_INTO_VEHICLE", me, car, -1) end
+end
+local function names(list) local t = {} for i, x in ipairs(list) do t[i] = x[1] end return t end
+local function cycleIndex(i, d, count) return (i - 1 + d) % count + 1 end
+
+-- Each row: label, value (text shown at the right, or nil), go(dir): dir 0 is A/Enter, -1/1 is left/right.
+local TABS = {
+  {"LOADOUT", function()
+    local rows = {
+      {"Kit", KITS[ui.kit][1], function(d) if d ~= 0 then ui.kit = cycleIndex(ui.kit, d, #KITS) else vh.after(0, function() equipKit(ui.kit) end) end end},
+      {"Refill all ammo", nil, function(d) if d == 0 then local me = player() if me then refill(me) say("Ammo full.") end end end},
+      {"Infinite ammo", ui.infinite and "ON" or "OFF", function() ui.infinite = not ui.infinite end},
+    }
+    for _, f in ipairs(FINDS) do
+      rows[#rows + 1] = {"Take: " .. f[1], nil, function(d) if d == 0 then vh.after(0, function()
+        local me = player()
+        if me and vh.give_weapon(me, f[2]) then refill(me) say(f[1] .. " taken.") end
+      end) end end}
+    end
+    return rows
+  end},
+  {"VEHICLE", function()
+    return {
+      {"Vehicle", CARS[ui.car][1], function(d) if d ~= 0 then ui.car = cycleIndex(ui.car, d, #CARS) else ui.close() vh.after(0, function() bringCar(ui.car) end) end end},
+      {"Repair my vehicle", nil, function(d)
+        local me = player()
+        local car = me and n("PED::GET_VEHICLE_PED_IS_USING", me, false)
+        if d == 0 and car then n("VEHICLE::SET_VEHICLE_FIXED", car) n("VEHICLE::SET_VEHICLE_ENGINE_HEALTH", car, 1000.0) say("Repaired.") end
+      end},
+    }
+  end},
+  {"CHARACTER", function()
+    return {
+      {"Heal", nil, function(d)
+        local me = player()
+        if d == 0 and me then n("ENTITY::SET_ENTITY_HEALTH", me, n("ENTITY::GET_ENTITY_MAX_HEALTH", me, false), nil, false, false) say("Healed.") end
+      end},
+      {"Invincible", ui.invincible and "ON" or "OFF", function()
+        ui.invincible = not ui.invincible
+        local me = player()
+        if me then n("ENTITY::SET_ENTITY_INVINCIBLE", me, ui.invincible) end
+      end},
+    }
+  end},
+  {"DOG", function()
+    return {
+      {"Breed", PETS[cfg.pet][1], function(d)
+        if d ~= 0 then cfg.pet = cycleIndex(cfg.pet, d, #PETS) vh.store.set("pet", cfg.pet) else vh.after(0, spawnPet) end
+      end},
+      {"Call your dog", nil, function(d) if d == 0 then vh.after(0, spawnPet) end end},
+    }
+  end},
+  {"WORLD", function()
+    return {
+      {"Weather", WEATHER_MODES[cfg.weather], function(d)
+        cfg.weather = cycleIndex(cfg.weather, d == 0 and 1 or d, #WEATHER_MODES) vh.store.set("weather", cfg.weather) lookUntil, weatherNow = 0, nil
+      end},
+      {"Time", TIMES[cfg.time], function(d)
+        cfg.time = cycleIndex(cfg.time, d == 0 and 1 or d, #TIMES) vh.store.set("time", cfg.time)
+        if cfg.time ~= 1 then n("CLOCK::PAUSE_CLOCK", false, false) end
+      end},
+      {"Zombies", DENSITY[cfg.density][1], function(d)
+        cfg.density = cycleIndex(cfg.density, d == 0 and 1 or d, #DENSITY) vh.store.set("density", cfg.density)
+      end},
+      {"Zombies on", cfg.zombies and "ON" or "OFF", function()
+        cfg.zombies = not cfg.zombies vh.store.set("zombies", cfg.zombies)
+        if not cfg.zombies then clearZombies() end
+      end},
+      {"Skip to the next horde", nil, function(d) if d == 0 then setPhase("calm", WARN_MS + 1000) ui.close() end end},
+    }
+  end},
+  {"SAFEHOUSES", function()
+    local rows = {
+      {"Make this place a safehouse", nil, function(d) local me = player() if d == 0 and me then claimSafehouse(pos(me)) end end},
+    }
+    for i, h in ipairs(safehouses) do
+      rows[#rows + 1] = {"Go to safehouse " .. i, nil, function(d)
+        local me = player()
+        if d == 0 and me then
+          ui.close()
+          n("ENTITY::SET_ENTITY_COORDS", me, {x = h.x, y = h.y, z = h.z}, false, false, false, false, -1.0)
+        end
+      end}
+    end
+    if #safehouses > 0 then
+      rows[#rows + 1] = {"Give up the nearest", nil, function(d)
+        local me = player()
+        if d ~= 0 or not me then return end
+        local mePos, best, bestD = pos(me), 1, nil
+        for i, h in ipairs(safehouses) do local hd = dist(h, mePos) if not bestD or hd < bestD then best, bestD = i, hd end end
+        table.remove(safehouses, best) vh.store.set("safehouses", safehouses) showSafehouses()
+        ui.row = 1
+      end}
+    end
+    return rows
+  end},
+  {"STATS", function()
+    return {
+      {"Days survived", tostring(days)}, {"Hordes survived", tostring(hordes)}, {"Zombies killed", tostring(kills)},
+      {"Reset", nil, function(d) if d == 0 then days, kills, hordes = 0, 0, 0 vh.store.set("days", 0) vh.store.set("kills", 0) vh.store.set("hordes", 0) end end},
+    }
+  end},
+}
+
+local function shiftTimers(ms) -- what the menu kept still
+  if cycle.endsAt > 0 then cycle.endsAt = cycle.endsAt + ms end
+  if lookUntil > 0 then lookUntil = lookUntil + ms end
+  if aliveSince then aliveSince = aliveSince + ms end
+end
+function ui.close()
+  if not ui.open then return end
+  ui.open = false
+  n("MISC::SET_TIME_SCALE", 1.0)
+  shiftTimers(vh.ticks() - ui.openedAt)
+end
+local function openMenu()
+  if ui.open or not player() then return end
+  ui.open, ui.openedAt, ui.row = true, vh.ticks(), 1
+  n("MISC::SET_TIME_SCALE", 0.0)
+end
+
+local padWas, backSince = {}, nil
+local function padEdge(p, b) local now = p and p[b] local was = padWas[b] return now and not was end
+local function key(k) return vh.key_pressed(k) end
+
+menuFrame = function()
+  local p = vh.pad()
+  -- Open: F3, or View held 0.6 s.
+  if not ui.open then
+    if p and p.back then backSince = backSince or vh.ticks() else backSince = nil end
+    if key("F3") or (backSince and vh.ticks() - backSince > 600) then backSince = nil openMenu() end
+    padWas = p or {}
+    return false
+  end
+  vh.block_input("keyboard") vh.block_input("pad") vh.block_input("mouse")
+  n("MISC::SET_TIME_SCALE", 0.0)
+  local rows = TABS[ui.tab][2]()
+  if ui.row > #rows then ui.row = #rows end
+  local function act(dir) local r = rows[ui.row] if r and r[3] then r[3](dir) end end
+  if key("E") or padEdge(p, "rb") then ui.tab, ui.row = cycleIndex(ui.tab, 1, #TABS), 1 end
+  if key("Q") or padEdge(p, "lb") then ui.tab, ui.row = cycleIndex(ui.tab, -1, #TABS), 1 end
+  if key("DOWN") or padEdge(p, "down") then ui.row = cycleIndex(ui.row, 1, #rows) end
+  if key("UP") or padEdge(p, "up") then ui.row = cycleIndex(ui.row, -1, #rows) end
+  if key("RIGHT") or padEdge(p, "right") then act(1) end
+  if key("LEFT") or padEdge(p, "left") then act(-1) end
+  if key("ENTER") or padEdge(p, "a") then act(0) end
+  if key("BACK") or key("F3") or padEdge(p, "b") or padEdge(p, "start") then ui.close() end
+  padWas = p or {}
+  if not ui.open then return true end
+
+  -- Draw: blurred game, tabs across the top, rows below.
+  local WHITE, DIM, ACCENT, PANEL = 0xFFEDEDED, 0xFF8A8A8A, 0xFFE0463A, 0xB0101010
+  vh.draw.blur(0, 0, 1, 1, 0.012, 0x99000000)
+  vh.draw.text("WASTELAND", 0.07, 0.07, 0.055, WHITE, 0)
+  vh.draw.text(string.format("PAUSED   |   HORDE %d   |   DAY %d   |   %d KILLED", hordes + 1, days, kills), 0.07, 0.135, 0.02, DIM, 0)
+  local x = 0.07
+  for i, t in ipairs(TABS) do
+    local w = 0.012 * #t[1] + 0.03
+    if i == ui.tab then vh.draw.rect(x, 0.18, w, 0.04, ACCENT) end
+    vh.draw.text(t[1], x + w / 2, 0.188, 0.02, i == ui.tab and WHITE or DIM, 1)
+    x = x + w + 0.008
+  end
+  vh.draw.rect(0.07, 0.235, 0.5, 0.004, ACCENT)
+  for i, r in ipairs(rows) do
+    local y = 0.26 + (i - 1) * 0.05
+    if i == ui.row then vh.draw.rect(0.07, y - 0.006, 0.5, 0.044, PANEL) vh.draw.rect(0.07, y - 0.006, 0.005, 0.044, ACCENT) end
+    vh.draw.text(r[1], 0.085, y, 0.022, (i == ui.row or not r[3]) and WHITE or DIM, 0)
+    if r[2] then vh.draw.text((r[3] and "<  " or "") .. r[2] .. (r[3] and "  >" or ""), 0.56, y, 0.022, i == ui.row and WHITE or DIM, 2) end
+  end
+  vh.draw.text("Q/E or LB/RB  tab     Up/Down  row     Left/Right  change     Enter or A  select     Backspace, B or F3  resume",
+    0.07, 0.92, 0.016, DIM, 0)
+  return true
+end
+
+-- Infinite ammo and invincibility kept up.
+vh.every(1000, function()
+  local me = player()
+  if not me then return end
+  if ui.infinite then refill(me) end
+  if ui.invincible then n("ENTITY::SET_ENTITY_INVINCIBLE", me, true) end
 end)
 
 -- F4 > Lua mods > Wasteland
