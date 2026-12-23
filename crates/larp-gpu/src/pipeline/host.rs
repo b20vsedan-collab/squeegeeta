@@ -955,11 +955,28 @@ impl HostPipeline {
         let state = if quad { format!("{} quad mask", g.describe()) } else { g.describe() };
         if mesh.is_some() {
             // "triangles": the stream names its topology (`mesh_pipeline`).
-            let name = super::blobs::name("mesh triangles", &root_blob, &[dxil(0), dxil(1)], &state);
+            static LINK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(||
+                std::env::var("LARP_SQ_MESH109").as_deref() == Ok("1"));
+            let linked = if *LINK && !quad && stages.len() == 2
+                && !translation(stages[0].0, false)?.replaced && !translation(stages[1].0, false)?.replaced {
+                larp_shader::emit::mesh_tail109(&stages[0].0.container,
+                    &translation(stages[0].0, false)?.host, dxil(1))
+            } else { None };
+            let mesh_bytes = linked.as_deref().unwrap_or_else(|| dxil(0));
+            let mesh_code = D3D12_SHADER_BYTECODE {
+                pShaderBytecode: mesh_bytes.as_ptr().cast(), BytecodeLength: mesh_bytes.len()
+            };
+            let mut name = super::blobs::name("mesh triangles", &root_blob, &[mesh_bytes, dxil(1)], &state);
             // Before the host compiles it: a crash in the driver's compiler
             // leaves this line without the "made" line after it.
             tracing::trace!(?shaders, "host pipeline: creating");
-            let pso = match mesh_pipeline(&host.device, &root, code(0), code(1), g, sample_mask, depth_bounds, &name) {
+            let mut attempt = mesh_pipeline(&host.device, &root, mesh_code, code(1), g, sample_mask, depth_bounds, &name);
+            if attempt.is_err() && linked.is_some() && !super::blobs::passed_over() {
+                tracing::warn!("Batch 109 mesh specialization rejected, retrying original");
+                name = super::blobs::name("mesh triangles", &root_blob, &[dxil(0), dxil(1)], &state);
+                attempt = mesh_pipeline(&host.device, &root, code(0), code(1), g, sample_mask, depth_bounds, &name);
+            }
+            let pso = match attempt {
                 Ok(pso) => pso,
                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
                 Err(_) if super::blobs::passed_over() => return None,

@@ -4,6 +4,10 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Desktop shortcuts (based on 829201a9)
+
+Shortcut creates SqueeGTA VI and SqueeGTA VI Trainer via local SqueegeetaTrainer\launcher\Shortcuts.ps1. InstallShortcuts.ps1 installs the companion files. Tested with disposable .lnk files. Gameplay unverified. No performance changes.
+
 ## What this is
 
 Squeegeeta runs the Xbox Series build of GTA VI on one Windows PC. Since 2026-12-07 it is
@@ -1372,11 +1376,89 @@ bitmap equivalence tests, launcher PS parse, legacy flags, copied settings,
 FG exclusion, profile/compare reset, synthetic summary and both actual
 ReBAR logs. GPU suite scratch_words issue from prior batches still open.
 
-## Batch 107 (Dec 23, Claude) - setting up another PC, Check my PC, Tune for my PC
+## Batch 107 (Dec 21, based on 1d08e9a7)
+106 direct uploads verified, 33.2 base FPS in active samples, one 14.2s dip
+at ~95% GPU busy. Keep normal Reflex and graphics. Finish107 reuses a valid
+table borrow. Place107 skips scratch for unmodified lists. Disable both and
+leave FG off to compare with 106. Existing manual setup gets a single FSR
+2x trial with rolling low capture. Persistent FG remains off. Compare base
+FPS and responsiveness on ordinary play. No in-game 107 results yet.
+Passed cargo check --offline -p larp and copied-settings launcher tests for
+four flag combinations, FSR selection, profiling and one-shot reset.
 
-Reviewed Astra's Batches 99-106 (on rtx3080-baseline; Windows clippy clean). Its Batches 107-111 and the
-"Squeegeeta Trainer 0.3" (Mods tab, %LOCALAPPDATA%\SqueegeetaTrainer) are only on the user's PC, never pushed: numbered
-107 here regardless. The user's local rtx3080-baseline may now diverge from this one: merge, do not force.
+## Batch 108 (Dec 21, based on c8f7be77cd45)
+162236 run, FG off at 16:28:18-21 Pacific, highway minimum 23.1 FPS,
+peak 12233 draws/frame. Five-second host window 24.1 FPS, 88% GPU busy,
+8 ms prep. Whole-session CPU samples led by stage_lists. FSR ghosted,
+MVFG rejected, Ditto unavailable. No automatic FG trial. Normal Reflex.
+Reset108 skips unbound table resets and discarded box trims. Record108
+shortcuts equal whole transient records under existing fast carry guards.
+Both can be switched off. One rolling low profile for manual settings.
+cargo check --locked --offline -p larp -j 4 passed. Copied launcher settings
+passed all switch pairs and one-shot reset. GPU lib test build blocked by
+two stale scratch_words hardware tests. With those temporarily excluded in
+test copy only, draw:: passed 23, ignored 2 both on and off. No FPS claim
+until measured. Compare 9k+ draw windows with 107 FG-off mean 25.65 FPS.
+
+## Batch 109 (Dec 21, based on 1bf777cebd87)
+108 native 9k+ draw samples averaged 26.34 FPS, 31.83% below 25.
+Texture drain and mip recording medians rose from 0.49/0.43 to 0.81/0.79 ms
+in slower samples. These are all-thread times. Index109 starts indexing after
+64 unique textures. Set109 keeps first-seen order. Upload109 and Barrier109
+reuse empty storage, Range109 checks exact records in 32-entry masks on
+stable transient fills only. Probe109 logs peak mip sizes and lock waits
+per 4096 submissions. Look for Batch 109 in the play log. All six on.
+Handoff109 (8 bounded lock attempts) and Mesh109 (local trailing mesh
+output specialization with ABI check and PSO fallback) experimental, off.
+No new queue ordering. City test has eight switches. Manual upgrade arms
+one rolling low profile, normal Reflex unchanged, FG and trial off.
+cargo check --locked --offline -p larp -j 4 passed. Launcher copied-settings
+test all 256 combinations and one-shot reset passed. Extracted loop tests
+4386 descriptor cases and 20513 mip operations. draw:: and pipeline::manifest::
+38 passed / 2 ignored each on/off in test copy excluding the two stale
+scratch_words hardware tests only. Two existing mesh tests passed, no
+hardware validation of specialization or gameplay measurements yet.
+
+## Batch 110 (based on fb6fcdbc37fa)
+109 ordinary play only. The largest batch (3688) preceded first base FPS
+by 19s. No highway win established. Warn about shader warm-up on updates.
+City test switches default on. Retire110 keeps all owners in a single
+retirement for 8+ uploads. Mips110 recycles bounded pointer maps. Root110
+indexes larger table sets, Bytes110 masks low byte slots on retake. Lock110
+reports cumulative acquisition counts, total/max nanoseconds and >=100us
+on direct, deferred, own and settle. Probe109 adds 256-drain mip windows.
+Manual setup arms one rolling profile, FG off, existing picture unchanged.
+Check route logs and correlate mip windows with normal driving. No timed run.
+Passed cargo check --locked --offline -p larp -j 4 and 32 copied settings
+combinations with reset. GPU subset 41 passed, 2 ignored each on/off incl.
+first-slot and retirement lifetime tests. Excluded two obsolete scratch_words
+hardware tests only in temporary copy, restored. No live FPS results yet.
+
+## Batch 111 (based on 2238a1d2bb09)
+110 21:03 event was explosions, not a highway reference. No lock bottleneck.
+Manual City test defaults on, one rolling low profile, FG off, graphics kept.
+Warn about shader warm-up. Async111 uses an idle helper with no backlog,
+Steal111 works from the back before waiting. Upload order stays unchanged.
+Fold111 suppresses adjacent matching writes, Stream111 removes temporary
+copy lists, Tail111 checks the last destination, Shape111 caches one exact
+shape per thread. Check texture window pending/handed/folded and mip
+skipped_mips. Disable Async/Steal if hitching or Fold if visual problems.
+Direct111 and Once111 adapted from GPL VODKA with tests:
+https://github.com/skuza-oss/vodka/commit/7971c019
+https://github.com/skuza-oss/vodka/commit/3377e4e9
+Reviewed VODKA da4549a7, RDNA db1ed58b, Tequila d2f9bf17, larp-more-better
+82a3657a. Darner shader option 128 separate. Radicle, Foxhound, Mandy and
+gamingwithhomie not verified. No measured FPS claim before ordinary play.
+cargo check --locked --offline -p larp -j 4 passed. 256 launcher combinations
+and copied settings reset passed. GPU subset 54 pass/2 ignored, storage 2
+pass in each mode. Excluded two stale scratch_words hardware tests from
+test copy only, restored. No GPU play or hardware concurrency validation.
+
+## Batch 112 (Dec 23, Claude) - setting up another PC, Check my PC, Tune for my PC
+
+Reviewed Astra's Batches 99-106 (Windows clippy clean). Astra's 107-111 came later from the user's PC as branch
+astra-local (1a4b1562) and were merged after this. The "Squeegeeta Trainer 0.3" (Mods tab) is not in this repo: it
+lives in %LOCALAPPDATA%\SqueegeetaTrainer (its launcher\Shortcuts.ps1 makes the SqueeGTA VI shortcuts).
 
 - scripts/SetupCheck.ps1 (dot-sourced by the launcher and the setup): Get-SqHardware (registry for VRAM past WMI's 4 GB,
   nvidia-smi for name, VRAM, driver and BAR1 total: > 256 MiB = Resizable BAR on), Get-SqChecks (Windows build, 24H2 for
@@ -1398,9 +1480,7 @@ Reviewed Astra's Batches 99-106 (on rtx3080-baseline; Windows clippy clean). Its
   quarantining pictoe/vice-living's install.ps1 (CMD:Heur.BZC.PZQ.Pantera, heuristic). The repo's install.ps1 (146
   lines) only copies the mod's files with hash checks and edits two mod scripts with backups: likely a false positive.
   The mod's .asi and ViceLivingPhone.exe are unaudited native code either way.
-- RTX 50 (Blackwell): Clancy dc046a0 adds a UAV-to-SRV barrier after the DOF temporal resolve on native Windows
-  Blackwell; not ported (no RTX 50 here). If the friend's card shows depth-of-field artifacts, start there.
-- Batch 107b: Clancy dc046a0 ported for the friend's RTX 50: after the depth of field temporal resolve's dispatch
+- RTX 50 (Blackwell): Clancy dc046a0 ported for the friend's RTX 50: after the depth of field temporal resolve's dispatch
   (CS_SceneColorTemporalResolveDualOutputDOFAware, c89f7bd38af4f529) on native Windows NVIDIA Blackwell, a global
   barrier compute UAV -> all shading SRV (barriers::Wait::BlackwellDofAfter, draw.rs native_nvidia_blackwell, uses
   Host::is_nvidia_blackwell; LARP_BLACKWELL_DOF_BARRIER=0 off). No effect on the RTX 3080. Windows clippy clean.

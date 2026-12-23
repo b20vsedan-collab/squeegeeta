@@ -1037,6 +1037,10 @@ impl State {
         // bind (the tables stay described).
         self.table_slots.iter_mut().flatten().for_each(|s| s.built.reuse());
         for (_, mut b) in self.persistent.drain() {
+            // Overflow boxes drop here. Only retained boxes need capacity trimming.
+            if *LEAN_RESET && self.built_pool.len() >= BUILT_POOL_MOST {
+                continue;
+            }
             b.reuse();
             if self.built_pool.len() < BUILT_POOL_MOST {
                 self.built_pool.push(b);
@@ -1188,6 +1192,30 @@ struct Built {
     next_words: Vec<u8>,
 }
 
+// A root slot may appear more than once. Reverse insertion preserves
+// the first match of the linear walk. Large slots keep that walk.
+fn root_index110(made: &[(u8, u32)]) -> [u8; 64] {
+    let mut index = [u8::MAX; 64];
+    for (pos, &(slot, _)) in made.iter().enumerate().rev() {
+        if let Some(place) = index.get_mut(slot as usize) {
+            *place = pos as u8;
+        }
+    }
+    index
+}
+
+#[test]
+fn root_index110_matches_first_including_duplicates() {
+    for count in 6..=255usize {
+        let made: Vec<_> = (0..count).map(|i| (((i * 19) % 73) as u8, i as u32)).collect();
+        let idx = root_index110(&made);
+        for k in 0..64 {
+            assert_eq!(made.get(idx[k] as usize), made.iter().find(|m| m.0 as usize == k));
+        }
+    }
+}
+
+
 /// In an entry of [`Built::entries`] (kept in both switch modes, set again
 /// at every write of an entry): its word names bytes of the fed heap by
 /// their place (its slot is in [`Built::bytes`]).
@@ -1247,6 +1275,7 @@ impl Reads<'_> {
 /// (a persistent table's is the state's, [`State::persistent`]).
 #[derive(Default)]
 struct SlotTable {
+    touched: bool,
     table: u64,
     described: Described,
     built: Box<Built>,
@@ -1260,6 +1289,8 @@ struct SlotTable {
 const BUILT_KEEP_BYTES: usize = 32 << 10;
 /// Max recycled [`Built`] boxes kept per idle [`State`].
 const BUILT_POOL_MOST: usize = 8;
+static LEAN_RESET: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RESET108").as_deref() == Ok("1"));
 
 fn reuse_built_vec<T>(v: &mut Vec<T>) {
     if v.capacity().saturating_mul(std::mem::size_of::<T>()) > BUILT_KEEP_BYTES {
@@ -1290,6 +1321,7 @@ impl Built {
 
 impl SlotTable {
     fn forget(&mut self) {
+        self.touched = false;
         self.table = 0;
         self.described = Described::None;
         self.built.reuse();
@@ -3453,8 +3485,14 @@ impl State {
         seen.clear();
         root_uav_slots.reuse();
         // (Kept with bounded vectors' room: a list reset forgets them.)
-        table_slots.iter_mut().flatten().for_each(SlotTable::forget);
+        // Every table binding marks its slot, including zero handles and
+        // transitions from transient to persistent. Gaps remain at default.
+        table_slots.iter_mut().flatten().filter(|s| !*LEAN_RESET || s.touched).for_each(SlotTable::forget);
         for (_, mut b) in persistent.drain() {
+            // Overflow boxes drop here. Only retained boxes need capacity trimming.
+            if *LEAN_RESET && built_pool.len() >= BUILT_POOL_MOST {
+                continue;
+            }
             b.reuse();
             if built_pool.len() < BUILT_POOL_MOST {
                 built_pool.push(b);
@@ -3761,6 +3799,7 @@ impl State {
             slots.resize_with(s + 1, SlotTable::default);
         }
         let at = &mut slots[s];
+        at.touched = true;
         if let Some(layout) = crate::tablefill::noted(handle) {
             // (Whether the list of the fill before stands: a build from it.)
             at.built.prior = at.built.made;
@@ -4611,6 +4650,9 @@ impl State {
                 None
             };
             if let Some((param, dwords)) = stage.user_data {
+                static ROOT110: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_ROOT110").as_deref() == Ok("1"));
+                let index = (made.len() >= 6 && made.len() <= 255 && *ROOT110).then(|| root_index110(&made));
                 let mut values = std::mem::take(&mut self.scratch.values);
                 // A dense plan overwrites its entire prefix. Always zero the
                 // alignment padding as well as any holes in a sparse plan.
@@ -4634,7 +4676,9 @@ impl State {
                         continue;
                     }
                     // (Only a table's word is among those lists made.)
-                    let listed = if !fast_stand || u.root == RootType::Table {
+                    let listed = if u.root == RootType::Table && u.slot < 64 && let Some(ref map) = index {
+                        made.get(map[u.slot as usize] as usize)
+                    } else if !fast_stand || u.root == RootType::Table {
                         made.iter().find(|m| m.0 == u.slot && u.root == RootType::Table)
                     } else {
                         None
@@ -6570,6 +6614,16 @@ impl State {
             // finds them taken); then, if no entry the stage reads is owed,
             // `stand` would read nothing and the list stands as it is.
             // `LARP_WIDE_STAND=0` keeps the narrow path.
+            static FINISH: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_FINISH107").as_deref() == Ok("1"));
+            let finish_here = *FINISH;
+            let finish = |b: &mut Built| {
+                b.found.clear();
+                crate::tablefill::add(crate::tablefill::N::Found, 1);
+                if b.owed == 0 {
+                    crate::tablefill::add(crate::tablefill::N::Skipped, 1);
+                }
+            };
             let standing = fast_stand && {
                 let writes = match described {
                     Described::Persistent(i) => crate::tablefill::writes(i),
@@ -6619,17 +6673,18 @@ impl State {
                     }
                     b.counts = now;
                 }
-                b.owed == 0
+                let ready = b.owed == 0
                     || ((0..b.owing.len().min(reads.bits.len())).all(|i| b.owing[i] & reads.bits[i] == 0)
-                        && reads.picks.iter().all(|&k| reads.names(k) || !b.owes(k)))
+                        && reads.picks.iter().all(|&k| reads.names(k) || !b.owes(k)));
+                // Reuse the current borrow, avoiding another persistent map lookup.
+                if ready && finish_here {
+                    finish(b);
+                }
+                ready
             };
             if standing {
-                let b = self.built_mut(compute, at);
-                b.found.clear();
-                let skipped = b.owed == 0;
-                crate::tablefill::add(crate::tablefill::N::Found, 1);
-                if skipped {
-                    crate::tablefill::add(crate::tablefill::N::Skipped, 1);
+                if !finish_here {
+                    finish(self.built_mut(compute, at));
                 }
             } else {
                 let lent = self.lent.take().unwrap_or_default();
@@ -6652,6 +6707,19 @@ impl State {
             // and whose word its program takes as a slot alone
             // (`slot_views`): each with the class the layout names it as.
             let fast_bind = self.mode.fast_bind;
+            // The original placement needs no scratch if no view can match.
+            // Diagnostics still inspect the placed words below in their usual path.
+            #[cfg(not(feature = "diagnostics"))]
+            {
+                static DIRECT: std::sync::LazyLock<bool> =
+                    std::sync::LazyLock::new(|| std::env::var("LARP_SQ_PLACE107").as_deref() == Ok("1"));
+                if *DIRECT && twins.is_empty() && reach as usize <= len
+                    && (built.bytes.is_empty() || (!table_plan.every_slot && table_plan.slot_bits.is_empty()))
+                {
+                    starts.push(Placed { slot, source: Source::Table(at), len, chunk: built.chunk, offset: built.offset });
+                    continue;
+                }
+            }
             let viewed_scratch = if fast_bind {
                 let mut v = std::mem::take(&mut self.scratch.viewed);
                 v.clear();
@@ -7012,10 +7080,48 @@ impl State {
             static CARRY: std::sync::LazyLock<bool> =
                 std::sync::LazyLock::new(|| std::env::var("LARP_SQ_FAST_CARRY").as_deref() == Ok("1"));
             let fast_carry = in_place && from_before && *CARRY;
+            static EARLY: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RECORD108").as_deref() == Ok("1"));
+            let early = fast_carry && *EARLY && !cfg!(feature = "diagnostics");
             // (Sized at its first bit: a build that carries every entry
             // fills none; readers take a missing word as clear.)
             built.found.clear();
-            for i in 0..built.entries.len() {
+            // Only a transient fill with a verified unchanged layout may use
+            // this path. Walk exact snapshots in blocks. Each set bit requires
+            // the normal entry processing, including all invalidations.
+            static RANGE: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RANGE109").as_deref() == Ok("1"));
+            let ranges = *RANGE && fast_carry && !emptied && !opened && !cfg!(feature = "diagnostics")
+                && built.entries.len() >= 16 && matches!(described, Described::Transient(_));
+            let mut pending = 0u32;
+            let mut end = 0usize;
+            while end < built.entries.len() || pending != 0 {
+                let i = if ranges {
+                    if pending == 0 {
+                        let start = end;
+                        end = (start + 32).min(built.entries.len());
+                        for j in start..end {
+                            let word = built.entries[j];
+                            let key = word & tablefill::INDEX;
+                            if word & CARRIABLE != 0 && key < whole && key < in_heap {
+                                // SAFETY: same whole, immutable transient record as below.
+                                let bytes = unsafe { (handle(key) as *const [u64; 4]).read_unaligned() };
+                                if built.records[j].as_ref() == Some(&bytes) {
+                                    carried += 1;
+                                    continue;
+                                }
+                            }
+                            pending |= 1 << (j - start);
+                        }
+                        if pending == 0 { continue; }
+                    }
+                    let bit = pending.trailing_zeros() as usize;
+                    pending &= pending - 1;
+                    ((end - 1) & !31) + bit
+                } else {
+                    end += 1;
+                    end - 1
+                };
                 let e = built.entries[i];
                 let k = e & tablefill::INDEX;
                 let slot = k as TableSlot;
@@ -7054,6 +7160,15 @@ impl State {
                         // SAFETY: an entry of a transient table, whole in
                         // the view heap (`k < whole`): 32 bytes.
                         let record = unsafe { (handle(k) as *const [u64; 4]).read_unaligned() };
+                        // Whole transient records only. An unchanged entry already
+                        // marked owed stays pending. Preserve normal invalidation
+                        // for any newly expired lifetime and all diagnostic walks.
+                        if early && e & CARRIABLE != 0 && (e & OWED != 0 || (!emptied && !opened))
+                            && built.records[i].as_ref() == Some(&record)
+                        {
+                            carried += 1;
+                            continue;
+                        }
                         // SAFETY: 32 bytes either way.
                         (Some(record), fast_records.then(|| unsafe { std::mem::transmute::<[u64; 4], [u32; 8]>(record) }))
                     }
@@ -7235,10 +7350,21 @@ impl State {
             static RETAKE: std::sync::LazyLock<bool> =
                 std::sync::LazyLock::new(|| std::env::var("LARP_SQ_RETAKE_READ").as_deref() == Ok("1"));
             let reuse_record = *RETAKE;
+            static BYTES110: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var("LARP_SQ_BYTES110").as_deref() == Ok("1"));
+            // Reconstruct from the actual byte slots, preserving duplicates and
+            // out-of-range semantics for all transient and persistent layouts.
+            let byte_mask = (built.bytes.len() >= 4 && *BYTES110).then(|| {
+                built.bytes.iter().filter(|&&k| k < 64).fold(0u64, |m, &k| m | (1u64 << k))
+            });
             for e in &mut built.entries {
                 let k = *e & tablefill::INDEX;
                 // (Bytes named by their place lie there for the run.)
-                if built.bytes.contains(&(k as TableSlot)) {
+                let is_byte = match byte_mask {
+                    Some(mask) if k < 64 => mask & (1u64 << k) != 0,
+                    _ => built.bytes.contains(&(k as TableSlot)),
+                };
+                if is_byte {
                     continue;
                 }
                 let word = &mut built.words[k as usize];

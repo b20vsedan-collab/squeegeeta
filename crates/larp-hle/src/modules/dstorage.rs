@@ -1348,6 +1348,17 @@ fn execute(request: &Request, into: Option<&Destination>, next: Option<&Request>
         if !matches!(into, Some(Destination::Title | Destination::Buffer(_))) {
             return Err(fail(E_INVALIDARG, "copying"));
         }
+        // Adapted from skuza-oss/vodka 7971c019. Only uncompressed private
+        // mip holds may bypass the staging Vec. Guarded title pages never do.
+        static DIRECT111: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("LARP_SQ_DIRECT111").as_deref() == Ok("1"));
+        if *DIRECT111 && options & MEMORY_SOURCE == 0 && matches!(into, Some(Destination::Buffer(_))) {
+            check_range111(request).map_err(|hr| fail(hr, "reading the plain source"))?;
+            return stats::timed(Phase::Write, || into_destination(request, into, size, |out| {
+                if !out.is_empty() { read_into(request, out)?; }
+                Ok(size)
+            })).map(|()| Served::Plain).map_err(|hr| fail(hr, "reading into the mip hold"));
+        }
         // A file read into a title address is the kernel's write, and the
         // kernel does not fault into the GPU side's guard: a block guarded
         // again between `kernel_write_begins` and the read (the guard over all
@@ -1535,16 +1546,8 @@ fn load_bcpack_tables() -> Result<Tables, String> {
     Tables::builtin().map_err(|e| format!("the built-in BCPack tables: {e}"))
 }
 
-/// Reads `request.source`'s file for `source_size` bytes at `offset`.
-///
-/// The range is checked against the file's length first: a request past the
-/// end fails with [`END_OF_FILE`] instead of allocating the size it asked for
-/// (a title ask can be `u32::MAX`, 4 GiB) on the way to failing.
-fn read_file_bytes(request: &Request) -> Result<Vec<u8>, HRESULT> {
-    let size = request.source_size as usize;
-    if size == 0 {
-        return Ok(Vec::new());
-    }
+fn check_range111(request: &Request) -> Result<(), HRESULT> {
+    if request.source_size == 0 { return Ok(()); }
     // SAFETY: a file object we created; the title keeps it open.
     let state = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
     let file_len = state.file.metadata().map_err(|error| from_win32(&error))?.len();
@@ -1555,6 +1558,20 @@ fn read_file_bytes(request: &Request) -> Result<Vec<u8>, HRESULT> {
     {
         return Err(END_OF_FILE);
     }
+    Ok(())
+}
+
+/// Reads `request.source`'s file for `source_size` bytes at `offset`.
+///
+/// The range is checked against the file's length first: a request past the
+/// end fails with [`END_OF_FILE`] instead of allocating the size it asked for
+/// (a title ask can be `u32::MAX`, 4 GiB) on the way to failing.
+fn read_file_bytes(request: &Request) -> Result<Vec<u8>, HRESULT> {
+    let size = request.source_size as usize;
+    if size == 0 {
+        return Ok(Vec::new());
+    }
+    check_range111(request)?;
     let mut bytes = vec![0; size];
     read_into(request, &mut bytes)?;
     Ok(bytes)
@@ -2556,6 +2573,32 @@ mod queue_tests {
 
         assert_eq!(release::<File>(file), 0);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn direct111_mip_hold_checks_range_and_output() {
+        use larp_gpu::mips;
+        let path = std::env::temp_dir().join(format!("larp-111-{}.bin", std::process::id()));
+        std::fs::write(&path, b"hello").unwrap();
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE),
+            File::new(std::fs::File::open(&path).unwrap(), None, None));
+        for (off, len, ok) in [(2, 3, true), (4, 2, false), (u64::MAX, 3, false), (u64::MAX, 0, true)] {
+            let at = mips::read_into(mips::HANDLE, 0, 8);
+            let hold = mips::destination(at as usize, 8);
+            assert!(matches!(hold, Destination::Buffer(_)));
+            let req = Request { destination: at.cast(), destination_size: 8, source: file.cast_const(),
+                offset: off, ..test_req(len, 0) };
+            let result = execute(&req, Some(&hold), None);
+            assert_eq!(result.is_ok(), ok);
+            if !ok { assert_eq!(result.err(), Some(END_OF_FILE)); }
+            if ok && len == 3 {
+                // SAFETY: the completed request's private hold remains live.
+                assert_eq!(unsafe { std::slice::from_raw_parts(at, 3) }, b"llo");
+            }
+            mips::landed(hold, ok);
+        }
+        release::<File>(file.cast());
+        std::fs::remove_file(path).unwrap();
     }
 
     /// A file read whose range runs past the file's end fails with

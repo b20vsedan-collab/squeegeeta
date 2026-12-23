@@ -664,6 +664,42 @@ thread_local! {
 /// where it is there, else from [`SHAPE_INDEX`], and under [`VIEWS`]' lock
 /// only for a shape that has none yet.
 fn shape_number(shape: Shape) -> Option<u32> {
+    static REPEAT: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_SQ_SHAPE111").as_deref() == Ok("1"));
+    if !*REPEAT { return number_shape111(shape); }
+    // Shape numbers are permanent. Test the full normalized shape before
+    // hashing it. Neither the resource address nor generation is memoized.
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(Shape, u32)>> = const { std::cell::RefCell::new(None) };
+    }
+    if let Some(n) = LAST.with_borrow(|v| v.as_ref().filter(|(s, _)| *s == shape).map(|(_, n)| *n)) {
+        #[cfg(feature = "diagnostics")]
+        SHAPES_NUMBERED[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return Some(n);
+    }
+    let number = number_shape111(shape)?;
+    LAST.with_borrow_mut(|v| *v = Some((shape, number)));
+    Some(number)
+}
+
+#[test]
+fn shape111_preserves_keys_across_repetition() {
+    let shape = (false, [7u32; 14], [8u32; 14]);
+    let base = shape_number(shape).unwrap();
+    assert_eq!(shape_number(shape), Some(base));
+    for i in 0..14 {
+        let mut other = shape;
+        other.2[i] ^= 1;
+        assert_ne!(shape_number(other), Some(base));
+        assert_eq!(shape_number(shape), Some(base));
+        other = shape;
+        other.1[i] ^= 1;
+        assert_ne!(shape_number(other), Some(base));
+    }
+    assert_ne!(shape_number((true, shape.1, shape.2)), Some(base));
+}
+
+fn number_shape111(shape: Shape) -> Option<u32> {
     #[cfg(feature = "diagnostics")]
     let had = |by: usize| SHAPES_NUMBERED[by].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let h = shape_hash(&shape);

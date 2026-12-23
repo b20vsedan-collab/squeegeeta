@@ -402,6 +402,36 @@ $defaults = [ordered]@{
     Hash104 = '1'
     Trial104 = '0'
     Local106 = '1'
+    Setup111 = '1'
+    Async111 = '1'
+    Steal111 = '1'
+    Stream111 = '1'
+    Fold111 = '1'
+    Shape111 = '1'
+    Once111 = '1'
+    Direct111 = '1'
+    Tail111 = '1'
+    Setup110 = '1'
+    Retire110 = '1'
+    Mips110 = '1'
+    Root110 = '1'
+    Bytes110 = '1'
+    Lock110 = '1'
+    Setup109 = '1'
+    Index109 = '1'
+    Set109 = '1'
+    Upload109 = '1'
+    Barrier109 = '1'
+    Range109 = '1'
+    Probe109 = '1'
+    Handoff109 = '0'
+    Mesh109 = '0'
+    Setup108 = '1'
+    Reset108 = '1'
+    Record108 = '1'
+    Finish107 = '1'
+    Place107 = '1'
+    Setup107 = '1'
     Pace106 = 'once'
     Texture105 = '1'
     Mip105 = '1'
@@ -435,6 +465,33 @@ function Read-Settings {
             if ($null -eq $saved.PSObject.Properties['Texture105'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
                 $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup111'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup110'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup109'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup108'] -and $s.City102 -eq 'off' -and
+                $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                if ($s.Capture102 -in 'off','series') { $s.Capture102 = 'rolling' }
             }
             if ($null -eq $saved.PSObject.Properties['Pace106'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
@@ -728,9 +785,9 @@ function Start-Game($s, [scriptblock]$Say) {
             $oldUse = Join-Path $here 'target\pgo-use-v3'
             if (Test-Path -LiteralPath $oldUse) { Remove-Item -LiteralPath $oldUse -Recurse -Force -ErrorAction SilentlyContinue }
             $script:larpExe = $pgoUseExe
-            & $Say 'Building the optimized larp.exe (several minutes after an update)...'
+            & $Say 'Building optimized larp.exe. An update may take several minutes and repeat shader warm-up.'
         } else {
-            & $Say 'Building larp.exe (minutes the first time and after an update)...'
+            & $Say 'Building larp.exe. An update may take several minutes and repeat shader warm-up.'
         }
         Push-Location $here
         # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
@@ -956,6 +1013,31 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
         if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
         if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Async111 -eq '1') { $env_.LARP_SQ_ASYNC111 = '1' }
+        if ($s.Steal111 -eq '1') { $env_.LARP_SQ_STEAL111 = '1' }
+        if ($s.Stream111 -eq '1') { $env_.LARP_SQ_STREAM111 = '1' }
+        if ($s.Fold111 -eq '1') { $env_.LARP_SQ_FOLD111 = '1' }
+        if ($s.Shape111 -eq '1') { $env_.LARP_SQ_SHAPE111 = '1' }
+        if ($s.Once111 -eq '1') { $env_.LARP_SQ_ONCE111 = '1' }
+        if ($s.Direct111 -eq '1') { $env_.LARP_SQ_DIRECT111 = '1' }
+        if ($s.Tail111 -eq '1') { $env_.LARP_SQ_TAIL111 = '1' }
+        if ($s.Retire110 -eq '1') { $env_.LARP_SQ_RETIRE110 = '1' }
+        if ($s.Mips110 -eq '1') { $env_.LARP_SQ_MIPS110 = '1' }
+        if ($s.Root110 -eq '1') { $env_.LARP_SQ_ROOT110 = '1' }
+        if ($s.Bytes110 -eq '1') { $env_.LARP_SQ_BYTES110 = '1' }
+        if ($s.Lock110 -eq '1') { $env_.LARP_SQ_LOCK110 = '1' }
+        if ($s.Index109 -eq '1') { $env_.LARP_SQ_INDEX109 = '1' }
+        if ($s.Set109 -eq '1') { $env_.LARP_SQ_SET109 = '1' }
+        if ($s.Upload109 -eq '1') { $env_.LARP_SQ_UPLOAD109 = '1' }
+        if ($s.Barrier109 -eq '1') { $env_.LARP_SQ_BARRIER109 = '1' }
+        if ($s.Range109 -eq '1') { $env_.LARP_SQ_RANGE109 = '1' }
+        if ($s.Probe109 -eq '1') { $env_.LARP_SQ_PROBE109 = '1' }
+        if ($s.Handoff109 -eq '1') { $env_.LARP_SQ_HANDOFF109 = '1' }
+        if ($s.Mesh109 -eq '1') { $env_.LARP_SQ_MESH109 = '1' }
+        if ($s.Reset108 -eq '1') { $env_.LARP_SQ_RESET108 = '1' }
+        if ($s.Record108 -eq '1') { $env_.LARP_SQ_RECORD108 = '1' }
+        if ($s.Finish107 -eq '1') { $env_.LARP_SQ_FINISH107 = '1' }
+        if ($s.Place107 -eq '1') { $env_.LARP_SQ_PLACE107 = '1' }
         if ($s.Local106 -eq '1') { $env_.LARP_SQ_LOCAL_FOUND = '1' }
         if ($s.Texture105 -eq '1') { $env_.LARP_SQ_TEXTURE_MATH = '1' }
         if ($s.Mip105 -eq '1') { $env_.LARP_SQ_MIP_BITS = '1' }
@@ -1691,6 +1773,36 @@ $zipBox.Checked = ($settings.ZipLogs -ne '0')
 Add-Row '' $zipBox
 
 New-Page 'City test'
+Add-Section 'Batch 111' 'Shader warm-up may repeat on first launch. Disable all eight for Batch 110 behavior.'
+$rowAsync111 = Add-Choice 'Burst texture reader' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Async111 'Offer unfinished textures to an idle helper. No extra backlog.'
+$rowSteal111 = Add-Choice 'Parallel drain work' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Steal111 'Process pending textures before waiting for the front reader.'
+$rowStream111 = Add-Choice 'Stream copy commands' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Stream111 'Record texture copies without building a temporary list per upload.'
+$rowFold111 = Add-Choice 'Skip overwritten copies' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Fold111 'Only skip adjacent writes to matching texture regions.'
+$rowShape111 = Add-Choice 'Reuse descriptor shapes' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Shape111 'Check the last exact view shape before hashing.'
+$rowOnce111 = Add-Choice 'Single mip decode' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Once111 'Reuse decoded level zero for compatible CPU and GPU images.'
+$rowDirect111 = Add-Choice 'Direct mip file reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Direct111 'Read plain files directly into private mip buffers.'
+$rowTail111 = Add-Choice 'Recent mip destination' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Tail111 'Check the last texture before searching the whole batch.'
+Add-Section 'Batch 110' 'First launch may repeat shader warm-up. Turn these five off for the previous processing paths.'
+$rowRetire110 = Add-Choice 'Grouped upload release' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Retire110 'Keep all upload owners until their shared completion gate.'
+$rowMips110 = Add-Choice 'Reuse mip index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mips110 'Recycle bounded empty maps between large texture batches.'
+$rowRoot110 = Add-Choice 'Root table index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Root110 'Index six or more root tables per stage.'
+$rowBytes110 = Add-Choice 'Byte slot mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Bytes110 'Speed up descriptor refresh for changed slot locations.'
+$rowLock110 = Add-Choice 'Submission timing' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Lock110 'Measure direct, deferred, presentation and fence lock waits.'
+Add-Section 'Batch 109' 'Streaming and draw processing. Disable all eight to use the Batch 108 paths.'
+$rowIndex109 = Add-Choice 'Large mip batches' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Index109 'Use a texture index after 64 unique textures. Keep smaller batches linear.'
+$rowSet109 = Add-Choice 'Texture deduplication' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Set109 'Use hashed membership while preserving first-seen order.'
+$rowUpload109 = Add-Choice 'Upload scratch reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Upload109 'Recycle empty barrier storage between texture uploads.'
+$rowBarrier109 = Add-Choice 'Mip barrier reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Barrier109 'Keep barrier capacity between copies without moving any barriers.'
+$rowRange109 = Add-Choice 'Descriptor blocks' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Range109 'Check 32 transient descriptors at a time. Requires fast carry.'
+$rowProbe109 = Add-Choice 'Streaming diagnostics' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Probe109 'Log mip batch peaks and submission lock waits.'
+$rowHandoff109 = Add-Choice 'Short lock spin' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Handoff109 'Experimental. Try the same submit lock briefly before blocking.'
+$rowMesh109 = Add-Choice 'Mesh output linking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mesh109 'Experimental. Omit unused trailing mesh outputs. May recompile shaders.'
+Add-Section 'Batch 108' 'Downtown driving. Turn both off for the previous draw path.'
+$reset108Row = Add-Choice 'Sparse table reset' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Reset108 'Reset bound slots and skip trimming discarded tables.'
+$record108Row = Add-Choice 'Early descriptor reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Record108 'Keep unchanged transient records when fast carry is eligible.'
+Add-Section 'Batch 107' 'Independent draw optimizations. Disable both for Batch 106 behavior.'
+$finishRow = Add-Choice 'Reuse table lookup' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Finish107 'Finish validated tables without a second lookup.'
+$placeRow = Add-Choice 'Direct table placement' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Place107 'Skip scratch work when no view needs remapping.'
 Add-Section 'Batch 106' 'Automatic comparison during ordinary play. Normal Reflex timing returns after 128 active seconds.'
 $paceRow = Add-Choice 'Reflex wait comparison' @((Item 'Off' 'off'),(Item 'Next eligible launch' 'once')) $settings.Pace106 'Alternates the driver wait only. Requires Reflex on, manual city mode and frame generation off. Input feel may change briefly.'
 $localRow = Add-Choice 'Local descriptor mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Local106 'Track the first 64 slots without allocating or clearing a full table bitmap.'
@@ -1845,6 +1957,31 @@ function Get-Chosen {
     $s.City102 = $cityRow.SelectedItem.Value
     $s.Parallel102 = $parallelRow.SelectedItem.Value
     $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Async111 = $rowAsync111.SelectedItem.Value
+    $s.Steal111 = $rowSteal111.SelectedItem.Value
+    $s.Stream111 = $rowStream111.SelectedItem.Value
+    $s.Fold111 = $rowFold111.SelectedItem.Value
+    $s.Shape111 = $rowShape111.SelectedItem.Value
+    $s.Once111 = $rowOnce111.SelectedItem.Value
+    $s.Direct111 = $rowDirect111.SelectedItem.Value
+    $s.Tail111 = $rowTail111.SelectedItem.Value
+    $s.Retire110 = $rowRetire110.SelectedItem.Value
+    $s.Mips110 = $rowMips110.SelectedItem.Value
+    $s.Root110 = $rowRoot110.SelectedItem.Value
+    $s.Bytes110 = $rowBytes110.SelectedItem.Value
+    $s.Lock110 = $rowLock110.SelectedItem.Value
+    $s.Index109 = $rowIndex109.SelectedItem.Value
+    $s.Set109 = $rowSet109.SelectedItem.Value
+    $s.Upload109 = $rowUpload109.SelectedItem.Value
+    $s.Barrier109 = $rowBarrier109.SelectedItem.Value
+    $s.Range109 = $rowRange109.SelectedItem.Value
+    $s.Probe109 = $rowProbe109.SelectedItem.Value
+    $s.Handoff109 = $rowHandoff109.SelectedItem.Value
+    $s.Mesh109 = $rowMesh109.SelectedItem.Value
+    $s.Reset108 = $reset108Row.SelectedItem.Value
+    $s.Record108 = $record108Row.SelectedItem.Value
+    $s.Finish107 = $finishRow.SelectedItem.Value
+    $s.Place107 = $placeRow.SelectedItem.Value
     $s.Pace106 = $paceRow.SelectedItem.Value
     $s.Local106 = $localRow.SelectedItem.Value
     $s.Texture105 = $Texture105Row.SelectedItem.Value

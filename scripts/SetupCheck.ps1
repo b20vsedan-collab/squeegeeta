@@ -213,8 +213,9 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
         elseif ($larp) { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'warn' 'Not set on this PC' 'Set the driver profile for larp.exe (one admin prompt): fewer pipeline rebuilds while playing.' 'nvprofile' }
         else { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'info' 'After the first build' 'Set once larp.exe is built.' }
     }
-    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Squeegeeta.lnk'
-    if (Test-Path -LiteralPath $lnk) { $c += New-SqCheck 'Game' 'Desktop shortcut' 'ok' $lnk '' 'shortcut' }
+    $desk = [Environment]::GetFolderPath('Desktop')
+    $lnk = @((Join-Path $desk 'Squeegeeta.lnk'), (Join-Path $desk 'SqueeGTA VI.lnk')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($lnk) { $c += New-SqCheck 'Game' 'Desktop shortcut' 'ok' $lnk '' 'shortcut' }
     else { $c += New-SqCheck 'Game' 'Desktop shortcut' 'info' 'None' 'Make one to open the launcher.' 'shortcut' }
     return $c
 }
@@ -330,6 +331,15 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
             return $true
         }
         'shortcut' {
+            # With the Trainer installed (its tools in %LOCALAPPDATA%\SqueegeetaTrainer\launcher), its own shortcuts:
+            # SqueeGTA VI and SqueeGTA VI Trainer. Otherwise the launcher's.
+            $toolsDir = Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer\launcher'
+            if (Test-Path -LiteralPath (Join-Path $toolsDir 'Shortcuts.ps1')) {
+                . (Join-Path $toolsDir 'Shortcuts.ps1')
+                New-SqueegeetaShortcuts $Repo $toolsDir ([Environment]::GetFolderPath('Desktop'))
+                & $Say 'SqueeGTA VI and SqueeGTA VI Trainer shortcuts are on the desktop.'
+                return $true
+            }
             $shell = New-Object -ComObject WScript.Shell
             $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Squeegeeta.lnk'))
             $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
