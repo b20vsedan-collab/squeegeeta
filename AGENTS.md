@@ -1371,3 +1371,32 @@ Passed cargo check --locked --offline -p larp -j 4, isolated pacing and
 bitmap equivalence tests, launcher PS parse, legacy flags, copied settings,
 FG exclusion, profile/compare reset, synthetic summary and both actual
 ReBAR logs. GPU suite scratch_words issue from prior batches still open.
+
+## Batch 107 (Dec 23, Claude) - setting up another PC, Check my PC, Tune for my PC
+
+Reviewed Astra's Batches 99-106 (on rtx3080-baseline; Windows clippy clean). Its Batches 107-111 and the
+"Squeegeeta Trainer 0.3" (Mods tab, %LOCALAPPDATA%\SqueegeetaTrainer) are only on the user's PC, never pushed: numbered
+107 here regardless. The user's local rtx3080-baseline may now diverge from this one: merge, do not force.
+
+- scripts/SetupCheck.ps1 (dot-sourced by the launcher and the setup): Get-SqHardware (registry for VRAM past WMI's 4 GB,
+  nvidia-smi for name, VRAM, driver and BAR1 total: > 256 MiB = Resizable BAR on), Get-SqChecks (Windows build, 24H2 for
+  GPU_UPLOAD; HAGS; power plan; AVX2 (larp is x86-64-v3); RAM; card; ReBAR; Git, Rust, VS C++ tools via vswhere; winget;
+  disk; game exe and its BLAKE3 via `larp.exe inspect` against b99f876b...; larp runtime; larp.exe; NVIDIA shader heap
+  profile (setting NvProfile1); shortcut), Invoke-SqFix (winget installs, else signed or SHA-256-checked installers;
+  HAGS via an elevated registry set; nv-profile; game path; runtime export/import; shortcut), Get-SqTuning (GPU tier by
+  name/VRAM, CPU tier: 'mid' is the 5800X3D the defaults were measured on, 'high' only Zen 4/5 X3D, 12-16 core parts,
+  Intel's top tiers or 24+ threads; Series X only when both are high).
+- scripts/Setup-Squeegeeta.ps1: new-PC bootstrap (Git, clone into %USERPROFILE%\Squeegeeta, Rust, Build Tools, game
+  path, runtime import, shortcut, report, launcher). docs/setup-new-pc.md has the three-line start.
+- Launcher: bottom row Play, Save, Check my PC, Tune for my PC, Update + reload, Zip last run. Shader fix and Shortcut
+  became Check my PC fixes; Optimize PC was the Optimized build row's "Record again". Texture streaming adds 10 GB
+  (24 GB+ cards; the pager's arena is 16 GB). Get-LarpRuntime explains the missing runtime: gamingwithhomie/larp
+  (larpcity/larp) was taken down 2026-12-15 (XSEmu's catalog), so a new PC needs Export/Import runtime.
+- All three scripts parse in PowerShell 7.7 (pwsh from packages.microsoft.com) and pass psb.py; tuning tested on four
+  hardware mocks. Not run on Windows: the registry, nvidia-smi, winget and WinForms parts are untested.
+- The Trainer's Mods error (ExtractToFile access denied on packages\Living\...\payload\install.ps1) was Bitdefender
+  quarantining pictoe/vice-living's install.ps1 (CMD:Heur.BZC.PZQ.Pantera, heuristic). The repo's install.ps1 (146
+  lines) only copies the mod's files with hash checks and edits two mod scripts with backups: likely a false positive.
+  The mod's .asi and ViceLivingPhone.exe are unaudited native code either way.
+- RTX 50 (Blackwell): Clancy dc046a0 adds a UAV-to-SRV barrier after the DOF temporal resolve on native Windows
+  Blackwell; not ported (no RTX 50 here). If the friend's card shows depth-of-field artifacts, start there.

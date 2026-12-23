@@ -1,0 +1,392 @@
+<#
+Squeegeeta's PC check (2026-12-23): what a PC needs to build and play Squeegeeta, read without changing anything, and
+the fixes for what is missing. Dot-sourced by the launcher (Check my PC, Tune for my PC) and by Setup-Squeegeeta.ps1.
+Windows PowerShell 5.1; ASCII only.
+
+  Get-SqHardware                 the PC as far as it can be read (OS, CPU, RAM, cards, NVIDIA BAR1)
+  Get-SqChecks $repo $s          a list of checks: Name, Status (ok / warn / fail / info), Detail, Fix, Action
+  Invoke-SqFix $action $repo     installs or sets what an Action names (git, rust, buildtools, hags, nvprofile, ...)
+  Get-SqTuning $hw $s            settings for this PC's hardware, each with its reason
+#>
+
+$script:SqGameBlake3 = 'b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93'
+$script:SqRuntimeRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp\runtime'
+
+function Update-SqPath {
+    # Programs installed a moment ago are on the machine's and the user's PATH, not on this process's yet.
+    $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+    $env:Path = (@($machine, $user, $cargoBin) | Where-Object { $_ }) -join ';'
+}
+
+function Test-SqCommand([string]$Name) { [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
+
+function Get-SqVsTools {
+    # The MSVC compiler and linker Rust's Windows target needs (Visual Studio or its Build Tools, C++ workload).
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere)) { return $null }
+    $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    if ($path) { return ($path | Select-Object -First 1) }
+    return $null
+}
+
+function Get-SqNvidiaSmi {
+    foreach ($p in @((Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'), (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'))) {
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
+    return $null
+}
+
+function Test-SqAvx2 {
+    # larp is built for x86-64-v3 (AVX2, BMI, FMA): a processor without AVX2 cannot run it.
+    if (-not ('SqNative.SqCpu' -as [type])) {
+        Add-Type -Namespace 'SqNative' -Name 'SqCpu' -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
+    }
+    return [SqNative.SqCpu]::IsProcessorFeaturePresent(40)   # PF_AVX2_INSTRUCTIONS_AVAILABLE
+}
+
+function Get-SqHardware {
+    $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    $build = 0; [void][int]::TryParse([string]$cv.CurrentBuild, [ref]$build)
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $gpus = @()
+    # The cards' memory from the display class's registry keys (WMI's AdapterRAM stops at 4 GB).
+    $classKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+    foreach ($k in Get-ChildItem $classKey -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' }) {
+        $p = Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue
+        if (-not $p.DriverDesc) { continue }
+        $mem = [uint64]0
+        if ($p.'HardwareInformation.qwMemorySize') { $mem = [uint64]$p.'HardwareInformation.qwMemorySize' }
+        elseif ($p.'HardwareInformation.MemorySize' -is [int] -or $p.'HardwareInformation.MemorySize' -is [long]) { $mem = [uint64]$p.'HardwareInformation.MemorySize' }
+        $name = [string]$p.DriverDesc
+        if ($name -match 'Microsoft Basic|Remote Display|Virtual') { continue }
+        $vendor = $(if ($name -match 'NVIDIA|GeForce|RTX|GTX') { 'nvidia' } elseif ($name -match 'AMD|Radeon') { 'amd' } elseif ($name -match 'Intel') { 'intel' } else { 'other' })
+        $gpus += [pscustomobject]@{ Name = $name; Vendor = $vendor; VramMB = [int]($mem / 1MB); Driver = [string]$p.DriverVersion }
+    }
+    $gpus = @($gpus | Sort-Object VramMB -Descending)
+    $nv = [pscustomobject]@{ Present = $false; Name = ''; VramMB = 0; Driver = ''; Bar1MB = 0 }
+    $smi = Get-SqNvidiaSmi
+    if ($smi) {
+        try {
+            $line = (& $smi --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
+            if ($line) {
+                $f = $line -split ',\s*'
+                $nv.Present = $true; $nv.Name = $f[0]; $nv.VramMB = [int]$f[1]; $nv.Driver = $f[2]
+            }
+            # Resizable BAR: with it the CPU sees the card's whole memory (BAR1 as large as the card), without it 256 MB.
+            $q = & $smi -q -d MEMORY 2>$null
+            $inBar = $false
+            foreach ($l in $q) {
+                if ($l -match 'BAR1 Memory Usage') { $inBar = $true; continue }
+                if ($inBar -and $l -match 'Total\s*:\s*(\d+)\s*MiB') { $nv.Bar1MB = [int]$Matches[1]; break }
+            }
+        } catch { }
+    }
+    $ramGB = $(if ($cs.TotalPhysicalMemory) { [int][Math]::Round($cs.TotalPhysicalMemory / 1GB) } else { 0 })
+    [pscustomobject]@{
+        Build      = $build
+        OsName     = [string]$cv.ProductName
+        Display    = [string]$cv.DisplayVersion
+        Cpu        = $(if ($cpu) { ([string]$cpu.Name).Trim() } else { '' })
+        Cores      = $(if ($cpu) { [int]$cpu.NumberOfCores } else { 0 })
+        Threads    = $(if ($cpu) { [int]$cpu.NumberOfLogicalProcessors } else { [Environment]::ProcessorCount })
+        Avx2       = (Test-SqAvx2)
+        RamGB      = $ramGB
+        Gpus       = $gpus
+        Nvidia     = $nv
+    }
+}
+
+function New-SqCheck([string]$Area, [string]$Name, [string]$Status, [string]$Detail, [string]$Fix = '', [string]$Action = '') {
+    [pscustomobject]@{ Area = $Area; Name = $Name; Status = $Status; Detail = $Detail; Fix = $Fix; Action = $Action }
+}
+
+function Get-SqGameExe([string]$Repo) {
+    $file = Join-Path $Repo 'game-path.txt'
+    foreach ($c in @((Get-Content -LiteralPath $file -ErrorAction SilentlyContinue | Select-Object -First 1), 'D:\GTA6\game_scarlett_master.exe')) {
+        if ($c -and (Test-Path -LiteralPath $c)) { return (Resolve-Path -LiteralPath $c).Path }
+    }
+    return $null
+}
+
+function Get-SqLarpExe([string]$Repo) {
+    foreach ($p in @('target\pgo-use\release\larp.exe', 'target\release\larp.exe')) {
+        $f = Join-Path $Repo $p
+        if (Test-Path -LiteralPath $f) { return $f }
+    }
+    return $null
+}
+
+function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
+    if (-not $Hw) { $Hw = Get-SqHardware }
+    Update-SqPath
+    $c = @()
+
+    # ---- Windows
+    $os = "$($Hw.OsName) $($Hw.Display) (build $($Hw.Build))"
+    if ($Hw.Build -ge 26100) { $c += New-SqCheck 'Windows' 'Windows version' 'ok' $os }
+    elseif ($Hw.Build -ge 22000) { $c += New-SqCheck 'Windows' 'Windows version' 'warn' $os 'Update to Windows 11 24H2 or newer (Settings > Windows Update): the fast GPU upload path needs it.' }
+    else { $c += New-SqCheck 'Windows' 'Windows version' 'warn' $os 'Windows 11 24H2 or newer is recommended: on Windows 10 the fast GPU upload path is not available.' }
+    $hags = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name HwSchMode -ErrorAction SilentlyContinue).HwSchMode
+    if ($hags -eq 2) { $c += New-SqCheck 'Windows' 'Hardware-accelerated GPU scheduling' 'ok' 'On' }
+    else { $c += New-SqCheck 'Windows' 'Hardware-accelerated GPU scheduling' 'warn' 'Off' 'Turn it on (needed for frame generation; restart after).' 'hags' }
+    $scheme = (& powercfg /getactivescheme 2>$null) -join ' '
+    if ($scheme -match 'a1841308-3541-4fab-bc81-f71556f20b4a') { $c += New-SqCheck 'Windows' 'Power plan' 'warn' 'Power saver' 'Pick Balanced or High performance in Power options.' }
+    else { $c += New-SqCheck 'Windows' 'Power plan' 'ok' (($scheme -replace '.*\(', '' -replace '\).*', '').Trim()) }
+
+    # ---- Processor and memory
+    $cpuText = "$($Hw.Cpu): $($Hw.Cores) cores, $($Hw.Threads) threads"
+    if (-not $Hw.Avx2) { $c += New-SqCheck 'Hardware' 'Processor' 'fail' "$cpuText, no AVX2" 'This build needs a processor with AVX2 (Ryzen, or Intel from 2013 on).' }
+    elseif ($Hw.Threads -lt 12) { $c += New-SqCheck 'Hardware' 'Processor' 'warn' $cpuText 'Fewer than 12 threads: expect low FPS in the city.' }
+    else { $c += New-SqCheck 'Hardware' 'Processor' 'ok' $cpuText }
+    if ($Hw.RamGB -ge 32) { $c += New-SqCheck 'Hardware' 'Memory' 'ok' "$($Hw.RamGB) GB" }
+    elseif ($Hw.RamGB -ge 16) { $c += New-SqCheck 'Hardware' 'Memory' 'warn' "$($Hw.RamGB) GB" '32 GB is recommended; with 16 GB close other programs.' }
+    else { $c += New-SqCheck 'Hardware' 'Memory' 'fail' "$($Hw.RamGB) GB" 'At least 16 GB of memory is needed.' }
+
+    # ---- Graphics card
+    $g = $Hw.Gpus | Select-Object -First 1
+    if (-not $g) { $c += New-SqCheck 'Graphics' 'Graphics card' 'fail' 'None found' 'A DirectX 12 card (NVIDIA RTX recommended) and its driver are needed.' }
+    else {
+        $vram = $(if ($Hw.Nvidia.Present) { $Hw.Nvidia.VramMB } else { $g.VramMB })
+        $text = "$($g.Name), $([Math]::Round($vram / 1024)) GB"
+        if ($g.Vendor -eq 'nvidia' -and $vram -ge 10000) { $c += New-SqCheck 'Graphics' 'Graphics card' 'ok' $text }
+        elseif ($g.Vendor -eq 'nvidia') { $c += New-SqCheck 'Graphics' 'Graphics card' 'warn' $text 'Less than 10 GB: use 3 GB texture streaming (Tune for my PC does).' }
+        else { $c += New-SqCheck 'Graphics' 'Graphics card' 'warn' $text 'Squeegeeta is tuned and tested on NVIDIA RTX; other cards are untested.' }
+        if ($Hw.Nvidia.Present) {
+            $c += New-SqCheck 'Graphics' 'NVIDIA driver' 'info' $Hw.Nvidia.Driver 'Keep it current (NVIDIA app or nvidia.com/drivers); RTX 50 cards need a recent driver.'
+            if ($Hw.Nvidia.Bar1MB -gt 256) { $c += New-SqCheck 'Graphics' 'Resizable BAR' 'ok' "On (the CPU sees $([Math]::Round($Hw.Nvidia.Bar1MB / 1024)) GB of the card)" }
+            elseif ($Hw.Nvidia.Bar1MB -gt 0) {
+                $c += New-SqCheck 'Graphics' 'Resizable BAR' 'fail' 'Off (256 MB window)' ('Turn on Resizable BAR in the BIOS: enable "Above 4G Decoding" and "Re-Size BAR Support", ' +
+                    'and turn CSM off (needs Windows installed in UEFI mode). A BIOS update can turn it off again. Without it frames are much slower.') 'rebar'
+            } else { $c += New-SqCheck 'Graphics' 'Resizable BAR' 'warn' 'Could not be read' 'Check NVIDIA Control Panel > System Information > Resizable BAR.' 'rebar' }
+        } elseif ($g.Vendor -eq 'amd') {
+            $c += New-SqCheck 'Graphics' 'Resizable BAR' 'info' 'Not readable for AMD here' 'Make sure Smart Access Memory / Resizable BAR is on in the BIOS (Adrenalin > Performance > Tuning shows it).' 'rebar'
+        }
+    }
+
+    # ---- Software to build Squeegeeta
+    if (Test-SqCommand git) { $c += New-SqCheck 'Software' 'Git' 'ok' ((& git --version 2>$null) -replace 'git version ', '') }
+    else { $c += New-SqCheck 'Software' 'Git' 'fail' 'Not installed' 'Install Git (gets and updates Squeegeeta).' 'git' }
+    if (Test-SqCommand cargo) { $c += New-SqCheck 'Software' 'Rust' 'ok' ((& rustc --version 2>$null) -replace 'rustc ', '') }
+    else { $c += New-SqCheck 'Software' 'Rust' 'fail' 'Not installed' 'Install Rust (rustup): it builds larp.exe.' 'rust' }
+    $vs = Get-SqVsTools
+    if ($vs) { $c += New-SqCheck 'Software' 'C++ build tools' 'ok' $vs }
+    else { $c += New-SqCheck 'Software' 'C++ build tools' 'fail' 'Not installed' 'Install Visual Studio Build Tools with the C++ workload (about 6 GB, one admin prompt).' 'buildtools' }
+    if (-not (Test-SqCommand winget)) {
+        $c += New-SqCheck 'Software' 'winget' 'warn' 'Not found' 'Install "App Installer" from the Microsoft Store so missing software can install by itself.' 'winget'
+    }
+
+    # ---- Disk
+    foreach ($d in @(@{ Name = 'Disk space (Squeegeeta folder)'; Path = $Repo; Need = 40 }, @{ Name = 'Disk space (shader cache, AppData)'; Path = $env:LOCALAPPDATA; Need = 20 })) {
+        try {
+            $root = [IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $d.Path).Path)
+            $free = [Math]::Round((New-Object IO.DriveInfo $root).AvailableFreeSpace / 1GB)
+            $status = $(if ($free -ge $d.Need) { 'ok' } else { 'warn' })
+            $c += New-SqCheck 'Disk' $d.Name $status "$free GB free on $root" $(if ($status -eq 'warn') { "Free at least $($d.Need) GB there." } else { '' })
+        } catch { }
+    }
+
+    # ---- Squeegeeta itself
+    $gameExe = Get-SqGameExe $Repo
+    $larp = Get-SqLarpExe $Repo
+    if (-not $gameExe) { $c += New-SqCheck 'Game' 'Game files' 'fail' 'game_scarlett_master.exe not found' 'Point Squeegeeta at your own copy of the game (the folder with game_scarlett_master.exe).' 'gamepath' }
+    elseif (-not $larp) { $c += New-SqCheck 'Game' 'Game files' 'info' $gameExe 'Its version is checked once larp.exe is built (press Play once).' 'gamepath' }
+    else {
+        $hash = ''
+        try { $hash = ((& $larp inspect $gameExe 2>$null) | Where-Object { $_ -match '^blake3\s+([0-9a-f]{64})' } | Select-Object -First 1) -replace '^blake3\s+', '' } catch { }
+        if ($hash -eq $script:SqGameBlake3) { $c += New-SqCheck 'Game' 'Game files' 'ok' "$gameExe (the supported version)" '' 'gamepath' }
+        elseif ($hash) { $c += New-SqCheck 'Game' 'Game files' 'fail' "$gameExe is another version ($($hash.Substring(0, 12)))" 'Squeegeeta only supports the Xbox Series master build (b99f876b...). Pick that copy.' 'gamepath' }
+        else { $c += New-SqCheck 'Game' 'Game files' 'warn' $gameExe 'Its version could not be read.' 'gamepath' }
+    }
+    $rt = Get-ChildItem -LiteralPath $script:SqRuntimeRoot -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($rt) { $c += New-SqCheck 'Game' 'larp runtime folder' 'ok' $rt.Parent.FullName }
+    else {
+        $c += New-SqCheck 'Game' 'larp runtime folder' 'fail' 'Missing' ('Its download source (larp community releases) was taken down on 2026-12-15. On a PC that has it, ' +
+            'Check my PC > Export runtime makes a ZIP; here, Import runtime puts it in place.') 'runtime-import'
+    }
+    if ($larp) { $c += New-SqCheck 'Game' 'larp.exe' 'ok' $larp }
+    else { $c += New-SqCheck 'Game' 'larp.exe' 'info' 'Not built yet' 'Play builds it the first time (10-30 minutes).' }
+    if ($Hw.Nvidia.Present) {
+        if ($Settings -and $Settings.NvProfile1 -eq '1') { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'ok' 'Set (2 GB for larp.exe)' '' 'nvprofile' }
+        elseif ($larp) { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'warn' 'Not set on this PC' 'Set the driver profile for larp.exe (one admin prompt): fewer pipeline rebuilds while playing.' 'nvprofile' }
+        else { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'info' 'After the first build' 'Set once larp.exe is built.' }
+    }
+    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Squeegeeta.lnk'
+    if (Test-Path -LiteralPath $lnk) { $c += New-SqCheck 'Game' 'Desktop shortcut' 'ok' $lnk '' 'shortcut' }
+    else { $c += New-SqCheck 'Game' 'Desktop shortcut' 'info' 'None' 'Make one to open the launcher.' 'shortcut' }
+    return $c
+}
+
+function Invoke-SqWinget([string]$Id, [string[]]$Extra = @()) {
+    $args_ = @('install', '--id', $Id, '-e', '--source', 'winget', '--accept-package-agreements', '--accept-source-agreements') + $Extra
+    # (A window of its own: the launcher's console is hidden, and a long install would look frozen without its progress.)
+    $p = Start-Process -FilePath 'winget' -ArgumentList $args_ -Wait -PassThru
+    Update-SqPath
+    return ($p.ExitCode -eq 0 -or $p.ExitCode -eq -1978335189)   # 0x8A15002B: already installed
+}
+
+function Invoke-SqDownloadRun([string]$Url, [string]$Name, [string[]]$Arguments, [switch]$Elevate, [string]$Sha256Url = '') {
+    $dir = Join-Path $env:TEMP 'squeegeeta-setup'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir $Name
+    $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $file } finally { $ProgressPreference = $old }
+    # Run only a file its publisher signed, or one matching the SHA-256 the publisher gives beside it.
+    $sig = Get-AuthenticodeSignature -FilePath $file
+    if ($sig.Status -ne 'Valid') {
+        if (-not $Sha256Url) { throw "$Name from $Url is not validly signed ($($sig.Status)); not run." }
+        $raw = (Invoke-WebRequest -UseBasicParsing -Uri $Sha256Url).Content
+        if ($raw -is [byte[]]) { $raw = [Text.Encoding]::ASCII.GetString($raw) }
+        $want = ([string]$raw -split '\s+')[0].Trim().ToUpperInvariant()
+        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $want) { throw "$Name does not match its published SHA-256; not run." }
+    }
+    $p = $(if ($Elevate) { Start-Process -FilePath $file -ArgumentList $Arguments -Verb RunAs -Wait -PassThru } else { Start-Process -FilePath $file -ArgumentList $Arguments -Wait -PassThru })
+    Update-SqPath
+    return ($p.ExitCode -in 0, 3010)
+}
+
+function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$Say = { param($t) Write-Host $t }) {
+    $hasWinget = Test-SqCommand winget
+    switch ($Action) {
+        'git' {
+            & $Say 'Installing Git...'
+            if ($hasWinget) { return (Invoke-SqWinget 'Git.Git' @('--silent')) }
+            $rel = Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/git-for-windows/git/releases/latest'
+            $asset = $rel.assets | Where-Object { $_.name -match '^Git-.*-64-bit\.exe$' } | Select-Object -First 1
+            return (Invoke-SqDownloadRun $asset.browser_download_url $asset.name @('/VERYSILENT', '/NORESTART') -Elevate)
+        }
+        'rust' {
+            & $Say 'Installing Rust (rustup)...'
+            if ($hasWinget) { $ok = Invoke-SqWinget 'Rustlang.Rustup' @('--silent') }
+            else {
+                $u = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
+                $ok = Invoke-SqDownloadRun $u 'rustup-init.exe' @('-y', '--default-toolchain', 'stable', '--profile', 'minimal') -Sha256Url "$u.sha256"
+            }
+            Update-SqPath
+            if (Test-SqCommand rustup) { & rustup default stable 2>$null | Out-Null }
+            return $ok
+        }
+        'buildtools' {
+            & $Say 'Installing Visual Studio Build Tools with C++ (about 6 GB; Windows asks for permission once; this takes a while)...'
+            $vsArgs = '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+            if ($hasWinget) { return (Invoke-SqWinget 'Microsoft.VisualStudio.2022.BuildTools' @('--override', $vsArgs)) }
+            return (Invoke-SqDownloadRun 'https://aka.ms/vs/17/release/vs_BuildTools.exe' 'vs_BuildTools.exe' ($vsArgs -split ' ') -Elevate)
+        }
+        'winget' {
+            Start-Process 'ms-windows-store://pdp/?productid=9NBLGGH4NNS1'
+            & $Say 'The Microsoft Store opened at App Installer: install or update it, then Check again.'
+            return $false
+        }
+        'hags' {
+            & $Say 'Turning on hardware-accelerated GPU scheduling (Windows asks for permission; restart afterwards)...'
+            $cmd = "Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name HwSchMode -Value 2 -Type DWord"
+            $p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile', '-Command', $cmd -Verb RunAs -Wait -PassThru
+            if ($p.ExitCode -eq 0) { & $Say 'Done: restart the PC for it to take effect.'; return $true }
+            return $false
+        }
+        'rebar' {
+            Start-Process 'https://www.nvidia.com/en-us/geforce/news/geforce-rtx-30-series-resizable-bar-support/'
+            & $Say 'Resizable BAR is a BIOS setting: enable Above 4G Decoding and Re-Size BAR, turn CSM off, save and restart. The page that opened shows how.'
+            return $false
+        }
+        'nvprofile' {
+            $larp = Get-SqLarpExe $Repo
+            if (-not $larp) { & $Say 'Play once first: larp.exe is not built yet.'; return $false }
+            & $Say 'Setting NVIDIA''s shader heap for larp.exe (Windows asks for permission)...'
+            $p = Start-Process -FilePath $larp -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait -PassThru
+            return ($p.ExitCode -eq 0)
+        }
+        'gamepath' {
+            Add-Type -AssemblyName System.Windows.Forms
+            $pick = New-Object System.Windows.Forms.OpenFileDialog
+            $pick.Title = 'Find your game_scarlett_master.exe'
+            $pick.Filter = 'game_scarlett_master.exe|game_scarlett_master.exe|Programs (*.exe)|*.exe'
+            if ($pick.ShowDialog() -ne 'OK') { return $false }
+            Set-Content -LiteralPath (Join-Path $Repo 'game-path.txt') -Value $pick.FileName
+            return $true
+        }
+        'runtime-import' {
+            Add-Type -AssemblyName System.Windows.Forms
+            $pick = New-Object System.Windows.Forms.OpenFileDialog
+            $pick.Title = 'Pick the runtime ZIP made by Export runtime on another PC'
+            $pick.Filter = 'ZIP|*.zip'
+            if ($pick.ShowDialog() -ne 'OK') { return $false }
+            & $Say 'Unpacking the runtime...'
+            New-Item -ItemType Directory -Force $script:SqRuntimeRoot | Out-Null
+            Expand-Archive -LiteralPath $pick.FileName -DestinationPath $script:SqRuntimeRoot -Force
+            $ok = [bool](Get-ChildItem -LiteralPath $script:SqRuntimeRoot -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue | Select-Object -First 1)
+            if (-not $ok) { & $Say 'That ZIP has no shader-replace folder: not a runtime ZIP.' }
+            return $ok
+        }
+        'runtime-export' {
+            if (-not (Test-Path -LiteralPath $script:SqRuntimeRoot)) { & $Say 'No runtime folder on this PC to export.'; return $false }
+            $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) 'squeegeeta-runtime.zip'
+            & $Say 'Zipping the runtime folder (a minute)...'
+            if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+            Compress-Archive -Path (Join-Path $script:SqRuntimeRoot '*') -DestinationPath $zip
+            & $Say "Runtime ZIP: $zip (copy it to the other PC; there, Check my PC > Import runtime)."
+            return $true
+        }
+        'shortcut' {
+            $shell = New-Object -ComObject WScript.Shell
+            $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Squeegeeta.lnk'))
+            $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Repo 'scripts\Squeegeeta.ps1')`""
+            $link.WorkingDirectory = $Repo
+            $link.IconLocation = "$env:SystemRoot\System32\shell32.dll,137"
+            $link.Save()
+            & $Say 'A Squeegeeta shortcut is on the desktop.'
+            return $true
+        }
+        default { return $false }
+    }
+}
+
+function Get-SqTuning($Hw, $Settings) {
+    # Settings for this PC, from the defaults tuned on an RTX 3080 12 GB and a Ryzen 7 5800X3D. Each with its reason.
+    $vram = $(if ($Hw.Nvidia.Present) { $Hw.Nvidia.VramMB } else { ($Hw.Gpus | Select-Object -First 1).VramMB })
+    $gpuName = $(if ($Hw.Nvidia.Present) { $Hw.Nvidia.Name } else { ($Hw.Gpus | Select-Object -First 1).Name })
+    $gpu = $(if ($gpuName -match 'RTX\s*(5080|5090|4090|4080)' -or $vram -ge 15000) { 'high' } elseif ($vram -ge 11000) { 'mid' } else { 'low' })
+    # 'mid' is the PC the defaults were measured on (Ryzen 7 5800X3D: the city still dips below 25 with them), so only
+    # processors clearly past it count as high: Zen 4 / Zen 5 X3D and 12-16 core desktop parts, Intel's top two tiers.
+    $highCpu = '7800X3D|7900X3D|7950X3D|9800X3D|9850X3D|9900X3D|9950X3D|7900X|7950X|9900X|9950X|13700K|13900K|14700K|14900K|Ultra 7 26|Ultra 9 28'
+    $cpu = $(if ($Hw.Cpu -match $highCpu -or $Hw.Threads -ge 24) { 'high' } elseif ($Hw.Threads -ge 12) { 'mid' } else { 'low' })
+    $t = [ordered]@{}
+    $why = [ordered]@{}
+    if ($gpu -eq 'high') {
+        # Series X adds the game's own work too (more objects, more draws): only with a processor past the defaults' one.
+        if ($cpu -eq 'high') { $t.Console = 'series-x'; $why.Console = "Xbox Series X picture (more detail): $gpuName and $($Hw.Cpu) have the room" }
+        else { $t.Console = 'series-s'; $why.Console = 'Xbox Series S picture: Series X adds processor work this CPU does not have to spare' }
+        $t.Quality3 = $(if ($vram -ge 24000) { 'dlaa' } else { 'ultraquality' })
+        $why.Quality3 = $(if ($vram -ge 24000) { 'Native resolution (DLAA): the card can afford it' } else { 'Ultra quality upscaling' })
+    } else {
+        $t.Console = 'series-s'; $why.Console = 'Xbox Series S picture (lighter, as tuned on the RTX 3080)'
+        $t.Quality3 = $(if ($gpu -eq 'mid') { 'ultraquality' } else { 'quality' })
+        $why.Quality3 = $(if ($gpu -eq 'mid') { 'Ultra quality upscaling' } else { 'Quality upscaling (lighter for a smaller card)' })
+    }
+    $t.StreamBudget2 = $(if ($vram -ge 20000) { '10000' } elseif ($vram -ge 15000) { '8000' } elseif ($vram -ge 11000) { '6500' } elseif ($vram -ge 9500) { '5000' } else { '3000' })
+    $why.StreamBudget2 = "Texture streaming $([Math]::Round([int]$t.StreamBudget2 / 1000, 1)) GB for a $([Math]::Round($vram / 1024)) GB card"
+    switch ($cpu) {
+        'high' {
+            $t.Crowd = '1'; $t.Traffic = '1'; $why.Crowd = "Full crowds and traffic: $($Hw.Cpu) has the threads"
+            $t.Governor4 = '25'; $why.Governor4 = 'Steady frame rate lightens only below 25 fps'
+            $t.GameDetail2 = ''; $why.GameDetail2 = "Game detail: the game's own (water simulation and particle shadows back on)"
+        }
+        'mid' {
+            $t.Crowd = '0.85'; $t.Traffic = '0.85'; $why.Crowd = 'Crowds and traffic 85% (as tuned)'
+            $t.Governor4 = '30'; $why.Governor4 = 'Steady frame rate holds 30 fps'
+            $t.GameDetail2 = 'smart'; $why.GameDetail2 = 'Game detail: smart (as tuned)'
+        }
+        default {
+            $t.Crowd = '0.7'; $t.Traffic = '0.7'; $why.Crowd = 'Crowds and traffic 70% for a smaller processor'
+            $t.Governor4 = '30'; $why.Governor4 = 'Steady frame rate holds 30 fps'
+            $t.GameDetail2 = 'smart'; $why.GameDetail2 = 'Game detail: smart'
+        }
+    }
+    $t.Traffic = $t.Crowd
+    $t.FrameRate3 = $(if ($gpu -eq 'high' -and $cpu -eq 'high') { '60' } else { '30' })
+    $why.FrameRate3 = $(if ($t.FrameRate3 -eq '60') { 'Frame rate cap 60: this PC can go past 30' } else { 'Frame rate cap 30 for even pacing' })
+    [pscustomobject]@{ Gpu = $gpu; Cpu = $cpu; Values = $t; Why = $why; GpuName = $gpuName; VramMB = $vram }
+}

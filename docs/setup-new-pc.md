@@ -1,0 +1,42 @@
+# Playing Squeegeeta on a new PC
+
+You need your own copy of the game (the Xbox Series build with `game_scarlett_master.exe`), a 64-bit Windows 10 or 11
+PC with an AVX2 processor, 16 GB of memory or more, and a DirectX 12 graphics card (NVIDIA RTX recommended). Nothing
+from the game is downloaded.
+
+## 1. Run the setup
+
+Open **PowerShell** (Start menu, type PowerShell) and paste these three lines:
+
+```powershell
+$f = "$env:TEMP\Setup-Squeegeeta.ps1"
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/b20vsedan-collab/squeegeeta/rtx3080-baseline/scripts/Setup-Squeegeeta.ps1 -OutFile $f
+powershell -NoProfile -ExecutionPolicy Bypass -File $f
+```
+
+It installs what is missing (Git, Rust, Microsoft's C++ build tools: Windows asks for permission for each installer),
+downloads Squeegeeta to `%USERPROFILE%\Squeegeeta`, asks for your `game_scarlett_master.exe`, makes a desktop shortcut,
+checks the PC and opens the launcher. Running it again is safe.
+
+## 2. The larp runtime folder
+
+larp's runtime (Microsoft's Agility SDK, NVIDIA's and AMD's upscaler DLLs, larp's replacement shaders) used to download
+by itself. Its source was taken down on 2026-12-15, so copy it from a PC that has it:
+
+- on that PC: launcher > **Check my PC** > **Export runtime** (makes `squeegeeta-runtime.zip` on the desktop);
+- on the new PC: launcher > **Check my PC** > **Import runtime**, and pick that ZIP (the setup also offers it).
+
+## 3. Check my PC and Tune for my PC
+
+- **Check my PC** lists what the PC has and what it still needs, each with what to do; **Fix selected** fixes what it
+  can (installs, the NVIDIA shader heap setting, the game folder, the shortcut).
+- **Resizable BAR** matters most: without it frames are much slower. It is a BIOS setting (enable Above 4G Decoding and
+  Re-Size BAR, CSM off) and a BIOS update can switch it off again.
+- **Tune for my PC** reads the card and processor and offers settings for them (console profile, upscaler quality,
+  texture streaming, crowds and traffic, frame rate cap). The defaults were tuned on an RTX 3080 12 GB and a Ryzen 7
+  5800X3D; nothing changes unless you say yes.
+
+## 4. Play
+
+The first **Play** builds larp.exe (10 to 30 minutes), then the game starts. Later Plays update and rebuild in
+seconds to minutes. When the game ends, the launcher can zip the logs to send.

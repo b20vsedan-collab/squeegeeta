@@ -68,6 +68,8 @@ if ($script:runUpdated) {
 }
 $home_ = Join-Path $env:LOCALAPPDATA 'squeegeeta'
 $settingsFile = Join-Path $home_ 'settings.json'
+# The PC check and tuning (2026-12-23): Check my PC, Tune for my PC, and Setup-Squeegeeta.ps1 for a new PC.
+. (Join-Path $PSScriptRoot 'SetupCheck.ps1')
 $larpRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'
 $larpExe = Join-Path $here 'target\release\larp.exe'
 # Profile-guided optimisation ("Optimize for my PC"): a training build that counts what runs, played once, then
@@ -384,6 +386,7 @@ $defaults = [ordered]@{
     Pgo3 = ''                     # off | train | on: profile-guided optimisation ("Optimize for my PC"); '' = on when
                                   # a training run's counts are kept (12-12: the first try's merge used another toolchain)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
+    NvProfile1 = '0'              # 1: NVIDIA's shader heap profile for larp.exe was set on this PC (Check my PC)
     ZipLogs = '1'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
     Profile101 = 'off'
     City102 = '1'                 # 1..4 city comparisons, off returns to manual settings
@@ -469,7 +472,12 @@ function Get-LarpRuntime {
     $api = 'https://api.github.com/repos/gamingwithhomie/larp/releases'
     $releases = @()
     try { $releases += Invoke-RestMethod -UseBasicParsing "$api/tags/$larpTag" } catch { }
-    $releases += Invoke-RestMethod -UseBasicParsing "$api`?per_page=30"
+    try { $releases += Invoke-RestMethod -UseBasicParsing "$api`?per_page=30" } catch { }
+    if (-not $releases) {
+        # (2026-12-15: larp's community repository was taken down; a PC that has never had the runtime cannot get it.)
+        throw ('larp''s runtime folder is missing and its download source is gone. On a PC that plays Squeegeeta, use ' +
+            'Check my PC > Export runtime, copy the ZIP here, then Check my PC > Import runtime.')
+    }
     $asset = $null
     foreach ($r in $releases) {
         $asset = $r.assets | Where-Object { $_.name -like '*.zip' -and $_.name -match 'full' -and $_.name -notmatch 'amd|linux|proton|update' } |
@@ -1536,7 +1544,7 @@ $quality = Add-Choice 'Upscaler quality' @((Item 'Ultra quality (sharper; uses t
 $governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps: lighten more when needed' '30'), (Item 'Hold 25+ fps: lighten only when needed' '25'), (Item 'Off: full detail always' 'off')) $settings.Governor4 'In busy places: first the smallest objects, then far detail, then a few fewer people and cars, a little at a time, until frames are fast again; elsewhere nothing changes.'
 $crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
 $trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
-$streamRow = Add-Choice 'Texture streaming' @((Item '6.5 GB (sharpest at speed, recommended for 12 GB cards)' '6500'), (Item '5 GB' '5000'), (Item '8 GB (16 GB cards)' '8000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget2 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
+$streamRow = Add-Choice 'Texture streaming' @((Item '6.5 GB (sharpest at speed, recommended for 12 GB cards)' '6500'), (Item '5 GB' '5000'), (Item '8 GB (16 GB cards)' '8000'), (Item '10 GB (24 GB and larger cards)' '10000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget2 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
 $fps = Add-Choice 'Frame rate cap' @((Item '30 (recommended: even frame pacing)' '30'), (Item '40' '40'), (Item '60' '60'), (Item "Game default (30)" '')) $settings.FrameRate3
 $framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Test 2x after base FPS stays above 25. Check input feel and ghosting. The log records base FPS separately.'
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
@@ -1928,22 +1936,107 @@ Add-Button 'Play' 15 -Primary {
     } catch { & $say "Could not start: $($_.Exception.Message)" }
 }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
-Add-Button 'Shader fix' 235 {
-    # larp's NVIDIA shader-heap setting for larp.exe (2 GB): once, as administrator.
-    if (-not (Test-Path -LiteralPath $larpExe)) { & $say 'Play once first: larp.exe is not built yet.'; return }
-    try {
-        Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait
-        & $say 'NVIDIA shader heap set to 2048 MB for larp.exe and vodka.exe.'
-    } catch { & $say "Not done: $($_.Exception.Message)" }
+
+# ---- Check my PC and Tune for my PC (2026-12-23, for playing Squeegeeta on another PC). scripts/SetupCheck.ps1.
+function Set-ComboValue($Combo, [string]$Value) {
+    for ($i = 0; $i -lt $Combo.Items.Count; $i++) {
+        if ($Combo.Items[$i].Value -eq $Value) { $Combo.SelectedIndex = $i; return $true }
+    }
+    return $false
 }
-Add-Button 'Optimize PC' 345 {
-    if ($script:run) { & $say 'The game is running: after it ends.'; return }
-    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { & $say 'Optimize for my PC needs Rust (cargo).'; return }
-    $pgoRow.SelectedIndex = 2
-    $s = Get-Chosen; $s.Pgo3 = 'train'; Save-Settings $s
-    & $say ('Optimize for my PC: press Play and drive around the city for 15 minutes or more. That run uses a slower ' +
-        'training build; when the game ends its counts are merged and every Play after builds the optimized larp.exe.')
+function Show-PcCheck {
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = 'Check my PC'; $f.StartPosition = 'CenterParent'; $f.Font = $form.Font
+    $f.ClientSize = New-Object System.Drawing.Size(860, 520); $f.MinimumSize = New-Object System.Drawing.Size(700, 400)
+    $list = New-Object System.Windows.Forms.ListView
+    $list.View = 'Details'; $list.FullRowSelect = $true; $list.MultiSelect = $false; $list.Dock = 'Fill'
+    [void]$list.Columns.Add('Check', 210); [void]$list.Columns.Add('Result', 300); [void]$list.Columns.Add('What to do', 330)
+    $tipLabel = New-Object System.Windows.Forms.Label
+    $tipLabel.Dock = 'Bottom'; $tipLabel.Height = 44; $tipLabel.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 4)
+    $buttons = New-Object System.Windows.Forms.FlowLayoutPanel
+    $buttons.Dock = 'Bottom'; $buttons.Height = 46; $buttons.Padding = New-Object System.Windows.Forms.Padding(6)
+    $f.Controls.Add($list); $f.Controls.Add($tipLabel); $f.Controls.Add($buttons)
+    $sayHere = { param($t) $tipLabel.Text = $t; [System.Windows.Forms.Application]::DoEvents() }
+    $fill = {
+        $tipLabel.Text = 'Checking...'; [System.Windows.Forms.Application]::DoEvents()
+        $list.Items.Clear()
+        $script:pcChecks = Get-SqChecks $here (Read-Settings)
+        foreach ($c in $script:pcChecks) {
+            $mark = switch ($c.Status) { 'ok' { 'OK' } 'warn' { 'Warning' } 'fail' { 'Needs fixing' } default { 'Info' } }
+            $row = New-Object System.Windows.Forms.ListViewItem($c.Name)
+            [void]$row.SubItems.Add("$mark - $($c.Detail)"); [void]$row.SubItems.Add($c.Fix)
+            $row.ForeColor = switch ($c.Status) { 'ok' { [Drawing.Color]::DarkGreen } 'warn' { [Drawing.Color]::DarkGoldenrod } 'fail' { [Drawing.Color]::DarkRed } default { [Drawing.Color]::DimGray } }
+            $row.Tag = $c
+            [void]$list.Items.Add($row)
+        }
+        $bad = @($script:pcChecks | Where-Object { $_.Status -eq 'fail' }).Count
+        $tipLabel.Text = $(if ($bad) { "$bad item(s) need fixing. Select one and press Fix selected, or Install missing software." } else { 'Nothing blocks Squeegeeta here. Select a row to see what to do.' })
+    }
+    $list.Add_SelectedIndexChanged({ if ($list.SelectedItems.Count) { $c = $list.SelectedItems[0].Tag; $tipLabel.Text = "$($c.Name): $(if ($c.Fix) { $c.Fix } else { $c.Detail })" } })
+    $addButton = { param($text, $click) $b = New-Object System.Windows.Forms.Button; $b.Text = $text; $b.AutoSize = $true; $b.Height = 30; $b.Add_Click($click); $buttons.Controls.Add($b) }
+    & $addButton 'Fix selected' {
+        if (-not $list.SelectedItems.Count) { $tipLabel.Text = 'Select a row first.'; return }
+        $c = $list.SelectedItems[0].Tag
+        if (-not $c.Action) { $tipLabel.Text = "$($c.Name): $(if ($c.Fix) { $c.Fix } else { 'nothing to fix here.' })"; return }
+        try {
+            $ok = Invoke-SqFix $c.Action $here (Read-Settings) $sayHere
+            if ($ok -and $c.Action -eq 'nvprofile') { $s = Read-Settings; $s.NvProfile1 = '1'; Save-Settings $s }
+        } catch { & $sayHere "$($c.Name): $($_.Exception.Message)" }
+        & $fill
+    }
+    & $addButton 'Install missing software' {
+        $todo = @($script:pcChecks | Where-Object { $_.Status -eq 'fail' -and $_.Action -in 'git', 'rust', 'buildtools' })
+        if (-not $todo) { $tipLabel.Text = 'Git, Rust and the C++ build tools are all installed.'; return }
+        foreach ($c in $todo) { try { [void](Invoke-SqFix $c.Action $here (Read-Settings) $sayHere) } catch { & $sayHere "$($c.Name): $($_.Exception.Message)" } }
+        & $fill
+    }
+    & $addButton 'Export runtime' { try { [void](Invoke-SqFix 'runtime-export' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message } }
+    & $addButton 'Import runtime' { try { [void](Invoke-SqFix 'runtime-import' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message }; & $fill }
+    & $addButton 'Copy report' {
+        $text = ($script:pcChecks | ForEach-Object { "$($_.Status.ToUpper())`t$($_.Name)`t$($_.Detail)`t$($_.Fix)" }) -join "`r`n"
+        [System.Windows.Forms.Clipboard]::SetText($text); $tipLabel.Text = 'The report is on the clipboard.'
+    }
+    & $addButton 'Check again' { & $fill }
+    & $addButton 'Close' { $f.Close() }
+    $f.Add_Shown({ & $fill })
+    [void]$f.ShowDialog($form)
 }
+function Invoke-TuneForPc {
+    & $say 'Reading this PC...'
+    $hw = Get-SqHardware
+    $tune = Get-SqTuning $hw $null
+    $rows = @(
+        @{ Key = 'Console'; Combo = $console; Label = 'Console' },
+        @{ Key = 'Quality3'; Combo = $quality; Label = 'Upscaler quality' },
+        @{ Key = 'StreamBudget2'; Combo = $streamRow; Label = 'Texture streaming' },
+        @{ Key = 'Crowd'; Combo = $crowdRow; Label = 'Crowds' },
+        @{ Key = 'Traffic'; Combo = $trafficRow; Label = 'Traffic' },
+        @{ Key = 'Governor4'; Combo = $governorRow; Label = 'Steady frame rate' },
+        @{ Key = 'GameDetail2'; Combo = $gameDetail; Label = 'Game detail' },
+        @{ Key = 'FrameRate3'; Combo = $fps; Label = 'Frame rate cap' }
+    )
+    $changes = @()
+    foreach ($r in $rows) {
+        $want = [string]$tune.Values[$r.Key]
+        if ($null -eq $tune.Values[$r.Key]) { continue }
+        $now = [string]$r.Combo.SelectedItem.Value
+        if ($now -ne $want) {
+            $wantText = ($r.Combo.Items | Where-Object { $_.Value -eq $want } | Select-Object -First 1).Text
+            $why = $(if ($tune.Why.Contains($r.Key)) { $tune.Why[$r.Key] } else { '' })
+            $changes += [pscustomobject]@{ Row = $r; Want = $want; Line = "$($r.Label): $($r.Combo.SelectedItem.Text)  ->  $wantText" + $(if ($why) { "`n      ($why)" } else { '' }) }
+        }
+    }
+    $head = "Graphics: $($tune.GpuName) ($([Math]::Round($tune.VramMB / 1024)) GB) - $($tune.Gpu) tier`nProcessor: $($hw.Cpu), $($hw.Threads) threads - $($tune.Cpu) tier`n`n"
+    if (-not $changes) { [void][System.Windows.Forms.MessageBox]::Show($head + 'The settings already suit this PC.', 'Tune for my PC'); & $say 'Settings already suit this PC.'; return }
+    $answer = [System.Windows.Forms.MessageBox]::Show($head + "Change these?`n`n" + (($changes | ForEach-Object { $_.Line }) -join "`n") +
+        "`n`nFrame generation stays off. Check my PC shows anything else this PC needs.", 'Tune for my PC', 'YesNo', 'Question')
+    if ($answer -ne 'Yes') { & $say 'Nothing changed.'; return }
+    foreach ($c in $changes) { [void](Set-ComboValue $c.Row.Combo $c.Want) }
+    Save-Settings (Get-Chosen)
+    & $say "Tuned for this PC: $($changes.Count) setting(s) changed and saved."
+}
+Add-Button 'Check my PC' 235 { if ($script:run) { & $say 'The game is running: check after it ends.'; return }; Show-PcCheck }
+Add-Button 'Tune for my PC' 345 { if ($script:run) { & $say 'The game is running: tune after it ends.'; return }; Invoke-TuneForPc }
 Add-Button 'Update + reload' 455 {
     # The latest from GitHub (what `git pull origin rtx3080-baseline` did by hand), the settings kept, then this
     # window opened again from the updated script; the game is not started.
@@ -1969,18 +2062,6 @@ Add-Button 'Zip last run' 565 {
     & $say 'Zipping the logs...'
     try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
 }
-Add-Button 'Shortcut' 345 {
-    $shell = New-Object -ComObject WScript.Shell
-    $desktop = [Environment]::GetFolderPath('Desktop')
-    $link = $shell.CreateShortcut((Join-Path $desktop 'Squeegeeta.lnk'))
-    $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
-    $link.WorkingDirectory = $here
-    $link.IconLocation = $(if (Test-Path -LiteralPath $larpExe) { "$larpExe,0" } else { "$env:SystemRoot\System32\shell32.dll,137" })
-    $link.Save()
-    & $say 'A "Squeegeeta" shortcut is on your desktop.'
-}
-
 [void]$form.ShowDialog()
 
 # The window was closed while the game still runs: wait for it, then the note and the ZIP all the same.
