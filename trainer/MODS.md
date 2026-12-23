@@ -102,8 +102,8 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
   a shop, hold out and signal at a point of interest, clear and hold a building. Do it by holding your ground there
   until its clock runs out (25 to 75 s; stepping away pauses it) while the noise brings a horde. Each goal done heals
   and resupplies you and makes them worse: more at once, more runners, shorter calms. Then the evacuation shows
-  (green): the last stand, 3 minutes against everything. A run carries on between sessions until you are out; F3 >
-  Run, or the launcher's "Start a new run", begins another.
+  (green): the last stand, 3 minutes against everything. Each session is a new run, like an extraction shooter: die or
+  quit and it's lost, reach the evacuation and you're out. Stats (days, kills, hordes) are the run's own.
 - **Starting loadout** (The run section): a kit (Survivor, Scavenger, Soldier, Rampage), ammo (the kit's, full, or
   infinite) and a vehicle beside you (dirt bike, quad, rusty pickup, off-roader, Wastelander), given when a run starts.
 - **Rewards at goals:** each goal done leaves a vehicle beside you (marked light blue for 90 s) and a weapon, rarer as
@@ -118,7 +118,9 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
 - The dead come out of the fog 40 to 65 m away, groan, yell up close, shamble. Calm (supply crates on the map: yellow
   ammo, green medical; E or A to search), a 30-second siren, a horde. Safehouses (where you start, and up to 2 more):
   no spawns within 70 m, you heal inside, safe in a calm; a horde can break in.
-- A dog follows you, rides along in cars, fights for you, and can't be hurt. Jason (or Lucia) won't come when phoned.
+- In a run the dog waits for you at the first goal (in Endless survival it starts with you); it follows you, rides
+  along in cars, fights for you, and can't be hurt. Free aim (no lock-on, also when firing without aiming) unless
+  the Wasteland tab says otherwise. Wasteland has its own mod choices (Persistent Cars off at first). Jason (or Lucia) won't come when phoned.
 - Your criminal profile is held: killing zombies won't make you a psycho.
 - **F3, LB + RB + d-pad down, or hold View: the Wasteland menu.** The game pauses (timers too). Tabs (Q/E or LB/RB): Run (where you are going, the threat, a new run), Loadout,
   Vehicle, Character, Dog, World, Safehouses (claim, go to one, give one up), Stats. Up/down, left/right, Enter or A,

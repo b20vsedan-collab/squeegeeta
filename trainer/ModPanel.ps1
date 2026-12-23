@@ -1,6 +1,14 @@
 $script:modRows=@{}
 $script:modLabels=@{}
-$script:modPrefs=Read-ObjectFile "$home_\mods.json"
+# (12-23) Wasteland keeps its own mod choices (wasteland-mods.json), first the Trainer's with Persistent Cars off (its
+# kept cars would wait beside you); the Trainer's mods.json is not touched by it.
+$script:modsFile=$(if ($env:SQ_WASTELAND -eq '1') { "$home_\wasteland-mods.json" } else { "$home_\mods.json" })
+if ($env:SQ_WASTELAND -eq '1' -and !(Test-Path $script:modsFile)) {
+    $first=Read-ObjectFile "$home_\mods.json"
+    $first.Cars=$false
+    Write-ProfileText $script:modsFile ($first|ConvertTo-Json)
+}
+$script:modPrefs=Read-ObjectFile $script:modsFile
 # (12-23) Zombie mode is gone from the Trainer; Wasteland is its own launcher (Wasteland.ps1).
 $script:modPrefs.Zombies=$false
 $script:modPrefs.Wasteland=($env:SQ_WASTELAND -eq '1')
@@ -24,7 +32,7 @@ function Save-ModChoices {
     foreach ($id in $script:modRows.Keys) {
         $script:modPrefs[$id]=$script:modRows[$id].SelectedItem.Value -eq '1'
     }
-    Write-ProfileText "$home_\mods.json" ($script:modPrefs|ConvertTo-Json)
+    Write-ProfileText $script:modsFile ($script:modPrefs|ConvertTo-Json)
 }
 function Run-ModSetup([bool]$refresh) {
     $script:modMessage.Text='Checking packages...'

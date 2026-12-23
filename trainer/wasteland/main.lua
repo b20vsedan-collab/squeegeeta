@@ -55,7 +55,7 @@ local cfg = {
   zombies = vh.store.get("zombies", true),
   time = vh.store.get("time", 1),
   weather = vh.store.get("weather", 1),
-  voices = true, kit = 0, startCar = 0, startAmmo = 0, rewards = true, runMode = 1, startAt = 0, endAt = 0, goals = 4, newRun = false,
+  voices = true, kit = 0, freeAim = true, startCar = 0, startAmmo = 0, rewards = true, runMode = 1, startAt = 0, endAt = 0, goals = 4, newRun = false,
 }
 -- (0.8, user: the Wasteland launcher's own settings.) Its Wasteland tab writes settings.txt here (key=number per line);
 -- what it sets wins at the start of a session, and the F3 menu changes things for that session.
@@ -79,6 +79,7 @@ do
   cfg.startCar = pick("startCar", 0, 5) or 0
   cfg.startAmmo = pick("startAmmo", 0, 2) or 0
   cfg.rewards = pick("rewards", 0, 1) ~= 0
+  cfg.freeAim = pick("freeAim", 0, 1) ~= 0
   CALM_MS = (pick("calm", 1, 15) or 3) * 60000
   HORDE_MS = (pick("horde", 1, 15) or 4) * 60000
   CRATES_PER_CALM = pick("crates", 0, 8) or CRATES_PER_CALM
@@ -614,7 +615,10 @@ local TASKS = {
   poi = {"Hold out in %s and signal for rescue", 75, 45}, property = {"Clear and hold a building in %s", 60, 45},
 }
 local GOAL_KINDS = {"gas", "shop", "poi", "shop", "gas", "property"}
-local run = vh.store.get("run") -- {start=, finish=, goals={{kind=, place=, x=, y=}...}, at=, held=, won=}
+-- (0.13, user: like an extraction shooter: in the run you have your stuff; out, you made it or you didn't; no going
+-- back.) A run lasts one session: a new one at every load, none kept; dying ends it (a new one starts); the stats
+-- (days, kills, hordes) are the run's own. Lifetime counts only: runsWon, runsLost.
+local run = nil -- {start=, finish=, goals={{kind=, place=, x=, y=}...}, at=, held=, won=}
 local runMarker, holding, lastObjective = nil, false, ""
 local function d2(a, b) local x, y = a.x - b.x, a.y - b.y return math.sqrt(x * x + y * y) end
 
@@ -658,8 +662,9 @@ local function newRun()
       prev = {x = best[3], y = best[4]}
     end
   end
-  run = {start = s, finish = e, goals = goals, at = 1, held = 0, won = false, kills0 = kills}
-  vh.store.set("run", run)
+  run = {start = s, finish = e, goals = goals, at = 1, held = 0, won = false, kills0 = 0}
+  kills, days, hordes = 0, 0, 0
+  vh.store.set("kills", 0) vh.store.set("days", 0) vh.store.set("hordes", 0)
   return true
 end
 
@@ -760,8 +765,11 @@ local function startRun(place)
     local at = place and placeAt(s[2], s[3])
     local me = player()
     if me then claimSafehouse(at or pos(me), true) end
-    -- The starting loadout: kit, ammo and a vehicle beside you.
-    if cfg.kit > 0 then equipKit(cfg.kit) end
+    -- The starting loadout: what you carried is left behind (with a kit chosen), the kit, ammo, a vehicle.
+    if cfg.kit > 0 and me then
+      for _, class in ipairs({3, 2, 1, 4, 0, 5}) do pcall(n, "_UNNAMED::_REMOVE_PED_WEAPONS_OF_TYPE", me, class, 0) vh.wait(0) end
+      equipKit(cfg.kit)
+    end
     if me and cfg.startAmmo >= 1 then refill(me) end
     if cfg.startAmmo == 2 then ui.infinite = true end
     if cfg.startCar > 0 then spawnBeside(START_CARS[cfg.startCar][2], START_CARS[cfg.startCar][1]) end
@@ -789,6 +797,9 @@ local function updateRun(me, mePos)
         refill(me2)
       end
       if cfg.rewards and run.at <= #run.goals + 1 then giveReward(run.at - 1, #run.goals) end
+      if run.at == 2 and not pet then -- (user) the dog: found at the first goal, as it gets harder
+        vh.after(1500, function() spawnPet() say("A dog has been waiting here. It follows you now.") end)
+      end
       if run.at > #run.goals + 1 then
         run.won = true
         vh.store.set("runsWon", vh.store.get("runsWon", 0) + 1)
@@ -804,7 +815,6 @@ local function updateRun(me, mePos)
       end
       showGoal()
     end
-    vh.store.set("run", run)
   end
   local text
   local cur = currentGoal()
@@ -820,7 +830,15 @@ local function strayTraffic(me)
   local now = vh.ticks()
   if now - lastStray < 2000 then return end
   lastStray = now
-  local ok, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", pos(me), 150.0, 0, 70)
+  local here = pos(me)
+  -- (0.13) A car of the game's or of another mod beside the player, empty (the character's own car, a kept car):
+  -- not part of a run.
+  local okN, near = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", here, 40.0, 0, 70)
+  if okN and near and near ~= n("PED::GET_VEHICLE_PED_IS_USING", me, false) and n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", near)
+    and vh.entity_owner(near) ~= OWNER and not n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", near, -1) then
+    vh.delete_entity(near)
+  end
+  local ok, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", here, 150.0, 0, 70)
   if not ok or not v or v == n("PED::GET_VEHICLE_PED_IS_USING", me, false) or n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", v) then return end
   local driver = n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", v, -1)
   if not driver or driver == me then return end
@@ -829,6 +847,18 @@ local function strayTraffic(me)
     if o and o ~= me then vh.delete_entity(o) end
   end
   vh.delete_entity(v)
+end
+
+-- (0.13, user: free aim, no lock-on even when firing without aiming.) The game's targeting mode, held: 3 is free aim
+-- in GTA V's numbering (SET_PLAYER_TARGETING_MODE); GTA VI's isn't documented, so ViceHook.log says what was set.
+local aimSetAt = 0
+local function holdAim()
+  if not cfg.freeAim then return end
+  local now = vh.ticks()
+  if now - aimSetAt < 10000 then return end
+  if aimSetAt == 0 then vh.log("Wasteland: targeting mode 3 (free aim) set") end
+  aimSetAt = now
+  pcall(n, "PLAYER::SET_PLAYER_TARGETING_MODE", 3, true)
 end
 
 -- The cycle: calm (move, loot), a warning, a horde.
@@ -878,6 +908,7 @@ vh.every(500, function()
   updateDay()
   updateRun(me, mePos)
   strayTraffic(me)
+  holdAim()
 end)
 
 -- Lurking packs kept round the player.
@@ -993,10 +1024,16 @@ end)
 
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
+  if cfg.runMode == 1 and run and not run.won and vh.ticks() > 60000 then
+    vh.store.set("runsLost", vh.store.get("runsLost", 0) + 1)
+    vh.hud.hint(string.format("The run is lost. %d killed, %d of %d goals.", kills, run.at - 1, #run.goals), "YOU DIED", 8)
+    if pet then vh.delete_entity(pet) pet = nil end
+    vh.after(6000, function() clearZombies() startRun(true) end)
+  end
   clearZombies()
   aliveSince = vh.ticks()
   setPhase("calm", CALM_MS) -- a calm to get back on your feet
-  vh.after(3000, spawnPet)
+  if cfg.runMode ~= 1 then vh.after(3000, spawnPet) end -- in a run, the dog is earned at the first goal
 end)
 
 vh.on_unload(function()
@@ -1012,7 +1049,7 @@ end)
 vh.after(5000, function()
   -- Where the session starts (your save's safehouse, usually) is your first safehouse.
   local me = player()
-  if cfg.runMode == 1 and (cfg.newRun or not run or run.won) then
+  if cfg.runMode == 1 then
     startRun(true)
   else
     if #safehouses == 0 and me then claimSafehouse(pos(me), true) end
@@ -1020,7 +1057,7 @@ vh.after(5000, function()
   end
   showSafehouses()
   if me then for _ = 1, CRATES_PER_CALM do placeCrate(me) end end
-  spawnPet()
+  if cfg.runMode ~= 1 then spawnPet() end -- in a run, the dog is the first goal's
   say("Wasteland. The city is gone quiet. Horde " .. (hordes + 1) .. " comes in " .. (CALM_MS // 60000) .. " minutes: supplies are on the map.")
 end)
 
@@ -1085,10 +1122,13 @@ local TABS = {
       if me then rows[#rows + 1] = {"Distance", string.format("%.1f km", d2(pos(me), g) / 1000)} end
       rows[#rows + 1] = {"Threat", string.format("%d of %d", run.at - 1, #run.goals + 1)}
     else
-      rows[#rows + 1] = {"Evacuated", tostring(vh.store.get("runsWon", 0)) .. " runs"}
+      rows[#rows + 1] = {"Runs", string.format("%d out, %d lost", vh.store.get("runsWon", 0), vh.store.get("runsLost", 0))}
     end
-    rows[#rows + 1] = {"New run (choices from the launcher)", nil, function(d) if d == 0 then ui.close() cfg.zombies = true startRun(true) end end,
-      "A new start, end and goals; you are taken to the start."}
+    rows[#rows + 1] = {"Give up and start a new run", nil, function(d)
+      if d ~= 0 then return end
+      if run and not run.won then vh.store.set("runsLost", vh.store.get("runsLost", 0) + 1) end
+      ui.close() cfg.zombies = true startRun(true)
+    end, "This run counts as lost. A new start, end and goals."}
     return rows
   end},
   {"LOADOUT", function()
