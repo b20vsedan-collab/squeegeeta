@@ -95,7 +95,12 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
 - **Its Trainer tab** is the Trainer's (F4 ViceMenu works in Wasteland: spawn vehicles, weapons, props), with the
   mode's own settings at the end: where a session starts (where the save left you, or safehouse 1), your safehouses
   (listed, and cleared for a fresh start), start invincible.
-- **A run** (the default; Endless survival is the other mode): pick a start (Vice Beach, Hamlet, Belville, Port
+- **The Story run** (the default): you start with a bat. The radio tells it: arm yourself at a shop close by (a
+  pistol and a machete), find wheels at a service station (a bike or quad waiting, dry; hold to fuel it; two jerry
+  cans), call for help at a radio mast further out (a long hold, a big push; a shotgun), bring medicine to the
+  survivors (an SMG, full health), then the evacuation's last stand. Crates follow the same curve: melee and the odd
+  pistol early, rifles late.
+- **A Free run** (or Endless survival, both on the Wasteland tab): pick a start (Vice Beach, Hamlet, Belville, Port
   Gellhorn, Grassrivers, Kalaga, or random), 2 to 6 goals and the distance between them (short, medium, long) on the
   Wasteland tab; the evacuation is one leg past the last goal (4 goals at medium: about 2-3 km). Up to 7 supply crates
   are kept ahead of you toward the goal, 3 more wait about each goal, and about one zombie in eight drops a bag. The panel at the top right has the goal, its distance and an arrow to it, a bar while

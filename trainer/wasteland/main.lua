@@ -15,6 +15,7 @@ local run, currentGoal -- the run and its current goal (below)
 local pushing = false -- holding a goal: they come close and fast
 local placeCrate -- supply crates (below)
 local alarmUntil = 0 -- a car alarm or gunfire: a horde's push until then
+local inRun -- a run (free or story), not endless (below)
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
@@ -35,7 +36,7 @@ local RUNNERS = {day = 0.1, dusk = 0.22, night = 0.35}
 -- survived is 30 minutes alive.
 local DUSK_HOUR, DAY_MS = 19, 30 * 60 * 1000
 local TIMES = {"Dusk, held", "Clock runs"}
-local SPAWN_NEAR, SPAWN_FAR, GONE_AT = 40, 65, 140
+local SPAWN_NEAR, SPAWN_FAR, GONE_AT = 30, 55, 140 -- (0.20) closer: you see them
 ZOMBIE_HEALTH = 260
 CALM_MS, HORDE_MS = 180000, 240000
 local WARN_MS, STRAGGLERS = 30000, 6
@@ -62,6 +63,7 @@ local cfg = {
   weather = vh.store.get("weather", 1),
   voices = true, kit = 0, freeAim = true, startCar = 0, startAmmo = 0, rewards = true, runMode = 1, startAt = 0, endAt = 0, goals = 4, newRun = false,
 }
+inRun = function() return cfg.runMode >= 1 end
 -- (0.8, user: the Wasteland launcher's own settings.) Its Wasteland tab writes settings.txt here (key=number per line);
 -- what it sets wins at the start of a session, and the F3 menu changes things for that session.
 do
@@ -76,7 +78,7 @@ do
   cfg.kit = pick("kit", 0, 4) or 0
   cfg.start = pick("start", 0, 1) or 0
   cfg.godStart = pick("godStart", 0, 1) == 1
-  cfg.runMode = pick("runMode", 0, 1) or 1
+  cfg.runMode = pick("runMode", 0, 2) or 2 -- (0.20) 2 story (the default), 1 free run, 0 endless
   cfg.startAt = pick("startAt", 0, 6) or 0
   cfg.goals = pick("goals", 2, 6) or 4
   cfg.legs = pick("legs", 1, 3) or 2
@@ -339,7 +341,7 @@ local function spawnPack(me)
   local center
   for _ = 1, 8 do
     local a = math.random() * 2 * math.pi
-    local d = 55 + math.random() * 105
+    local d = 45 + math.random() * 85
     local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
     local gz = groundAt(x, y, c.z + 25.0)
     local clear = true
@@ -640,7 +642,11 @@ local function loot(c)
       if vh.ped_ammo_set(me, w.weapon, w.rounds, math.min(100000, w.total + add)) then found[#found + 1] = "ammo" end
     end
     if math.random() < 0.5 then
-      local f = FINDS[math.random(#FINDS)]
+      -- (0.20) by how far the run has come: melee and the odd pistol early, rifles late
+      local stage = (run and not run.won) and run.at or 3
+      local pool = stage <= 1 and {FINDS[1], FINDS[2], FINDS[1], FINDS[3]} or stage == 2 and {FINDS[1], FINDS[3], FINDS[3], FINDS[4]}
+        or stage == 3 and {FINDS[3], FINDS[4], FINDS[5]} or {FINDS[4], FINDS[5], FINDS[6]}
+      local f = pool[math.random(#pool)]
       if vh.give_weapon(me, f[2]) then found[#found + 1] = f[1] end
     end
     if math.random() < 0.5 then addJerry(1) say("A jerry can, too.") end
@@ -666,6 +672,26 @@ local TASKS = {
   poi = {"Hold out in %s and signal for rescue", 75, 45}, property = {"Clear and hold a building in %s", 60, 45},
 }
 local GOAL_KINDS = {"gas", "shop", "poi", "shop", "gas", "property"}
+
+-- (0.20, user: start weak and get stronger; a story with goals in it; not boring off the jump.) The Story run: a bat,
+-- then five steps, each a place of its kind at the end of its leg, told by radio. Rewards make you stronger faster
+-- than the dead get worse.
+local BAT, MACHETE, PISTOL, SHOTGUN, SMG, RIFLE = 0x29E48687, 0xED6E6008, 0x7F0243FE, 0x218CBD7D, 0x9B877501, 0xA13BCF8E
+local STORY = {
+  {kinds = {"shop", "property"}, leg = {150, 250}, hold = 15, reach = 30, text = "Arm yourself: search the shop in %s",
+    reward = {PISTOL, MACHETE}, said = "A pistol and a machete. Better.",
+    radio = "...repeat, this is the Leonida Guard. Evacuation in progress. Survivors, head for the marked point..."},
+  {kinds = {"gas"}, leg = {200, 350}, hold = 25, reach = 35, text = "Find wheels: fuel the vehicle at the service station in %s",
+    reward = {}, jerry = 2, said = "Two jerry cans, too. Keep them for later.",
+    radio = "...the evacuation can't wait for anyone it doesn't hear from. Find a radio and call in..."},
+  {kinds = {"poi", "property"}, leg = {600, 900}, hold = 60, reach = 45, text = "Call for help: hold the radio mast in %s while it transmits",
+    reward = {SHOTGUN}, said = "They heard you. The evacuation is waiting. A shotgun was racked by the mast.",
+    radio = "...Guard to caller: we have you. The survivors at the evacuation need medicine. Bring what you can..."},
+  {kinds = {"shop"}, leg = {400, 700}, hold = 30, reach = 35, text = "Medicine for the survivors: scavenge the pharmacy in %s",
+    reward = {SMG}, heal = true, said = "Medicine, and a VF5 under the counter.",
+    radio = "...Guard to caller: the evacuation point is on your map. Everything out there heard you. Move."},
+}
+local STORY_EVAC_LEG = {400, 700}
 -- (0.13, user: like an extraction shooter: in the run you have your stuff; out, you made it or you didn't; no going
 -- back.) A run lasts one session: a new one at every load, none kept; dying ends it (a new one starts); the stats
 -- (days, kills, hordes) are the run's own. Lifetime counts only: runsWon, runsLost.
@@ -674,7 +700,7 @@ local runMarker, holding, lastObjective = nil, false, ""
 local function d2(a, b) local x, y = a.x - b.x, a.y - b.y return math.sqrt(x * x + y * y) end
 
 runThreat = function()
-  if cfg.runMode ~= 1 or not run or run.won then return {level = 0, mul = 1, runners = 0, horde = false} end
+  if not inRun() or not run or run.won then return {level = 0, mul = 1, runners = 0, horde = false} end
   local level = run.at - 1
   if run.at > #run.goals then return {level = level, mul = 2.2, runners = 0.45, horde = true} end -- the last stand
   return {level = level, mul = 1 + 0.3 * level, runners = 0.06 * level, horde = holding or (alarmActive and alarmActive())}
@@ -701,6 +727,31 @@ end
 local function newRun()
   local s = cfg.startAt > 0 and cfg.startAt or math.random(#STARTS)
   local st = {x = STARTS[s][2], y = STARTS[s][3]}
+  if cfg.runMode == 2 then
+    local heading = math.random() * 2 * math.pi
+    local goals, used, prev = {}, {}, st
+    for k = 1, #STORY + 1 do
+      local step = STORY[k]
+      local leg = step and step.leg or STORY_EVAC_LEG
+      heading = heading + (math.random() * 2 - 1) * 0.7
+      local d = leg[1] + math.random() * (leg[2] - leg[1])
+      local target = {x = prev.x + math.cos(heading) * d, y = prev.y + math.sin(heading) * d}
+      local pl, kind = nearestOf(step and step.kinds or {"poi", "property", "town"}, target, used, leg[1] * 0.6, prev)
+      if pl then
+        used[pl[1]] = true
+        local g = {kind = kind, place = pl[1], area = pl[2] ~= "" and pl[2] or pl[1], x = pl[3], y = pl[4], step = step}
+        if not step then g.evac, g.exit = true, EXITS[math.random(#EXITS)] end
+        goals[#goals + 1] = g
+        heading = math.atan(pl[4] - prev.y, pl[3] - prev.x)
+        prev = {x = pl[3], y = pl[4]}
+      end
+    end
+    local evac = table.remove(goals)
+    run = {start = s, evac = evac, goals = goals, at = 1, held = 0, won = false, kills0 = 0, story = true}
+    kills, days, hordes = 0, 0, 0
+    vh.store.set("kills", 0) vh.store.set("days", 0) vh.store.set("hordes", 0)
+    return true
+  end
   local leg = LEGS[cfg.legs] or LEGS[2]
   local heading = math.random() * 2 * math.pi
   local goals, used, prev = {}, {}, st
@@ -795,6 +846,7 @@ end
 
 local function goalText(g)
   if not g then return "" end
+  if g.step then return string.format(g.step.text, g.area) end
   if g.evac then return string.format("Hold the evacuation point in %s until %s comes", g.area, g.exit) end
   return string.format(TASKS[g.kind][1], g.area)
 end
@@ -803,8 +855,8 @@ currentGoal = function()
   if run.at <= #run.goals then return run.goals[run.at] end
   return run.evac
 end
-local function goalHold(g) return g.evac and 180 or TASKS[g.kind][2] end
-local function goalReach(g) return g.evac and 60 or TASKS[g.kind][3] end
+local function goalHold(g) return g.evac and 180 or g.step and g.step.hold or TASKS[g.kind][2] end
+local function goalReach(g) return g.evac and 60 or g.step and g.step.reach or TASKS[g.kind][3] end
 local function showGoal()
   if runMarker then vh.marker_remove(runMarker) runMarker = nil end
   local g = currentGoal()
@@ -823,6 +875,16 @@ local function startRun(place)
     local at = place and placeAt(s[2], s[3])
     local me = player()
     if me then claimSafehouse(at or pos(me), true) end
+    if run.story then
+      -- The Story run starts with a bat and nothing else.
+      if me then
+        for _, class in ipairs({3, 2, 1, 4, 0, 5}) do pcall(n, "_UNNAMED::_REMOVE_PED_WEAPONS_OF_TYPE", me, class, 0) vh.wait(0) end
+        vh.give_weapon(me, BAT)
+      end
+      vh.hud.hint("Static. Then a voice: \"...anyone still out there, the Leonida Guard is evacuating. Get armed, get " ..
+        "moving, and get to us.\" You have a bat. There's a shop close by.", "DAY ZERO", 12)
+      return
+    end
     -- The starting loadout: what you carried is left behind (with a kit chosen), the kit, ammo, a vehicle.
     if cfg.kit > 0 and me then
       for _, class in ipairs({3, 2, 1, 4, 0, 5}) do pcall(n, "_UNNAMED::_REMOVE_PED_WEAPONS_OF_TYPE", me, class, 0) vh.wait(0) end
@@ -844,7 +906,7 @@ end
 -- at it, out of fuel; holding the goal fuels it and it is yours (rarer as the run goes on). Other goals give a weapon.
 local function placeGoalCar(g)
   g.carPlaced = true
-  local tier = math.min(4, math.max(1, math.ceil(run.at * 4 / math.max(1, #run.goals))))
+  local tier = run.story and 1 or math.min(4, math.max(1, math.ceil(run.at * 4 / math.max(1, #run.goals))))
   local pickList = REWARD_TIERS[tier]
   local pick = pickList[math.random(#pickList)]
   vh.after(0, function()
@@ -859,12 +921,12 @@ local function placeGoalCar(g)
     g.car, g.carName = car, pick[1]
     local m = vh.marker_add_for and vh.marker_add_for(car, "friendly")
     if m then vh.marker_colour(m, "light_blue") g.carMarker = m end
-    vh.hud.toast("A " .. pick[1] .. " is at the station, dry.", 4)
+    vh.hud.toast((pick[1]:match("^[AEIOU]") and "An " or "A ") .. pick[1] .. " is at the station, dry.", 4)
   end)
 end
 
 local function updateRun(me, mePos)
-  if cfg.runMode ~= 1 or not run or run.won then holding = false pushing = false return end
+  if not inRun() or not run or run.won then holding = false pushing = false return end
   local g = currentGoal()
   if g and g.kind == "gas" and not g.carPlaced and d2(mePos, g) < 200 then placeGoalCar(g) end
   local dist2 = d2(mePos, g)
@@ -894,9 +956,19 @@ local function updateRun(me, mePos)
         if doneGoal.carMarker then vh.marker_remove(doneGoal.carMarker) end
         say("Fuelled: the " .. doneGoal.carName .. " is yours.")
       end
-      if cfg.rewards and run.at <= #run.goals + 1 then giveReward(run.at - 1, #run.goals, doneGoal and doneGoal.kind == "gas") end
+      if doneGoal and doneGoal.step then
+        local st, me3 = doneGoal.step, player()
+        if me3 then
+          for _, w in ipairs(st.reward or {}) do vh.give_weapon(me3, w) end
+          refill(me3)
+          if st.heal then n("ENTITY::SET_ENTITY_HEALTH", me3, n("ENTITY::GET_ENTITY_MAX_HEALTH", me3, false), nil, false, false) end
+        end
+        if st.jerry then addJerry(st.jerry) end
+        if st.said then say(st.said) end
+        if st.radio then vh.after(6000, function() vh.hud.subtitle("RADIO: " .. st.radio, 9) end) end
+      elseif cfg.rewards and run.at <= #run.goals + 1 then giveReward(run.at - 1, #run.goals, doneGoal and doneGoal.kind == "gas") end
       local done = run.goals[run.at - 1]
-      if done and done.kind == "gas" then addJerry(2) say("Two jerry cans filled. F3 > Loadout to use one.") end
+      if done and done.kind == "gas" and not done.step then addJerry(2) say("Two jerry cans filled. F3 > Loadout to use one.") end
       if run.at == 2 and not pet then -- (user) the dog: found at the first goal, as it gets harder
         vh.after(1500, function() spawnPet() say("A dog has been waiting here. It follows you now.") end)
       end
@@ -1208,7 +1280,7 @@ vh.on_frame(function()
   local X, W, Y = 0.765, 0.22, 0.02
   local WHITE, SOFT, RED, BG = 0xFFFFFFFF, 0xC8C8C8FF, 0xFF6A5AFF, 0x0C0D10B0
   local lines = {}
-  local g = cfg.runMode == 1 and run and not run.won and currentGoal()
+  local g = inRun() and run and not run.won and currentGoal()
   local me2 = player()
   local mePos2 = me2 and pos(me2)
   local h = 0.034 + (g and 0.048 or 0) + ((g and holding) and 0.016 or 0) + (fuelOf() and 0.022 or 0)
@@ -1258,7 +1330,7 @@ end)
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
   aimSet = false
-  if cfg.runMode == 1 and run and not run.won and vh.ticks() > 60000 then
+  if inRun() and run and not run.won and vh.ticks() > 60000 then
     vh.store.set("runsLost", vh.store.get("runsLost", 0) + 1)
     vh.hud.hint(string.format("The run is lost. %d killed, %d of %d goals.", kills, run.at - 1, #run.goals), "YOU DIED", 8)
     if pet then vh.delete_entity(pet) pet = nil end
@@ -1267,7 +1339,7 @@ vh.on("player_spawned", function()
   clearZombies()
   aliveSince = vh.ticks()
   setPhase("calm", CALM_MS) -- a calm to get back on your feet
-  if cfg.runMode ~= 1 then vh.after(3000, spawnPet) end -- in a run, the dog is earned at the first goal
+  if not inRun() then vh.after(3000, spawnPet) end -- in a run, the dog is earned at the first goal
 end)
 
 vh.on_unload(function()
@@ -1283,15 +1355,15 @@ end)
 vh.after(5000, function()
   -- Where the session starts (your save's safehouse, usually) is your first safehouse.
   local me = player()
-  if cfg.runMode == 1 then
+  if inRun() then
     startRun(true)
   else
     if #safehouses == 0 and me then claimSafehouse(pos(me), true) end
-    if cfg.runMode == 1 then showGoal() end
+    if inRun() then showGoal() end
   end
   showSafehouses()
   if me then for _ = 1, CRATES_PER_CALM do placeCrate(me) end end
-  if cfg.runMode ~= 1 then spawnPet() end -- in a run, the dog is the first goal's
+  if not inRun() then spawnPet() end -- in a run, the dog is the first goal's
   say("Wasteland. The city is gone quiet. Horde " .. (hordes + 1) .. " comes in " .. (CALM_MS // 60000) .. " minutes: supplies are on the map.")
 end)
 
@@ -1342,7 +1414,7 @@ local function cycleIndex(i, d, count) return (i - 1 + d) % count + 1 end
 -- Each row: label, value (text shown at the right, or nil), go(dir): dir 0 is A/Enter, -1/1 is left/right.
 local TABS = {
   {"RUN", function()
-    if cfg.runMode ~= 1 then
+    if not inRun() then
       return {{"Endless survival", nil, nil, "Runs are off in the launcher's Wasteland tab."},
         {"Start a run here and now", nil, function(d) if d == 0 then cfg.runMode = 1 ui.close() startRun(false) end end, "Starts from where you stand."}}
     end
@@ -1556,7 +1628,7 @@ vh.every(1000, function()
 end)
 
 -- The launcher's starting kit, place and invincibility, once the player is there.
-if cfg.kit > 0 and cfg.runMode ~= 1 then vh.after(7000, function() equipKit(cfg.kit) end) end
+if cfg.kit > 0 and not inRun() then vh.after(7000, function() equipKit(cfg.kit) end) end
 if cfg.godStart then ui.invincible = true end
 if cfg.start == 1 then
   vh.after(4500, function()
