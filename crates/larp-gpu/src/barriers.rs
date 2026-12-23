@@ -977,6 +977,10 @@ pub(crate) enum Wait {
     CopyBefore,
     /// Between the two copies through a list buffer of `copy_owned`.
     CopyBetween,
+    /// Squeegeeta (12-23, after Clancy dc046a0 by M-Jardim): after the depth-of-field temporal resolve's dispatch
+    /// on native Windows NVIDIA Blackwell (RTX 50), before what reads its history as shader resources
+    /// (`crate::draw`'s `BLACKWELL_DOF_RESOLVE_HASH`).
+    BlackwellDofAfter,
     /// After a copy on the card.
     CopyAfter,
     /// Before the byte dump's copies (`LARP_DUMP_DRAW_BYTES`).
@@ -1006,6 +1010,10 @@ impl Wait {
             },
             Wait::CopyBefore => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
             Wait::CopyBetween => Global { sync: [SYNC_COPY, SYNC_COPY], access: [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST] },
+            Wait::BlackwellDofAfter => Global {
+                sync: [SYNC_COMPUTE_SHADING, SYNC_ALL_SHADING],
+                access: [ACCESS_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE],
+            },
             Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, ACCESS_COMMON] },
             #[cfg(feature = "diagnostics")]
             Wait::Dump => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
@@ -1018,6 +1026,7 @@ impl Wait {
             Wait::ClampAfter => "after a clamp",
             Wait::CopyBefore => "before a copy on the card",
             Wait::CopyBetween => "between the copies through a list buffer",
+            Wait::BlackwellDofAfter => "after the depth of field resolve (RTX 50)",
             Wait::CopyAfter => "after a copy on the card",
             Wait::Dump => "before the dump's copies of the draw above",
         }
@@ -1029,6 +1038,8 @@ impl Wait {
             Wait::ClampAfter => stats::SITE_CLAMP_AFTER,
             Wait::CopyBefore => stats::SITE_COPY_BEFORE,
             Wait::CopyBetween => stats::SITE_COPY_BETWEEN,
+            // (Counted with the clamp's: both a compute write read after.)
+            Wait::BlackwellDofAfter => stats::SITE_CLAMP_AFTER,
             Wait::CopyAfter => stats::SITE_COPY_AFTER,
             Wait::Dump => stats::SITE_DUMP,
         }

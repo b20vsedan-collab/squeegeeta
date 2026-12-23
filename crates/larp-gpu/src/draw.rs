@@ -5469,6 +5469,10 @@ impl State {
             // SAFETY: an open list with everything set.
             _ => unsafe { list.list.Dispatch(x, y, z) },
         }
+        // RTX 50: the depth of field resolve's writes waited for before its history is read (Clancy dc046a0).
+        if native_nvidia_blackwell() && p.stages.first().is_some_and(|s| &*s.shader.hash == BLACKWELL_DOF_RESOLVE_HASH) {
+            crate::barriers::wait(list, crate::barriers::Wait::BlackwellDofAfter);
+        }
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
         #[cfg(feature = "diagnostics")]
@@ -9934,4 +9938,20 @@ mod picks_tests {
 fn wide_stand() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_WIDE_STAND").map_or(true, |v| v.trim() != "0"))
+}
+
+/// `CS_SceneColorTemporalResolveDualOutputDOFAware`: the depth of field temporal resolve (Clancy dc046a0).
+const BLACKWELL_DOF_RESOLVE_HASH: &str = "c89f7bd38af4f529";
+
+/// Whether the host card is NVIDIA Blackwell (RTX 50) on native Windows (not Wine), where the depth of field
+/// resolve needs [`crate::barriers::Wait::BlackwellDofAfter`]. `LARP_BLACKWELL_DOF_BARRIER=0` leaves it out.
+fn native_nvidia_blackwell() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("LARP_BLACKWELL_DOF_BARRIER").is_ok_and(|v| v.trim() == "0")
+            && !crate::host::on_wine()
+            && crate::host::host().is_some_and(|h| h.is_nvidia_blackwell());
+        tracing::info!(on, "draw: a barrier after the depth of field resolve on NVIDIA RTX 50 (LARP_BLACKWELL_DOF_BARRIER)");
+        on
+    })
 }

@@ -1400,3 +1400,7 @@ Reviewed Astra's Batches 99-106 (on rtx3080-baseline; Windows clippy clean). Its
   The mod's .asi and ViceLivingPhone.exe are unaudited native code either way.
 - RTX 50 (Blackwell): Clancy dc046a0 adds a UAV-to-SRV barrier after the DOF temporal resolve on native Windows
   Blackwell; not ported (no RTX 50 here). If the friend's card shows depth-of-field artifacts, start there.
+- Batch 107b: Clancy dc046a0 ported for the friend's RTX 50: after the depth of field temporal resolve's dispatch
+  (CS_SceneColorTemporalResolveDualOutputDOFAware, c89f7bd38af4f529) on native Windows NVIDIA Blackwell, a global
+  barrier compute UAV -> all shading SRV (barriers::Wait::BlackwellDofAfter, draw.rs native_nvidia_blackwell, uses
+  Host::is_nvidia_blackwell; LARP_BLACKWELL_DOF_BARRIER=0 off). No effect on the RTX 3080. Windows clippy clean.
