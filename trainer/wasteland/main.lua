@@ -1,7 +1,11 @@
 -- Wasteland: story mode with the city emptied and the dead walking. Installed by the Squeegeeta Trainer only for a
 -- Wasteland session (its own save copy); ViceMenu's settings for that session hold the weather (heavy fog) and turn
 -- traffic, pedestrians, police, trains and boats off. This mod keeps them off every frame, spawns zombies round the
--- player (more and faster at night), gives the player a dog that fights them, and counts kills and days.
+-- player, gives the player a dog that fights them, and counts kills and days.
+-- (0.3, user: breaks between waves to move between zones, loot, safehouses.) The dead come in hordes: a calm of 3
+-- minutes (a few stragglers; supply crates appear on the map), a warning, then a horde of 4. Safehouses (the place the
+-- session starts, and up to 2 more claimed from the menu) keep them away and heal you. WastelandCore.asi (C++) holds
+-- the criminal profile so killing them doesn't make you a psycho.
 -- How a zombie is made (models, combat attributes, tasks, no ragdoll) follows Leonida Undead (MIT, ssyst3mfr), which
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
@@ -27,6 +31,18 @@ local DUSK_HOUR, DAY_MS = 19, 30 * 60 * 1000
 local TIMES = {"Dusk, held", "Clock runs"}
 local SPAWN_NEAR, SPAWN_FAR, GONE_AT = 40, 65, 140
 local ZOMBIE_HEALTH = 260
+local CALM_MS, HORDE_MS, WARN_MS, STRAGGLERS = 180000, 240000, 30000, 3
+local SAFE_R, SAFE_SPAWN_R, SAFE_MAX = 25, 70, 3
+local CRATES = {
+  {kind = "ammo", model = "prop_am_ammo_crate_01a", label = "Search the ammo crate", colour = "yellow"},
+  {kind = "medical", model = "prop_am_box_cardboard_medical_01a", label = "Search the medical box", colour = "green"},
+}
+local CRATES_PER_CALM, CRATES_MAX, CRATE_NEAR, CRATE_FAR = 3, 6, 70, 190
+-- Weapons a crate can hold (hashes from ViceMenu's weapon list).
+local FINDS = {
+  {"Machete", 0xED6E6008}, {"Baseball Bat", 0x29E48687}, {"Pistol", 0x7F0243FE}, {"Girardi Verro Shotgun", 0x218CBD7D},
+  {"Vom Feuer VF5 SMG", 0x9B877501}, {"Assault Rifle", 0xA13BCF8E},
+}
 local GROUND_Z = vh.native_id("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD")
 local DISABLE_ROAD_POPULATION = 0x577DA37A39233D5C -- (bool, bool), as Leonida Undead calls it
 
@@ -41,6 +57,13 @@ local aliveSince
 local kills = vh.store.get("kills", 0)
 local days = vh.store.get("days", 0)
 local zombies = {} -- {ped=, runner=, engaged=, nextTask=, born=, lastNear=, deadAt=}
+local hordes = vh.store.get("hordes", 0)
+local cycle = {phase = "calm", endsAt = 0, warned = false}
+local safehouses = vh.store.get("safehouses", {}) -- {{x=, y=, z=}, ...}
+local safeMarkers = {}
+local crates = {} -- {obj=, marker=, kind=, at=, label=}
+local prompt, promptCrate
+local inSafe = false
 local pet, petName, petDownAt
 local lastHour
 
@@ -138,7 +161,9 @@ local function spawnZombie(me)
     local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
     local gz = groundAt(x, y, c.z + 25.0)
     -- Same level as the player (not a roof, not under a bridge).
-    if gz and math.abs(gz - c.z) < 10 then at = {x = x, y = y, z = gz + 0.2} break end
+    local clear = true
+    for _, h in ipairs(safehouses) do if dist(h, {x = x, y = y, z = gz or c.z}) < SAFE_SPAWN_R then clear = false end end
+    if clear and gz and math.abs(gz - c.z) < 10 then at = {x = x, y = y, z = gz + 0.2} break end
   end
   if not at then return end
   local heading = math.atan(at.x - c.x, c.y - at.y) -- facing the player, radians (as Leonida Undead)
@@ -147,7 +172,7 @@ local function spawnZombie(me)
   vh.entity_owner(p, OWNER)
   me = player()
   if not me then return vh.delete_entity(p) end
-  local runner = math.random() < RUNNERS[phase()]
+  local runner = math.random() < RUNNERS[phase()] + (cycle.phase == "horde" and 0.1 or 0)
   setupZombie(p, me, runner)
   local now = vh.ticks()
   zombies[#zombies + 1] = {ped = p, runner = runner, engaged = runner, nextTask = now + 2500, born = now, lastNear = now}
@@ -207,9 +232,15 @@ local function updateZombies(me, mePos)
         kills = kills + 1
         vh.store.set("kills", kills)
       else
-        local d = dist(pos(z.ped), mePos)
+        local zp = pos(z.ped)
+        local d = dist(zp, mePos)
         if d < 25 then z.lastNear = now end
-        if d > GONE_AT or (now - z.born > 60000 and now - z.lastNear > 45000) then
+        local atSafe = false
+        for _, h in ipairs(safehouses) do if dist(h, zp) < SAFE_R then atSafe = true end end
+        if atSafe and cycle.phase == "calm" then
+          removeZombie(z) -- the barricades hold, until a horde breaks through
+          z.deadAt = now
+        elseif d > GONE_AT or (now - z.born > 60000 and now - z.lastNear > 45000) then
           removeZombie(z) -- too far, or stuck: another comes
           z.deadAt = now
         elseif not z.engaged and d < 7 then
@@ -260,12 +291,122 @@ local function updateDay()
   lastHour = h
 end
 
+-- Safehouses: markers on the map; none spawn within 70 m; inside one you heal, and in a calm no zombie gets in.
+local function showSafehouses()
+  for _, m in ipairs(safeMarkers) do vh.marker_remove(m) end
+  safeMarkers = {}
+  for _, h in ipairs(safehouses) do
+    local m = vh.marker_add(h, "safehouse")
+    if m then safeMarkers[#safeMarkers + 1] = m end
+  end
+end
+local function claimSafehouse(at, quiet)
+  if #safehouses >= SAFE_MAX then return say("You hold " .. SAFE_MAX .. " safehouses already: give one up first.") end
+  safehouses[#safehouses + 1] = {x = at.x, y = at.y, z = at.z}
+  vh.store.set("safehouses", safehouses)
+  showSafehouses()
+  if not quiet then say("Safehouse " .. #safehouses .. " barricaded: safe in a calm, and you heal inside. A horde can break in.") end
+end
+local function updateSafe(me, mePos)
+  local was = inSafe
+  inSafe = false
+  for _, h in ipairs(safehouses) do if dist(h, mePos) < SAFE_R then inSafe = true end end
+  if inSafe then
+    local hp, max = n("ENTITY::GET_ENTITY_HEALTH", me), n("ENTITY::GET_ENTITY_MAX_HEALTH", me, false)
+    if hp < max then n("ENTITY::SET_ENTITY_HEALTH", me, math.min(max, hp + 4), nil, false, false) end
+  end
+  if inSafe ~= was then vh.hud.toast(inSafe and "Safehouse: you heal here." or "You left the safehouse.") end
+end
+
+-- Supply crates, placed in each calm away from the player.
+local function removeCrate(c)
+  if c.obj then vh.delete_entity(c.obj) end
+  if c.marker then vh.marker_remove(c.marker) end
+  c.obj, c.marker = nil, nil
+end
+local function placeCrate(me)
+  local c = pos(me)
+  for _ = 1, 12 do
+    local a = math.random() * 2 * math.pi
+    local d = CRATE_NEAR + math.random() * (CRATE_FAR - CRATE_NEAR)
+    local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
+    local gz = groundAt(x, y, c.z + 30.0)
+    if gz and math.abs(gz - c.z) < 15 then
+      local kind = CRATES[math.random() < 0.6 and 1 or 2]
+      local at = {x = x, y = y, z = gz}
+      local key = vh.find_model(kind.model)
+      local obj = key and vh.spawn_object(key, at)
+      if obj then
+        vh.entity_owner(obj, OWNER)
+        n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", obj, true, true)
+        pcall(n, "OBJECT::PLACE_OBJECT_ON_GROUND_PROPERLY", obj, false, false)
+        n("ENTITY::FREEZE_ENTITY_POSITION", obj, true)
+      end
+      local marker = vh.marker_add(at, "objective")
+      if marker then vh.marker_colour(marker, kind.colour) end
+      if #crates >= CRATES_MAX then removeCrate(table.remove(crates, 1)) end
+      crates[#crates + 1] = {obj = obj, marker = marker, kind = kind.kind, at = at, label = kind.label}
+      return
+    end
+  end
+end
+local function loot(c)
+  local me = player()
+  if not me then return end
+  if c.kind == "medical" then
+    n("ENTITY::SET_ENTITY_HEALTH", me, n("ENTITY::GET_ENTITY_MAX_HEALTH", me, false), nil, false, false)
+    say("Bandages and painkillers: patched up.")
+  else
+    local found = {}
+    for _, w in ipairs(vh.ped_ammo(me) or {}) do
+      local add = math.max(w.magazine_size or 0, 10) * 2
+      if vh.ped_ammo_set(me, w.weapon, w.rounds, math.min(100000, w.total + add)) then found[#found + 1] = "ammo" end
+    end
+    if math.random() < 0.35 then
+      local f = FINDS[math.random(#FINDS)]
+      if vh.give_weapon(me, f[2]) then found[#found + 1] = f[1] end
+    end
+    say(#found > 0 and ("Found: " .. (found[#found] == "ammo" and "ammo for your guns" or found[#found] .. " and ammo")) or "The crate was picked clean.")
+  end
+end
+
+-- The cycle: calm (move, loot), a warning, a horde.
+local function setPhase(name, ms)
+  cycle.phase, cycle.endsAt, cycle.warned = name, vh.ticks() + ms, false
+end
+local function updateCycle(me, mePos)
+  local now = vh.ticks()
+  if cycle.endsAt == 0 then setPhase("calm", CALM_MS) end
+  if cycle.phase == "calm" then
+    if not cycle.warned and cycle.endsAt - now <= WARN_MS then
+      cycle.warned = true
+      vh.hud.subtitle("The horde is coming. 30 seconds. Get to a safehouse or find high ground.", 6)
+    end
+    if now >= cycle.endsAt then
+      setPhase("horde", HORDE_MS)
+      vh.hud.toast("Horde " .. (hordes + 1) .. "!", 4)
+    end
+  elseif now >= cycle.endsAt then
+    hordes = hordes + 1
+    vh.store.set("hordes", hordes)
+    setPhase("calm", CALM_MS)
+    -- The fog swallows the ones that aren't on you; supplies turn up.
+    for _, z in ipairs(zombies) do
+      if z.ped and not z.deadAt and dist(pos(z.ped), mePos) > 30 then removeZombie(z) z.deadAt = now end
+    end
+    for _ = 1, CRATES_PER_CALM do placeCrate(me) end
+    say("Horde " .. hordes .. " survived. Supplies on the map (yellow: ammo, green: medical).")
+  end
+end
+
 vh.every(500, function()
   local me = player()
   if not me or dead(me) then return end
   local mePos = pos(me)
   holdWorldOften(me)
   holdClock()
+  updateCycle(me, mePos)
+  updateSafe(me, mePos)
   updateZombies(me, mePos)
   updatePet(me, mePos)
   updateDay()
@@ -277,6 +418,7 @@ vh.every(1200, function()
   if not me or dead(me) then return end
   local d = DENSITY[cfg.density] or DENSITY[2]
   local cap = ({day = d[2], dusk = d[3], night = d[4]})[phase()]
+  if cycle.phase == "calm" then cap = math.min(cap, STRAGGLERS) end
   if aliveCount() >= cap then return end
   spawning = true
   local ok, err = pcall(spawnZombie, me)
@@ -284,27 +426,62 @@ vh.every(1200, function()
   if not ok then vh.log("Wasteland: spawn failed: " .. tostring(err)) end
 end)
 
+local function clock(ms)
+  local s = math.max(0, ms // 1000)
+  return string.format("%d:%02d", s // 60, s % 60)
+end
 vh.on_frame(function()
   holdWorldThisFrame()
+  -- A crate within reach: E (A on the pad) searches it.
+  local me = player()
+  local near
+  if me then
+    local mePos = pos(me)
+    for _, c in ipairs(crates) do if dist(c.at, mePos) < 2.5 then near = c end end
+  end
+  if near ~= promptCrate then
+    if prompt then vh.hud.clear(prompt, "prompt") end
+    prompt, promptCrate = near and vh.hud.prompt(near.label), near
+  end
+  if prompt and vh.hud.pressed(prompt) then
+    local c = promptCrate
+    vh.hud.clear(prompt, "prompt")
+    prompt, promptCrate = nil, nil
+    for i, x in ipairs(crates) do if x == c then table.remove(crates, i) break end end
+    removeCrate(c)
+    vh.after(0, function() loot(c) end)
+  end
   if not cfg.hud then return end
-  vh.draw.text(string.format("DAY %d  |  KILLS %d  |  NEAR %d  |  %s", days, kills, aliveCount(), phase():upper()),
-    0.02, 0.03, 0.022, 0xFFD8D8D8, 0)
+  local left = cycle.endsAt - vh.ticks()
+  local wave = cycle.phase == "horde" and string.format("HORDE %d  %s LEFT", hordes + 1, clock(left))
+    or string.format("CALM  HORDE %d IN %s", hordes + 1, clock(left))
+  vh.draw.text(string.format("%s  |  DAY %d  |  KILLS %d  |  NEAR %d%s", wave, days, kills, aliveCount(), inSafe and "  |  SAFE" or ""),
+    0.02, 0.03, 0.022, cycle.phase == "horde" and 0xFFFF7060 or 0xFFD8D8D8, 0)
 end)
 
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
   clearZombies()
   aliveSince = vh.ticks()
+  setPhase("calm", CALM_MS) -- a calm to get back on your feet
   vh.after(3000, spawnPet)
 end)
 
 vh.on_unload(function()
   clearZombies()
+  for _, c in ipairs(crates) do removeCrate(c) end
+  for _, m in ipairs(safeMarkers) do vh.marker_remove(m) end
+  if prompt then vh.hud.clear(prompt, "prompt") end
   n("CLOCK::PAUSE_CLOCK", false, false)
 end)
 vh.after(5000, function()
+  -- Where the session starts (your save's safehouse, usually) is your first safehouse.
+  local me = player()
+  if #safehouses == 0 and me then claimSafehouse(pos(me), true) end
+  showSafehouses()
+  if me then for _ = 1, CRATES_PER_CALM do placeCrate(me) end end
   spawnPet()
-  say("Wasteland. The city is gone quiet. Day " .. days .. ", " .. kills .. " killed.")
+  say("Wasteland. The city is gone quiet. Horde " .. (hordes + 1) .. " comes in 3 minutes: supplies are on the map.")
 end)
 
 -- F4 > Lua mods > Wasteland
@@ -327,8 +504,26 @@ menu:toggle("Zombies on", cfg.zombies, function(on)
   vh.store.set("zombies", on)
   if not on then clearZombies() end
 end)
+menu:action("Make this place a safehouse", function()
+  local me = player()
+  if me then claimSafehouse(pos(me)) end
+end)
+menu:action("Give up the nearest safehouse", function()
+  local me = player()
+  if not me or #safehouses == 0 then return say("No safehouse to give up.") end
+  local mePos, best, bestD = pos(me), 1, nil
+  for i, h in ipairs(safehouses) do
+    local d = dist(h, mePos)
+    if not bestD or d < bestD then best, bestD = i, d end
+  end
+  table.remove(safehouses, best)
+  vh.store.set("safehouses", safehouses)
+  showSafehouses()
+  say("Safehouse given up.")
+end)
+menu:action("Skip to the next horde", function() setPhase("calm", WARN_MS + 1000) end)
 menu:toggle("Day and kill counter", cfg.hud, function(on) cfg.hud = on vh.store.set("hud", on) end)
-menu:action("Reset days and kills", function()
-  days, kills = 0, 0
-  vh.store.set("days", 0) vh.store.set("kills", 0)
+menu:action("Reset days, hordes and kills", function()
+  days, kills, hordes = 0, 0, 0
+  vh.store.set("days", 0) vh.store.set("kills", 0) vh.store.set("hordes", 0)
 end)

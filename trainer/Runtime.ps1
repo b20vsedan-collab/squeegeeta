@@ -126,6 +126,26 @@ function Set-ViceHookInFrame($Mods) {
 # never wanted) over a copy of the player's own (ViceMenu.story.ini), and Dynamic Weather parked (it would change the
 # weather). Off puts all three back. Called with $false before the startup settings are written, so those reach the
 # player's own ViceMenu.ini, then with $true for a Wasteland session.
+# WastelandCore.asi (trainer\wasteland\WastelandCore.cpp: the criminal-profile lock) built with the C++ tools Simple
+# Camera uses, once, and again when its source changes. A build that fails doesn't stop Play: Wasteland runs without
+# the lock, and wasteland-build.txt says why.
+function Get-WastelandCore($Root) {
+    $src = Join-Path $PSScriptRoot 'wasteland'
+    $out = Join-Path $Root 'packages\WastelandCore'
+    $asi = Join-Path $out 'WastelandCore.asi'
+    $hash = (Get-FileHash (Join-Path $src 'WastelandCore.cpp')).Hash
+    $stamp = Join-Path $out 'source.sha256'
+    if ((Test-Path $asi) -and (Test-Path $stamp) -and (Get-Content $stamp -Raw).Trim() -eq $hash) { return $asi }
+    New-Item -ItemType Directory -Force $out | Out-Null
+    Remove-Item -LiteralPath $asi -Force -ErrorAction SilentlyContinue
+    $log = Join-Path $Root 'wasteland-build.txt'
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & cmd.exe /d /c "`"$src\BuildWasteland.cmd`" `"$src`" `"$out`" > `"$log`" 2>&1"; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $eap }
+    if ($code -in 2,3) { Add-Content $log 'Needs Microsoft''s C++ build tools: Check my PC > Install missing software.'; return $null }
+    if ($code -or !(Test-Path $asi)) { Add-Content $log "Build failed (code $code)."; return $null }
+    Set-Content -LiteralPath $stamp -Value $hash
+    return $asi
+}
 function Set-WastelandSession($Root,[bool]$On) {
     $mods = Join-Path $Root 'mods'
     $ini = Join-Path $mods 'ViceMenu.ini'
@@ -141,7 +161,10 @@ function Set-WastelandSession($Root,[bool]$On) {
         New-Item -ItemType Directory -Force $script | Out-Null
         foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
         if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }
+        $core = Get-WastelandCore $Root
+        if ($core) { Copy-Item -LiteralPath $core -Destination (Join-Path $mods 'WastelandCore.asi') -Force }
     } else {
+        Remove-Item -LiteralPath (Join-Path $mods 'WastelandCore.asi') -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $story) {
             if ((Get-Content -LiteralPath $story -Raw).Trim() -eq ';none') { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $story -Force }
             else { Move-Item -LiteralPath $story -Destination $ini -Force }
