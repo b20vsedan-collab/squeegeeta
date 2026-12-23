@@ -10,7 +10,7 @@
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
 local OWNER = "Wasteland"
-local updateFuel, useJerryCan, fuelOf, addJerry -- fuel (below)
+local updateFuel, useJerryCan, fuelOf, addJerry, alarmed, alarmActive -- fuel and car alarms (below)
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
@@ -635,7 +635,7 @@ runThreat = function()
   if cfg.runMode ~= 1 or not run or run.won then return {level = 0, mul = 1, runners = 0, horde = false} end
   local level = run.at - 1
   if run.at > #run.goals then return {level = level, mul = 2.2, runners = 0.45, horde = true} end -- the last stand
-  return {level = level, mul = 1 + 0.3 * level, runners = 0.06 * level, horde = holding}
+  return {level = level, mul = 1 + 0.3 * level, runners = 0.06 * level, horde = holding or (alarmActive and alarmActive())}
 end
 
 local function newRun()
@@ -838,15 +838,17 @@ end
 
 -- (0.14, user: cars at hand plus a key cloner make it easy; most found cars should be empty or nearly.) The game has
 -- no fuel a mod can read, so the mod keeps its own: when the player gets into a vehicle, its tank is decided once
--- (yours: the starting vehicle and rewards, full; found ones: 70 % empty, the rest 5 to 20 %). It burns about 1 %
+-- (yours: the starting vehicle and rewards, full; found ones (0.15, user): 80 % empty, 17 % 1-6 %, 3 % 15-25 %). Burns 1 %
 -- per 60 m; at empty the engine dies and won't start. Jerry cans (supply crates, fuel goals) add 40 % (F3 > Loadout).
 local tanks = {} -- vehicle -> fuel 0..100
 local fuelCar, fuelLast, jerry = nil, nil, 0
 local function tankOf(car)
   if tanks[car] == nil then
     if vh.entity_owner(car) == OWNER then tanks[car] = 100
-    elseif math.random() < 0.7 then tanks[car] = 0
-    else tanks[car] = math.random(5, 20) end
+    else
+      local r = math.random()
+      tanks[car] = r < 0.80 and 0 or r < 0.97 and math.random(1, 6) or math.random(15, 25)
+    end
   end
   return tanks[car]
 end
@@ -854,12 +856,32 @@ local function stall(car)
   n("VEHICLE::SET_VEHICLE_ENGINE_ON", car, false, true, true)
   n("VEHICLE::SET_VEHICLE_UNDRIVEABLE", car, true)
 end
+local alarmUntil = 0
+alarmed = function(car)
+  local me = player()
+  if not me then return end
+  local cp, now = pos(car), vh.ticks()
+  alarmUntil = now + 45000
+  for _, z in ipairs(zombies) do
+    if z.idle and z.ped and not z.deadAt and dist(pos(z.ped), cp) < 150 then wake(z, me, now) end
+  end
+  vh.hud.toast("The alarm carries. They're coming.", 4)
+end
+alarmActive = function() return vh.ticks() < alarmUntil end
 updateFuel = function(me, mePos)
   local car = n("PED::GET_VEHICLE_PED_IS_USING", me, false)
   if not car then fuelCar, fuelLast = nil, nil return end
   local f = tankOf(car)
   if car ~= fuelCar then
     fuelCar, fuelLast = car, mePos
+    -- (0.15, user: a car alarm should draw a horde.) A car not yours with its alarm going: every pack within 150 m
+    -- comes, and the spawner runs as in a horde for 45 s.
+    if vh.entity_owner(car) ~= OWNER then
+      vh.after(1500, function()
+        local ok, ringing = pcall(n, "VEHICLE::IS_VEHICLE_ALARM_ACTIVATED", car)
+        if ok and ringing then alarmed(car) end
+      end)
+    end
     if f <= 0 then stall(car) vh.hud.toast("Empty tank. It won't start.", 3) end
     return
   end
@@ -884,13 +906,13 @@ end
 
 -- (0.13, user: free aim, no lock-on even when firing without aiming.) The game's targeting mode, held: 3 is free aim
 -- in GTA V's numbering (SET_PLAYER_TARGETING_MODE); GTA VI's isn't documented, so ViceHook.log says what was set.
-local aimSetAt = 0
+-- (0.15) Set once (at load, after a respawn, after the menu): set every 10 s it stalled the game ~200 ms each time
+-- (play logs: the freezes began with 0.13, about every 8 s).
+local aimSet = false
 local function holdAim()
-  if not cfg.freeAim then return end
-  local now = vh.ticks()
-  if now - aimSetAt < 10000 then return end
-  if aimSetAt == 0 then vh.log("Wasteland: targeting mode 3 (free aim) set") end
-  aimSetAt = now
+  if not cfg.freeAim or aimSet then return end
+  aimSet = true
+  vh.log("Wasteland: targeting mode 3 (free aim) set")
   pcall(n, "PLAYER::SET_PLAYER_TARGETING_MODE", 3, true)
 end
 
@@ -1074,6 +1096,7 @@ end)
 
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
+  aimSet = false
   if cfg.runMode == 1 and run and not run.won and vh.ticks() > 60000 then
     vh.store.set("runsLost", vh.store.get("runsLost", 0) + 1)
     vh.hud.hint(string.format("The run is lost. %d killed, %d of %d goals.", kills, run.at - 1, #run.goals), "YOU DIED", 8)
@@ -1290,6 +1313,7 @@ function ui.close()
   if not ui.open then return end
   ui.open = false
   n("MISC::SET_TIME_SCALE", 1.0)
+  aimSet = false
   shiftTimers(vh.ticks() - ui.openedAt)
 end
 local function openMenu()
