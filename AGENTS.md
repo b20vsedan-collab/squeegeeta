@@ -1587,3 +1587,4 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   days (dawn) and kills in vh.store. Tested in lua5.4 against a stubbed vh, not yet in game. Install-Menu now updates
   ViceHook (Update-Menu, at most every 12 h, same checks, non-blocking; vicehook-update.txt says what happened).
   Not done: ambient peds already present at load (Lua can't list peds), city ambience audio, doors, mission markers.
+- Batch 116b: Wasteland holds the clock at 19:00 (dusk) by default (SET_CLOCK_TIME + PAUSE_CLOCK, released on unload or by menu > Time); caps and runner share per phase (day / dusk / night); with the clock held a day survived is 30 minutes alive.

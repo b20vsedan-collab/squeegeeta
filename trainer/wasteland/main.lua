@@ -19,7 +19,12 @@ local PETS = {
 }
 -- How many zombies at once near the player, by day and by night. The cap is what costs frames: every zombie near the
 -- player is AI the game runs each frame.
-local DENSITY = {{"Low", 6, 12}, {"Normal", 10, 18}, {"High", 14, 26}}
+local DENSITY = {{"Low", 6, 9, 12}, {"Normal", 10, 14, 18}, {"High", 14, 20, 26}} -- day, dusk, night
+local RUNNERS = {day = 0.08, dusk = 0.2, night = 0.35}
+-- (User: dusk, not pure night.) The clock is held at 19:00 unless the menu lets it run. With the clock held, a day
+-- survived is 30 minutes alive.
+local DUSK_HOUR, DAY_MS = 19, 30 * 60 * 1000
+local TIMES = {"Dusk, held", "Clock runs"}
 local SPAWN_NEAR, SPAWN_FAR, GONE_AT = 40, 65, 140
 local ZOMBIE_HEALTH = 260
 local GROUND_Z = vh.native_id("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD")
@@ -30,7 +35,9 @@ local cfg = {
   pet = vh.store.get("pet", 1),
   hud = vh.store.get("hud", true),
   zombies = vh.store.get("zombies", true),
+  time = vh.store.get("time", 1),
 }
+local aliveSince
 local kills = vh.store.get("kills", 0)
 local days = vh.store.get("days", 0)
 local zombies = {} -- {ped=, runner=, engaged=, nextTask=, born=, lastNear=, deadAt=}
@@ -48,9 +55,17 @@ local function dist(a, b)
   local x, y, z = a.x - b.x, a.y - b.y, a.z - b.z
   return math.sqrt(x * x + y * y + z * z)
 end
-local function night()
+local function phase()
+  if cfg.time == 1 then return "dusk" end
   local h = n("CLOCK::GET_CLOCK_HOURS")
-  return h >= 21 or h < 6
+  if h >= 21 or h < 6 then return "night" end
+  if h >= 18 then return "dusk" end
+  return "day"
+end
+local function holdClock()
+  if cfg.time ~= 1 then return end
+  if n("CLOCK::GET_CLOCK_HOURS") ~= DUSK_HOUR then n("CLOCK::SET_CLOCK_TIME", DUSK_HOUR, 0, 0, false) end
+  n("CLOCK::PAUSE_CLOCK", true, false)
 end
 local function aliveCount()
   local c = 0
@@ -132,7 +147,7 @@ local function spawnZombie(me)
   vh.entity_owner(p, OWNER)
   me = player()
   if not me then return vh.delete_entity(p) end
-  local runner = math.random() < (night() and 0.35 or 0.08)
+  local runner = math.random() < RUNNERS[phase()]
   setupZombie(p, me, runner)
   local now = vh.ticks()
   zombies[#zombies + 1] = {ped = p, runner = runner, engaged = runner, nextTask = now + 2500, born = now, lastNear = now}
@@ -221,8 +236,19 @@ local function updateZombies(me, mePos)
   zombies = keep
 end
 
--- Days: each dawn (6:00) is a day survived.
+-- Days: with the clock held, each 30 minutes alive; with it running, each dawn (6:00).
 local function updateDay()
+  local now = vh.ticks()
+  if cfg.time == 1 then
+    aliveSince = aliveSince or now
+    if now - aliveSince >= DAY_MS then
+      aliveSince = now
+      days = days + 1
+      vh.store.set("days", days)
+      say("Day " .. days .. " survived.")
+    end
+    return
+  end
   local h = n("CLOCK::GET_CLOCK_HOURS")
   if lastHour and lastHour == 5 and h == 6 then
     days = days + 1
@@ -239,6 +265,7 @@ vh.every(500, function()
   if not me or dead(me) then return end
   local mePos = pos(me)
   holdWorldOften(me)
+  holdClock()
   updateZombies(me, mePos)
   updatePet(me, mePos)
   updateDay()
@@ -249,7 +276,8 @@ vh.every(1200, function()
   local me = player()
   if not me or dead(me) then return end
   local d = DENSITY[cfg.density] or DENSITY[2]
-  if aliveCount() >= (night() and d[3] or d[2]) then return end
+  local cap = ({day = d[2], dusk = d[3], night = d[4]})[phase()]
+  if aliveCount() >= cap then return end
   spawning = true
   local ok, err = pcall(spawnZombie, me)
   spawning = false
@@ -259,18 +287,21 @@ end)
 vh.on_frame(function()
   holdWorldThisFrame()
   if not cfg.hud then return end
-  local fast = night() and "  |  NIGHT" or ""
-  vh.draw.text(string.format("DAY %d  |  KILLS %d  |  NEAR %d%s", days, kills, aliveCount(), fast),
+  vh.draw.text(string.format("DAY %d  |  KILLS %d  |  NEAR %d  |  %s", days, kills, aliveCount(), phase():upper()),
     0.02, 0.03, 0.022, 0xFFD8D8D8, 0)
 end)
 
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
   clearZombies()
+  aliveSince = vh.ticks()
   vh.after(3000, spawnPet)
 end)
 
-vh.on_unload(clearZombies)
+vh.on_unload(function()
+  clearZombies()
+  n("CLOCK::PAUSE_CLOCK", false, false)
+end)
 vh.after(5000, function()
   spawnPet()
   say("Wasteland. The city is gone quiet. Day " .. days .. ", " .. kills .. " killed.")
@@ -284,7 +315,12 @@ for i, p in ipairs(PETS) do names[i] = p[1] end
 menu:choice("Pet", names, cfg.pet, function(i) cfg.pet = i vh.store.set("pet", i) vh.after(0, spawnPet) end)
 menu:action("Call your pet", function() vh.after(0, spawnPet) end)
 local levels = {}
-for i, d in ipairs(DENSITY) do levels[i] = d[1] .. " (" .. d[2] .. " by day, " .. d[3] .. " at night)" end
+for i, d in ipairs(DENSITY) do levels[i] = d[1] .. " (" .. d[2] .. " day, " .. d[3] .. " dusk, " .. d[4] .. " night)" end
+menu:choice("Time", TIMES, cfg.time, function(i)
+  cfg.time = i
+  vh.store.set("time", i)
+  if i ~= 1 then n("CLOCK::PAUSE_CLOCK", false, false) end
+end)
 menu:choice("Zombies", levels, cfg.density, function(i) cfg.density = i vh.store.set("density", i) end)
 menu:toggle("Zombies on", cfg.zombies, function(on)
   cfg.zombies = on

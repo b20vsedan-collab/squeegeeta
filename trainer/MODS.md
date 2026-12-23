@@ -89,11 +89,12 @@ loads straight into it, on its own copy of your save. Turn it off to get your no
 
 - Heavy fog held all session; no traffic, no people, no police, trains or boats; you are never wanted. Parked cars
   stay. Dynamic Weather pauses for the session.
-- Zombies come at you from the fog, 40 to 65 m out. More, and more runners, at night (21:00 to 6:00). Shots to the head
-  put them down fastest; they don't fall over from body shots.
+- The clock is held at dusk (19:00): sunset light through the fog. Zombies come at you from the fog, 40 to 65 m out.
+  Let the clock run (menu > Time) for day, dusk and night: few by day, more at dusk, most and fastest at night. Shots
+  to the head put them down fastest; they don't fall over from body shots.
 - A dog follows you and goes for zombies that get within 14 m of you. If it dies, another finds you in 2 minutes.
-- Top left: days survived (each dawn), kills, zombies near you.
-- **F4 > Lua mods > Wasteland:** pick your dog, call it back, zombie numbers (Low, Normal, High), zombies off, the
+- Top left: days survived (30 minutes alive at dusk, or each dawn with the clock running), kills, zombies near you.
+- **F4 > Lua mods > Wasteland:** pick your dog, call it back, dusk held or the clock running, zombie numbers (Low, Normal, High), zombies off, the
   counter on or off, reset days and kills.
 - People already standing near you when the game loads stay until you move away; ViceMenu's World > Clear the area
   (50 m) removes them.
