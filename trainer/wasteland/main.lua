@@ -14,6 +14,7 @@ local updateFuel, useJerryCan, fuelOf, addJerry, alarmed, alarmActive, setTank -
 local run, currentGoal -- the run and its current goal (below)
 local pushing = false -- holding a goal: they come close and fast
 local placeCrate -- supply crates (below)
+local hudFrame -- the HUD (below)
 local alarmUntil = 0 -- a car alarm or gunfire: a horde's push until then
 local inRun -- a run (free or story), not endless (below)
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
@@ -253,9 +254,9 @@ end
 local function pickPace(extra)
   local r = math.random()
   local run = math.min(0.6, RUNNERS[phase()] + extra)
-  if r < run then return "run", 1.05 + math.random() * 0.2 end
-  if r < run + 0.3 then return "jog", 0.9 + math.random() * 0.1 end
-  return "walk", 0.65 + math.random() * 0.25
+  if r < run then return "run", 1.1 + math.random() * 0.15 end -- (0.21, user: still slow to chase)
+  if r < run + 0.45 then return "jog", 1.0 + math.random() * 0.1 end
+  return "walk", 0.85 + math.random() * 0.15
 end
 local function chase(p, me, pace)
   if pace == "run" then n("TASK::TASK_COMBAT_PED", p, me, 0, 0, 0, 0)
@@ -437,7 +438,10 @@ local function updatePet(me, mePos)
     petCar = nil
   end
   local d = dist(pos(pet), mePos)
-  if d > 35 then return petTo(besideMe(me)) end -- fell behind, or stuck
+  -- (0.21, user: the dog straggles, then appears in front) it runs at heel faster, and is only brought back 70 m
+  -- behind, to 4 m behind you
+  n("PED::SET_PED_MOVE_RATE_OVERRIDE", pet, 1.25)
+  if d > 70 then return petTo(n("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0.5, y = -4.0, z = 0})) end
   local best, bestD
   for _, z in ipairs(zombies) do
     if not z.deadAt and z.ped then
@@ -452,8 +456,8 @@ local function updatePet(me, mePos)
     end
     return
   end
-  if petTask ~= "follow" or now - petTaskAt > 8000 then
-    n("TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY", pet, me, {x = 0.8, y = -1.4, z = 0}, d > 8 and 3.0 or 2.0, -1, 0.75,
+  if petTask ~= "follow" or now - petTaskAt > (d > 5 and 2500 or 8000) then
+    n("TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY", pet, me, {x = 0.8, y = -1.4, z = 0}, d > 5 and 3.0 or 2.0, -1, 0.75,
       true, false, false, false, false)
     petTask, petTarget, petTaskAt = "follow", nil, now
   end
@@ -676,19 +680,19 @@ local GOAL_KINDS = {"gas", "shop", "poi", "shop", "gas", "property"}
 -- (0.20, user: start weak and get stronger; a story with goals in it; not boring off the jump.) The Story run: a bat,
 -- then five steps, each a place of its kind at the end of its leg, told by radio. Rewards make you stronger faster
 -- than the dead get worse.
-local BAT, MACHETE, PISTOL, SHOTGUN, SMG, RIFLE = 0x29E48687, 0xED6E6008, 0x7F0243FE, 0x218CBD7D, 0x9B877501, 0xA13BCF8E
+local GUN = {bat = 0x29E48687, machete = 0xED6E6008, pistol = 0x7F0243FE, shotgun = 0x218CBD7D, smg = 0x9B877501, rifle = 0xA13BCF8E}
 local STORY = {
   {kinds = {"shop", "property"}, leg = {150, 250}, hold = 15, reach = 30, text = "Arm yourself: search the shop in %s",
-    reward = {PISTOL, MACHETE}, said = "A pistol and a machete. Better.",
+    reward = {GUN.pistol, GUN.machete}, said = "A pistol and a machete. Better.",
     radio = "...repeat, this is the Leonida Guard. Evacuation in progress. Survivors, head for the marked point..."},
   {kinds = {"gas"}, leg = {200, 350}, hold = 25, reach = 35, text = "Find wheels: fuel the vehicle at the service station in %s",
     reward = {}, jerry = 2, said = "Two jerry cans, too. Keep them for later.",
     radio = "...the evacuation can't wait for anyone it doesn't hear from. Find a radio and call in..."},
   {kinds = {"poi", "property"}, leg = {600, 900}, hold = 60, reach = 45, text = "Call for help: hold the radio mast in %s while it transmits",
-    reward = {SHOTGUN}, said = "They heard you. The evacuation is waiting. A shotgun was racked by the mast.",
+    reward = {GUN.shotgun}, said = "They heard you. The evacuation is waiting. A shotgun was racked by the mast.",
     radio = "...Guard to caller: we have you. The survivors at the evacuation need medicine. Bring what you can..."},
   {kinds = {"shop"}, leg = {400, 700}, hold = 30, reach = 35, text = "Medicine for the survivors: scavenge the pharmacy in %s",
-    reward = {SMG}, heal = true, said = "Medicine, and a VF5 under the counter.",
+    reward = {GUN.smg}, heal = true, said = "Medicine, and a VF5 under the counter.",
     radio = "...Guard to caller: the evacuation point is on your map. Everything out there heard you. Move."},
 }
 local STORY_EVAC_LEG = {400, 700}
@@ -879,7 +883,7 @@ local function startRun(place)
       -- The Story run starts with a bat and nothing else.
       if me then
         for _, class in ipairs({3, 2, 1, 4, 0, 5}) do pcall(n, "_UNNAMED::_REMOVE_PED_WEAPONS_OF_TYPE", me, class, 0) vh.wait(0) end
-        vh.give_weapon(me, BAT)
+        vh.give_weapon(me, GUN.bat)
       end
       vh.hud.hint("Static. Then a voice: \"...anyone still out there, the Leonida Guard is evacuating. Get armed, get " ..
         "moving, and get to us.\" You have a bat. There's a shop close by.", "DAY ZERO", 12)
@@ -1247,6 +1251,94 @@ local function noise(me)
   if alarmUntil then alarmUntil = math.max(alarmUntil, now + 20000) end
 end
 
+-- (0.21, user: the goal dots are underground; the top panel flickers and covers the game's weapon info.) The panel
+-- sits at the top left, recorded into a layer twice a second (so its text doesn't redraw every frame) and drawn each
+-- frame; only the arrow is live. The goal is marked in the world: a gold beacon from the ground (through walls and
+-- fog), a marker over the spot with the distance, and its ring once you're near (ViceHook's debugdraw).
+local dd = require("debugdraw")
+dd.show(true)
+local H = {layer = nil, at = 0} -- the HUD's state
+local PX, PW, PY = 0.012, 0.22, 0.02 -- (kept as plain numbers: used in many draw calls)
+function H.goalGround(g, mePos)
+  if g.gz == nil and d2(mePos, g) < 400 then
+    local z = groundAt(g.x, g.y, 600.0)
+    if z then
+      g.gz = z
+      if runMarker then vh.marker_move(runMarker, {x = g.x, y = g.y, z = z}) end
+    end
+  end
+  return g.gz or mePos.z
+end
+function H.record(g, mePos)
+  local WHITE, SOFT, RED, BG = 0xFFFFFFFF, 0xC8C8C8FF, 0xFF6A5AFF, 0x0C0D10B0
+  local layer = vh.layer_begin(H.layer)
+  if not layer then return end
+  H.layer = layer
+  local y = PY + 0.008
+  local h = 0.034 + (g and 0.048 or 0) + ((g and holding) and 0.016 or 0) + (fuelOf() and 0.022 or 0)
+  vh.draw.rect(PX, PY, PW, h, BG)
+  vh.draw.rect(PX, PY, 0.003, h, cycle.phase == "horde" and RED or 0x7A7A7AFF)
+  if g then
+    local dm = d2(mePos, g)
+    vh.draw.text(g.evac and "EVACUATION" or string.format("GOAL %d / %d", run.at, #run.goals), PX + 0.012, y, 0.019, RED, 0)
+    vh.draw.text(dm >= 1000 and string.format("%.1f km", dm / 1000) or string.format("%d m", math.floor(dm / 10) * 10), PX + PW - 0.03, y, 0.019, WHITE, 2)
+    y = y + 0.024
+    local what = goalText(g)
+    if #what > 46 then what = what:sub(1, 44) .. ".." end
+    vh.draw.text(what, PX + 0.012, y, 0.016, SOFT, 0)
+    y = y + 0.024
+    if holding then
+      local part = math.min(1, run.held / goalHold(g))
+      vh.draw.rect(PX + 0.012, y, PW - 0.024, 0.008, 0xFFFFFF26)
+      vh.draw.rect(PX + 0.012, y, (PW - 0.024) * part, 0.008, RED)
+      y = y + 0.016
+    end
+  end
+  local left = cycle.endsAt - vh.ticks()
+  local clockText = cycle.phase == "horde" and ("HORDE  " .. clock(left)) or ("HORDE IN  " .. clock(left))
+  vh.draw.text(string.format("%s     %d KILLED%s", clockText, kills, inSafe and "     SAFE" or ""), PX + 0.012, y, 0.017,
+    cycle.phase == "horde" and RED or WHITE, 0)
+  y = y + 0.022
+  local fuel = fuelOf()
+  if fuel then
+    vh.draw.text(string.format("FUEL %d%%     JERRY CANS %d", math.floor(fuel + 0.5), jerry), PX + 0.012, y, 0.017, fuel < 10 and RED or SOFT, 0)
+  end
+  vh.layer_end()
+end
+hudFrame = function()
+  local me2 = player()
+  if not me2 then return end
+  local mePos2 = pos(me2)
+  local g = inRun() and run and not run.won and currentGoal()
+  local now = vh.ticks()
+  if now - H.at >= 500 or not H.layer then H.at = now H.record(g, mePos2) end
+  if H.layer then vh.draw.layer(H.layer) end
+  if not g then return end
+  -- the arrow, live: the goal's direction against the camera's
+  local dx, dy = g.x - mePos2.x, g.y - mePos2.y
+  local ok, rot = pcall(n, "CAM::GET_GAMEPLAY_CAM_ROT", 2)
+  if ok and rot then
+    local rel = math.atan(-dx, dy) - rot.z
+    local cx, cy, r = PX + PW - 0.015, PY + 0.019, 0.009
+    local fx, fy, px, py, k = -math.sin(rel), -math.cos(rel), math.cos(rel), -math.sin(rel), 0.5625
+    vh.draw.poly({cx + fx * r * k, cy + fy * r,
+      cx - fx * r * 0.6 * k + px * r * 0.55 * k, cy - fy * r * 0.6 + py * r * 0.55,
+      cx - fx * r * 0.6 * k - px * r * 0.55 * k, cy - fy * r * 0.6 - py * r * 0.55}, 0xFFFFFFFF)
+  end
+  -- the goal in the world
+  local gz = H.goalGround(g, mePos2)
+  local base = {x = g.x, y = g.y, z = gz}
+  local GOLD = g.evac and 0x5CE07AFF or 0xF2C14EFF
+  dd.line(base, {x = g.x, y = g.y, z = gz + 80}, GOLD, 0.004)
+  local dm = math.sqrt(dx * dx + dy * dy)
+  if dm < 150 then dd.sphere({x = g.x, y = g.y, z = gz + 1}, goalReach(g), GOLD) end
+  local sx, sy = dd.project({x = g.x, y = g.y, z = gz + 3})
+  if sx and sx > 0.02 and sx < 0.98 and sy > 0.04 and sy < 0.96 then
+    vh.draw.poly({sx, sy + 0.012, sx - 0.007, sy - 0.004, sx + 0.007, sy - 0.004}, GOLD)
+    vh.draw.text(dm >= 1000 and string.format("%.1f km", dm / 1000) or string.format("%d m", math.floor(dm / 10) * 10), sx, sy - 0.03, 0.016, 0xFFFFFFFF, 1)
+  end
+end
+
 local menuFrame -- the pause menu, below
 vh.on_frame(function()
   if menuFrame and menuFrame() then return end
@@ -1275,56 +1367,7 @@ vh.on_frame(function()
     vh.after(0, function() loot(c) end)
   end
   if not cfg.hud then return end
-  -- (0.16, user: a more digestible HUD.) One panel at the top right: the goal (number, what to do, distance and an
-  -- arrow that turns with the camera), a bar while holding it, the horde clock and kills, fuel while driving.
-  local X, W, Y = 0.765, 0.22, 0.02
-  local WHITE, SOFT, RED, BG = 0xFFFFFFFF, 0xC8C8C8FF, 0xFF6A5AFF, 0x0C0D10B0
-  local lines = {}
-  local g = inRun() and run and not run.won and currentGoal()
-  local me2 = player()
-  local mePos2 = me2 and pos(me2)
-  local h = 0.034 + (g and 0.048 or 0) + ((g and holding) and 0.016 or 0) + (fuelOf() and 0.022 or 0)
-  vh.draw.rect(X, Y, W, h, BG)
-  vh.draw.rect(X, Y, 0.003, h, cycle.phase == "horde" and RED or 0x7A7A7AFF)
-  local y = Y + 0.008
-  if g and mePos2 then
-    local dx, dy = g.x - mePos2.x, g.y - mePos2.y
-    local dm = math.sqrt(dx * dx + dy * dy)
-    vh.draw.text(g.evac and "EVACUATION" or string.format("GOAL %d / %d", run.at, #run.goals), X + 0.012, y, 0.019, RED, 0)
-    vh.draw.text(dm >= 1000 and string.format("%.1f km", dm / 1000) or string.format("%d m", math.floor(dm)), X + W - 0.03, y, 0.019, WHITE, 2)
-    -- the arrow: the goal's direction against the camera's
-    local ok, rot = pcall(n, "CAM::GET_GAMEPLAY_CAM_ROT", 2)
-    if ok and rot then
-      local rel = math.atan(-dx, dy) - rot.z
-      local cx, cy, r = X + W - 0.015, y + 0.011, 0.009
-      local fx, fy = -math.sin(rel), -math.cos(rel)
-      local px, py = math.cos(rel), -math.sin(rel)
-      local k = 0.5625 -- screen height / width
-      vh.draw.poly({cx + fx * r * k, cy + fy * r,
-        cx - fx * r * 0.6 * k + px * r * 0.55 * k, cy - fy * r * 0.6 + py * r * 0.55,
-        cx - fx * r * 0.6 * k - px * r * 0.55 * k, cy - fy * r * 0.6 - py * r * 0.55}, WHITE)
-    end
-    y = y + 0.024
-    local what = goalText(g)
-    if #what > 44 then what = what:sub(1, 42) .. ".." end
-    vh.draw.text(what, X + 0.012, y, 0.016, SOFT, 0)
-    y = y + 0.024
-    if holding then
-      local part = math.min(1, run.held / goalHold(g))
-      vh.draw.rect(X + 0.012, y, W - 0.024, 0.008, 0xFFFFFF26)
-      vh.draw.rect(X + 0.012, y, (W - 0.024) * part, 0.008, RED)
-      y = y + 0.016
-    end
-  end
-  local left = cycle.endsAt - vh.ticks()
-  local clockText = cycle.phase == "horde" and ("HORDE  " .. clock(left)) or ("HORDE IN  " .. clock(left))
-  vh.draw.text(string.format("%s     %d KILLED%s", clockText, kills, inSafe and "     SAFE" or ""), X + 0.012, y, 0.017,
-    cycle.phase == "horde" and RED or WHITE, 0)
-  y = y + 0.022
-  local fuel = fuelOf()
-  if fuel then
-    vh.draw.text(string.format("FUEL %d%%     JERRY CANS %d", math.floor(fuel + 0.5), jerry), X + 0.012, y, 0.017, fuel < 10 and RED or SOFT, 0)
-  end
+  hudFrame()
 end)
 
 -- After a death: the ones round the old body go, the dog comes back.
@@ -1372,6 +1415,7 @@ end)
 -- world stops (time scale 0), the game behind is blurred, and the game gets no input. LB/RB or Q/E change the tab,
 -- up/down the row, left/right a choice, A/Enter does it, B/Backspace or F3 closes. Timers (horde, weather) stand still
 -- while it is open.
+do -- (0.21) the pause menu's own names, kept out of the file's 200 top-level locals
 local KITS = {
   {"Survivor", {0xED6E6008, 0x7F0243FE}},             -- machete, pistol
   {"Scavenger", {0x29E48687, 0x218CBD7D}},            -- baseball bat, Verro shotgun
@@ -1617,6 +1661,8 @@ menuFrame = function()
     or "Q / E  tab      Arrows  move and change      Enter  select      Backspace or F3  back to the game"
   vh.draw.text(hint, X, 0.9, 0.018, SOFT, 0)
   return true
+end
+
 end
 
 -- Infinite ammo and invincibility kept up.
