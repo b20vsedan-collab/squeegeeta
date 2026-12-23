@@ -209,6 +209,12 @@ fn asked(value: Option<&str>) -> Option<i32> {
 /// compiler threads. Call once, before the title runs.
 pub fn watch_driver_threads() {
     let priority = asked(std::env::var("LARP_DRIVER_COMPILE_PRIORITY").ok().as_deref());
+    // Squeegeeta (12-23): the title's threads' processor time (every thread opened and kept, read every 30 s) only
+    // for a measured session: `LARP_THREAD_REPORT=1`, or while a profile is asked for (`LARP_PROFILE`). Opening and
+    // watching every thread of the process is what debuggers and injectors do, and behaviour-based antivirus
+    // watches for it; the driver's compiler threads are still found and lowered either way.
+    let report = std::env::var("LARP_THREAD_REPORT").is_ok_and(|v| v.trim() == "1") || std::env::var_os("LARP_PROFILE").is_some();
+    tracing::info!(report, "threads: the title's processor time every 30 s (LARP_THREAD_REPORT=1, or with a profile)");
     let _ = std::thread::Builder::new().name("larp-driver-watch".into()).spawn(move || {
         // id -> (handle, processor time at the last line)
         let mut known: HashMap<u32, (HANDLE, u64)> = HashMap::new();
@@ -218,7 +224,9 @@ pub fn watch_driver_threads() {
             TitleThreads { known: HashMap::new(), others: std::collections::HashSet::new(), cycles: HashMap::new() };
         loop {
             std::thread::sleep(LOOK);
-            title.look();
+            if report {
+                title.look();
+            }
             for id in other_threads() {
                 if known.contains_key(&id) || seen.contains(&id) {
                     continue;
@@ -245,7 +253,7 @@ pub fn watch_driver_threads() {
                 known.insert(id, (handle, cpu(handle)));
             }
             round += 1;
-            if round.is_multiple_of(SAY_EVERY) {
+            if report && round.is_multiple_of(SAY_EVERY) {
                 title.say((LOOK * SAY_EVERY).as_secs());
             }
             if round.is_multiple_of(SAY_EVERY) && !known.is_empty() {

@@ -3,12 +3,12 @@ Squeegeeta's settings window and launcher (larp underneath).
 
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Squeegeeta.ps1
 
-Choices are kept in %LOCALAPPDATA%\squeegeeta\settings.json. Play builds larp.exe (a no-op when up to date), fetches
+Choices are kept in squeegeeta-data\launcher\settings.json beside this repository. Play builds larp.exe (a no-op when up to date), fetches
 larp's runtime folder once (its release ZIP: NVIDIA's and AMD's DLLs and larp's replacement shaders, no game files)
 and starts the game with the choices as LARP_* settings. The audio output device goes to larp as LARP_AUDIO_DEVICE,
 which answers the title's question for the default playback device with it. When the game closes or crashes, the
 launcher asks for a note and writes Desktop\squeegeeta-<time>.zip (the log, larp's crash records, the settings).
-Logs: %LOCALAPPDATA%\squeegeeta\logs. Saves and caches: %LOCALAPPDATA%\squeegeeta-test\larp (as Test-Fork's runs).
+Logs: squeegeeta-data\launcher\logs. Saves, caches and the runtime: squeegeeta-data\larp (moved from %LOCALAPPDATA% once).
 #>
 [CmdletBinding()]
 param(
@@ -66,11 +66,33 @@ if ($script:runUpdated) {
     if ($Play) { & $PSCommandPath -Updated -Play } else { & $PSCommandPath -Updated }
     exit 0
 }
-$home_ = Join-Path $env:LOCALAPPDATA 'squeegeeta'
-$settingsFile = Join-Path $home_ 'settings.json'
 # The PC check and tuning (2026-12-23): Check my PC, Tune for my PC, and Setup-Squeegeeta.ps1 for a new PC.
 . (Join-Path $PSScriptRoot 'SetupCheck.ps1')
-$larpRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'
+# One folder (2026-12-23, user: one antivirus exception): settings, logs, saves, shader cache and the runtime in
+# squeegeeta-data beside this repository (SetupCheck.ps1 Get-SqDataRoot), moved there once from %LOCALAPPDATA%\squeegeeta
+# and %LOCALAPPDATA%\squeegeeta-test\larp. A move that cannot be done now (no room, a file in use) leaves that folder
+# where it was, used from there this time, and is tried again at the next opening.
+$dataRoot = Get-SqDataRoot $here
+$moves = @(Get-SqLegacyMoves $here)
+$movesLeft = @()
+if ($moves) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $moving = New-Object System.Windows.Forms.Form
+    $moving.Text = 'Squeegeeta'; $moving.StartPosition = 'CenterScreen'; $moving.FormBorderStyle = 'FixedDialog'
+    $moving.ClientSize = New-Object System.Drawing.Size(560, 90); $moving.ControlBox = $false
+    $movingText = New-Object System.Windows.Forms.Label
+    $movingText.Dock = 'Fill'; $movingText.Padding = New-Object System.Windows.Forms.Padding(12)
+    $movingText.Text = "Moving Squeegeeta's saves, settings and shader cache into one folder:`n$dataRoot`n(once; a few minutes across drives)"
+    $moving.Controls.Add($movingText); $moving.Show(); [System.Windows.Forms.Application]::DoEvents()
+    $movesLeft = @(Move-SqLegacyData $here { param($t) $movingText.Text = $t; [System.Windows.Forms.Application]::DoEvents() })
+    $moving.Close()
+}
+$home_ = Join-Path $dataRoot 'launcher'
+$larpRoot = Join-Path $dataRoot 'larp'
+foreach ($m in $movesLeft) {
+    if ($m.To -eq $home_) { $home_ = $m.From } elseif ($m.To -eq $larpRoot) { $larpRoot = $m.From }
+}
+$settingsFile = Join-Path $home_ 'settings.json'
 $larpExe = Join-Path $here 'target\release\larp.exe'
 # Profile-guided optimisation ("Optimize for my PC"): a training build that counts what runs, played once, then
 # builds that use the counts. Each in its own target folder, so the plain build stays as it is.
@@ -112,7 +134,7 @@ function Complete-PgoTraining([scriptblock]$Say) {
 # GIMZZY's larp V4 (GPL-3.0-or-later, built on CNF larp with DILIH's and Darner's work; ~40 tuned switches on by
 # default, among them LARP_JOIN_WAKE and LARP_RECORD_SIDE): its author's package as XSEmu mirrors it, with the hashes
 # XSEmu's runner catalog gives (runners/catalog.json, larp-gimzzy 4.0.0).
-$gimzzyRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta\gimzzy'
+$gimzzyRoot = Join-Path $home_ 'gimzzy'
 $gimzzyUrl = 'https://pub-da8e4edb40894fb6b3e26e9cdffb1688.r2.dev/gimzzy/4.0.0/GimzzyLarpV4.0.0-xsemu.zip'
 $gimzzySha = 'B2A7AF31B7DB454D6EF60A36F5BD4942D52F3CF6C390DD503CDB6AB803DB23E7'
 $gimzzyExeSha = 'F504E29C1908CF28B1495B0BB5BC071B02E81851592927A851A9BC174BE2CF35'
@@ -120,7 +142,7 @@ $gimzzyExe = Join-Path $gimzzyRoot 'Gimzzy-Larp1\bin\larp.exe'
 # VODKA (skuza-oss/vodka, GPL-3.0-or-later), its published Windows build, checked against its SHA256SUMS.txt (12-15):
 # a whole other larp (its own shader translator and draw path) to set beside ours on this PC.
 $vodkaVersion = 'v0.7.5'
-$vodkaRoot = Join-Path $env:LOCALAPPDATA "squeegeeta\vodka\$vodkaVersion"
+$vodkaRoot = Join-Path $home_ "vodka\$vodkaVersion"
 $vodkaUrl = "https://github.com/skuza-oss/vodka/releases/download/$vodkaVersion/vodka-win64.zip"
 $vodkaSha = '7470B853D01D175240AA90221274B3F174489D6C28A905CFE10DA053B3536607'
 $vodkaExe = Join-Path $vodkaRoot 'vodka.exe'
@@ -832,7 +854,7 @@ function Start-Game($s, [scriptblock]$Say) {
             $to = Join-Path $vodkaRoot $_.Name
             if (-not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $_.FullName -Destination $to -Force }
         }
-        $cache = Join-Path $env:LOCALAPPDATA 'squeegeeta\vodka\cache'; $data = Join-Path $env:LOCALAPPDATA 'squeegeeta\vodka\data'
+        $cache = Join-Path $home_ 'vodka\cache'; $data = Join-Path $home_ 'vodka\data'
         # Its own data folder, with a copy of ours the first time (saves, settings); ours is never written by it.
         if (-not (Test-Path -LiteralPath $data)) {
             New-Item -ItemType Directory -Force $data | Out-Null

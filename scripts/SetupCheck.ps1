@@ -10,7 +10,82 @@ Windows PowerShell 5.1; ASCII only.
 #>
 
 $script:SqGameBlake3 = 'b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93'
-$script:SqRuntimeRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp\runtime'
+
+# ---- One folder (2026-12-23): everything of Squeegeeta's beside its repository, so one antivirus exception (the folder
+# holding both) and the game's folder cover it. Beside, not inside: no git command can touch the saves.
+#   <parent>\squeegeeta            the repository (scripts, source, target\ with larp.exe)
+#   <parent>\squeegeeta-data\launcher  settings.json, logs, runs, the optimized build's counts, VODKA / GIMZZY copies
+#   <parent>\squeegeeta-data\larp      larp's data (saves, the game's settings), cache (shaders), runtime
+function Get-SqDataRoot([string]$Repo) { Join-Path (Split-Path -Parent $Repo) 'squeegeeta-data' }
+function Get-SqRuntimeRoot([string]$Repo) { Join-Path (Get-SqDataRoot $Repo) 'larp\runtime' }
+
+# The folders before 2026-12-23, and where each goes: only those still real folders (a moved one is left behind as a
+# junction to its new place, so the Trainer and anything else reading the old path still finds it).
+function Get-SqLegacyMoves([string]$Repo) {
+    $data = Get-SqDataRoot $Repo
+    @(
+        @{ From = (Join-Path $env:LOCALAPPDATA 'squeegeeta'); To = (Join-Path $data 'launcher') },
+        @{ From = (Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'); To = (Join-Path $data 'larp') }
+    ) | Where-Object { (Test-Path -LiteralPath $_.From) -and -not (Get-Item -LiteralPath $_.From -Force).LinkType }
+}
+
+function Set-SqJunction([string]$From, [string]$To) {
+    # (A junction needs no administrator, unlike a symbolic link.)
+    # A junction that cannot be made only leaves the old path empty: the move itself is done either way.
+    try { if (-not (Test-Path -LiteralPath $From)) { New-Item -ItemType Junction -Path $From -Target $To -ErrorAction Stop | Out-Null } } catch { }
+}
+
+function Get-SqFolderBytes([string]$Path) {
+    $sum = 0L
+    foreach ($f in Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue) { $sum += $f.Length }
+    return $sum
+}
+
+# Moves the old folders into the data folder. A move on one drive is a rename; across drives robocopy copies each file
+# and only then deletes it, so an interruption leaves every file in one place or the other and the next start goes on.
+# Returns the moves still not done (none: the data folder is in use); the launcher uses the old folders for those.
+function Move-SqLegacyData([string]$Repo, [scriptblock]$Say = { param($t) Write-Host $t }) {
+    $left = @()
+    foreach ($m in Get-SqLegacyMoves $Repo) {
+        $toEmpty = -not (Test-Path -LiteralPath $m.To) -or -not (Get-ChildItem -LiteralPath $m.To -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
+        try {
+            New-Item -ItemType Directory -Force (Split-Path -Parent $m.To) | Out-Null
+            $sameDrive = [IO.Path]::GetPathRoot($m.From).ToUpperInvariant() -eq [IO.Path]::GetPathRoot($m.To).ToUpperInvariant()
+            if ($sameDrive -and $toEmpty) {
+                if (Test-Path -LiteralPath $m.To) { Remove-Item -LiteralPath $m.To -Force }
+                Move-Item -LiteralPath $m.From -Destination $m.To
+                Set-SqJunction $m.From $m.To
+                continue
+            }
+            $need = Get-SqFolderBytes $m.From
+            $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($m.To))).AvailableFreeSpace
+            if ($free -lt $need + 2GB) { & $Say "Not enough free space to move $($m.From) ($([Math]::Round($need / 1GB, 1)) GB): it stays where it is."; $left += $m; continue }
+            & $Say "Moving $([Math]::Round($need / 1GB, 1)) GB from $($m.From) to $($m.To) (once; a few minutes)..."
+            & robocopy $m.From $m.To /E /MOVE /XO /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -ge 8) { & $Say "The move of $($m.From) stopped (robocopy $LASTEXITCODE): the rest stays there."; $left += $m; continue }
+            # (/XO leaves a file the data folder has newer; it stays in the old folder, which then stays.)
+            if (Test-Path -LiteralPath $m.From) {
+                if (-not (Get-ChildItem -LiteralPath $m.From -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) { Remove-Item -LiteralPath $m.From -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+            if (-not (Test-Path -LiteralPath $m.From)) { Set-SqJunction $m.From $m.To }
+        } catch { & $Say "The move of $($m.From) failed: $($_.Exception.Message)"; $left += $m }
+    }
+    return $left
+}
+
+# PowerShell runs scripts on disk for this user (the setting developers use: RemoteSigned, CurrentUser), so the
+# launcher starts without -ExecutionPolicy Bypass. False when a policy of the machine or the organisation forbids it.
+function Test-SqScriptPolicy { (Get-ExecutionPolicy) -in 'RemoteSigned', 'Unrestricted', 'Bypass' }
+function Set-SqScriptPolicy {
+    if (Test-SqScriptPolicy) { return $true }
+    try { Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force -ErrorAction Stop } catch { }
+    return (Test-SqScriptPolicy)
+}
+
+# The antivirus products Windows knows of (Security Center), by name.
+function Get-SqAntivirus {
+    @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | ForEach-Object { $_.displayName } | Select-Object -Unique)
+}
 
 function Update-SqPath {
     # Programs installed a moment ago are on the machine's and the user's PATH, not on this process's yet.
@@ -166,6 +241,18 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
         }
     }
 
+    # ---- Scripts and antivirus
+    if (Test-SqScriptPolicy) { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'ok' "Allowed ($(Get-ExecutionPolicy))" }
+    else { $c += New-SqCheck 'Windows' 'PowerShell scripts' 'warn' "Blocked ($(Get-ExecutionPolicy))" 'Allow local scripts for this user (RemoteSigned): the shortcut then needs no bypass flag.' 'execpolicy' }
+    $av = Get-SqAntivirus
+    $folder = Split-Path -Parent $Repo
+    $gameDir = $(if ($gx = Get-SqGameExe $Repo) { Split-Path -Parent $gx } else { 'the game folder' })
+    $avText = $(if ($av) { $av -join ', ' } else { 'None reported' })
+    $avFix = $(if ($av | Where-Object { $_ -notmatch 'Windows Defender|Microsoft Defender' }) {
+        "Add two exceptions (in Bitdefender: Protection > Advanced Threat Defense and Antivirus > Manage exceptions): $folder and $gameDir. larp loads and patches the game in memory, which behaviour checks can mistake for malware."
+    } else { "If Windows Security ever blocks larp.exe, allow it there; or add $folder and $gameDir as exclusions." })
+    $c += New-SqCheck 'Windows' 'Antivirus' 'info' $avText $avFix
+
     # ---- Software to build Squeegeeta
     if (Test-SqCommand git) { $c += New-SqCheck 'Software' 'Git' 'ok' ((& git --version 2>$null) -replace 'git version ', '') }
     else { $c += New-SqCheck 'Software' 'Git' 'fail' 'Not installed' 'Install Git (gets and updates Squeegeeta).' 'git' }
@@ -179,7 +266,7 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     }
 
     # ---- Disk
-    foreach ($d in @(@{ Name = 'Disk space (Squeegeeta folder)'; Path = $Repo; Need = 40 }, @{ Name = 'Disk space (shader cache, AppData)'; Path = $env:LOCALAPPDATA; Need = 20 })) {
+    foreach ($d in @(@{ Name = 'Disk space (Squeegeeta folder)'; Path = $Repo; Need = 60 })) {
         try {
             $root = [IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $d.Path).Path)
             $free = [Math]::Round((New-Object IO.DriveInfo $root).AvailableFreeSpace / 1GB)
@@ -200,7 +287,7 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
         elseif ($hash) { $c += New-SqCheck 'Game' 'Game files' 'fail' "$gameExe is another version ($($hash.Substring(0, 12)))" 'Squeegeeta only supports the Xbox Series master build (b99f876b...). Pick that copy.' 'gamepath' }
         else { $c += New-SqCheck 'Game' 'Game files' 'warn' $gameExe 'Its version could not be read.' 'gamepath' }
     }
-    $rt = Get-ChildItem -LiteralPath $script:SqRuntimeRoot -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $rt = Get-ChildItem -LiteralPath (Get-SqRuntimeRoot $Repo) -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($rt) { $c += New-SqCheck 'Game' 'larp runtime folder' 'ok' $rt.Parent.FullName }
     else {
         $c += New-SqCheck 'Game' 'larp runtime folder' 'fail' 'Missing' ('Its download source (larp community releases) was taken down on 2026-12-15. On a PC that has it, ' +
@@ -275,6 +362,11 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
             if ($hasWinget) { return (Invoke-SqWinget 'Microsoft.VisualStudio.2022.BuildTools' @('--override', $vsArgs)) }
             return (Invoke-SqDownloadRun 'https://aka.ms/vs/17/release/vs_BuildTools.exe' 'vs_BuildTools.exe' ($vsArgs -split ' ') -Elevate)
         }
+        'execpolicy' {
+            if (Set-SqScriptPolicy) { & $Say "Local scripts allowed for this user ($(Get-ExecutionPolicy))."; return $true }
+            & $Say 'A policy of this PC or your organisation keeps scripts blocked: the shortcut keeps the bypass flag.'
+            return $false
+        }
         'winget' {
             Start-Process 'ms-windows-store://pdp/?productid=9NBLGGH4NNS1'
             & $Say 'The Microsoft Store opened at App Installer: install or update it, then Check again.'
@@ -315,18 +407,20 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
             $pick.Filter = 'ZIP|*.zip'
             if ($pick.ShowDialog() -ne 'OK') { return $false }
             & $Say 'Unpacking the runtime...'
-            New-Item -ItemType Directory -Force $script:SqRuntimeRoot | Out-Null
-            Expand-Archive -LiteralPath $pick.FileName -DestinationPath $script:SqRuntimeRoot -Force
-            $ok = [bool](Get-ChildItem -LiteralPath $script:SqRuntimeRoot -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue | Select-Object -First 1)
+            $runtime = Get-SqRuntimeRoot $Repo
+            New-Item -ItemType Directory -Force $runtime | Out-Null
+            Expand-Archive -LiteralPath $pick.FileName -DestinationPath $runtime -Force
+            $ok = [bool](Get-ChildItem -LiteralPath $runtime -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue | Select-Object -First 1)
             if (-not $ok) { & $Say 'That ZIP has no shader-replace folder: not a runtime ZIP.' }
             return $ok
         }
         'runtime-export' {
-            if (-not (Test-Path -LiteralPath $script:SqRuntimeRoot)) { & $Say 'No runtime folder on this PC to export.'; return $false }
+            $runtime = Get-SqRuntimeRoot $Repo
+            if (-not (Test-Path -LiteralPath $runtime)) { & $Say 'No runtime folder on this PC to export.'; return $false }
             $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) 'squeegeeta-runtime.zip'
             & $Say 'Zipping the runtime folder (a minute)...'
             if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-            Compress-Archive -Path (Join-Path $script:SqRuntimeRoot '*') -DestinationPath $zip
+            Compress-Archive -Path (Join-Path $runtime '*') -DestinationPath $zip
             & $Say "Runtime ZIP: $zip (copy it to the other PC; there, Check my PC > Import runtime)."
             return $true
         }
@@ -343,7 +437,11 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
             $shell = New-Object -ComObject WScript.Shell
             $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Squeegeeta.lnk'))
             $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Repo 'scripts\Squeegeeta.ps1')`""
+            # No hidden window and no policy bypass where scripts are allowed (those two flags together are how
+            # malware starts PowerShell, and antivirus watches for them): the window starts minimized instead.
+            $bypass = $(if (Set-SqScriptPolicy) { '' } else { '-ExecutionPolicy Bypass ' })
+            $link.Arguments = "-NoProfile $bypass-File `"$(Join-Path $Repo 'scripts\Squeegeeta.ps1')`""
+            $link.WindowStyle = 7
             $link.WorkingDirectory = $Repo
             $link.IconLocation = "$env:SystemRoot\System32\shell32.dll,137"
             $link.Save()

@@ -15,8 +15,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $f
 ```
 
 It installs what is missing (Git, Rust, Microsoft's C++ build tools: Windows asks for permission for each installer),
-downloads Squeegeeta to `%USERPROFILE%\Squeegeeta`, asks for your `game_scarlett_master.exe`, makes a desktop shortcut,
+downloads Squeegeeta into `%USERPROFILE%\Squeegeeta\squeegeeta`, allows local PowerShell scripts for your user account
+(so the launcher starts without special flags), asks for your `game_scarlett_master.exe`, makes a desktop shortcut,
 checks the PC and opens the launcher. Running it again is safe.
+
+## Antivirus
+
+larp loads the game into its own memory and patches it, which behaviour-based antivirus can mistake for malware. Add
+two exceptions, and nothing else is needed:
+
+- `%USERPROFILE%\Squeegeeta` (Squeegeeta, its saves, settings and shader cache all live in it)
+- the folder that holds `game_scarlett_master.exe`
+
+In Bitdefender: Protection > Advanced Threat Defense > Manage exceptions, and Protection > Antivirus > Manage
+exceptions. Check my PC shows the exact folders for your PC.
 
 ## 2. The larp runtime folder
 

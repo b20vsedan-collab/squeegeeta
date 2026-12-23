@@ -1484,3 +1484,29 @@ lives in %LOCALAPPDATA%\SqueegeetaTrainer (its launcher\Shortcuts.ps1 makes the 
   (CS_SceneColorTemporalResolveDualOutputDOFAware, c89f7bd38af4f529) on native Windows NVIDIA Blackwell, a global
   barrier compute UAV -> all shading SRV (barriers::Wait::BlackwellDofAfter, draw.rs native_nvidia_blackwell, uses
   Host::is_nvidia_blackwell; LARP_BLACKWELL_DOF_BARRIER=0 off). No effect on the RTX 3080. Windows clippy clean.
+
+## Batch 113 (Dec 23, Claude) - fewer antivirus triggers, one folder, repo cleanup
+
+- One folder: launcher data and larp's data/cache/runtime in `squeegeeta-data` beside the repository
+  (SetupCheck.ps1 Get-SqDataRoot; launcher\ and larp\). Move-SqLegacyData moves %LOCALAPPDATA%\squeegeeta and
+  %LOCALAPPDATA%\squeegeeta-test\larp there once (rename on one drive, robocopy /MOVE /XO across drives after a free
+  space check), leaves a junction at each old path (the Trainer and Test-Fork-era paths keep working), and a move that
+  cannot be done leaves that folder in use for the session. Tested with pwsh on temp folders (same-drive path only).
+  VODKA/GIMZZY copies under launcher\. PGO's profile path moves: one full rebuild after the update.
+- Launcher start without `-WindowStyle Hidden -ExecutionPolicy Bypass`: Set-SqScriptPolicy sets CurrentUser
+  RemoteSigned (bypass kept only where a machine policy blocks it); the shortcut starts minimized (WindowStyle 7).
+  Check my PC: PowerShell scripts row (fix execpolicy) and an Antivirus row (Security Center's products) naming the
+  two exceptions to add (the Squeegeeta folder and the game folder).
+- larp-loader driver_threads: the title threads' per-thread CPU report (opening and keeping every thread) only with
+  LARP_THREAD_REPORT=1 or LARP_PROFILE; the driver compiler threads are still found and lowered. LARP_THREAD_REPORT is
+  runtime-only in the warm manifest.
+- Repo cleanup: removed upstream .github (Radicle mirror every 6 h, stale-issue job daily, CI on branches we do not
+  use), linux/ and the Nix files, CONTRIBUTING/SECURITY, scripts/Test-Fork.ps1; README rewritten for Squeegeeta, larp's
+  own README kept as docs/larp-README.md; game-path.txt ignored.
+- Found: shaders/replace/*.hlsl (upstream larp's replacement shaders, decompiled from the game's programs and edited)
+  are in this public repository and build.rs compiles them into target/shader-replace with dxc; the launcher points
+  LARP_SHADER_REPLACE at the old runtime's pack instead. The rest of the runtime is redistributable DLLs (Agility SDK,
+  DLSS, SDL3, FSR): fetching those from their publishers (pins and hashes as XSEmu's catalog.json) plus our own
+  compiled shaders would remove Export/Import runtime. Not done yet.
+- Trainer (still outside the repo, %LOCALAPPDATA%\SqueegeetaTrainer): copying mod files itself instead of extracting
+  and running install.ps1 waits for its code.

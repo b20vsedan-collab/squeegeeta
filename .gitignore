@@ -23,3 +23,6 @@ linux.env
 .direnv/
 devenv.local.nix
 devenv.local.yaml
+
+# Squeegeeta: the path of this PC's game executable (the launcher writes it)
+game-path.txt

@@ -51,7 +51,9 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 31] = [
+const RUNTIME_ONLY: [&str; 32] = [
+    // Squeegeeta (12-23): the title threads' processor time report (larp-loader driver_threads).
+    "LARP_THREAD_REPORT",
     // Squeegeeta: the launcher's crowd and traffic densities (population hooks).
     "LARP_CROWD_DENSITY",
     "LARP_TRAFFIC_DENSITY",
