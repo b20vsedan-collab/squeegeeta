@@ -15,6 +15,8 @@ local run, currentGoal -- the run and its current goal (below)
 local pushing = false -- holding a goal: they come close and fast
 local placeCrate -- supply crates (below)
 local hudFrame -- the HUD (below)
+local clearGoalProps -- goal props (below)
+local doneFlashUntil = 0 -- 'DONE' over the bar after a goal
 local alarmUntil = 0 -- a car alarm or gunfire: a horde's push until then
 local inRun -- a run (free or story), not endless (below)
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
@@ -682,16 +684,16 @@ local GOAL_KINDS = {"gas", "shop", "poi", "shop", "gas", "property"}
 -- than the dead get worse.
 local GUN = {bat = 0x29E48687, machete = 0xED6E6008, pistol = 0x7F0243FE, shotgun = 0x218CBD7D, smg = 0x9B877501, rifle = 0xA13BCF8E}
 local STORY = {
-  {kinds = {"shop", "property"}, leg = {150, 250}, hold = 15, reach = 30, text = "Arm yourself: search the shop in %s",
+  {kinds = {"shop", "property"}, leg = {150, 250}, hold = 15, reach = 30, verb = "SEARCHING THE SHOP", text = "Arm yourself: search the shop in %s",
     reward = {GUN.pistol, GUN.machete}, said = "A pistol and a machete. Better.",
     radio = "...repeat, this is the Leonida Guard. Evacuation in progress. Survivors, head for the marked point..."},
-  {kinds = {"gas"}, leg = {200, 350}, hold = 25, reach = 35, text = "Find wheels: fuel the vehicle at the service station in %s",
+  {kinds = {"gas"}, leg = {200, 350}, hold = 25, reach = 35, verb = "FUELLING", text = "Find wheels: fuel the vehicle at the service station in %s",
     reward = {}, jerry = 2, said = "Two jerry cans, too. Keep them for later.",
     radio = "...the evacuation can't wait for anyone it doesn't hear from. Find a radio and call in..."},
-  {kinds = {"poi", "property"}, leg = {600, 900}, hold = 60, reach = 45, text = "Call for help: hold the radio mast in %s while it transmits",
+  {kinds = {"poi", "property"}, leg = {600, 900}, hold = 60, reach = 45, verb = "TRANSMITTING...", text = "Call for help: hold the radio mast in %s while it transmits",
     reward = {GUN.shotgun}, said = "They heard you. The evacuation is waiting. A shotgun was racked by the mast.",
     radio = "...Guard to caller: we have you. The survivors at the evacuation need medicine. Bring what you can..."},
-  {kinds = {"shop"}, leg = {400, 700}, hold = 30, reach = 35, text = "Medicine for the survivors: scavenge the pharmacy in %s",
+  {kinds = {"shop"}, leg = {400, 700}, hold = 30, reach = 35, verb = "GATHERING MEDICINE", text = "Medicine for the survivors: scavenge the pharmacy in %s",
     reward = {GUN.smg}, heal = true, said = "Medicine, and a VF5 under the counter.",
     radio = "...Guard to caller: the evacuation point is on your map. Everything out there heard you. Move."},
 }
@@ -729,6 +731,7 @@ local function nearestOf(kinds, target, avoid, minFrom, prev)
   return best, bestKind
 end
 local function newRun()
+  clearGoalProps()
   local s = cfg.startAt > 0 and cfg.startAt or math.random(#STARTS)
   local st = {x = STARTS[s][2], y = STARTS[s][3]}
   if cfg.runMode == 2 then
@@ -859,6 +862,11 @@ currentGoal = function()
   if run.at <= #run.goals then return run.goals[run.at] end
   return run.evac
 end
+local function goalVerb(g)
+  if g.evac then return "HOLDING THE EVACUATION POINT" end
+  if g.step and g.step.verb then return g.step.verb end
+  return ({gas = "FUELLING", shop = "SCAVENGING", poi = "HOLDING OUT", property = "CLEARING THE BUILDING"})[g.kind] or "HOLDING"
+end
 local function goalHold(g) return g.evac and 180 or g.step and g.step.hold or TASKS[g.kind][2] end
 local function goalReach(g) return g.evac and 60 or g.step and g.step.reach or TASKS[g.kind][3] end
 local function showGoal()
@@ -929,17 +937,61 @@ local function placeGoalCar(g)
   end)
 end
 
+-- (0.21e, user: put a prop there so it's obvious where to go.) Within 150 m, props that say what the goal is are set on
+-- the ground at it, once (they cost nothing per frame), with a work light; the HUD adds a soft coloured glow there.
+-- They go a minute after the goal is done, and all of them with the run.
+local GOAL_PROPS = {
+  shop = {{"prop_am_ammo_crate_01a", 0, 0}, {"prop_am_ammo_box_03a", 1.2, 0.4}, {"prop_am_worklight_01a", -1.4, 0.6}},
+  property = {{"prop_am_ammo_crate_02a", 0, 0}, {"prop_am_worklight_01a", -1.4, 0.6}},
+  gas = {{"prop_am_jerrycan_01a", 2.6, 0}, {"prop_am_jerrycan_01a", 2.9, 0.5}, {"prop_am_worklight_01a", -2.5, 1.5}},
+  poi = {{"prop_am_antenna_radio_01a", 0, 0}, {"prop_am_floodlight_01a", 2.0, 1.0}},
+  medicine = {{"prop_am_com_station_firstaid_01a", 0, 0}, {"prop_am_com_bag_firstaid_01a", 1.0, 0.3}, {"prop_am_worklight_01a", -1.4, 0.6}},
+  evac = {{"prop_am_barrier_hut_01a", 0, 0}, {"prop_am_floodlight_01a", 4, 2}, {"prop_am_floodlight_01a", -4, -2},
+    {"prop_am_ped_flare_01a", 2, -3}, {"prop_am_ped_flare_01a", -2, 3}, {"prop_am_barrier_concrete_01a", 6, 0}},
+}
+local goalProps = {}
+clearGoalProps = function(list)
+  for _, o in ipairs(list or goalProps) do pcall(vh.delete_entity, o) end
+  if not list then goalProps = {} end
+end
+local function placeGoalProps(g, mePos)
+  g.propsPlaced = true
+  local set = g.evac and GOAL_PROPS.evac or (g.step and g.step.heal) and GOAL_PROPS.medicine
+    or (g.step and g.step.verb == "TRANSMITTING...") and GOAL_PROPS.poi or GOAL_PROPS[g.kind] or GOAL_PROPS.shop
+  vh.after(0, function()
+    -- from just above you, so a roof or awning over the spot isn't taken for the ground
+    local gz = groundAt(g.x, g.y, mePos.z + 4.0) or groundAt(g.x, g.y, 500.0)
+    if not gz then g.propsPlaced = false return end
+    g.gz = gz
+    g.props = {}
+    for _, pr in ipairs(set) do
+      local key = vh.find_model(pr[1])
+      local obj = key and vh.spawn_object(key, {x = g.x + pr[2], y = g.y + pr[3], z = gz})
+      if obj then
+        vh.entity_owner(obj, OWNER)
+        n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", obj, true, true)
+        pcall(n, "OBJECT::PLACE_OBJECT_ON_GROUND_PROPERLY", obj, false, false)
+        n("ENTITY::FREEZE_ENTITY_POSITION", obj, true)
+        g.props[#g.props + 1] = obj
+        goalProps[#goalProps + 1] = obj
+      end
+      vh.wait(0)
+    end
+  end)
+end
+
 local function updateRun(me, mePos)
   if not inRun() or not run or run.won then holding = false pushing = false return end
   local g = currentGoal()
   if g and g.kind == "gas" and not g.carPlaced and d2(mePos, g) < 200 then placeGoalCar(g) end
+  if g and not g.propsPlaced and d2(mePos, g) < 150 then placeGoalProps(g, mePos) end
   local dist2 = d2(mePos, g)
   local reach, hold = goalReach(g), goalHold(g)
   local was = holding
   holding = dist2 < reach
   pushing = holding
   if holding then
-    if not was then vh.hud.toast(g.evac and "The last stand. Hold on." or "They hear you. Hold your ground.", 4) end
+    if not was then vh.hud.subtitle(g.evac and "The last stand. Hold on." or "You're there: stay in the area. They hear you.", 4) end
     if not g.lootDone then -- supplies about the goal
       g.lootDone = true
       vh.after(0, function() local p2 = player() if p2 then for _ = 1, 3 do placeCrate(p2, nil, {x = g.x, y = g.y, z = mePos.z}) end end end)
@@ -948,6 +1000,8 @@ local function updateRun(me, mePos)
     if run.held >= hold then
       run.held = 0
       run.at = run.at + 1
+      doneFlashUntil = vh.ticks() + 2000
+      if g.props then local list = g.props vh.after(60000, function() clearGoalProps(list) end) end
       holding = false
       local me2 = player()
       if me2 then
@@ -1251,31 +1305,17 @@ local function noise(me)
   if alarmUntil then alarmUntil = math.max(alarmUntil, now + 20000) end
 end
 
--- (0.21, user: the goal dots are underground; the top panel flickers and covers the game's weapon info.) The panel
--- sits at the top left, recorded into a layer twice a second (so its text doesn't redraw every frame) and drawn each
--- frame; only the arrow is live. The goal is marked in the world: a gold beacon from the ground (through walls and
--- fog), a marker over the spot with the distance, and its ring once you're near (ViceHook's debugdraw).
-local dd = require("debugdraw")
-dd.show(true)
+-- (0.21d) The HUD: the panel at the top left, recorded into a layer twice a second and drawn each frame (no flicker);
+-- the arrow and the goal bar are live. Nothing is drawn in the world (it looked bad and cost frames).
 local H = {layer = nil, at = 0} -- the HUD's state
-local PX, PW, PY = 0.012, 0.22, 0.02 -- (kept as plain numbers: used in many draw calls)
-function H.goalGround(g, mePos)
-  if g.gz == nil and d2(mePos, g) < 400 then
-    local z = groundAt(g.x, g.y, 600.0)
-    if z then
-      g.gz = z
-      if runMarker then vh.marker_move(runMarker, {x = g.x, y = g.y, z = z}) end
-    end
-  end
-  return g.gz or mePos.z
-end
+local PX, PW, PY = 0.035, 0.22, 0.02 -- (0.21d: right of the game's round icon at the top left)
 function H.record(g, mePos)
   local WHITE, SOFT, RED, BG = 0xFFFFFFFF, 0xC8C8C8FF, 0xFF6A5AFF, 0x0C0D10B0
   local layer = vh.layer_begin(H.layer)
   if not layer then return end
   H.layer = layer
   local y = PY + 0.008
-  local h = 0.034 + (g and 0.048 or 0) + ((g and holding) and 0.016 or 0) + (fuelOf() and 0.022 or 0)
+  local h = 0.034 + (g and 0.048 or 0) + (fuelOf() and 0.022 or 0)
   vh.draw.rect(PX, PY, PW, h, BG)
   vh.draw.rect(PX, PY, 0.003, h, cycle.phase == "horde" and RED or 0x7A7A7AFF)
   if g then
@@ -1287,12 +1327,6 @@ function H.record(g, mePos)
     if #what > 46 then what = what:sub(1, 44) .. ".." end
     vh.draw.text(what, PX + 0.012, y, 0.016, SOFT, 0)
     y = y + 0.024
-    if holding then
-      local part = math.min(1, run.held / goalHold(g))
-      vh.draw.rect(PX + 0.012, y, PW - 0.024, 0.008, 0xFFFFFF26)
-      vh.draw.rect(PX + 0.012, y, (PW - 0.024) * part, 0.008, RED)
-      y = y + 0.016
-    end
   end
   local left = cycle.endsAt - vh.ticks()
   local clockText = cycle.phase == "horde" and ("HORDE  " .. clock(left)) or ("HORDE IN  " .. clock(left))
@@ -1325,27 +1359,27 @@ hudFrame = function()
       cx - fx * r * 0.6 * k + px * r * 0.55 * k, cy - fy * r * 0.6 + py * r * 0.55,
       cx - fx * r * 0.6 * k - px * r * 0.55 * k, cy - fy * r * 0.6 - py * r * 0.55}, 0xFFFFFFFF)
   end
-  -- the goal in the world
-  local gz = H.goalGround(g, mePos2)
-  local base = {x = g.x, y = g.y, z = gz}
-  local GOLD = g.evac and 0x5CE07AFF or 0xF2C14EFF
-  dd.line(base, {x = g.x, y = g.y, z = gz + 80}, GOLD, 0.0022)
+  -- (0.21d, user: the world marks look bad and cost frames; it just needs to be obvious what to do there.) No world
+  -- drawing: arriving says what to do, and holding shows a big bar at the bottom centre (red when you step out).
   local dm = math.sqrt(dx * dx + dy * dy)
-  -- (0.21b, user: "tf is this" - the area as debugdraw's sphere: three upright wireframe circles 30 m across.) A flat
-  -- ring on the ground instead, 24 short segments at the goal's height, from 60 m.
-  if dm < 60 then
-    local r, prev = goalReach(g), nil
-    for k = 0, 24 do
-      local a = k / 24 * 2 * math.pi
-      local pt = {x = g.x + math.cos(a) * r, y = g.y + math.sin(a) * r, z = gz + 0.3}
-      if prev then dd.line(prev, pt, GOLD, 0.0018) end
-      prev = pt
-    end
+  local reach = goalReach(g)
+  if g.gz and dm < 200 then -- a soft glow at the props, seen through the fog
+    if g.evac then n("GRAPHICS::DRAW_LIGHT_WITH_RANGE", {x = g.x, y = g.y, z = g.gz + 2.5}, 90, 255, 120, 10.0, 6.0)
+    else n("GRAPHICS::DRAW_LIGHT_WITH_RANGE", {x = g.x, y = g.y, z = g.gz + 2.5}, 255, 190, 70, 8.0, 6.0) end
   end
-  local sx, sy = dd.project({x = g.x, y = g.y, z = gz + 3})
-  if sx and sx > 0.02 and sx < 0.98 and sy > 0.04 and sy < 0.96 then
-    vh.draw.poly({sx, sy + 0.012, sx - 0.007, sy - 0.004, sx + 0.007, sy - 0.004}, GOLD)
-    vh.draw.text(dm >= 1000 and string.format("%.1f km", dm / 1000) or string.format("%d m", math.floor(dm / 10) * 10), sx, sy - 0.03, 0.016, 0xFFFFFFFF, 1)
+  if dm < reach * 1.6 or (run.held or 0) > 0 then
+    local hold = goalHold(g)
+    local part = math.min(1, (run.held or 0) / hold)
+    local inside = dm < reach
+    local BX, BW, BY = 0.32, 0.36, 0.80
+    vh.draw.rect(BX - 0.01, BY - 0.045, BW + 0.02, 0.085, 0x0C0D10C0)
+    vh.draw.text(inside and goalVerb(g) or "PAUSED: get back in the area", 0.5, BY - 0.038, 0.022, inside and 0xFFFFFFFF or 0xFF6A5AFF, 1)
+    vh.draw.rect(BX, BY, BW, 0.014, 0xFFFFFF30)
+    vh.draw.rect(BX, BY, BW * part, 0.014, inside and 0xF2C14EFF or 0xFF6A5AFF)
+    vh.draw.text(string.format("%d s", math.max(0, math.ceil(hold - (run.held or 0)))), 0.5, BY + 0.02, 0.016, 0xC8C8C8FF, 1)
+  end
+  if doneFlashUntil > vh.ticks() then
+    vh.draw.text("DONE", 0.5, 0.74, 0.04, 0xF2C14EFF, 1)
   end
 end
 

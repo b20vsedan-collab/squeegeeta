@@ -104,8 +104,9 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
   Gellhorn, Grassrivers, Kalaga, or random), 2 to 6 goals and the distance between them (short, medium, long) on the
   Wasteland tab; the evacuation is one leg past the last goal (4 goals at medium: about 2-3 km). Up to 7 supply crates
   are kept ahead of you toward the goal, 3 more wait about each goal, and about one zombie in eight drops a bag. The panel at the top left has the goal, its distance and an arrow to it, a bar while
-  you hold it, the horde clock, kills and fuel; in the world, the goal has a gold beacon (green for the evacuation),
-  a marker with the distance over it, and its ring when you're close. You are taken to the start, which becomes
+  you hold it, the horde clock, kills and fuel; at the goal, props say what it is (a crate at a shop, jerry
+  cans by the waiting vehicle, a radio mast, a first-aid station, floodlights and flares at the evacuation) with a soft
+  glow, and in the area a bar at the bottom shows what you're doing and how long is left (red if you step out). You are taken to the start, which becomes
   your first safehouse. Only the current goal is on your map (gold): siphon fuel at a gas station, scavenge supplies at
   a shop, hold out and signal at a point of interest, clear and hold a building. Do it by holding your ground there
   until its clock runs out (25 to 75 s; stepping away pauses it) while the noise brings a horde. Each goal done heals
