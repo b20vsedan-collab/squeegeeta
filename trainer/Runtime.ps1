@@ -1,0 +1,81 @@
+function Check-Game($Game) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Game))
+    try {
+        $reader.BaseStream.Position = 60
+        $reader.BaseStream.Position = $reader.ReadInt32() + 8
+        if ($reader.ReadUInt32() -ne 1794606036) { throw 'Unsupported game timestamp' }
+    } finally { $reader.Dispose() }
+    $xml = [xml](Get-Content (Join-Path (Split-Path $Game) 'AppxManifest.xml') -Raw)
+    if ($xml.Package.Identity.Version -ne '1.0.2.1') { throw 'Unsupported game version' }
+}
+function Check-Asset($Path,$Entry) {
+    if ((Get-Item -LiteralPath $Path).Length -ne [long]$Entry.size -or
+        (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Entry.sha256) {
+        throw "Size or SHA-256 mismatch for $Path"
+    }
+}
+function Expand-Verified($Bundle,$Archive,$Out) {
+    if ($Bundle.schema -ne 1 -or $Bundle.name -ne 'ViceHook' -or
+        $Bundle.game_builds -notcontains '1.0.2.1' -or [version]$Bundle.version -lt [version]'0.16.0') {
+        throw 'Unsupported ViceHook release or game build'
+    }
+    Check-Asset $Archive $Bundle.zip
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        $allowed = @('ViceHook.dll','ViceMenu.asi','ViceLua.asi','ViceLuau.asi')
+        $seen = @()
+        foreach ($f in $Bundle.files) {
+            $file = [IO.Path]::GetFileName($f.path)
+            if ($file -notin $allowed -or $file -in $seen -or $f.path -ne "bin/$file" -or $f.to -ne "mods/$file") { throw 'Unexpected bundle entry' }
+            $entry = $zip.GetEntry($f.path)
+            if (!$entry) { $entry = $zip.GetEntry($f.path.Replace('/','\')) }
+            if (!$entry -or $entry.Length -ne $f.size -or $entry.Length -gt 100MB) { throw 'Invalid ZIP entry' }
+            $dest = Join-Path $Out $file
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$dest)
+            Check-Asset $dest $f
+            $seen += $file
+        }
+        if ('ViceHook.dll' -notin $seen -or 'ViceMenu.asi' -notin $seen) { throw 'Missing trainer binaries' }
+    } finally { $zip.Dispose() }
+}
+function Install-Menu($Root) {
+    $mods = Join-Path $Root 'mods'
+    if (!(Test-Path $mods)) {
+        $stage = Join-Path $Root ([guid]::NewGuid().ToString())
+        $outDir = New-Item -ItemType Directory -Path "$stage\mods" -Force
+        $ProgressPreference = 'SilentlyContinue'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $url = 'https://github.com/0x000NULL/vicehook/releases/latest/download/vicehook-bundle.json'
+        Invoke-WebRequest -UseBasicParsing $url -OutFile "$stage\bundle.json" -TimeoutSec 45
+        Invoke-WebRequest -UseBasicParsing "$url.sha256" -OutFile "$stage\hash" -TimeoutSec 45
+        if ((Get-Content "$stage\hash" -Raw).Trim().Split(' ')[0] -ne (Get-FileHash "$stage\bundle.json").Hash) { throw 'Manifest checksum mismatch' }
+        $bundle = Get-Content "$stage\bundle.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($bundle.zip.url -cnotmatch '^https://github\.com/0x000NULL/vicehook/releases/download/v[0-9.]+/[a-zA-Z0-9._-]+\.zip$') { throw 'Unexpected release URL' }
+        Invoke-WebRequest -UseBasicParsing $bundle.zip.url -OutFile "$stage\release.zip" -TimeoutSec 150
+        Expand-Verified $bundle "$stage\release.zip" $outDir.FullName
+        Copy-Item "$stage\bundle.json" "$stage\mods\bundle.json"
+        [IO.Directory]::Move($outDir.FullName,$mods)
+        Remove-Item -LiteralPath "$stage\release.zip"
+    }
+    $bundle = Get-Content "$mods\bundle.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($f in $bundle.files) { Check-Asset (Join-Path $mods ([IO.Path]::GetFileName($f.path))) $f }
+    $lua = New-Item -ItemType Directory -Force "$mods\scripts\Squeegeeta"
+    foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $lua.FullName -Force }
+}
+function Prepare-Engine($Root,$Exe,$Game,$prefs) {
+    Check-Game $Game
+    if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'Close the running game first.' }
+    if (Get-ChildItem "$env:LOCALAPPDATA\larp\mods" -File -Filter *.dll -ErrorAction SilentlyContinue) { throw 'Global larp mods detected. Resolve the conflict before launching.' }
+    if (!$prefs.Zombies) { Install-Menu $Root }
+    $dest=if ($prefs.Zombies) { "$Root\undead\bin" } elseif ($prefs.Living) { "$Root\livingbin" } else { "$Root\bin" }
+    $bin = New-Item -ItemType Directory -Force $dest
+    $source = Split-Path $Exe
+    Copy-Item -LiteralPath $Exe -Destination $bin.FullName -Force
+    Get-ChildItem -LiteralPath $source -Filter *.dll -File | Where-Object Name -Match '^(msvcp140|vcruntime140(_1)?|SDL3|D3D12Core|dxil|dxcompiler)\.dll$' | Copy-Item -Destination $bin.FullName -Force
+    if (Test-Path "$source\D3D12") {
+        $agility = New-Item -ItemType Directory -Force "$dest\D3D12"
+        Copy-Item -Path "$source\D3D12\*" -Destination $agility.FullName -Recurse -Force
+    }
+    return "$dest\larp.exe"
+}

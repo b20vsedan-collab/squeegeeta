@@ -1,0 +1,24 @@
+IN-GAME ACTIONS     /     RB + Right or F4
+
+These commands need a loaded world, a target or a vehicle. The other tabs let you choose startup settings. Some items vary by ViceMenu version.
+
+PLAYER AND WEAPONS
+Heal health and vitals, clear or set a wanted level, freeze, change character model, save looks, manage weapons, save and equip loadouts. Wanted level on the Player tab selects the value for Set wanted level.
+
+VEHICLES
+Repair, wash, boost, stop, jump, flip upright, fix tyres, open or lock doors, use lights and sirens, start the engine, explode, fly, auto-drive or drive to a waypoint. Change paint, tint, neon, wheels, rims and performance parts. Save a customized vehicle in Garage and recall it later.
+
+SPAWN AND PROPS
+Browse vehicles, pedestrians, animals, bodyguards and objects. Preview available models, search, use recent spawns or mark favourites. Move and rotate spawned props, save a set, load it again or remove props.
+
+TRAVEL AND TIME
+Go to the waypoint, nearest vehicle, other protagonist, saved positions or nearby offsets. No-clip and freeze start off. Change the hour, choose a time preset or apply weather. Time settings depend on the built-in Time mod.
+
+STORY
+Check available missions and flow status. Passing a mission changes progress. Use a spare trainer save.
+
+SQUEEGEETA     /     Lua mods > Squeegeeta
+Spawn ahead uses the quick model. Pit stop repairs and washes the current vehicle. Road book saves, replaces, forgets or returns to the chosen slot. Stop before jumping. Undo reverses the last jump this session. Driving instruments can reset the 0-60 personal best. Switch recording off to save last-drive.csv.
+
+MENU AND MODS
+Assign hotkeys, change keyboard bindings, manage favourites, profiles, themes, plugins and Lua mods. Inspect mod timing, reload scripts or check for updates. A custom theme can override accent and layout.

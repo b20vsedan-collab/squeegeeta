@@ -1,0 +1,2147 @@
+﻿<#
+Squeegeeta's settings window and launcher (larp underneath).
+
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Squeegeeta.ps1
+
+Choices are kept in %LOCALAPPDATA%\squeegeeta\settings.json. Play builds larp.exe (a no-op when up to date), fetches
+larp's runtime folder once (its release ZIP: NVIDIA's and AMD's DLLs and larp's replacement shaders, no game files)
+and starts the game with the choices as LARP_* settings. The audio output device goes to larp as LARP_AUDIO_DEVICE,
+which answers the title's question for the default playback device with it. When the game closes or crashes, the
+launcher asks for a note and writes Desktop\squeegeeta-<time>.zip (the log, larp's crash records, the settings).
+Logs: %LOCALAPPDATA%\squeegeeta\logs. Saves and caches: %LOCALAPPDATA%\squeegeeta-test\larp (as Test-Fork's runs).
+#>
+[CmdletBinding()]
+param(
+    # Start the game with the saved settings at once, without the window (for a desktop shortcut "Play").
+    [switch]$Play,
+    # Set by the launcher itself when it opens again after updating: no second check.
+    [switch]$Updated
+)
+$ErrorActionPreference = 'Stop'
+$here = 'D:\GTA6\Squeegeeta\squeegeeta'
+. "$PSScriptRoot\Runtime.ps1"
+. "$PSScriptRoot\Profiles.ps1"
+
+# ---- Update at opening (2026-12-11, user: check on launch, update, then open the updated launcher) ----------------
+# `git fetch` with 15 s at most (offline or a slow GitHub opens what is here); when the branch is behind and can
+# fast-forward, `git pull --ff-only` and this script starts again from the updated file with -Updated; local changes
+# or a diverged branch are left alone. $script:updateNote says at the window's foot what happened.
+$script:updateNote = ''
+$script:runUpdated = $false
+if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $branch = (& git -C $here rev-parse --abbrev-ref HEAD 2>$null)
+        if ($branch -and $branch -ne 'HEAD') {
+            $fetch = Start-Process -FilePath 'git' -ArgumentList '-C', "`"$here`"", 'fetch', '--quiet', 'origin', 'rtx3080-baseline' `
+                -WindowStyle Hidden -PassThru
+            # (Windows PowerShell gives a -PassThru process no ExitCode unless its handle is taken while it runs:
+            # 12-11, every check read as failed.)
+            $null = $fetch.Handle
+            if (-not $fetch.WaitForExit(15000)) {
+                try { $fetch.Kill() } catch { }
+                $script:updateNote = 'Update check timed out: playing the build here.'
+            } elseif ($null -ne $fetch.ExitCode -and $fetch.ExitCode -ne 0) {
+                $script:updateNote = 'Update check failed (offline?): playing the build here.'
+            } else {
+                $behind = [int](& git -C $here rev-list --count 'HEAD..FETCH_HEAD' 2>$null)
+                if ($behind -gt 0) {
+                    $out = & git -C $here merge --ff-only --quiet FETCH_HEAD 2>&1 | ForEach-Object { "$_" }
+                    if ($LASTEXITCODE -eq 0) {
+                        # Run below, in this same process: a new powershell.exe started from here died with this one
+                        # under Windows Terminal (12-11: the shortcut's first opening showed nothing after an update).
+                        $script:runUpdated = $true
+                    }
+                    $script:updateNote = "Update not applied ($(($out | Select-Object -Last 1))): playing the build here."
+                } else {
+                    $script:updateNote = 'Up to date.'
+                }
+            }
+        }
+    } catch { $script:updateNote = "Update check failed: $($_.Exception.Message)" }
+    finally { $ErrorActionPreference = $oldEap }
+} elseif ($Updated) {
+    $script:updateNote = 'Trainer uses the local build.'
+}
+if ($script:runUpdated) {
+    # The updated script, read anew from disk, in this process; this older one ends when it returns.
+    if ($Play) { & $PSCommandPath -Updated -Play } else { & $PSCommandPath -Updated }
+    exit 0
+}
+$home_ = Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer'
+$settingsFile = Join-Path $home_ 'settings.json'
+$larpRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'
+$larpExe = Join-Path $here 'target\release\larp.exe'
+# Profile-guided optimisation ("Optimize for my PC"): a training build that counts what runs, played once, then
+# builds that use the counts. Each in its own target folder, so the plain build stays as it is.
+$pgoDir = Join-Path $env:LOCALAPPDATA 'squeegeeta\pgo'
+$pgoData = Join-Path $pgoDir 'larp.profdata'
+$pgoTrainExe = Join-Path $here 'target\pgo-gen\release\larp.exe'
+$pgoUseExe = Join-Path $here 'target\pgo-use\release\larp.exe'
+
+# llvm-profdata of the Rust toolchain (rustup's llvm-tools), installed once when missing.
+function Get-ProfData([scriptblock]$Say) {
+    # In the repository: its rust-toolchain.toml picks the toolchain the build uses, whose LLVM must read the counts.
+    Push-Location $here
+    try { $sysroot = (& rustc --print sysroot 2>$null | Select-Object -First 1) } finally { Pop-Location }
+    $tool = Join-Path $sysroot 'lib\rustlib\x86_64-pc-windows-msvc\bin\llvm-profdata.exe'
+    if (-not (Test-Path -LiteralPath $tool) -and (Get-Command rustup -ErrorAction SilentlyContinue)) {
+        & $Say 'Installing the Rust toolchain''s LLVM tools (once)...'
+        $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        Push-Location $here
+        try { & rustup component add llvm-tools 2>&1 | Out-Host } finally { $ErrorActionPreference = $oldEap; Pop-Location }
+    }
+    if (Test-Path -LiteralPath $tool) { return $tool }
+    return $null
+}
+
+# After a training run: its counts merged into larp.profdata; the next builds use it.
+function Complete-PgoTraining([scriptblock]$Say) {
+    $raw = @(Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue)
+    if (-not $raw) { & $Say 'Optimize for my PC: the training run wrote no counts (play at least a minute); try again.'; return $false }
+    $tool = Get-ProfData $Say
+    if (-not $tool) { & $Say 'Optimize for my PC: llvm-profdata is not available (rustup component add llvm-tools).'; return $false }
+    $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = & $tool merge -o $pgoData @($raw | ForEach-Object { $_.FullName }) 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $oldEap }
+    if ($code -ne 0) { & $Say "Optimize for my PC: the counts could not be merged: $(($out | Select-Object -Last 2) -join ' ')"; return $false }
+    Set-Content -LiteralPath (Join-Path $pgoDir 'merged-by.txt') -Value $tool
+    & $Say 'Optimize for my PC: done. The next Play builds the optimized larp.exe (several minutes, once per update).'
+    return $true
+}
+# GIMZZY's larp V4 (GPL-3.0-or-later, built on CNF larp with DILIH's and Darner's work; ~40 tuned switches on by
+# default, among them LARP_JOIN_WAKE and LARP_RECORD_SIDE): its author's package as XSEmu mirrors it, with the hashes
+# XSEmu's runner catalog gives (runners/catalog.json, larp-gimzzy 4.0.0).
+$gimzzyRoot = Join-Path $env:LOCALAPPDATA 'squeegeeta\gimzzy'
+$gimzzyUrl = 'https://pub-da8e4edb40894fb6b3e26e9cdffb1688.r2.dev/gimzzy/4.0.0/GimzzyLarpV4.0.0-xsemu.zip'
+$gimzzySha = 'B2A7AF31B7DB454D6EF60A36F5BD4942D52F3CF6C390DD503CDB6AB803DB23E7'
+$gimzzyExeSha = 'F504E29C1908CF28B1495B0BB5BC071B02E81851592927A851A9BC174BE2CF35'
+$gimzzyExe = Join-Path $gimzzyRoot 'Gimzzy-Larp1\bin\larp.exe'
+# VODKA (skuza-oss/vodka, GPL-3.0-or-later), its published Windows build, checked against its SHA256SUMS.txt (12-15):
+# a whole other larp (its own shader translator and draw path) to set beside ours on this PC.
+$vodkaVersion = 'v0.7.5'
+$vodkaRoot = Join-Path $env:LOCALAPPDATA "squeegeeta\vodka\$vodkaVersion"
+$vodkaUrl = "https://github.com/skuza-oss/vodka/releases/download/$vodkaVersion/vodka-win64.zip"
+$vodkaSha = '7470B853D01D175240AA90221274B3F174489D6C28A905CFE10DA053B3536607'
+$vodkaExe = Join-Path $vodkaRoot 'vodka.exe'
+# larp's release that the runtime folder comes from (the same as Test-Fork's pin).
+$larpTag = 'v1.2.2'
+New-Item -ItemType Directory -Force $home_, (Join-Path $home_ 'logs') | Out-Null
+
+# (Once per process: the launcher's Update + reload runs the updated script in this same process, 12-11.)
+if (-not ('SqItem' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class SqAudio
+{
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, uint context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out uint state);
+    }
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PropertyKey { public Guid fmtid; public uint pid; }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    struct PropVariant
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr pointer;
+    }
+
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumerator { }
+
+    /// Active playback devices: id, then name.
+    public static List<string[]> RenderDevices()
+    {
+        var list = new List<string[]>();
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        IMMDeviceCollection devices;
+        // eRender, DEVICE_STATE_ACTIVE
+        if (enumerator.EnumAudioEndpoints(0, 1, out devices) != 0) return list;
+        uint count;
+        devices.GetCount(out count);
+        var friendlyName = new PropertyKey { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
+        for (uint i = 0; i < count; i++)
+        {
+            IMMDevice device;
+            if (devices.Item(i, out device) != 0) continue;
+            string id;
+            device.GetId(out id);
+            string name = id;
+            IPropertyStore store;
+            if (device.OpenPropertyStore(0, out store) == 0)
+            {
+                PropVariant value;
+                if (store.GetValue(ref friendlyName, out value) == 0)
+                {
+                    if (value.vt == 31 && value.pointer != IntPtr.Zero) name = Marshal.PtrToStringUni(value.pointer);
+                    PropVariantClear(ref value);
+                }
+            }
+            list.Add(new[] { id, name });
+        }
+        return list;
+    }
+
+    // Windows' per-application default endpoints (the Volume mixer's "Output device"), through the internal
+    // Windows.Media.Internal.AudioPolicyConfig factory, as EarTrumpet uses it.
+    [DllImport("combase.dll")] static extern int WindowsCreateString([MarshalAs(UnmanagedType.LPWStr)] string text, int length, out IntPtr hstring);
+    [DllImport("combase.dll")] static extern int WindowsDeleteString(IntPtr hstring);
+    [DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr classId, ref Guid iid, out IntPtr factory);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    delegate int SetPersisted(IntPtr self, uint processId, int flow, int role, IntPtr deviceId);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    delegate int ClearAll(IntPtr self);
+
+    static IntPtr Factory()
+    {
+        // The interface's identity changed with Windows build 21390.
+        var iid = Environment.OSVersion.Version.Build >= 21390
+            ? new Guid("ab3d4648-e242-459f-b02f-541c70306324")
+            : new Guid("2a59116d-6c4f-45e0-a74f-707e3fef9258");
+        IntPtr classId;
+        const string name = "Windows.Media.Internal.AudioPolicyConfig";
+        Marshal.ThrowExceptionForHR(WindowsCreateString(name, name.Length, out classId));
+        try
+        {
+            IntPtr factory;
+            Marshal.ThrowExceptionForHR(RoGetActivationFactory(classId, ref iid, out factory));
+            return factory;
+        }
+        finally { WindowsDeleteString(classId); }
+    }
+
+    static T Method<T>(IntPtr factory, int slot)
+    {
+        IntPtr table = Marshal.ReadIntPtr(factory);
+        return (T)(object)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table, slot * IntPtr.Size), typeof(T));
+    }
+
+    // IInspectable's six slots, then: the volume-context and ringer events (4), volume group gain and mute,
+    // the current context, the ringer state (9), the chat application ones (6), then
+    // SetPersistedDefaultAudioEndpoint at 25.
+    const int SetPersistedSlot = 25;
+
+    /// Sends process `pid`'s playback (console and multimedia roles) to the device with MMDevice id `deviceId`;
+    /// an empty id gives the process back to Windows' default. Returns the HRESULT of the last call.
+    public static int SetProcessOutput(uint pid, string deviceId)
+    {
+        IntPtr factory = Factory();
+        try
+        {
+            var set = Method<SetPersisted>(factory, SetPersistedSlot);
+            IntPtr hstring = IntPtr.Zero;
+            if (!string.IsNullOrEmpty(deviceId))
+            {
+                // The device interface path of a playback endpoint.
+                string path = @"\\?\SWD#MMDEVAPI#" + deviceId + "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
+                Marshal.ThrowExceptionForHR(WindowsCreateString(path, path.Length, out hstring));
+            }
+            try
+            {
+                int hr = 0;
+                // eRender; eConsole, eMultimedia
+                for (int role = 0; role <= 1; role++) { hr = set(factory, pid, 0, role, hstring); if (hr != 0) break; }
+                return hr;
+            }
+            finally { if (hstring != IntPtr.Zero) WindowsDeleteString(hstring); }
+        }
+        finally { Marshal.Release(factory); }
+    }
+}
+
+public class SqItem
+{
+    public string Text;
+    public string Value;
+    public SqItem(string text, string value) { Text = text; Value = value; }
+    public override string ToString() { return Text; }
+}
+
+public static class SqWindow
+{
+    delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+
+    /// The visible top-level windows of process `pid` with no owner; returns how many it maximized.
+    public static int Maximize(uint pid)
+    {
+        int done = 0;
+        EnumWindows((hwnd, l) =>
+        {
+            uint owner;
+            GetWindowThreadProcessId(hwnd, out owner);
+            // GW_OWNER: 4; SW_MAXIMIZE: 3
+            if (owner == pid && IsWindowVisible(hwnd) && GetWindow(hwnd, 4) == IntPtr.Zero) { ShowWindow(hwnd, 3); done++; }
+            return true;
+        }, IntPtr.Zero);
+        return done;
+    }
+}
+'@
+}
+
+# ---- Settings ----------------------------------------------------------------------------------------------------
+
+$defaults = [ordered]@{
+    TrainerMode = '1'
+    Console = 'series-s'          # series-s | series-x
+    Upscaler = 'dlss'             # dlss | fsr | off
+    Quality3 = 'ultraquality'     # ultraquality | quality | balanced | performance | ultra | dlaa (12-15: ultra quality, 77 %
+                                  # a side, uses the card's spare room: it is ~78 % busy in play at quality)
+    Display = 'borderless'        # windowed | maximized | borderless
+    Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
+    # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
+    # as larp's own launch.ps1 and GIMZZY's do.
+    FrameRate3 = '30'             # 30 | 40 | 60 | '' (the title's, 30) (12-15: 30 for even pacing at the user's 30 goal)
+    Controls = 'auto'             # auto | mnk | pad
+    AudioDeviceId = ''            # '' = Windows' default device
+    AudioDeviceName = ''
+    Volume = '100'                # the game's volume, percent (as its Volume mixer slider)
+    FrameGen2 = 'off'              # off | fsr-2x | fsr-3x | mvfg-2x (DLSS's needs an RTX 40 or newer)
+    Overlay = 'mini'              # off | mini | medium (larp's FPS panel; F9 toggles it in game)
+    Reflex = 'on'                 # on | boost | off
+    Preuse = 'hold'               # hold | background | off: bind every made pipeline once so the driver compiles it early
+    UserEvents = '1'              # 1 | 0: the game's wake-up events kept in user mode (fewer system calls)
+    GameDetail2 = 'smart'  # smart | '' (the game's own) | lighter | lightest: the game's detail settings that drive CPU work
+                           # (12-15: smart = water and wave simulation low, particle shadows off; the look kept)
+    SignalSpin2 = '0'             # 0 | 10 | 20 | 50: microseconds a game thread watches for its signal before it sleeps
+    QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
+    DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
+    DistanceFloor = 'off'
+    ModelOverride = 'off'
+    RetainIndex = '0'
+    CopyMemo = '0'
+    WatchScan = '0'
+    SlotBits = '0'
+    JitterCeil = '0'
+    ProfileKey = '0'
+    JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
+    RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
+    # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
+    # earlier one does not hold it off (the user does not pick it).
+    # 2026-12-09 (later): the larp PR #424 A/B is due and is the default (asked for by the user).
+    PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
+    Crowd = '0.85'                # 0.5 .. 1 (12-16: 85 %, title threads 10.5 cores against 11.0 at 100 %): crowd density (VODKA's population hooks; the governor scales it further when slow)
+    Traffic = '0.85'              # 0.5 .. 1: traffic density
+    Governor4 = '30'              # 30 | 25 | off (12-13: the user's 30; run 165742 was the PGO training build, not a
+                                  # reading of it): the detail governor (object detail distance drawn in while frames run slow, 12-11)
+    SleepShort2 = '0'             # 0 | 1 | ab: the game's Sleep(2) polls as Sleep(1) (12-11 A/B: 40.2 vs 39.7 ms at 5k, no gain)
+    StreamBudget2 = '6500'        # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11;
+                                  # 12-15: 6.5 GB, the card at ~9 of its 12 GB in play with 5 GB)
+    CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
+    RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
+    RecordThreads2 = '8'          # 8 | 6 | 5 | alternate: the game's draw-recording threads (12-12: 8 and 6 the same, 42.1 ms at 5k)
+    RecordThreadsLast = ''        # the count the last 'alternate' session ran
+    ThinRecording2 = '0'          # 0 | 1: Darner's thin recording (12-11 run: textures flickered, input laggier, 57.9 ms at 7k draws; off)
+    FedDirect3 = 'heap'           # heap | 1 | 0: the game's graphics heap (and with 1 buffer objects) in card memory the CPU writes (12-10: objects too was slower)
+    CopyOnGraphics3 = '1'         # 1 | 0: the copies ahead of a submission on the graphics queue (12-10: ~70 copies a frame are left; their queue's hand-over cost ~5 ms)
+    PictureWritten = ''           # the picture values the launcher last wrote into settings.ini (JSON)
+    SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
+    AbTest13 = '0'            # 0 (12-17: title cap measured, no gain) | titlecap | detail3 | rtshadows | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
+    Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
+    Engine2 = 'squeegeeta'        # squeegeeta | vodka | gimzzy (12-15: back to ours after the VODKA comparison; user: "road
+                                  # textures slow, hitched a lot, input lag horrible")
+    VodkaNvProfile1 = ''          # '1' once the NVIDIA shader heap was set for vodka.exe too (12-15: it was larp.exe's only)
+    PhaseScheduler3 = '1'         # 1 | 0: VODKA's render-phase scheduler (12-15 run 132434: 2-4 ms faster a frame by draws
+                                  # but hitchier; 12-16: on again to try with VODKA's split fixes, c2d283e6)
+    SplitSubmit = '0'             # 0 | 1: upstream's split of large frame submissions (12-13: a little more input lag felt)
+    Pgo3 = ''                     # off | train | on: profile-guided optimisation ("Optimize for my PC"); '' = on when
+                                  # a training run's counts are kept (12-12: the first try's merge used another toolchain)
+    Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
+    ZipLogs = '1'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
+    Profile101 = 'off'
+    City102 = '1'                 # 1..4 city comparisons, off returns to manual settings
+    Parallel102 = '1'
+    Stage102 = '1'
+    Feed102 = '1'
+    Carry103 = '1'
+    Delta103 = '1'
+    Layout104 = '1'
+    Read104 = '1'
+    Srv104 = '1'
+    Bind104 = '1'
+    Hash104 = '1'
+    Trial104 = '0'
+    Local106 = '1'
+    Setup111 = '1'
+    Async111 = '1'
+    Steal111 = '1'
+    Stream111 = '1'
+    Fold111 = '1'
+    Shape111 = '1'
+    Once111 = '1'
+    Direct111 = '1'
+    Tail111 = '1'
+    Setup110 = '1'
+    Retire110 = '1'
+    Mips110 = '1'
+    Root110 = '1'
+    Bytes110 = '1'
+    Lock110 = '1'
+    Setup109 = '1'
+    Index109 = '1'
+    Set109 = '1'
+    Upload109 = '1'
+    Barrier109 = '1'
+    Range109 = '1'
+    Probe109 = '1'
+    Handoff109 = '0'
+    Mesh109 = '0'
+    Setup108 = '1'
+    Reset108 = '1'
+    Record108 = '1'
+    Finish107 = '1'
+    Place107 = '1'
+    Setup107 = '1'
+    Pace106 = 'once'
+    Texture105 = '1'
+    Mip105 = '1'
+    Upload105 = '1'
+    Clock105 = '1'
+    Capture102 = 'series'         # series | rolling | low | full | off
+    Entry101 = '1'                # Batch 101 first comparison: one record read
+    Ordered101 = '0'
+    MergeWatch = '0'
+    ReuseSlots = '0'
+}
+
+function Read-Settings {
+    $s = [ordered]@{}
+    foreach ($k in $defaults.Keys) { $s[$k] = $defaults[$k] }
+    if (Test-Path -LiteralPath $settingsFile) {
+        try {
+            $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+            foreach ($p in $saved.PSObject.Properties) { if ($s.Contains($p.Name)) { $s[$p.Name] = [string]$p.Value } }
+            # Arm one rolling drive after the completed Batch 102 series only.
+            if ($null -eq $saved.PSObject.Properties['Carry103'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -eq 'series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            # Arm once for the first Batch 104 run, without restarting the four-drive comparison.
+            if ($null -eq $saved.PSObject.Properties['Layout104'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            # One drive after updating a completed Batch 104 installation.
+            if ($null -eq $saved.PSObject.Properties['Texture105'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup111'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup110'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup109'] -and $s.Engine2 -eq 'squeegeeta' -and
+                $s.Pgo3 -ne 'train' -and $s.City102 -eq 'off') {
+                $s.FrameGen2 = 'off'
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                $s.Capture102 = 'rolling'
+            }
+            if ($null -eq $saved.PSObject.Properties['Setup108'] -and $s.City102 -eq 'off' -and
+                $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Trial104 = '0'
+                $s.Pace106 = 'off'
+                if ($s.Capture102 -in 'off','series') { $s.Capture102 = 'rolling' }
+            }
+            if ($null -eq $saved.PSObject.Properties['Pace106'] -and $s.City102 -eq 'off' -and
+                $s.Capture102 -in 'off','series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+                $s.Capture102 = 'rolling'
+            }
+        } catch { Write-Warning "settings.json could not be read; using the defaults: $($_.Exception.Message)" }
+    }
+    return $s
+}
+
+function Save-Settings($s) {
+    ([pscustomobject]$s) | ConvertTo-Json | Set-Content -LiteralPath $settingsFile -Encoding UTF8
+}
+
+# ---- Playing ------------------------------------------------------------------------------------------------------
+
+function Get-GameExe {
+    $file = Join-Path $here 'game-path.txt'
+    foreach ($candidate in @((Get-Content -LiteralPath $file -ErrorAction SilentlyContinue | Select-Object -First 1), 'D:\GTA6\game_scarlett_master.exe')) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate)) { return (Resolve-Path -LiteralPath $candidate).Path }
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    $pick = New-Object System.Windows.Forms.OpenFileDialog
+    $pick.Title = 'Find your game_scarlett_master.exe'
+    $pick.Filter = 'game_scarlett_master.exe|game_scarlett_master.exe|Programs (*.exe)|*.exe'
+    if ($pick.ShowDialog() -ne 'OK') { throw 'No game picked.' }
+    Set-Content -LiteralPath $file -Value $pick.FileName
+    return $pick.FileName
+}
+
+function Get-LarpRuntime {
+    $bin = Get-ChildItem -LiteralPath (Join-Path $larpRoot 'runtime') -Recurse -Directory -Filter 'shader-replace' -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($bin) { return $bin }
+    $api = 'https://api.github.com/repos/gamingwithhomie/larp/releases'
+    $releases = @()
+    try { $releases += Invoke-RestMethod -UseBasicParsing "$api/tags/$larpTag" } catch { }
+    $releases += Invoke-RestMethod -UseBasicParsing "$api`?per_page=30"
+    $asset = $null
+    foreach ($r in $releases) {
+        $asset = $r.assets | Where-Object { $_.name -like '*.zip' -and $_.name -match 'full' -and $_.name -notmatch 'amd|linux|proton|update' } |
+            Select-Object -First 1
+        if ($asset) { break }
+    }
+    if (-not $asset) { throw "No full Windows package among larp's releases." }
+    New-Item -ItemType Directory -Force $larpRoot | Out-Null
+    $zip = Join-Path $larpRoot $asset.name
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip
+    if ($asset.digest -match '^sha256:([0-9a-f]{64})$' -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $Matches[1].ToUpper()) {
+        Remove-Item -LiteralPath $zip
+        throw "larp's package does not match GitHub's SHA-256."
+    }
+    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $larpRoot 'runtime') -Force
+    return Get-ChildItem -LiteralPath (Join-Path $larpRoot 'runtime') -Recurse -Directory -Filter 'shader-replace' | Select-Object -First 1
+}
+
+# The game's own detail settings that drive its CPU work, in larp's settings file ([untested] page of the F10
+# menu; larp-game/src/settings.rs): every value lowers detail against the console's. '' leaves the game's own.
+$detailKeys = 'object_detail_distance', 'grass_lod', 'small_cull_threshold', 'rt_dynamic_shadows', 'shadow_particle_shadows',
+    'shadow_grass_shadows', 'hair_simulation_quality', 'water_simulation_quality', 'particle_quality', 'tree_quality',
+    'imposter_quality', 'water_surface_wave_sim_quality', 'fur_display_quality'
+$detailPresets = @{
+    # (12-15) Only the simulation the eye meets in a few places: water's movement and its surface waves, and the
+    # shadows smoke and particles cast. Distance, grass, small objects and moving shadows stay the game's own.
+    smart = [ordered]@{
+        water_simulation_quality = 'low'; water_surface_wave_sim_quality = 'low'; shadow_particle_shadows = 'off'
+    }
+    lighter = [ordered]@{
+        object_detail_distance = '0.75'; grass_lod = '0.5'; small_cull_threshold = '1'; rt_dynamic_shadows = 'off'
+        shadow_particle_shadows = 'off'; shadow_grass_shadows = 'low'; hair_simulation_quality = 'low'
+        water_simulation_quality = 'low'; water_surface_wave_sim_quality = 'low'
+    }
+    lightest = [ordered]@{
+        object_detail_distance = '0.5'; grass_lod = '0.25'; small_cull_threshold = '2'; rt_dynamic_shadows = 'off'
+        shadow_particle_shadows = 'off'; shadow_grass_shadows = 'low'; hair_simulation_quality = 'low'
+        water_simulation_quality = 'low'; water_surface_wave_sim_quality = 'low'; particle_quality = 'low'
+        tree_quality = 'low'; imposter_quality = 'low'; fur_display_quality = 'low'
+    }
+}
+
+# Once (setting SettingsReset1): every value of the game's settings ([picture] and [untested] of larp's settings.ini)
+# back to `default`, the comments kept; [layer] and the controls left. The user had changed many in F10 (shadows,
+# mirrors, subsurface, volumetrics, water, hair low or medium, desired_fps 40, sharpening 1, nvapi_cvv on) and asked
+# for the look of the earlier runs back (2026-12-09).
+function Reset-GameSettings([string]$Data) {
+    $file = Join-Path $Data '7952987A\settings.ini'
+    if (-not (Test-Path -LiteralPath $file)) { return 0 }
+    $section = ''; $changed = 0
+    $lines = foreach ($l in Get-Content -LiteralPath $file) {
+        if ($l -match '^\s*\[([^\]]+)\]') { $section = $Matches[1] }
+        if ($section -in 'picture', 'untested' -and $l -match '^(\s*[a-z_0-9]+\s*=\s*)([^;#]*?)(\s*[;#].*)?$' -and $Matches[2].Trim() -ne 'default') {
+            $changed++
+            "$($Matches[1])default$($Matches[3])"
+        } else { $l }
+    }
+    Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+    return $changed
+}
+
+# The launcher's picture choices into [picture] of larp's settings.ini, each only when it differs from what the
+# launcher wrote last time (setting PictureWritten): a change made in F10 since stays until the launcher's own
+# choice changes.
+# The FPS counter at the start goes into larp's menu file (data\7952987A\menu_style.ini, `perf_overlay`), not the
+# environment: a variable locks the in-game menu's row (2026-12-10, user: on or off before the start and in play).
+# In play F9 cycles small, detailed, off; F10, HUD, Panels shows it too.
+function Set-FpsCounter([string]$Data, [string]$Size) {
+    $dir = Join-Path $Data '7952987A'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir 'menu_style.ini'
+    $value = @{ mini = 'mini'; medium = '1'; off = '0' }[$Size]
+    if (-not $value) { $value = 'mini' }
+    $lines = @()
+    if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file | Where-Object { $_ -notmatch '^\s*perf_overlay\s*=' }) }
+    $lines += "perf_overlay = $value"
+    Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+}
+
+function Set-Picture([string]$Data, $Values, $s) {
+    $dir = Join-Path $Data '7952987A'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir 'settings.ini'
+    $last = @{}
+    if ($s.PictureWritten) { try { ($s.PictureWritten | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $last[$_.Name] = [string]$_.Value } } catch { } }
+    # The file's values now: a key at `default` or missing gets the launcher's value even if it was written before
+    # (2026-12-09: the one-time reset put upscaler and upscaler_mode back to default after they were written, and
+    # every run since rendered at 960x544); a value F10 set is kept until the launcher's own value changes.
+    $now = @{}
+    if (Test-Path -LiteralPath $file) {
+        $sec = ''
+        foreach ($l in (Get-Content -LiteralPath $file)) {
+            if ($l -match '^\s*\[([^\]]+)\]') { $sec = $Matches[1]; continue }
+            if ($sec -eq 'picture' -and $l -match '^\s*([a-z_0-9]+)\s*=\s*([^;#]*?)\s*([;#].*)?$') { $now[$Matches[1]] = $Matches[2] }
+        }
+    }
+    $due = [ordered]@{}
+    foreach ($k in $Values.Keys) {
+        $want = [string]$Values[$k]
+        $has = $now[$k]
+        if ($last[$k] -ne $want -or (($null -eq $has -or $has -eq 'default') -and $want -ne 'default')) { $due[$k] = $want }
+    }
+    if ($due.Count -gt 0) {
+        $lines = @()
+        if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file) }
+        $section = ''; $seen = @{}
+        $lines = @(foreach ($l in $lines) {
+            if ($l -match '^\s*\[([^\]]+)\]') { $section = $Matches[1] }
+            if ($section -eq 'picture' -and $l -match '^(\s*)([a-z_0-9]+)(\s*=\s*)[^;#]*?(\s*[;#].*)?$' -and $due.Contains($Matches[2])) {
+                $seen[$Matches[2]] = $true
+                "$($Matches[1])$($Matches[2])$($Matches[3])$($due[$Matches[2]])$($Matches[4])"
+            } else { $l }
+        })
+        $missing = @($due.Keys | Where-Object { -not $seen[$_] } | ForEach-Object { "$_ = $($due[$_])" })
+        if ($missing) {
+            $at = [Array]::FindIndex([string[]]$lines, [Predicate[string]] { param($l) $l -match '^\s*\[picture\]' })
+            if ($at -ge 0) { $lines = @($lines[0..$at]) + $missing + @($lines | Select-Object -Skip ($at + 1)) }
+            else { $lines = $lines + '' + '[picture]' + $missing }
+        }
+        Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+    }
+    $s.PictureWritten = ([pscustomobject]$Values | ConvertTo-Json -Compress)
+    Save-Settings $s
+}
+
+function Set-GameDetail([string]$Data, [string]$Preset) {
+    $dir = Join-Path $Data '7952987A'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir 'settings.ini'
+    $lines = @()
+    if (Test-Path -LiteralPath $file) { $lines = @(Get-Content -LiteralPath $file) }
+    # Our keys out of every section, with their old names (larp-game RENAMED_KEYS: a file an older larp wrote
+    # has `lod_scale = default` further down, which overrode object_detail_distance); the rest kept as it was.
+    $names = $detailKeys + 'lod_scale'
+    $kept = @($lines | Where-Object { $_ -notmatch ('^\s*(' + ($names -join '|') + ')\s*=') })
+    $values = $detailPresets[$Preset]
+    if ($values) {
+        $at = [Array]::FindIndex([string[]]$kept, [Predicate[string]] { param($l) $l -match '^\s*\[untested\]' })
+        $add = @($values.Keys | ForEach-Object { "$_ = $($values[$_]) ; Squeegeeta launcher, game detail: $Preset" })
+        if ($at -ge 0) { $kept = @($kept[0..$at]) + $add + @($kept | Select-Object -Skip ($at + 1)) }
+        else { $kept = $kept + '' + '[untested]' + $add }
+    }
+    Set-Content -LiteralPath $file -Value $kept -Encoding UTF8
+}
+
+# GIMZZY's package, downloaded once and checked against XSEmu's hashes.
+function Get-Gimzzy([scriptblock]$Say) {
+    if ((Test-Path -LiteralPath $gimzzyExe) -and (Get-FileHash -LiteralPath $gimzzyExe -Algorithm SHA256).Hash -eq $gimzzyExeSha) {
+        return
+    }
+    New-Item -ItemType Directory -Force $gimzzyRoot | Out-Null
+    $zip = Join-Path $gimzzyRoot 'GimzzyLarpV4.0.0-xsemu.zip'
+    & $Say 'Downloading GIMZZY''s larp V4 (172 MB, once)...'
+    $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try { Invoke-WebRequest -UseBasicParsing -Uri $gimzzyUrl -OutFile $zip } finally { $ProgressPreference = $old }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $gimzzySha) {
+        Remove-Item -LiteralPath $zip
+        throw 'GIMZZY''s package does not match its published SHA-256; not used.'
+    }
+    & $Say 'Unpacking GIMZZY''s larp V4...'
+    Expand-Archive -LiteralPath $zip -DestinationPath $gimzzyRoot -Force
+    Remove-Item -LiteralPath $zip
+    if ((Get-FileHash -LiteralPath $gimzzyExe -Algorithm SHA256).Hash -ne $gimzzyExeSha) { throw 'GIMZZY''s larp.exe does not match its published SHA-256.' }
+}
+
+# VODKA's release zip, downloaded once and checked against its published SHA-256.
+function Get-Vodka([scriptblock]$Say) {
+    if (Test-Path -LiteralPath $vodkaExe) { return }
+    New-Item -ItemType Directory -Force $vodkaRoot | Out-Null
+    $zip = Join-Path $vodkaRoot 'vodka-win64.zip'
+    & $Say "Downloading VODKA $vodkaVersion (20 MB, once)..."
+    $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try { Invoke-WebRequest -UseBasicParsing -Uri $vodkaUrl -OutFile $zip } finally { $ProgressPreference = $old }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $vodkaSha) {
+        Remove-Item -LiteralPath $zip
+        throw 'VODKA''s download does not match its published SHA-256; not used.'
+    }
+    Expand-Archive -LiteralPath $zip -DestinationPath $vodkaRoot -Force
+    Remove-Item -LiteralPath $zip
+}
+
+function Start-Game($s, [scriptblock]$Say) {
+    if ($s.Engine2 -ne 'squeegeeta' -or $s.Pgo3 -eq 'train') { throw 'Use Squeegeeta without PGO training for this profile.' }
+    if (!(Test-Path "$home_\data\7952987A\saves")) { throw 'Trainer data missing' }
+    $vodka = $s.Engine2 -eq 'vodka'
+    # (`$gimzzy` below means "another project's larp": none of this build's own switches are set for it.)
+    $gimzzy = $s.Engine2 -in 'gimzzy', 'vodka'
+    if ($s.Engine2 -eq 'gimzzy') { Get-Gimzzy $Say }
+    if ($vodka) {
+        Get-Vodka $Say
+        # NVIDIA's "Larp (shader heap)" profile names larp.exe; vodka.exe ran with the driver's default heap and
+        # recompiled pipelines while walking (12-15). Once, as administrator, as the Shader fix button does.
+        if ($s.VodkaNvProfile1 -ne '1' -and (Test-Path -LiteralPath $larpExe)) {
+            & $Say 'Setting NVIDIA''s shader heap for vodka.exe too (once; Windows asks for permission)...'
+            try {
+                Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait
+                $s.VodkaNvProfile1 = '1'; Save-Settings $s
+            } catch { & $Say "Not set: $($_.Exception.Message)" }
+        }
+    }
+    # Built every time (seconds when nothing changed): a `git pull` with new larp code takes effect at the next Play.
+    if ($gimzzy) {
+    } elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
+        # The latest of the branch first (2026-12-10: a run from the desktop shortcut played a build two behind, with no
+        # `git pull`). Fast-forward only: local changes or a diverged branch are left as they are, and a failure
+        # (offline) plays what is here. The launcher's own changes take effect at its next opening.
+        if (Get-Command git -ErrorAction SilentlyContinue) {
+            & $Say 'Getting the latest Squeegeeta...'
+            $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try {
+                $branch = (& git -C $here rev-parse --abbrev-ref HEAD 2>$null)
+                # (What the user's command did by hand, into whatever branch is checked out; not on a detached head.)
+                if ($branch -and $branch -ne 'HEAD') {
+                    $pulled = & git -C $here pull --ff-only --quiet origin rtx3080-baseline 2>&1 | ForEach-Object { "$_" }
+                    if ($LASTEXITCODE -ne 0) { Write-Host "git pull: $($pulled -join ' ')" }
+                }
+            } catch { } finally { $ErrorActionPreference = $oldEap }
+        }
+        # Which build: plain, the PGO training one, or the one built with the counts (Optimize for my PC).
+        $script:larpExe = Join-Path $here 'target\release\larp.exe'
+        $cargoArgs = @('build', '--release', '--locked', '-p', 'larp')
+        $oldRustFlags = $env:RUSTFLAGS
+        $kept = @(Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue)
+        if ($s.Pgo3 -eq '') { $s.Pgo3 = $(if ($kept) { 'on' } else { 'off' }); Save-Settings $s }
+        if ($s.Pgo3 -eq 'on' -and $kept) {
+            # Merged again when the counts were merged by another toolchain's llvm-profdata than the build's.
+            $tool = Get-ProfData $Say
+            $by = $(if (Test-Path -LiteralPath (Join-Path $pgoDir 'merged-by.txt')) { (Get-Content -LiteralPath (Join-Path $pgoDir 'merged-by.txt') -Raw).Trim() } else { '' })
+            if ($tool -and ($by -ne $tool -or -not (Test-Path -LiteralPath $pgoData))) { [void](Complete-PgoTraining $Say) }
+        }
+        if ($s.Pgo3 -eq 'on' -and -not (Test-Path -LiteralPath $pgoData)) { $s.Pgo3 = 'off'; Save-Settings $s }
+        if ($s.Pgo3 -eq 'train') {
+            New-Item -ItemType Directory -Force $pgoDir | Out-Null
+            $env:RUSTFLAGS = "-Cprofile-generate=$pgoDir"
+            $cargoArgs += @('--features', 'pgo-gen', '--target-dir', (Join-Path $here 'target\pgo-gen'))
+            $script:larpExe = $pgoTrainExe
+            & $Say 'Optimize for my PC: building the training larp.exe (several minutes; it plays slower this once)...'
+        } elseif ($s.Pgo3 -eq 'on') {
+            # (12-13: fat LTO + x86-64-v3 tried again on this build, run 160946: 3-5 ms slower a frame at the same
+            # draws than thin PGO (122149), the title's threads at 9.4 cores against 8.6-8.9. Second time; back.)
+            $env:RUSTFLAGS = "-Cprofile-use=$pgoData"
+            if ($s.ProfileKey -eq '1') {
+                # Cargo fingerprints flags, while the merged profile at this path can change in place.
+                $digest = (Get-FileHash -LiteralPath $pgoData -Algorithm SHA256).Hash.ToLowerInvariant()
+                $env:RUSTFLAGS += " --cfg=squeegeeta_profile_$digest"
+                & $Say "Training profile $($digest.Substring(0,12))"
+            }
+            $cargoArgs += @('--target-dir', (Join-Path $here 'target\pgo-use'))
+            # (The fat-LTO build's folder of 12-12, several GB, is not used any more.)
+            $oldUse = Join-Path $here 'target\pgo-use-v3'
+            if (Test-Path -LiteralPath $oldUse) { Remove-Item -LiteralPath $oldUse -Recurse -Force -ErrorAction SilentlyContinue }
+            $script:larpExe = $pgoUseExe
+            & $Say 'Building optimized larp.exe. An update may take several minutes and repeat shader warm-up.'
+        } else {
+            & $Say 'Building larp.exe. An update may take several minutes and repeat shader warm-up.'
+        }
+        Push-Location $here
+        # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
+        $buildLog = Join-Path $home_ $(if ($s.Pgo3 -in 'on', 'train') { 'logs\build-pgo.log' } else { 'logs\build.log' })
+        $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try {
+            & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog | Out-Host
+            $code = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $old; Pop-Location; $env:RUSTFLAGS = $oldRustFlags; Remove-Item Env:CARGO_PROFILE_RELEASE_LTO -ErrorAction SilentlyContinue }
+        if ($code -ne 0 -and $s.Pgo3 -ne 'off') {
+            # The optimized or training build failing leaves the plain one to play.
+            $why = @(Get-Content -LiteralPath $buildLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '^error|LLVM ERROR|error:' } | Select-Object -First 2) -join ' / '
+            & $Say "The optimized build failed: $why (log: $buildLog, also in this run's ZIP). Playing the plain build; Optimize for my PC is off."
+            $s.Pgo3 = 'off'; Save-Settings $s
+            $buildLog = Join-Path $home_ 'logs\build.log'
+            $script:larpExe = Join-Path $here 'target\release\larp.exe'
+            Push-Location $here
+            $ErrorActionPreference = 'Continue'
+            try {
+                & cargo build --release --locked -p larp 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog | Out-Host
+                $code = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $old; Pop-Location }
+        }
+        if ($code -ne 0) { throw "The build failed; see $buildLog" }
+        # (Build scripts and procedural macros built with the training flags wrote counts of their own while
+        # building: only the game's are kept.)
+        if ($s.Pgo3 -eq 'train') { Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue | Remove-Item -Force }
+    } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'larp.exe is not built and cargo (Rust) is not installed.' }
+    $game = Get-GameExe
+    if ($vodka) {
+        # larp's runtime (the Agility D3D12, DLSS and the DLLs) beside vodka.exe, as for our own build.
+        & $Say 'Getting larp''s runtime folder (once)...'
+        $bin = Get-LarpRuntime
+        $binDir = $bin.Parent.FullName
+        $engineExe = $vodkaExe
+        $agility = Join-Path $binDir 'D3D12'
+        if (Test-Path -LiteralPath $agility) {
+            $to = New-Item -ItemType Directory -Force (Join-Path $vodkaRoot 'D3D12')
+            Copy-Item -Path (Join-Path $agility '*') -Destination $to.FullName -Recurse -Force
+        }
+        Get-ChildItem -LiteralPath $binDir -File -Filter '*.dll' | ForEach-Object {
+            $to = Join-Path $vodkaRoot $_.Name
+            if (-not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $_.FullName -Destination $to -Force }
+        }
+        $cache = Join-Path $env:LOCALAPPDATA 'squeegeeta\vodka\cache'; $data = Join-Path $env:LOCALAPPDATA 'squeegeeta\vodka\data'
+        # Its own data folder, with a copy of ours the first time (saves, settings); ours is never written by it.
+        if (-not (Test-Path -LiteralPath $data)) {
+            New-Item -ItemType Directory -Force $data | Out-Null
+            $ours = Join-Path $larpRoot 'data'
+            if (Test-Path -LiteralPath $ours) { Copy-Item -Path (Join-Path $ours '*') -Destination $data -Recurse -Force }
+        }
+    } elseif ($gimzzy) {
+        $engineExe = $gimzzyExe
+        $binDir = Split-Path -Parent $gimzzyExe
+        $cache = Join-Path $gimzzyRoot 'cache'; $data = Join-Path $gimzzyRoot 'data'
+        # Its own data folder, with a copy of ours the first time (saves, settings): its save layout may differ, so
+        # ours is never written by it.
+        if (-not (Test-Path -LiteralPath $data)) {
+            New-Item -ItemType Directory -Force $data | Out-Null
+            $ours = Join-Path $larpRoot 'data'
+            if (Test-Path -LiteralPath $ours) { Copy-Item -Path (Join-Path $ours '*') -Destination $data -Recurse -Force }
+        }
+    } else {
+        & $Say 'Getting larp''s runtime folder (once)...'
+        $bin = Get-LarpRuntime
+        $binDir = $bin.Parent.FullName
+        $engineExe = $larpExe
+        # What larp loads from beside its own exe, from the runtime's bin\: D3D12\ (Microsoft's Agility SDK, for
+        # buffer views by byte offset; without it larp falls back to Windows' own runtime: no ID3D12Device15, views
+        # by element) and the DLLs there (SDL3.dll for DualSense/DualShock pads, the VC++ runtime). Our larp.exe
+        # runs from target\release, which had none of them (2026-12-08 logs: "no D3D12\D3D12Core.dll beside
+        # larp.exe", "SDL3.dll not loaded").
+        $release = Split-Path -Parent $larpExe
+        $agility = Join-Path $binDir 'D3D12'
+        if (Test-Path -LiteralPath $agility) {
+            # Its contents into release\D3D12 (a folder copied onto one that exists would nest inside it).
+            $to = New-Item -ItemType Directory -Force (Join-Path $release 'D3D12')
+            Copy-Item -Path (Join-Path $agility '*') -Destination $to.FullName -Recurse -Force
+        }
+        Get-ChildItem -LiteralPath $binDir -File -Filter '*.dll' | ForEach-Object {
+            $to = Join-Path $release $_.Name
+            if (-not (Test-Path -LiteralPath $to) -or (Get-Item -LiteralPath $to).Length -ne $_.Length) {
+                Copy-Item -LiteralPath $_.FullName -Destination $to -Force
+            }
+        }
+        $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $home_ 'data'
+        if ($s.TrainerMode -eq '1') {
+            & $Say 'Preparing ViceHook and verifying files. First download may take a minute...'
+            if (!$script:modPrefs.Zombies -and $script:modPrefs.Weather -and $script:trainerControls.holdWeather.SelectedIndex -eq 1) {
+                throw 'Turn off Keep this weather in Trainer > World before enabling dynamic weather.'
+            }
+            $engineExe = Prepare-Engine $home_ $larpExe $game $script:modPrefs
+            Run-ModSetup $false
+            if ($script:modPrefs.Zombies) {
+                $data="$home_\undead\data"
+                if (!(Test-Path "$data\7952987A\saves")) { [void](Copy-Progress "$home_\undead" "$home_\data\7952987A") }
+            } else { Apply-Startup $home_ $script:catalog.fields }
+        }
+    }
+    New-Item -ItemType Directory -Force $cache, $data | Out-Null
+
+    $env_ = @{
+        LARP_GAME_DIR = Split-Path -Parent $game
+        LARP_CACHE_DIR = $cache
+        LARP_DATA_DIR = $data
+        LARP_NO_MODS = $(if ($s.TrainerMode -eq '1') {'0'} else {'1'})
+        LARP_DLSS_PATH = Join-Path $binDir 'dlss'
+        LARP_FSR_PATH = Join-Path $binDir 'fsr'
+        LARP_CONTROLS = $s.Controls
+        LARP_DISPLAY_MODE = $(if ($s.Display -eq 'borderless') { 'borderless' } else { 'windowed' })
+        # Answered inside larp: the device the title's sound goes to (crates/larp-hle/src/audio_device.rs).
+        LARP_AUDIO_DEVICE = $s.AudioDeviceId
+        LARP_AUDIO_VOLUME = $s.Volume
+    }
+    # Ours: the runtime's replacement shaders. GIMZZY's package finds its own beside its larp.exe.
+    if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = $bin.FullName }
+    # VODKA's own replacement shaders (its zip's shader-replace), not the runtime's.
+    if ($vodka) { $env_.LARP_SHADER_REPLACE = Join-Path $vodkaRoot 'shader-replace' }
+    else {
+        # As XSEmu's runner launches it: no paid add-ons treated as owned, no MFG Unlocker.
+        $env_.LARP_OWNED = 'none'
+        $env_.LARP_MFG_UNLOCKER = 'off'
+    }
+    # Windows' own D3D12 runtime instead of the Agility SDK beside larp.exe (as every run before 2026-12-08 had).
+    if ($s.Agility3 -eq '0') { $env_.LARP_AGILITY = '0' }
+    if ($s.AbTest13 -eq 'join') { $env_.LARP_AB_JOIN_WAKE = '60' }
+    # The title's highest thread priorities held at above normal (render and recording threads left raised)
+    # against as asked, every 60 s (after Clancy, measured there on a 6-core PC; recordside.rs cap_ab).
+    if ($s.AbTest13 -eq 'titlecap') { $env_.LARP_AB_TITLE_CAP = '60' }
+    # The game's ray-traced shadows of moving objects (cars, people) on and off every 60 s, changed live
+    # (crates/larp-hle/src/settings.rs setting_ab): what they cost the processor, the places played the same.
+    if ($s.AbTest13 -eq 'rtshadows') { $env_.LARP_AB_SETTING = 'rt_dynamic_shadows' }
+    # Five of the game's options at once, each on a half of its own (60 / 90 / 150 / 210 / 330 s): particles
+    # medium/low, decals high/medium, vehicle detail bias 0/0.5, and for the card (85 % busy in 185049) lighting
+    # medium/low and screen-space samples 2/1 (run 185049: rt_dynamic_shadows cost nothing measurable).
+    if ($s.AbTest13 -eq 'detail3') { $env_.LARP_AB_SETTING = 'particle_quality:medium:low:60,decal_quality:high:medium:90,vehicle_lod_bias:0:0.5:150,lighting_quality:medium:low:210,ssro_sample_count:2:1:330' }
+    # larp PR #424's six switches (async copy, fast bind/stand/views, async reset, texture pool;
+    # crates/larp-gpu/src/perf_flags.rs) on and off together every 60 s, ours only: off unless this A/B runs.
+    if (-not $gimzzy) {
+        if ($s.AbTest13 -eq 'pr424') { $env_.LARP_AB_OPT_424 = '60' }
+        elseif ($s.PR424 -eq '1') {
+            foreach ($n in 'ASYNC_COPY', 'FAST_BIND', 'FAST_STAND', 'FAST_VIEWS', 'ASYNC_RESET', 'TEX_POOL') { $env_["LARP_OPT_$n"] = '1' }
+        }
+    }
+    # The render, recording and submit threads on 2 cores of their own, the title's other threads on the rest,
+    # against every thread on every processor, 60 s each.
+    if ($s.AbTest13 -eq 'recordcores') { $env_.LARP_RECORD_SIDE_CORES = '2'; $env_.LARP_AB_RECORD_SIDE_CORES = '60' }
+    # Recording threads at the job pools' level (highest) against above them (time critical), 60 s each.
+    if ($s.AbTest13 -eq 'recordlevel') { $env_.LARP_AB_RECORD_SIDE = '60'; $env_.LARP_AB_RECORD_SIDE_VS = 'time_critical' }
+    if ($s.AbTest13 -in 'record', 'record+sendprep') { $env_.LARP_AB_RECORD_SIDE = '60' }
+    # GIMZZY's LARP_SEND_AS_PREPARED (crates/larp-gpu/src/host/sendprep.rs), ours only: off unless this A/B runs.
+    # Beside the recording A/B, on a period of its own (90 s against 60 s), so every pairing of the two halves
+    # comes round in one session and tools/ab.py can set each switch's halves side by side.
+    if ($s.AbTest13 -in 'sendprep', 'record+sendprep' -and -not $gimzzy) {
+        $env_.LARP_SEND_AS_PREPARED = '1'
+        $env_.LARP_AB_SEND_AS_PREPARED = $(if ($s.AbTest13 -eq 'sendprep') { '60' } else { '90' })
+    }
+    # The picture's choices go into larp's settings.ini, not the environment: a variable wins over the F10 menu and
+    # locks its row ("environment"); in the file, F10 can change them in play (2026-12-09).
+    $picture = [ordered]@{
+        upscaler = $s.Upscaler
+        upscaler_mode = @{ dlaa = 'native'; ultraquality = 'ultra quality'; quality = 'quality'; balanced = 'balanced'; performance = 'performance'; ultra = 'ultra performance' }[$s.Quality3]
+        frame_rate = $(if ($s.FrameRate3) { $s.FrameRate3 } else { 'default' })
+        frame_generation = 'off'
+        frame_generator = 'default'
+        reflex = $s.Reflex
+    }
+    $trial104 = $s.Trial104 -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and
+        $s.City102 -eq 'off' -and $s.Upscaler -ne 'off' -and $s.FrameGen2 -eq 'off'
+    $effectiveFG = $(if ($trial104) { 'fsr-2x' } else { $s.FrameGen2 })
+    if ($effectiveFG -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
+        $picture.frame_generator = $Matches[1]
+        $picture.frame_generation = "$($Matches[2])x"
+    }
+    if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
+    if ($gimzzy) { $env_.LARP_PERF_OVERLAY = $s.Overlay } else { Set-FpsCounter $data $s.Overlay }
+    # The launcher's Controls tab writes controls.ini beside the game's settings: named, so it is the one read.
+    $ctlFile = Join-Path $data '7952987A\controls.ini'
+    if (-not $gimzzy -and (Test-Path -LiteralPath $ctlFile)) { $env_.LARP_CONTROLS_INI = $ctlFile }
+    # Where the card's time goes, by kind of work (crates/larp-gpu/src/cardzones.rs): now that the card is the limit.
+    if ($s.CardTimes2 -eq '1') { $env_.LARP_CARD_TIMES = '1' }
+    # The game's Sleep(2) polling loops as Sleep(1) (crates/larp-hle/src/modules/waits.rs `short_sleeps`); 'ab' flips
+    # it every 60 s in one run, so the halves meet the same places (tools/ab.py: `sleep short A/B`).
+    if ($s.SleepShort2 -in '1', 'ab' -and -not $gimzzy) { $env_.LARP_SLEEP_SHORT = '1' }
+    # Steady frame rate (crates/larp-hle/src/settings.rs `governor`): above the target frame time the world's object
+    # detail distance is drawn in a little at a time (to 80 %, or 70 % for 30 fps), and given back once frames are fast.
+    # (12-12: the 0.8 floor left the heaviest minutes ~38 ms with no visible change: 0.7, and 0.6 for 30 fps.)
+    # Crowds and traffic (crates/larp-hle/src/population.rs, from VODKA): the city's CPU load itself.
+    # (VODKA reads the same two: our population hooks are its.)
+    if (-not $gimzzy -or $vodka) { $env_.LARP_CROWD_DENSITY = $s.Crowd; $env_.LARP_TRAFFIC_DENSITY = $s.Traffic }
+    if ($s.Governor4 -eq '25' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '38'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.7' }
+    # 30: 32 ms, distance down to 0.6, then crowds and traffic down to half (the city's own CPU load).
+    if ($s.Governor4 -eq '30' -and -not $gimzzy) {
+        $env_.LARP_DETAIL_GOVERNOR = '32'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.6'; $env_.LARP_DETAIL_GOVERNOR_CROWD_FLOOR = '0.5'
+        # Capped at 30, a frame is 33.3 ms at best: lighten over 35 ms (under ~28.5 fps), and frames at the cap are fast.
+        if ($s.FrameRate3 -in '30', '') { $env_.LARP_DETAIL_GOVERNOR = '34'; $env_.LARP_DETAIL_GOVERNOR_CAP_MS = '33.4' }
+    }
+    if ($s.Governor4 -eq '25' -and $s.FrameRate3 -in '30', '' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR_CAP_MS = '33.4' }
+    if ($s.SleepShort2 -eq 'ab' -and -not $gimzzy) { $env_.LARP_AB_SLEEP_SHORT = '60' }
+    # The submit path's clock per stage (crates/larp-gpu/src/submitzones.rs): cheap, always.
+    if (-not $gimzzy) { $env_.LARP_SUBMIT_TIMES = '1' }
+    if ($s.RtFastTrace2 -ne '0' -and -not $gimzzy) { $env_.LARP_RT_FAST_TRACE = $s.RtFastTrace2 }
+    # The card stood ~12 ms a frame behind waits for the copy queue (12-09 card times): the copies go on the
+    # graphics queue instead (crates/larp-gpu/src/host.rs `copy_on_graphics`).
+    if ($s.CopyOnGraphics3 -eq '1' -and -not $gimzzy) { $env_.LARP_COPY_ON_GRAPHICS = '1' }
+    # The ~27 MB a frame the copy queue carried for the game's graphics heap, written by the CPU straight into
+    # the card's memory instead (ReBAR; crates/larp-gpu/src/heapfeed.rs `direct_on`).
+    if ($s.FedDirect3 -in '1', 'heap' -and -not $gimzzy) { $env_.LARP_FED_DIRECT = '1' }
+    # Darner's thin recording (12-11; crates/larp-gpu/src/list/thin.rs): the game's recording threads only write
+    # their calls down; larp-list threads translate them, and a submission waits for its lists' translation.
+    if ($s.ThinRecording2 -eq '1' -and -not $gimzzy) { $env_.LARP_THIN = '1' }
+    if ($s.SplitSubmit -eq '1' -and -not $gimzzy) { $env_.LARP_SENDPREP = '1' }
+    if ($s.PhaseScheduler3 -eq '0' -and -not $gimzzy) {
+        foreach ($k in 'LARP_SUBRENDER_LPT', 'LARP_LIGHTING_SPLIT', 'LARP_LIGHTING_BOOST', 'LARP_P11_SPLIT', 'LARP_RT_PHASE_BOOST', 'LARP_LPT_DYNAMIC_POP') { $env_[$k] = '0' }
+    }
+    if ($s.Engine2 -eq 'squeegeeta') {
+        if ($s.Governor4 -in '25', '30' -and $s.DistanceFloor -in '0.8', '0.9') {
+            $env_.LARP_DETAIL_GOVERNOR_FLOOR = $s.DistanceFloor
+        }
+        if ($s.ModelOverride -in 'K', 'L', '0') { $env_.LARP_DLSS_PRESET = $s.ModelOverride }
+        if ($s.RetainIndex -eq '1') { $env_.LARP_SQ_RETAIN = '1' }
+        if ($s.CopyMemo -eq '1') { $env_.LARP_COPY_MEMO = '1' }
+        if ($s.WatchScan -eq '1') { $env_.LARP_SQ_WATCH_SCAN = '1' }
+        if ($s.SlotBits -eq '1') { $env_.LARP_SQ_SLOT_BITS = '1' }
+        if ($s.JitterCeil -eq '1') { $env_.LARP_SQ_JITTER_CEIL = '1' }
+    }
+    $city = $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.City102 -in '1','2','3','4'
+    $effectiveEntry = $s.Entry101
+    $cityThreads = ''
+    if ($city) {
+        $cityThreads = $(if ($s.City102 -in '1','2') { '7' } else { '8' })
+        $effectiveEntry = $(if ($s.City102 -in '1','4') { '1' } else { '0' })
+        $env_.LARP_SQ_CITY_RUN = $s.City102
+    }
+    if ($s.Engine2 -eq 'squeegeeta') {
+        if ($s.Parallel102 -eq '1') { $env_.LARP_SQ_PARALLEL_INDEX = '1' }
+        if ($s.Stage102 -eq '1') { $env_.LARP_SQ_INDEXED_STAGE = '1' }
+        if ($s.Carry103 -eq '1') { $env_.LARP_SQ_FAST_CARRY = '1' }
+        if ($s.Async111 -eq '1') { $env_.LARP_SQ_ASYNC111 = '1' }
+        if ($s.Steal111 -eq '1') { $env_.LARP_SQ_STEAL111 = '1' }
+        if ($s.Stream111 -eq '1') { $env_.LARP_SQ_STREAM111 = '1' }
+        if ($s.Fold111 -eq '1') { $env_.LARP_SQ_FOLD111 = '1' }
+        if ($s.Shape111 -eq '1') { $env_.LARP_SQ_SHAPE111 = '1' }
+        if ($s.Once111 -eq '1') { $env_.LARP_SQ_ONCE111 = '1' }
+        if ($s.Direct111 -eq '1') { $env_.LARP_SQ_DIRECT111 = '1' }
+        if ($s.Tail111 -eq '1') { $env_.LARP_SQ_TAIL111 = '1' }
+        if ($s.Retire110 -eq '1') { $env_.LARP_SQ_RETIRE110 = '1' }
+        if ($s.Mips110 -eq '1') { $env_.LARP_SQ_MIPS110 = '1' }
+        if ($s.Root110 -eq '1') { $env_.LARP_SQ_ROOT110 = '1' }
+        if ($s.Bytes110 -eq '1') { $env_.LARP_SQ_BYTES110 = '1' }
+        if ($s.Lock110 -eq '1') { $env_.LARP_SQ_LOCK110 = '1' }
+        if ($s.Index109 -eq '1') { $env_.LARP_SQ_INDEX109 = '1' }
+        if ($s.Set109 -eq '1') { $env_.LARP_SQ_SET109 = '1' }
+        if ($s.Upload109 -eq '1') { $env_.LARP_SQ_UPLOAD109 = '1' }
+        if ($s.Barrier109 -eq '1') { $env_.LARP_SQ_BARRIER109 = '1' }
+        if ($s.Range109 -eq '1') { $env_.LARP_SQ_RANGE109 = '1' }
+        if ($s.Probe109 -eq '1') { $env_.LARP_SQ_PROBE109 = '1' }
+        if ($s.Handoff109 -eq '1') { $env_.LARP_SQ_HANDOFF109 = '1' }
+        if ($s.Mesh109 -eq '1') { $env_.LARP_SQ_MESH109 = '1' }
+        if ($s.Reset108 -eq '1') { $env_.LARP_SQ_RESET108 = '1' }
+        if ($s.Record108 -eq '1') { $env_.LARP_SQ_RECORD108 = '1' }
+        if ($s.Finish107 -eq '1') { $env_.LARP_SQ_FINISH107 = '1' }
+        if ($s.Place107 -eq '1') { $env_.LARP_SQ_PLACE107 = '1' }
+        if ($s.Local106 -eq '1') { $env_.LARP_SQ_LOCAL_FOUND = '1' }
+        if ($s.Texture105 -eq '1') { $env_.LARP_SQ_TEXTURE_MATH = '1' }
+        if ($s.Mip105 -eq '1') { $env_.LARP_SQ_MIP_BITS = '1' }
+        if ($s.Upload105 -eq '1') { $env_.LARP_SQ_UPLOAD_BATCH = '1' }
+        if ($s.Clock105 -eq '1') { $env_.LARP_SQ_VIEW_CLOCK = '1' }
+        if ($s.Layout104 -eq '1') { $env_.LARP_SQ_LAYOUT_CACHE = '1' }
+        if ($s.Read104 -eq '1') { $env_.LARP_SQ_RETAKE_READ = '1' }
+        if ($s.Srv104 -eq '1') { $env_.LARP_SQ_KNOWN_SRV = '1' }
+        if ($s.Bind104 -eq '1') { $env_.LARP_SQ_DENSE_BIND = '1' }
+        if ($s.Hash104 -eq '1') { $env_.LARP_SQ_SKIP_REPEAT_HASH = '1' }
+        if ($s.Delta103 -eq '1') { $env_.LARP_SQ_DELTA_OWED = '1' }
+        if ($s.Feed102 -eq '1') { $env_.LARP_SQ_INLINE_FEED = '1' }
+        if ($effectiveEntry -eq '1') { $env_.LARP_SQ_SINGLE_ENTRY = '1' }
+        if ($s.Ordered101 -eq '1') { $env_.LARP_SQ_ORDERED_LIST = '1' }
+        if ($s.MergeWatch -eq '1') { $env_.LARP_SQ_MERGE_WATCH = '1' }
+        if ($s.ReuseSlots -eq '1') { $env_.LARP_SQ_SLOT_REUSE = '1' }
+    }
+    # The recording threads (apps/larp/src/subrender.rs): fixed at the start, so 'alternate' takes 8 and 6 by turns
+    # across sessions; the log says which ("recording threads: N"), the frame lines compare them.
+    if (-not $gimzzy) {
+        $threads = $(if ($city) { $cityThreads } else { $s.RecordThreads2 })
+        if ($threads -eq 'alternate78') {
+            $threads = $(if ($s.RecordThreadsLast -eq '8') { '7' } else { '8' })
+            $s.RecordThreadsLast = $threads
+            Save-Settings $s
+        } elseif ($threads -eq 'alternate') {
+            $threads = $(if ($s.RecordThreadsLast -eq '6') { '8' } else { '6' })
+            $s.RecordThreadsLast = $threads
+            Save-Settings $s
+        }
+        if ($threads -in '5', '6', '7', '8') { $env_.LARP_SUBRENDER_WORKERS = $threads }
+    }
+    # And the buffer objects' ~24 MB a frame (12-10 card times: 4.9 ms a frame still behind the copy queue;
+    # crates/larp-gpu/src/shadow.rs `objects_direct`).
+    if ($s.FedDirect3 -eq '1' -and -not $gimzzy) { $env_.LARP_OBJECTS_DIRECT = '1' }
+    $env_.LARP_DRIVER_COMPILE_PRIORITY = $s.DriverCompile
+    # Keeps the pipelines the world's load makes, so its first frames do not make them again (larp #967; RAM).
+    $env_.LARP_KEEP_WORLD_LOAD = '1'
+    $env_.LARP_QUICK_POLLS = $s.QuickPolls
+    # The spin needs the wait hooks that LARP_QUICK_POLLS installs.
+    if ($s.SignalSpin2 -ne '0') { $env_.LARP_QUICK_POLLS = '1' }
+    if ($s.SettingsReset1 -ne '1' -and -not $gimzzy) {
+        $n = Reset-GameSettings $data
+        $s.SettingsReset1 = '1'
+        Save-Settings $s
+        & $Say "The game's settings were put back to their defaults ($n changed)."
+    }
+    Set-GameDetail $data $s.GameDetail2
+    Set-Picture $data $picture $s
+    # With the larger streaming pool, the streamer's upgrades a frame from the Series S's 5 to 20 (12-11: textures
+    # still soft at very high speed with no refusals left): only while the file holds the game's default.
+    if ($s.StreamBudget2 -and -not $gimzzy) {
+        $ini = Join-Path $data '7952987A\settings.ini'
+        $now = Read-KeyFile $ini
+        # (12-16: back to 20 from 40: at 40 the title's threads took ~11.0 cores against 10.4, frames 3-5 ms slower by
+        # draws. The launcher's own 40, or default, becomes 20; a value set in F10 is kept.)
+        if (-not $now.ContainsKey('texture_upgrades_a_frame') -or $now['texture_upgrades_a_frame'] -in 'default', '40') {
+            Set-KeyLines $ini 'untested' @{ texture_upgrades_a_frame = '20' }
+        }
+    }
+    $env_.LARP_WAIT_SIGNAL_SPIN_US = $s.SignalSpin2
+    $env_.LARP_USER_EVENTS = $s.UserEvents
+    $env_.LARP_PREUSE = $s.Preuse
+    # Ported from GIMZZY's V4 (crates/larp-hle/src/joinwake.rs, modules/recordside.rs). Ours: set only when chosen.
+    # GIMZZY's package turns both on by its own defaults, so it is told the choice either way (its RECORD_SIDE is 1 + parts).
+    if (-not $gimzzy) {
+        if ($s.JoinWake -ne '0') { $env_.LARP_JOIN_WAKE = $s.JoinWake }
+        if ($s.RecordSide -ne '0') { $env_.LARP_RECORD_SIDE = $s.RecordSide }
+    } elseif (-not $vodka) {
+        $env_.LARP_JOIN_WAKE = $s.JoinWake
+        $env_.LARP_RECORD_SIDE = @{ '0' = '0'; priority = '1'; report = 'report' }[$s.RecordSide]
+        if ($s.RecordSide -eq 'priority') { $env_.LARP_RECORD_SIDE_PARTS = 'priority' }
+    }
+
+    if ($s.Pgo3 -eq 'train' -and -not $gimzzy) { $env_.LLVM_PROFILE_FILE = Join-Path $pgoDir 'larp-%m.profraw' }
+    $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
+    $log = Join-Path $home_ "logs\play-$stamp.log"
+    $profileFile = Join-Path $home_ "logs\profile-$stamp.txt"
+    $pace106 = $s.Pace106 -eq 'once' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and
+        $s.City102 -eq 'off' -and $effectiveFG -eq 'off' -and $s.Reflex -in 'on','boost'
+    if ($pace106) {
+        $env_.LARP_SQ_PACE_COMPARE = '1'
+        $env_.LARP_SQ_BASE_LOG = '1'
+    }
+    $rolling = $s.Capture102 -eq 'rolling' -or ($city -and $s.Capture102 -eq 'series')
+    $lowProfile = ($rolling -or $s.Capture102 -eq 'low') -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train'
+    $profileThisRun = $s.Capture102 -eq 'full' -or $lowProfile
+    if ($trial104 -or $city -or $lowProfile -or ($s.Engine2 -eq 'squeegeeta' -and $s.FrameGen2 -in 'fsr-2x', 'fsr-3x', 'mvfg-2x')) {
+        $env_.LARP_SQ_BASE_LOG = '1'
+    }
+    if ($profileThisRun) {
+        # 15 minutes of play: time in menus, paused or loading does not count (LARP_PROFILE_PLAYING).
+        $env_.LARP_PROFILE = "0,900,10,$profileFile"
+        if ($lowProfile -and $rolling) {
+            $env_.LARP_PROFILE = "0,300,25,$profileFile"
+            $env_.LARP_SQ_ROLL_PROFILE = '1'
+        }
+        $env_.LARP_PROFILE_PLAYING = '1'
+        if ($lowProfile) { $env_.LARP_SQ_LOW_PROFILE = '1' }
+        if ($s.Engine2 -eq 'squeegeeta') { $env_.LARP_SQ_HEAP_TIMING = '1' }
+    }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:ComSpec
+    # The streaming pool (crates/larp-gpu/src/pager.rs): raised past the console's when asked (12-11).
+    $streamArg = $(if ($s.StreamBudget2 -and (-not $gimzzy -or $vodka)) { " --stream-budget $($s.StreamBudget2)" } else { '' })
+    $psi.Arguments = "/d /s /c `"`"$engineExe`" run `"$game`" --console $($s.Console)$streamArg --execute > `"$log`" 2>&1`""
+    $psi.WorkingDirectory = $here
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -match '^(VICTORY|LEONIDA|DARNER|LARP)_') { $psi.EnvironmentVariables.Remove($k) } }
+    foreach ($k in $env_.Keys) { $psi.EnvironmentVariables[$k] = [string]$env_[$k] }
+    $psi.EnvironmentVariables['NO_COLOR'] = '1'
+    $started = Get-Date
+    & $Say 'Starting the game (the first start of a build makes every shader first)...'
+    $shell = [Diagnostics.Process]::Start($psi)
+
+    # larp.exe itself (under cmd): its process id for the window and its exit code.
+    $larp = $null
+    for ($i = 0; $i -lt 100 -and -not $larp; $i++) {
+        Start-Sleep -Milliseconds 100
+        $larp = Get-Process larp -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $started.AddSeconds(-2) } | Select-Object -First 1
+    }
+    # An earlier launcher set Windows' per-app device for larp.exe; that is given back to Windows here so only
+    # LARP_AUDIO_DEVICE decides.
+    if ($larp) {
+        # Its handle now, while it runs: the exit code can be read after it ended.
+        try { [void]$larp.Handle } catch { }
+        try { [void][SqAudio]::SetProcessOutput([uint32]$larp.Id, '') } catch { }
+    }
+    $clearCapture = $profileThisRun -and $s.Capture102 -ne 'series'
+    if ($larp -and ($clearCapture -or $trial104 -or $pace106)) {
+        $nextSettings = Read-Settings
+        if ($clearCapture) {
+            $nextSettings.Capture102 = 'off'
+            $nextSettings.Profile = 'False'
+        }
+        if ($pace106) { $nextSettings.Pace106 = 'off' }
+        if ($trial104) { $nextSettings.Trial104 = '0' }
+        try { Save-Settings $nextSettings } catch { Write-Warning "Profile still armed: $_" }
+    }
+    $what = $(if ($s.AudioDeviceId) { $s.AudioDeviceName } else { "Windows' default device" })
+    $recording = $(if ($lowProfile) { 'Low FPS profile armed (<26 FPS). ' } elseif ($profileThisRun) { 'CPU profile: 15 minutes of gameplay. ' } else { '' })
+    $archive = $(if ($s.ZipLogs -eq '0') { 'Local logs only.' } else { 'ZIP on exit.' })
+    $label = $(if ($city) { "City $($s.City102)/4, $cityThreads workers, single read $effectiveEntry. " } else { '' })
+    if ($pace106) { $label = 'Reflex wait comparison. ' }
+    if ($trial104) { $label = 'FSR 2x trial. Base FPS logging enabled. ' }
+    & $Say "Running. $label$recording$archive Sound: $what."
+    return [pscustomobject]@{
+        Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
+        Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
+        Trial104 = $trial104; Env = $env_; Done = $false; Profile = $profileFile; Engine = $s.Engine2
+    }
+}
+
+# Once a second while the game runs: maximizes its window when it shows (Display "maximized"); true once it ended.
+# A requested direct heap can fall back after a BIOS change. Check what
+# actually happened, without blocking the game or showing a modal dialog.
+function Get-UploadState($file) {
+    $stream = [IO.File]::Open($file, 'Open', 'Read', [IO.FileShare]::ReadWrite)
+    try {
+        $buf = New-Object byte[] 524288
+        $n = $stream.Read($buf, 0, $buf.Length)
+        $text = [Text.Encoding]::UTF8.GetString($buf, 0, $n)
+        if ($text -match 'fed through the copy queue|card memory the CPU maps supported=false') { return 'fallback' }
+        if ($text -match 'straight into it, mapped \(LARP_FED_DIRECT\)') { return 'direct' }
+        return 'pending'
+    } finally { $stream.Dispose() }
+}
+
+# Give the two modes equal weight within each 1000-draw band.
+# Require four samples per side per band and 12 comparable seconds overall.
+function Get-PaceResult($file) {
+    $bands = @{}
+    $reader = [IO.File]::OpenText($file)
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if ($line -notmatch 'Squeegeeta pacing .*bypass=(true|false) sample=true .*fps=([\d.]+) draws=([\d.]+) seconds=([\d.]+)') { continue }
+            $index = $(if ($Matches[1] -eq 'true') { 3 } else { 0 })
+            $band = [Math]::Floor([double]$Matches[3] / 1000)
+            if (!$bands.ContainsKey($band)) { $bands[$band] = [double[]]@(0,0,0,0,0,0) }
+            $pair = $bands[$band]
+            $pair[$index] += 1
+            $pair[($index+1)] += [double]$Matches[4]
+            $pair[($index+2)] += [double]$Matches[2] * [double]$Matches[4]
+        }
+    } finally { $reader.Dispose() }
+    $duration = 0.0
+    $normal = 0.0
+    $open = 0.0
+    foreach ($pair in $bands.Values) {
+        if ($pair[0] -lt 4 -or $pair[3] -lt 4) { continue }
+        $weight = [Math]::Min($pair[1], $pair[4])
+        $duration += $weight
+        $normal += $weight * $pair[2] / $pair[1]
+        $open += $weight * $pair[5] / $pair[4]
+    }
+    if ($duration -lt 12) { return 'Too little comparable gameplay. Normal Reflex restored.' }
+    return ('Matched FPS, normal wait {0:F1}, wait skipped {1:F1}. Normal Reflex restored.' -f ($normal/$duration), ($open/$duration))
+}
+
+function Step-Run($run) {
+    if ($run.Done) { return $true }
+    if ($run.Maximize -and -not $run.Maximized -and $run.Larp) {
+        try { if ([SqWindow]::Maximize([uint32]$run.Larp.Id) -gt 0) { $run.Maximized = $true } } catch { }
+    }
+    $ended = $run.Shell.HasExited
+    if ($run.Larp) { try { $ended = $ended -and $run.Larp.HasExited } catch { } }
+    if ($ended -and $run.Env.ContainsKey('LARP_SQ_CITY_RUN')) {
+        try { Complete-CityRun $run } catch { Write-Warning "City comparison unchanged: $_" }
+    }
+    return $ended
+}
+
+function Complete-CityRun($run) {
+    # Only advance after a clean exit and at least five minutes of measured play.
+    if (!$run.Larp -or $run.Shell.ExitCode -ne 0 -or $run.Larp.ExitCode -ne 0) { return }
+    $seconds = 0.0
+    $reader = [IO.File]::OpenText($run.Log)
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if ($line -match 'Squeegeeta base FPS .*draws=([0-9.]+) seconds=([0-9.]+)' -and [double]$Matches[1] -ge 1000) {
+                $seconds += [Math]::Min(1.75, [double]$Matches[2])
+                if ($seconds -ge 300) { break }
+            }
+        }
+    } finally { $reader.Dispose() }
+    if ($seconds -lt 300) { return }
+    $last = $run.Env.LARP_SQ_CITY_RUN
+    $current = Read-Settings
+    if ($current.City102 -ne $last) { return }
+    $current.City102 = $(if ($last -eq '4') { 'off' } else { [string]([int]$last + 1) })
+    Save-Settings $current
+    if ((Get-Variable cityRow -ErrorAction SilentlyContinue) -and !$cityRow.IsDisposed -and $cityRow.SelectedItem.Value -eq $last) {
+        $cityRow.SelectedIndex = $(if ($last -eq '4') { 0 } else { [int]$last + 1 })
+    }
+}
+
+function Copy-Shared([IO.FileInfo]$File, [string]$To) {
+    # Read while another process may still hold the file. Very long logs keep their first and last 32 MB.
+    $in = [IO.File]::Open($File.FullName, 'Open', 'Read', 'ReadWrite')
+    try {
+        $out = [IO.File]::Create($To)
+        try {
+            if ($File.Length -le 64MB) { $in.CopyTo($out); return }
+            $buf = New-Object byte[] (32MB)
+            $r = $in.Read($buf, 0, $buf.Length); $out.Write($buf, 0, $r)
+            $mark = [Text.Encoding]::ASCII.GetBytes("`r`n[... middle of the log left out ...]`r`n"); $out.Write($mark, 0, $mark.Length)
+            $in.Position = $File.Length - 32MB
+            $r = $in.Read($buf, 0, $buf.Length); $out.Write($buf, 0, $r)
+        } finally { $out.Dispose() }
+    } finally { $in.Dispose() }
+}
+
+# After the game ended: its log, larp's crash records and what else it wrote since the start, the settings and a
+# note, in Desktop\squeegeeta-<stamp>.zip (parts of 25 MB beside it when over 28 MB). Returns the ZIP's path.
+function Save-Run($run, [string]$Note) {
+    $exit = $null
+    if ($run.Larp) { try { $exit = $run.Larp.ExitCode } catch { } }
+    if ($null -eq $exit) { try { $exit = $run.Shell.ExitCode } catch { } }
+    $work = Join-Path $home_ "runs\$($run.Stamp)"
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $n = 0
+    $files = @(Get-Item -LiteralPath $run.Log -ErrorAction SilentlyContinue)
+    # The optimized build's log when it was built for this run (12-12: a failed one was overwritten by the plain one's).
+    $pgoLog = Get-Item -LiteralPath (Join-Path $home_ 'logs\build-pgo.log') -ErrorAction SilentlyContinue
+    if ($pgoLog -and $pgoLog.LastWriteTime -ge $run.Started.AddHours(-2)) { $files += $pgoLog }
+    if ($run.Profile -and (Test-Path -LiteralPath $run.Profile)) {
+        $files += Get-Item -LiteralPath $run.Profile
+        $files += @(Get-ChildItem -LiteralPath (Split-Path $run.Profile) -Filter "profile-$($run.Stamp)-part*.txt" -File)
+        # Our own build and its symbols (no game data), so the sampled addresses in larp can be named.
+        foreach ($own in $larpExe, [IO.Path]::ChangeExtension($larpExe, 'pdb')) {
+            if (Test-Path -LiteralPath $own) { Copy-Item -LiteralPath $own -Destination $work }
+        }
+    }
+    foreach ($dir in $run.Data, $run.Cache) {
+        $files += Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -ge $run.Started.AddSeconds(-5) -and $_.Extension -in '.log', '.txt', '.ini', '.json' -and $_.Length -lt 256MB }
+    }
+    foreach ($f in $files) {
+        if (-not $f) { continue }
+        $n++
+        $name = '{0:D2}-{1}' -f $n, $f.Name
+        if ($f.Name -eq 'crashes.log') { $name = '{0:D2}-crashes-{1}.log' -f $n, $f.Directory.Name }
+        # The profile whole (it is written once more at the end, and packs small); logs keep their two ends.
+        try { if ($f.FullName -eq $run.Profile -or $f.Name -like "profile-$($run.Stamp)-part*.txt") { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $work $name) } else { Copy-Shared $f (Join-Path $work $name) } } catch { }
+    }
+    $commit = ''
+    if (Get-Command git -ErrorAction SilentlyContinue) { $commit = [string](& git -C $here rev-parse HEAD 2>$null) }
+    [ordered]@{
+        launcher = 'Squeegeeta.ps1'
+        commit = $commit
+        started = $run.Started.ToString('o')
+        ended = (Get-Date).ToString('o')
+        exit_code = $exit
+        exit_code_hex = $(if ($null -ne $exit) { '0x{0:X8}' -f [int]$exit } else { $null })
+        settings = $run.Settings
+        env = $run.Env
+        note = $Note
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $work 'run.json') -Encoding UTF8
+    $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) "squeegeeta-$($run.Stamp).zip"
+    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
+    Compress-Archive -Path (Join-Path $work '*') -DestinationPath $zip -CompressionLevel Optimal
+    if ((Get-Item -LiteralPath $zip).Length -gt 28MB) {
+        $in = [IO.File]::OpenRead($zip)
+        try {
+            $buf = New-Object byte[] (25MB); $part = 0
+            while (($read = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+                $out = [IO.File]::Create("$zip.part$part")
+                try { $out.Write($buf, 0, $read) } finally { $out.Dispose() }
+                $part++
+            }
+        } finally { $in.Dispose() }
+    }
+    return $zip
+}
+
+# ---- Without the window: play with the saved settings ------------------------------------------------------------
+
+if ($Play) {
+    $run = Start-Game (Read-Settings) { param($t) Write-Host $t }
+    while (-not (Step-Run $run)) { Start-Sleep -Seconds 1 }
+    Write-Host "The game ended. Log: $($run.Log)"
+    if ((Read-Settings).ZipLogs -eq '0') { return }
+    $note = Read-Host 'In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (Enter to skip)'
+    $zip = Save-Run $run $note
+    Write-Host "Logs: $zip" -ForegroundColor Green
+    return
+}
+
+# ---- The window --------------------------------------------------------------------------------------------------
+# Tabs (2026-12-11, user: the in-game menu's settings, before the start; compact; "SqueeGTA IV"): Play (what most
+# runs change), Picture and Quality (every option of the game's settings.ini [picture] and [untested], read from
+# its own comments: title, description, values), Controls and HUD (larp's menu file and controls.ini: the F10 rows,
+# names from locales/en.json via scripts/launcher-menu.json), Performance (Squeegeeta's switches, memory, the
+# layer's options) and Testing. What the window changes in the game's files is written at Save and at Play.
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$settings = Read-Settings
+
+$gameDir = Join-Path $home_ 'data\7952987A'
+$gameIni = Join-Path $gameDir 'settings.ini'
+$menuIni = Join-Path $gameDir 'menu_style.ini'
+$controlsIni = Join-Path $gameDir 'controls.ini'
+
+$uiFont = New-Object System.Drawing.Font('Segoe UI', 9)
+$headFont = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
+$accent = [System.Drawing.Color]::FromArgb(0, 120, 212)
+$muted = [System.Drawing.Color]::FromArgb(96, 96, 96)
+$pageBack = [System.Drawing.Color]::White
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Squeegeeta Trainer 0.3 | Separate story saves'
+$form.Font = $uiFont
+$form.ClientSize = New-Object System.Drawing.Size(880, 620)
+$form.MinimumSize = New-Object System.Drawing.Size(760, 480)
+$form.StartPosition = 'CenterScreen'
+$form.BackColor = [System.Drawing.Color]::FromArgb(243, 243, 243)
+$tips = New-Object System.Windows.Forms.ToolTip
+$tips.AutoPopDelay = 20000; $tips.InitialDelay = 400
+
+$tabs = New-Object System.Windows.Forms.TabControl
+$tabs.Dock = 'Fill'
+$tabs.Padding = New-Object System.Drawing.Point(14, 5)
+$bottom = New-Object System.Windows.Forms.Panel
+$bottom.Dock = 'Bottom'; $bottom.Height = 84
+$form.Controls.Add($tabs); $form.Controls.Add($bottom)
+
+# A page: two columns of sections, each section put where the shorter column ends.
+$colW = 400
+$script:page = $null; $script:colY = @(12, 12); $script:col = 0
+function New-Page([string]$Title) {
+    $p = New-Object System.Windows.Forms.TabPage
+    $p.Text = $Title; $p.BackColor = $pageBack; $p.AutoScroll = $true
+    [void]$tabs.TabPages.Add($p)
+    $script:page = $p; $script:colY = @(12, 12); $script:col = 0
+}
+function Add-Section([string]$Title, [string]$Note = '') {
+    $script:col = $(if ($script:colY[1] -lt $script:colY[0]) { 1 } else { 0 })
+    $x = 16 + $script:col * ($colW + 20)
+    $y = $script:colY[$script:col]
+    if ($y -gt 12) { $y += 10 }
+    $h = New-Object System.Windows.Forms.Label
+    $h.Text = $Title; $h.Font = $headFont; $h.ForeColor = $accent; $h.AutoSize = $true
+    $h.Location = New-Object System.Drawing.Point($x, $y)
+    $script:page.Controls.Add($h)
+    $y += 26
+    if ($Note) {
+        $n = New-Object System.Windows.Forms.Label
+        $n.Text = $Note; $n.ForeColor = $muted; $n.Location = New-Object System.Drawing.Point($x, $y)
+        $n.Size = New-Object System.Drawing.Size($colW, 32)
+        $script:page.Controls.Add($n); $y += 34
+    }
+    $script:colY[$script:col] = $y
+}
+function Add-Row([string]$Label, [System.Windows.Forms.Control]$Control, [string]$About = '') {
+    $x = 16 + $script:col * ($colW + 20)
+    $y = $script:colY[$script:col]
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $Label; $l.AutoEllipsis = $true
+    $l.Location = New-Object System.Drawing.Point($x, ($y + 4)); $l.Size = New-Object System.Drawing.Size(165, 20)
+    $Control.Location = New-Object System.Drawing.Point(($x + 170), $y)
+    if ($Control.Width -lt 50 -or $Control -is [System.Windows.Forms.ComboBox] -or $Control -is [System.Windows.Forms.TextBox]) {
+        $Control.Width = $colW - 170
+    }
+    if ($About) { $tips.SetToolTip($l, $About); $tips.SetToolTip($Control, $About) }
+    $script:page.Controls.Add($l); $script:page.Controls.Add($Control)
+    $script:colY[$script:col] = $y + [Math]::Max(30, $Control.Height + 8)
+}
+function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) }
+function New-Combo([object[]]$Items, [string]$Current) {
+    $c = New-Object System.Windows.Forms.ComboBox
+    $c.DropDownStyle = 'DropDownList'; $c.FlatStyle = 'System'; $c.DropDownWidth = 320
+    foreach ($item in $Items) { [void]$c.Items.Add($item) }
+    $c.SelectedIndex = 0
+    for ($i = 0; $i -lt $c.Items.Count; $i++) { if ($c.Items[$i].Value -eq $Current) { $c.SelectedIndex = $i } }
+    return $c
+}
+function Add-Choice([string]$Label, [object[]]$Items, [string]$Current, [string]$About = '') {
+    $c = New-Combo $Items $Current
+    Add-Row $Label $c $About
+    return $c
+}
+# A value's words: "default" is the game's own; the rest capitalized.
+function Get-ValueText([string]$v) {
+    if ($v -eq 'default') { return "Game default" }
+    if ($v -match '^default \((.+)\)$') { return "Game default ($($Matches[1]))" }
+    if ($v.Length -gt 0) { return $v.Substring(0, 1).ToUpper() + $v.Substring(1) }
+    return $v
+}
+
+# ---- What the game's files hold now
+# settings.ini: each option's comment (title, description), its "; Values: ..." line, and its `key = value`.
+function Read-GameOptions([string]$File) {
+    $opts = [ordered]@{}
+    if (-not (Test-Path -LiteralPath $File)) { return $opts }
+    $section = ''; $comment = @()
+    foreach ($l in (Get-Content -LiteralPath $File -Encoding UTF8)) {
+        if ($l -match '^\s*\[([^\]]+)\]') { $section = $Matches[1]; $comment = @(); continue }
+        if ($l -match '^\s*;\s?(.*)$') { $comment += $Matches[1]; continue }
+        if ($l -match '^\s*([a-z_0-9]+)\s*=\s*([^;#]*?)\s*$') {
+            $key = $Matches[1]; $value = $Matches[2]
+            $text = ($comment -join ' ')
+            $values = @()
+            if ($text -match 'Values:\s*(.+?)\.\s+(Takes effect|[A-Z])') { $values = @($Matches[1] -split ',\s*' | ForEach-Object { $_.Trim() }) }
+            elseif ($text -match 'Values:\s*(.+?)\.?\s*$') { $values = @($Matches[1] -split ',\s*' | ForEach-Object { $_.Trim() }) }
+            # A range ("0 to 30"): its whole numbers.
+            $values = @($values | ForEach-Object { if ($_ -match '^(-?\d+) to (-?\d+)$') { [int]$Matches[1]..[int]$Matches[2] | ForEach-Object { [string]$_ } } else { $_ } })
+            $title = $key; $about = ''
+            if ($text -match '^([^.]+)\.\s*(.*?)(\s*Values:.*)?$') { $title = $Matches[1]; $about = $Matches[2] }
+            # (A list with a free value, "a folder's path", is not one to pick from.)
+            if ($values.Count -ge 2 -and -not ($values | Where-Object { $_ -match "path|folder|\u2019|'" })) {
+                $opts["$section/$key"] = [pscustomobject]@{ Section = $section; Key = $key; Title = $title; About = $about; Values = $values; Value = $value }
+            }
+            $comment = @()
+            continue
+        }
+        if ($l.Trim() -eq '') { $comment = @() }
+    }
+    return $opts
+}
+function Read-KeyFile([string]$File) {
+    $h = @{}
+    if (Test-Path -LiteralPath $File) {
+        foreach ($l in (Get-Content -LiteralPath $File -Encoding UTF8)) {
+            if ($l -match '^\s*\uFEFF?([a-z_0-9]+)\s*=\s*([^;#]*?)\s*(;.*)?$') { $h[$Matches[1]] = $Matches[2] }
+        }
+    }
+    return $h
+}
+$gameOpts = Read-GameOptions $gameIni
+$menuNow = Read-KeyFile $menuIni
+$controlsNow = Read-KeyFile $controlsIni
+$examplePath = Join-Path $here 'docs\controls.example.ini'
+$controlsExample = Read-KeyFile $examplePath
+$menuCatalog = @()
+try { $menuCatalog = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'launcher-menu.json') -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { }
+
+# Rows bound to the files: [file kind, key, control, value at opening].
+$script:fileRows = @()
+function Add-GameOption($o) {
+    $items = @($o.Values | ForEach-Object { $v = ($_ -replace '^default \(.+\)$', 'default'); Item (Get-ValueText $_) $v })
+    $c = Add-Choice $o.Title $items $o.Value $o.About
+    $script:fileRows += , @('ini', $o.Section, $o.Key, $c, $o.Value)
+}
+function Add-MenuOption([string]$Key) {
+    $o = $menuCatalog | Where-Object { $_.key -eq $Key } | Select-Object -First 1
+    if (-not $o) { return }
+    $store = $(if ($o.store -eq 'Controls') { 'controls' } else { 'menu' })
+    $now = $(if ($store -eq 'controls') { $controlsNow[$Key] } else { $menuNow[$Key] })
+    $first = [string]$o.values[0].value
+    if ($null -eq $now) { $now = $(if ($Key -eq 'panel_scale') { '100' } else { $first }) }
+    $items = @($o.values | ForEach-Object { Item ([string]$_.text) ([string]$_.value) })
+    $c = Add-Choice $o.label $items $now $o.about
+    $script:fileRows += , @($store, '', $Key, $c, $now)
+}
+$script:bindRows = @()
+function Add-Binding([string]$Key, [string]$Label) {
+    $t = New-Object System.Windows.Forms.TextBox
+    $now = $(if ($controlsNow.ContainsKey($Key)) { $controlsNow[$Key] } elseif ($controlsExample.ContainsKey($Key)) { $controlsExample[$Key] } else { 'none' })
+    $t.Text = $now
+    Add-Row $Label $t "Keys for '$Key', separated by commas (for example: F, E or MOUSE4), or none."
+    $script:bindRows += , @($Key, $t, $now)
+}
+
+# Writes `key = value` lines into a file of such lines (in `[section]` for settings.ini), keeping every other line;
+# a key not there is added (at the section's start).
+function Set-KeyLines([string]$File, [string]$Section, [hashtable]$Changes, [switch]$RemoveDefaults, [hashtable]$Defaults) {
+    if ($Changes.Count -eq 0) { return }
+    New-Item -ItemType Directory -Force (Split-Path $File) | Out-Null
+    $lines = @(); if (Test-Path -LiteralPath $File) { $lines = @(Get-Content -LiteralPath $File -Encoding UTF8) }
+    $sec = ''; $seen = @{}
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($l in $lines) {
+        if ($l -match '^\s*\[([^\]]+)\]') { $sec = $Matches[1] }
+        if ((-not $Section -or $sec -eq $Section) -and $l -match '^(\s*\uFEFF?)([a-z_0-9]+)(\s*=\s*)[^;#]*?(\s*[;#].*)?$' -and $Changes.ContainsKey($Matches[2])) {
+            $k = $Matches[2]
+            # (12-15: a key the earlier launchers appended again at every start, 40-odd times, is written once.)
+            if ($seen[$k]) { continue }
+            $seen[$k] = $true
+            if ($RemoveDefaults -and $Defaults[$k] -eq $Changes[$k]) { continue }
+            $out.Add("$($Matches[1])$k$($Matches[3])$($Changes[$k])$($Matches[4])"); continue
+        }
+        $out.Add($l)
+    }
+    $missing = @($Changes.Keys | Where-Object { -not $seen[$_] -and -not ($RemoveDefaults -and $Defaults[$_] -eq $Changes[$_]) } | ForEach-Object { "$_ = $($Changes[$_])" })
+    if ($missing) {
+        $at = -1
+        if ($Section) { for ($i = 0; $i -lt $out.Count; $i++) { if ($out[$i] -match "^\s*\[$([regex]::Escape($Section))\]") { $at = $i; break } } }
+        if ($Section -and $at -lt 0) { $out.Add(''); $out.Add("[$Section]"); $at = $out.Count - 1 }
+        if ($at -ge 0) { $out.InsertRange($at + 1, [string[]]$missing) } else { $out.AddRange([string[]]$missing) }
+    }
+    Set-Content -LiteralPath $File -Value $out -Encoding UTF8
+}
+
+# What the window changed in the game's files, written now.
+function Save-GameFiles {
+    $ini = @{}; $menu = @{}; $ctl = @{}; $menuDefaults = @{}
+    foreach ($r in $script:fileRows) {
+        $kind, $section, $key, $c, $was = $r
+        $v = [string]$c.SelectedItem.Value
+        if ($v -eq $was) { continue }
+        switch ($kind) {
+            'ini' { if (-not $ini.ContainsKey($section)) { $ini[$section] = @{} }; $ini[$section][$key] = $v }
+            'menu' {
+                $menu[$key] = $v
+                $o = $menuCatalog | Where-Object { $_.key -eq $key } | Select-Object -First 1
+                $menuDefaults[$key] = $(if ($key -eq 'panel_scale') { '100' } else { [string]$o.values[0].value })
+            }
+            'controls' { $ctl[$key] = $v }
+        }
+        $r[4] = $v
+    }
+    foreach ($b in $script:bindRows) {
+        $key, $t, $was = $b
+        $v = ($t.Text.Trim() -replace '\s*,\s*', ', ')
+        if (-not $v) { $v = 'none' }
+        if ($v -ne $was) { $ctl[$key] = $v; $b[2] = $v }
+    }
+    foreach ($section in $ini.Keys) { Set-KeyLines $gameIni $section $ini[$section] }
+    Set-KeyLines $menuIni '' $menu -RemoveDefaults -Defaults $menuDefaults
+    if ($ctl.Count -gt 0) {
+        # A controls.ini begun from larp's example: a file with a few lines would leave the rest unbound.
+        if (-not (Test-Path -LiteralPath $controlsIni) -and (Test-Path -LiteralPath $examplePath)) {
+            New-Item -ItemType Directory -Force $gameDir | Out-Null
+            Copy-Item -LiteralPath $examplePath -Destination $controlsIni
+        }
+        Set-KeyLines $controlsIni '' $ctl
+    }
+}
+
+$audioItems = @(Item "Windows' default device" '')
+try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
+# Keys the Play tab sets (by the launcher's own rows): not shown again on the other tabs.
+$managedKeys = @('upscaler', 'upscaler_mode', 'frame_rate', 'frame_generation', 'frame_generator', 'reflex', 'resolution')
+
+# ---- Play
+New-Page 'Play'
+Add-Section 'Picture'
+$console = Add-Choice 'Console' @((Item 'Xbox Series S (faster)' 'series-s'), (Item 'Xbox Series X (sharper, heavier)' 'series-x')) $settings.Console 'Which console the game believes it runs on: Series X renders more detail.'
+$display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Window' 'windowed'), (Item 'Window, maximized' 'maximized')) $settings.Display
+$resolution = Add-Choice 'Output size' @((Item "Game default" ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160' '4k')) $settings.Resolution 'The size of the picture sent to the screen. Takes effect at the next start.'
+$upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
+$quality = Add-Choice 'Upscaler quality' @((Item 'Ultra quality (sharper; uses the card''s spare room, recommended)' 'ultraquality'), (Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality3 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
+$governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps: lighten more when needed' '30'), (Item 'Hold 25+ fps: lighten only when needed' '25'), (Item 'Off: full detail always' 'off')) $settings.Governor4 'In busy places: first the smallest objects, then far detail, then a few fewer people and cars, a little at a time, until frames are fast again; elsewhere nothing changes.'
+$crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
+$trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
+$streamRow = Add-Choice 'Texture streaming' @((Item '6.5 GB (sharpest at speed, recommended for 12 GB cards)' '6500'), (Item '5 GB' '5000'), (Item '8 GB (16 GB cards)' '8000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget2 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
+$fps = Add-Choice 'Frame rate cap' @((Item '30 (recommended: even frame pacing)' '30'), (Item '40' '40'), (Item '60' '60'), (Item "Game default (30)" '')) $settings.FrameRate3
+$framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Test 2x after base FPS stays above 25. Check input feel and ghosting. The log records base FPS separately.'
+$reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
+Add-Section 'Sound'
+$audio = Add-Choice 'Output device' $audioItems $settings.AudioDeviceId
+$volume = New-Object System.Windows.Forms.TrackBar
+$volume.Minimum = 0; $volume.Maximum = 100; $volume.TickFrequency = 10; $volume.SmallChange = 1; $volume.LargeChange = 5
+$volume.Height = 30; $volume.AutoSize = $false; $volume.BackColor = $pageBack; $volume.TickStyle = 'None'
+$v = 100; if ([int]::TryParse([string]$settings.Volume, [ref]$v)) { $volume.Value = [Math]::Max(0, [Math]::Min(100, $v)) }
+Add-Row "Volume: $($volume.Value) %" $volume
+$volume.Width = $colW - 170
+$volLabel = $script:page.Controls[$script:page.Controls.Count - 2]
+$volume.Add_ValueChanged({ $volLabel.Text = "Volume: $($volume.Value) %" })
+Add-Section 'Controls and HUD'
+$controls = Add-Choice 'Input' @((Item 'Automatic' 'auto'), (Item 'Keyboard and mouse' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls 'Automatic follows the device used last.'
+$overlay = Add-Choice 'FPS counter' @((Item 'Small (F9 in game cycles it)' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
+Add-Section 'Keys in game' 
+$keysNote = New-Object System.Windows.Forms.Label
+$keysNote.Text = "F10  settings menu`nF9    FPS counter: small, detailed, off`nF7    first / third person"
+$keysNote.ForeColor = $muted; $keysNote.AutoSize = $false; $keysNote.Size = New-Object System.Drawing.Size(230, 52)
+Add-Row '' $keysNote
+
+# ---- Picture: the game's [picture] options
+New-Page 'Trainer'
+. "$PSScriptRoot\Panel.ps1"
+. "$PSScriptRoot\ModPanel.ps1"
+New-Page 'Picture'
+$pic = @($gameOpts.Values | Where-Object { $_.Section -eq 'picture' -and $managedKeys -notcontains $_.Key })
+if (-not $pic) {
+    Add-Section 'Not read yet' 'Play once: the game writes its settings file at its first start, and these rows come from it.'
+} else {
+    $groups = [ordered]@{ 'Display' = @(); 'Upscaling and detail' = @(); 'Motion and frames' = @(); 'HUD' = @(); 'Other' = @() }
+    foreach ($o in $pic) {
+        $g = switch -Regex ($o.Key) {
+            'hud|radar|subtitle|language' { 'HUD'; break }
+            'blur|frame|sync|latency' { 'Motion and frames'; break }
+            'upscal|taa|sharpen|scaling|texture|detail|lod' { 'Upscaling and detail'; break }
+            'gamma|exposure|bright|display|resolution|hdr|first_person|fov|stretch' { 'Display'; break }
+            default { 'Other' }
+        }
+        $groups[$g] += $o
+    }
+    foreach ($g in $groups.Keys) { if ($groups[$g]) { Add-Section $g; foreach ($o in $groups[$g]) { Add-GameOption $o } } }
+}
+
+# ---- Quality: the game's [untested] options
+New-Page 'Quality'
+$unt = @($gameOpts.Values | Where-Object { $_.Section -eq 'untested' })
+if (-not $unt) {
+    Add-Section 'Not read yet' 'Play once: the game writes its settings file at its first start, and these rows come from it.'
+} else {
+    $groups = [ordered]@{ 'Shadows' = @(); 'Textures and detail' = @(); 'Water, sky and effects' = @(); 'Lighting and reflections' = @(); 'Other' = @() }
+    foreach ($o in $unt) {
+        $g = switch -Regex ($o.Key) {
+            'shadow' { 'Shadows'; break }
+            'texture|lod|detail|grass|tree|imposter|fur|hair|distance|cull' { 'Textures and detail'; break }
+            'water|wave|cloud|fog|volum|sky|particle|rain' { 'Water, sky and effects'; break }
+            'light|reflect|illumination|mirror|ssr|ambient|subsurface' { 'Lighting and reflections'; break }
+            default { 'Other' }
+        }
+        $groups[$g] += $o
+    }
+    $first = $true
+    foreach ($g in $groups.Keys) {
+        if (-not $groups[$g]) { continue }
+        Add-Section $g $(if ($first) { 'The game reads these; how much each changes on PC is not yet known.' } else { '' })
+        $first = $false
+        foreach ($o in $groups[$g]) { Add-GameOption $o }
+    }
+}
+
+# ---- Controls: larp's menu rows and controls.ini
+New-Page 'Controls'
+Add-Section 'Mouse'
+foreach ($k in 'sensitivity', 'invert_y', 'wheel_invert') { Add-MenuOption $k }
+Add-Section 'Camera'
+Add-MenuOption 'vehicle_auto_center'
+Add-Section 'Controller'
+foreach ($k in 'prompts', 'ds_triggers', 'ds_trigger_strength', 'ds_lightbar', 'ds_haptics', 'haptics_gain') { Add-MenuOption $k }
+$bindGroups = [ordered]@{
+    'Movement keys' = @('move_up', 'move_down', 'move_left', 'move_right', 'sprint', 'jump', 'crouch', 'walk', 'cover')
+    'Action keys' = @('enter_vehicle', 'interact', 'reload', 'weapon_wheel', 'aim_key', 'shoot_key', 'focus', 'look_behind', 'view')
+    'Vehicle keys' = @('handbrake', 'horn', 'radio_wheel', 'headlights')
+    'Menu and camera keys' = @('menu', 'pause', 'map', 'confirm', 'cancel', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'right_stick_up', 'right_stick_down', 'right_stick_left', 'right_stick_right', 'right_stick_mouse', 'left_stick_drag', 'right_stick_drag')
+}
+$firstBind = $true
+foreach ($g in $bindGroups.Keys) {
+    Add-Section $g $(if ($firstBind) { 'Mouse buttons: MOUSE1 to MOUSE5. Several keys: separate with commas.' } else { '' })
+    $firstBind = $false
+    foreach ($k in $bindGroups[$g]) {
+        $words = ($k -replace '_key$', '' -replace '_', ' ')
+        Add-Binding $k ($words.Substring(0, 1).ToUpper() + $words.Substring(1))
+    }
+}
+
+# ---- HUD: larp's panels
+New-Page 'HUD'
+Add-Section 'Performance panel'
+foreach ($k in 'panel_corner', 'panel_scale', 'panel_opacity', 'panel_color', 'panel_small_detail') { Add-MenuOption $k }
+Add-Section 'Start-up'
+Add-MenuOption 'advisor'
+
+# ---- Performance: Squeegeeta's switches, memory and the layer's options
+New-Page 'Performance'
+Add-Section 'Game (processor)'
+$pgoNow = $(if ($settings.Pgo3 -in 'on', 'train') { $settings.Pgo3 } elseif ($settings.Pgo3 -eq '' -and (Test-Path -LiteralPath $pgoData)) { 'on' } else { 'off' })
+$phaseRow = Add-Choice 'Render-phase scheduler' @((Item 'On: faster on average (VODKA; hitch fixes of 12-16)' '1'), (Item 'Off: the game''s own order' '0')) $settings.PhaseScheduler3 'Hands out the longest render jobs first and splits the lighting work over several threads, so the game''s frame finishes sooner on more cores.'
+$splitRow = Add-Choice 'Split frame submissions' @((Item 'Off (less input lag)' '0'), (Item 'On: the card starts on half a frame sooner' '1')) $settings.SplitSubmit 'A frame''s work goes to the graphics card in two halves, the first while the second is prepared. Felt like slightly more input lag.'
+$pgoRow = Add-Choice 'Optimized build' @((Item 'On: built from your recorded play (rebuilds a few minutes after updates)' 'on'), (Item 'Off: the plain build (quicker after updates)' 'off'), (Item 'Record again: next session is a slower training run' 'train')) $pgoNow 'larp.exe tuned by the compiler to what your play runs most (profile-guided optimisation; Optimize PC records it).'
+$gameDetail = Add-Choice 'Game detail' @((Item 'Smart: less water and particle-shadow work, the look kept (recommended)' 'smart'), (Item 'Game default' ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail2
+$thinRow = Add-Choice 'Draw recording' @((Item "On the game's threads (recommended)" '0'), (Item "Thin: larp's threads translate (testing; flicker)" '1')) $settings.ThinRecording2 'Thin recording (from Darner): the game''s threads only write their draw calls down; larp''s threads translate them.'
+$recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'priority'), (Item "Game default" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
+$joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
+$userEvents = Add-Choice 'Wake-up events' @((Item 'User mode (recommended)' '1'), (Item 'Windows' '0')) $settings.UserEvents
+$signalSpin = Add-Choice 'Thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Spin 20 us first' '20'), (Item 'Spin 50 us first' '50')) $settings.SignalSpin2
+$recordThreadsRow = Add-Choice 'Recording threads' @((Item 'Testing: 8 and 6 by turns, one per session' 'alternate'), (Item 'Testing: alternate 7 and 8 per run' 'alternate78'), (Item '8 (the most)' '8'), (Item '7' '7'), (Item '6' '6'), (Item "5 (the game's own)" '5')) $settings.RecordThreads2 'How many threads record the game''s draw calls. More threads share the work; try fewer if other threads compete for CPU time.'
+$sleepRow = Add-Choice 'Game polling sleeps' @((Item "As the game asks (2 ms, recommended)" '0'), (Item 'Shorter (1 ms; no gain measured)' '1'), (Item 'Testing: both, 60 s each' 'ab')) $settings.SleepShort2 'The game''s threads that wait for work by sleeping 2 ms at a time sleep 1 ms, and so notice sooner.'
+$quickPolls = Add-Choice 'Thread polling' @((Item 'Fast (recommended)' '1'), (Item 'Windows' '0')) $settings.QuickPolls
+Add-Section 'Graphics card'
+$fedRow = Add-Choice 'Game data to the card' @((Item 'Straight into card memory (recommended)' 'heap'), (Item 'Also buffer objects (slower)' '1'), (Item 'Through the copy queue' '0')) $settings.FedDirect3 'With ReBAR the game''s graphics data is written into the card''s memory directly.'
+$copyRow = Add-Choice 'Uploads' @((Item 'On the graphics queue (recommended)' '1'), (Item 'On the copy queue' '0')) $settings.CopyOnGraphics3
+$rtRow = Add-Choice 'Ray-tracing builds' @((Item 'Fast tracing (recommended)' '1'), (Item 'Fast tracing, everything' 'all'), (Item "Game default" '0')) $settings.RtFastTrace2
+Add-Section 'Graphics driver'
+$driverCompile = Add-Choice 'Shader compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal priority' 'normal')) $settings.DriverCompile
+$preuse = Add-Choice 'Shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off' 'off')) $settings.Preuse
+$agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's Agility SDK (recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
+Add-Section 'Memory'
+# (The streaming pool is the Play tab's "Texture streaming", passed at the launch, which goes first.)
+Add-MenuOption 'card_budget'
+$layer = @($gameOpts.Values | Where-Object { $_.Section -eq 'layer' })
+if ($layer) { Add-Section 'Layer'; foreach ($o in $layer) { Add-GameOption $o } }
+
+# ---- Testing
+New-Page 'Testing'
+Add-Section 'Engine'
+$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "VODKA $vodkaVersion (download, to compare)" 'vodka'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine2
+Add-Section 'Measuring'
+$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Game thread priorities held at above normal on/off every 60 s (nothing visible)' 'titlecap'), (Item 'Particles, decals, vehicle detail, lighting, screen-space samples: each on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest13
+$cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
+$profileBox = Add-Choice 'CPU profiling' @((Item 'Off' 'off'), (Item 'Auto throughout city tests' 'series'), (Item 'Auto all session, once' 'rolling'), (Item 'Auto 15 min, once' 'low'), (Item 'First 15 min, once' 'full')) $settings.Capture102 'Auto captures sustained drops below 26 FPS. City tests use five-minute files throughout the drive.'
+# (12-17, user: "a setting to not zip logs every close"): off, the game's end only says where the log is; the
+# 'Zip last run' button makes the ZIP afterwards.
+$zipBox = New-Object System.Windows.Forms.CheckBox
+$zipBox.Text = 'Ask for a note and zip the logs when the game ends'
+$zipBox.AutoSize = $true; $zipBox.BackColor = $pageBack
+$zipBox.Checked = ($settings.ZipLogs -ne '0')
+Add-Row '' $zipBox
+
+New-Page 'City test'
+Add-Section 'Batch 111' 'Shader warm-up may repeat on first launch. Disable all eight for Batch 110 behavior.'
+$rowAsync111 = Add-Choice 'Burst texture reader' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Async111 'Offer unfinished textures to an idle helper. No extra backlog.'
+$rowSteal111 = Add-Choice 'Parallel drain work' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Steal111 'Process pending textures before waiting for the front reader.'
+$rowStream111 = Add-Choice 'Stream copy commands' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Stream111 'Record texture copies without building a temporary list per upload.'
+$rowFold111 = Add-Choice 'Skip overwritten copies' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Fold111 'Only skip adjacent writes to matching texture regions.'
+$rowShape111 = Add-Choice 'Reuse descriptor shapes' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Shape111 'Check the last exact view shape before hashing.'
+$rowOnce111 = Add-Choice 'Single mip decode' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Once111 'Reuse decoded level zero for compatible CPU and GPU images.'
+$rowDirect111 = Add-Choice 'Direct mip file reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Direct111 'Read plain files directly into private mip buffers.'
+$rowTail111 = Add-Choice 'Recent mip destination' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Tail111 'Check the last texture before searching the whole batch.'
+Add-Section 'Batch 110' 'First launch may repeat shader warm-up. Turn these five off for the previous processing paths.'
+$rowRetire110 = Add-Choice 'Grouped upload release' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Retire110 'Keep all upload owners until their shared completion gate.'
+$rowMips110 = Add-Choice 'Reuse mip index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mips110 'Recycle bounded empty maps between large texture batches.'
+$rowRoot110 = Add-Choice 'Root table index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Root110 'Index six or more root tables per stage.'
+$rowBytes110 = Add-Choice 'Byte slot mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Bytes110 'Speed up descriptor refresh for changed slot locations.'
+$rowLock110 = Add-Choice 'Submission timing' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Lock110 'Measure direct, deferred, presentation and fence lock waits.'
+Add-Section 'Batch 109' 'Streaming and draw processing. Disable all eight to use the Batch 108 paths.'
+$rowIndex109 = Add-Choice 'Large mip batches' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Index109 'Use a texture index after 64 unique textures. Keep smaller batches linear.'
+$rowSet109 = Add-Choice 'Texture deduplication' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Set109 'Use hashed membership while preserving first-seen order.'
+$rowUpload109 = Add-Choice 'Upload scratch reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Upload109 'Recycle empty barrier storage between texture uploads.'
+$rowBarrier109 = Add-Choice 'Mip barrier reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Barrier109 'Keep barrier capacity between copies without moving any barriers.'
+$rowRange109 = Add-Choice 'Descriptor blocks' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Range109 'Check 32 transient descriptors at a time. Requires fast carry.'
+$rowProbe109 = Add-Choice 'Streaming diagnostics' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Probe109 'Log mip batch peaks and submission lock waits.'
+$rowHandoff109 = Add-Choice 'Short lock spin' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Handoff109 'Experimental. Try the same submit lock briefly before blocking.'
+$rowMesh109 = Add-Choice 'Mesh output linking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mesh109 'Experimental. Omit unused trailing mesh outputs. May recompile shaders.'
+Add-Section 'Batch 108' 'Downtown driving. Turn both off for the previous draw path.'
+$reset108Row = Add-Choice 'Sparse table reset' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Reset108 'Reset bound slots and skip trimming discarded tables.'
+$record108Row = Add-Choice 'Early descriptor reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Record108 'Keep unchanged transient records when fast carry is eligible.'
+Add-Section 'Batch 107' 'Independent draw optimizations. Disable both for Batch 106 behavior.'
+$finishRow = Add-Choice 'Reuse table lookup' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Finish107 'Finish validated tables without a second lookup.'
+$placeRow = Add-Choice 'Direct table placement' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Place107 'Skip scratch work when no view needs remapping.'
+Add-Section 'Batch 106' 'Automatic comparison during ordinary play. Normal Reflex timing returns after 128 active seconds.'
+$paceRow = Add-Choice 'Reflex wait comparison' @((Item 'Off' 'off'),(Item 'Next eligible launch' 'once')) $settings.Pace106 'Alternates the driver wait only. Requires Reflex on, manual city mode and frame generation off. Input feel may change briefly.'
+$localRow = Add-Choice 'Local descriptor mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Local106 'Track the first 64 slots without allocating or clearing a full table bitmap.'
+Add-Section 'Batch 105' 'High-speed driving. Turn off these four switches to compare against Batch 104.'
+$Texture105Row = Add-Choice 'Cache texture layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Texture105 'Reuse texture dimensions and mip offsets after checking every layout field.'
+$Mip105Row = Add-Choice 'Compact mip tracking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mip105 'Track completed levels without a tree allocation for common textures.'
+$Upload105Row = Add-Choice 'Plan disjoint uploads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Upload105 'Sort disjoint uploads once. Overlapping writes use the normal barrier planner.'
+$Clock105Row = Add-Choice 'Protect recent views' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Clock105 'Prevent late workers from moving the last-used frame backwards.'
+Add-Section 'Batch 104' 'Each change can be tested independently.'
+$Layout104Row = Add-Choice 'Reuse table layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Layout104 'Compare the full layout before reusing parsed entries.'
+$Read104Row = Add-Choice 'Read moved slots once' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Read104 'Use one synchronized descriptor snapshot when revisiting a moved slot.'
+$Srv104Row = Add-Choice 'Reuse SRV descriptions' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Srv104 'Check the slot and reuse its view description. GPU writes still run.'
+$Bind104Row = Add-Choice 'Trim binding clears' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Bind104 'Only clear padding when the shader fills every preceding word.'
+$Hash104Row = Add-Choice 'Skip repeat statistics' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Hash104 'Skip diagnostic hashes of rebuilt tables. FPS and CPU profiling still work.'
+Add-Section 'Frame generation trial' 'Optional after stable 25-30 base FPS. Leave off for the first drive.'
+$trialRow = Add-Choice 'FSR 2x trial' @((Item 'Off' '0'),(Item 'Next launch only' '1')) $settings.Trial104 'Requires manual city settings, upscaling on and normal frame generation off. Logs real FPS.'
+Add-Section 'Batch 103' 'City driving. Disable either change independently to compare with Batch 102.'
+$carryRow = Add-Choice 'Reuse descriptor flags' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Carry103 'Keep existing flags after an identical record passes the usual checks.'
+$deltaRow = Add-Choice 'Update pending reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Delta103 'Only add newly pending reads on standing tables.'
+Add-Section 'Vice City driving' 'Overrides Recording threads and Single descriptor read for four runs. Off restores manual choices.'
+$cityRow = Add-Choice 'Next comparison' @((Item 'Off (manual settings)' 'off'), (Item '1 / 4   7 workers, single read on' '1'), (Item '2 / 4   7 workers, single read off' '2'), (Item '3 / 4   8 workers, single read off' '3'), (Item '4 / 4   8 workers, single read on' '4')) $settings.City102 'Advances on a clean exit after 5 minutes of gameplay. Use the same drive for each run.'
+Add-Section 'Renderer experiments' 'Independent switches. Keep these unchanged across the four comparison runs.'
+$parallelRow = Add-Choice 'Parallel index scan' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Parallel102 'Split large batches of released and changed descriptors. GPU writes stay ordered.'
+$stageRow = Add-Choice 'Single-pass staging' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Stage102 'Update pending work while visiting a table and reuse its existing index.'
+$feedRow = Add-Choice 'Inline upload record' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Feed102 'Skip a temporary allocation for single upload announcements.'
+New-Page 'Experiments'
+Add-Section 'Squeegeeta only' 'Changes apply on the next Play. Off restores the original behavior.'
+$entry101Row = Add-Choice 'Single descriptor read' @((Item 'Off' '0'), (Item 'On' '1')) $settings.Entry101 'Reuse the entry number read while resolving the view. Disable if geometry looks wrong.'
+$ordered101Row = Add-Choice 'Skip sorted lists' @((Item 'Off' '0'), (Item 'On' '1')) $settings.Ordered101 'Check for ordered table indices before sorting. Duplicate removal still runs.'
+$mergeRow = Add-Choice 'Single-pass ranges' @((Item 'Off' '0'), (Item 'On' '1')) $settings.MergeWatch 'Scan sorted memory changes once during a full range scan. Use with Adaptive range scan.'
+$reuseRow = Add-Choice 'Reuse slot storage' @((Item 'Off' '0'), (Item 'On' '1')) $settings.ReuseSlots 'Reuse temporary slot storage across frames, up to 512 KiB per heap.'
+$RetainIndexRow = Add-Choice 'Keep stable indexes' @((Item 'Off' '0'), (Item 'On' '1')) $settings.RetainIndex 'When a buffer changes, keep unchanged address and entry indexes.'
+$CopyMemoRow = Add-Choice 'Reuse buffer lookups' @((Item 'Off' '0'), (Item 'On' '1')) $settings.CopyMemo 'Reuse buffer lookups within one binding scope. Check for misplaced geometry.'
+$WatchScanRow = Add-Choice 'Adaptive range scan' @((Item 'Off' '0'), (Item 'On' '1')) $settings.WatchScan 'Scan each watched range once when many memory ranges change.'
+$SlotBitsRow = Add-Choice 'Dense slot sorting' @((Item 'Off' '0'), (Item 'On' '1')) $settings.SlotBits 'Remove duplicate slot numbers with a bit set on dense updates.'
+Add-Section 'Picture and build' 'Rebuild on profile change can take several minutes on first use.'
+$distanceRow = Add-Choice 'Minimum draw distance' @((Item 'Off (use Steady frame rate)' 'off'), (Item '80% minimum' '0.8'), (Item '90% minimum' '0.9')) $settings.DistanceFloor 'Requires Steady frame rate. More distant detail can cost FPS or reduce crowds sooner.'
+$modelRow = Add-Choice 'DLSS preset override' @((Item 'Off (original M)' 'off'), (Item 'NVIDIA default' '0'), (Item 'Request K' 'K'), (Item 'Request L' 'L')) $settings.ModelOverride 'Keeps render resolution unchanged. Driver support determines the effective model.'
+$JitterCeilRow = Add-Choice 'Round DLSS phases up' @((Item 'Off' '0'), (Item 'On' '1')) $settings.JitterCeil 'Try this on fine objects in motion. Check fences and foliage for shimmer.'
+$ProfileKeyRow = Add-Choice 'Rebuild on profile change' @((Item 'Off' '0'), (Item 'On' '1')) $settings.ProfileKey 'Only for optimized builds. A different profile triggers a fresh compile. Switching off can also rebuild.'
+
+$resetExperiments = New-Object System.Windows.Forms.Button
+$resetExperiments.Text = 'Turn all experiments off'
+$resetExperiments.Width = 190
+$resetExperiments.Add_Click({
+    foreach ($row in @($paceRow, $localRow, $Texture105Row, $Mip105Row, $Upload105Row, $Clock105Row, $trialRow, $Layout104Row, $Read104Row, $Srv104Row, $Bind104Row, $Hash104Row, $carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+        $row.SelectedIndex = 0
+    }
+    $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
+})
+Add-Row '' $resetExperiments
+
+Add-Section 'Recover a previous log' 'After a restart, select a play log to save it as a ZIP on your desktop. No exit code is assumed.'
+$recoverButton = New-Object System.Windows.Forms.Button
+$recoverButton.Text = 'Choose play log...'
+$recoverButton.Width = 190
+$recoverButton.Add_Click({
+    $picker = New-Object System.Windows.Forms.OpenFileDialog
+    try {
+        $picker.InitialDirectory = Join-Path $home_ 'logs'
+        $picker.Filter = 'Play logs (play-*.log)|play-*.log'
+        if ($picker.ShowDialog() -ne 'OK') { return }
+        $source = Get-Item -LiteralPath $picker.FileName -ErrorAction Stop
+        if ($source.Name -notmatch '^play-[0-9]{8}-[0-9]{6}\.log$' -or $source.DirectoryName -ne $picker.InitialDirectory) {
+            throw 'Choose a play log from the launcher logs folder.'
+        }
+        $dest = Join-Path ([Environment]::GetFolderPath('Desktop')) ("squeegeeta-$($source.BaseName)-{0:yyyyMMdd-HHmmss}.zip" -f (Get-Date))
+        Compress-Archive -LiteralPath $source.FullName -DestinationPath $dest -CompressionLevel Optimal -ErrorAction Stop
+        $status.Text = "Saved log only: $dest"
+    } catch { $status.Text = "Could not save log: $($_.Exception.Message)" }
+    finally { $picker.Dispose() }
+})
+Add-Row '' $recoverButton
+
+# ---- Under the tabs: the buttons and the status line
+$status = New-Object System.Windows.Forms.Label
+$status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-Object System.Drawing.Size(500, 26)
+$status.Anchor = 'Left, Right, Bottom'; $status.ForeColor = $muted
+$status.Text = $(if ($script:updateNote) { "$($script:updateNote) Pick your settings, then Play." } else { 'Pick your settings, then Play. Hover a setting for what it does.' })
+$bottom.Controls.Add($status)
+# The build this folder holds (2026-12-11, user: show where I am), bottom right.
+$versionLabel = New-Object System.Windows.Forms.Label
+$versionLabel.AutoSize = $false; $versionLabel.TextAlign = 'MiddleRight'; $versionLabel.ForeColor = $muted; $versionLabel.Font = New-Object System.Drawing.Font('Segoe UI', 8)
+$versionLabel.Size = New-Object System.Drawing.Size(360, 32); $versionLabel.Anchor = 'Top, Right'
+$versionLabel.Location = New-Object System.Drawing.Point(($form.ClientSize.Width - 376), 46)
+try {
+    $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $ver = (& git -C $here log -1 --format='%h|%cd|%s' --date=format:'%b %d %H:%M' 2>$null)
+    $ErrorActionPreference = $oldEap
+    if ($ver) {
+        $hash, $when, $what = $ver -split '\|', 3
+        if ($what.Length -gt 48) { $what = $what.Substring(0, 47) + '...' }
+        $versionLabel.Text = "Build $hash  ($when)`n$what"
+        $tips.SetToolTip($versionLabel, "This folder's build: $ver. The ZIP's run.json names the same commit.")
+    } else { $versionLabel.Text = 'Build: unknown (no git)' }
+} catch { $versionLabel.Text = 'Build: unknown' }
+$bottom.Controls.Add($versionLabel)
+$say = { param($t) $status.Text = $t; [System.Windows.Forms.Application]::DoEvents() }
+
+function Get-Chosen {
+    $s = Read-Settings
+    $s.AudioDeviceId = $audio.SelectedItem.Value
+    $s.AudioDeviceName = $(if ($audio.SelectedItem.Value) { $audio.SelectedItem.Text } else { '' })
+    $s.Volume = [string]$volume.Value
+    $s.Engine2 = $engine.SelectedItem.Value
+    $s.TrainerMode = $trainerRow.SelectedItem.Value
+    $s.Agility3 = $agilityRow.SelectedItem.Value
+    $s.AbTest13 = $abRow.SelectedItem.Value
+    $s.RtFastTrace2 = $rtRow.SelectedItem.Value
+    $s.CopyOnGraphics3 = $copyRow.SelectedItem.Value
+    $s.FedDirect3 = $fedRow.SelectedItem.Value
+    $s.ThinRecording2 = $thinRow.SelectedItem.Value
+    $s.Console = $console.SelectedItem.Value
+    $s.Display = $display.SelectedItem.Value
+    $s.Resolution = $resolution.SelectedItem.Value
+    $s.Upscaler = $upscaler.SelectedItem.Value
+    $s.Quality3 = $quality.SelectedItem.Value
+    $s.FrameRate3 = $fps.SelectedItem.Value
+    $s.Controls = $controls.SelectedItem.Value
+    $s.FrameGen2 = $framegen.SelectedItem.Value
+    $s.Overlay = $overlay.SelectedItem.Value
+    $s.Reflex = $reflex.SelectedItem.Value
+    $s.DriverCompile = $driverCompile.SelectedItem.Value
+    $s.QuickPolls = $quickPolls.SelectedItem.Value
+    $s.SignalSpin2 = $signalSpin.SelectedItem.Value
+    $s.GameDetail2 = $gameDetail.SelectedItem.Value
+    $s.UserEvents = $userEvents.SelectedItem.Value
+    $s.Preuse = $preuse.SelectedItem.Value
+    $s.DistanceFloor = $distanceRow.SelectedItem.Value
+    $s.ModelOverride = $modelRow.SelectedItem.Value
+    $s.Entry101 = $entry101Row.SelectedItem.Value
+    $s.Ordered101 = $ordered101Row.SelectedItem.Value
+    $s.MergeWatch = $mergeRow.SelectedItem.Value
+    $s.ReuseSlots = $reuseRow.SelectedItem.Value
+    $s.RetainIndex = $RetainIndexRow.SelectedItem.Value
+    $s.CopyMemo = $CopyMemoRow.SelectedItem.Value
+    $s.WatchScan = $WatchScanRow.SelectedItem.Value
+    $s.SlotBits = $SlotBitsRow.SelectedItem.Value
+    $s.JitterCeil = $JitterCeilRow.SelectedItem.Value
+    $s.ProfileKey = $ProfileKeyRow.SelectedItem.Value
+    $s.JoinWake = $joinWake.SelectedItem.Value
+    $s.RecordSide = $recordSide.SelectedItem.Value
+    $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
+    $s.StreamBudget2 = $streamRow.SelectedItem.Value
+    $s.SleepShort2 = $sleepRow.SelectedItem.Value
+    $s.RecordThreads2 = $recordThreadsRow.SelectedItem.Value
+    $s.Pgo3 = $pgoRow.SelectedItem.Value
+    $s.SplitSubmit = $splitRow.SelectedItem.Value
+    $s.PhaseScheduler3 = $phaseRow.SelectedItem.Value
+    $s.Governor4 = $governorRow.SelectedItem.Value
+    $s.Crowd = $crowdRow.SelectedItem.Value
+    $s.Traffic = $trafficRow.SelectedItem.Value
+    $s.City102 = $cityRow.SelectedItem.Value
+    $s.Parallel102 = $parallelRow.SelectedItem.Value
+    $s.Stage102 = $stageRow.SelectedItem.Value
+    $s.Async111 = $rowAsync111.SelectedItem.Value
+    $s.Steal111 = $rowSteal111.SelectedItem.Value
+    $s.Stream111 = $rowStream111.SelectedItem.Value
+    $s.Fold111 = $rowFold111.SelectedItem.Value
+    $s.Shape111 = $rowShape111.SelectedItem.Value
+    $s.Once111 = $rowOnce111.SelectedItem.Value
+    $s.Direct111 = $rowDirect111.SelectedItem.Value
+    $s.Tail111 = $rowTail111.SelectedItem.Value
+    $s.Retire110 = $rowRetire110.SelectedItem.Value
+    $s.Mips110 = $rowMips110.SelectedItem.Value
+    $s.Root110 = $rowRoot110.SelectedItem.Value
+    $s.Bytes110 = $rowBytes110.SelectedItem.Value
+    $s.Lock110 = $rowLock110.SelectedItem.Value
+    $s.Index109 = $rowIndex109.SelectedItem.Value
+    $s.Set109 = $rowSet109.SelectedItem.Value
+    $s.Upload109 = $rowUpload109.SelectedItem.Value
+    $s.Barrier109 = $rowBarrier109.SelectedItem.Value
+    $s.Range109 = $rowRange109.SelectedItem.Value
+    $s.Probe109 = $rowProbe109.SelectedItem.Value
+    $s.Handoff109 = $rowHandoff109.SelectedItem.Value
+    $s.Mesh109 = $rowMesh109.SelectedItem.Value
+    $s.Reset108 = $reset108Row.SelectedItem.Value
+    $s.Record108 = $record108Row.SelectedItem.Value
+    $s.Finish107 = $finishRow.SelectedItem.Value
+    $s.Place107 = $placeRow.SelectedItem.Value
+    $s.Pace106 = $paceRow.SelectedItem.Value
+    $s.Local106 = $localRow.SelectedItem.Value
+    $s.Texture105 = $Texture105Row.SelectedItem.Value
+    $s.Mip105 = $Mip105Row.SelectedItem.Value
+    $s.Upload105 = $Upload105Row.SelectedItem.Value
+    $s.Clock105 = $Clock105Row.SelectedItem.Value
+    $s.Layout104 = $Layout104Row.SelectedItem.Value
+    $s.Read104 = $Read104Row.SelectedItem.Value
+    $s.Srv104 = $Srv104Row.SelectedItem.Value
+    $s.Bind104 = $Bind104Row.SelectedItem.Value
+    $s.Hash104 = $Hash104Row.SelectedItem.Value
+    $s.Trial104 = $trialRow.SelectedItem.Value
+    $s.Carry103 = $carryRow.SelectedItem.Value
+    $s.Delta103 = $deltaRow.SelectedItem.Value
+    $s.Feed102 = $feedRow.SelectedItem.Value
+    $s.Capture102 = $profileBox.SelectedItem.Value
+    $s.Profile = 'False'
+    $s.ZipLogs = $(if ($zipBox.Checked) { '1' } else { '0' })
+    # The game's files (Picture, Quality, Controls, HUD, memory): written as chosen.
+    try { Save-GameFiles } catch { & $say "A game file could not be written: $($_.Exception.Message)" }
+    return $s
+}
+
+$script:buttonX = 16
+function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primary) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $Text; $b.FlatStyle = 'System'
+    $b.Size = New-Object System.Drawing.Size($(if ($Primary) { 120 } else { 112 }), 32)
+    $b.Location = New-Object System.Drawing.Point($script:buttonX, 12)
+    $script:buttonX += $b.Width + 8
+    if ($Primary) { $b.Font = $headFont }
+    $b.Add_Click($Click)
+    $bottom.Controls.Add($b)
+}
+$script:run = $null
+$script:lastRun = $null
+$watch = New-Object System.Windows.Forms.Timer
+$watch.Interval = 1000
+$watch.Add_Tick({
+    if (-not $script:run) { return }
+    if ($script:uploadChecks -lt 12 -and $script:run.Env.LARP_FED_DIRECT -eq '1') {
+        $script:uploadChecks++
+        try {
+            $state106 = Get-UploadState $script:run.Log
+            if ($state106 -eq 'fallback') {
+                $script:uploadWarning = $true
+                $status.ForeColor = [Drawing.Color]::DarkRed
+                $status.Text = 'Direct GPU uploads unavailable. Check Resizable BAR after play.'
+                $script:uploadChecks = 12
+            } elseif ($state106 -eq 'direct') {
+                $script:uploadChecks = 12
+                $status.Text = 'Direct GPU uploads active. ' + $status.Text
+            }
+        } catch { }
+    }
+    if (-not (Step-Run $script:run)) { return }
+    $watch.Stop()
+    $r = $script:run; $script:run = $null; $r.Done = $true
+    $form.Activate()
+    if ($r.Settings.Pgo3 -eq 'train') {
+        # (The run's own settings stay 'train' for its ZIP: 12-13, a training run was read as a normal one.)
+        if (Complete-PgoTraining $say) { $saved = Read-Settings; $saved.Pgo3 = 'on'; Save-Settings $saved }
+    }
+    $script:lastRun = $r
+    if ($script:uploadWarning -and -not $zipBox.Checked) { & $say 'Direct uploads fell back. Check Resizable BAR in NVIDIA System Information.'; return }
+    if (-not $zipBox.Checked -and $r.Env.ContainsKey('LARP_SQ_PACE_COMPARE')) {
+        try { & $say (Get-PaceResult $r.Log); return } catch { Write-Warning "Pacing summary unavailable: $_" }
+    }
+    if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped ('Zip last run' makes the ZIP). Log: $($r.Log)"; return }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $note = [Microsoft.VisualBasic.Interaction]::InputBox(
+        'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',
+        'Squeegeeta', '')
+    & $say 'Zipping the logs...'
+    try { $zip = Save-Run $r $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message). Log: $($r.Log)" }
+})
+Add-Button 'Play' 15 -Primary {
+    if ($script:run) { & $say 'The game is already running.'; return }
+    $s = Get-Chosen; Save-Settings $s
+    try {
+        Save-Startup
+        Save-ModChoices
+        $script:run = Start-Game $s $say
+        $watch.Start()
+        $script:uploadChecks = 0
+        $script:uploadWarning = $false
+        $status.ForeColor = $muted
+        if ($script:run.Larp -and $script:run.Env.ContainsKey('LARP_SQ_PACE_COMPARE')) { $paceRow.SelectedIndex = 0 }
+        if ($script:run.Larp -and $script:run.Trial104) { $trialRow.SelectedIndex = 0 }
+        if ($script:run.Larp -and $script:run.Settings.Capture102 -ne 'series' -and $script:run.Env.ContainsKey('LARP_PROFILE')) { $profileBox.SelectedIndex = 0 }
+    } catch { & $say "Could not start: $($_.Exception.Message)" }
+}
+Add-Button 'Save' 125 { try { Save-Startup; Save-ModChoices; Save-Settings (Get-Chosen); & $say "Trainer settings saved for next launch." } catch { & $say $_.Exception.Message } }
+Add-Button 'Shader fix' 235 {
+    # larp's NVIDIA shader-heap setting for larp.exe (2 GB): once, as administrator.
+    if (-not (Test-Path -LiteralPath $larpExe)) { & $say 'Play once first: larp.exe is not built yet.'; return }
+    try {
+        Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait
+        & $say 'NVIDIA shader heap set to 2048 MB for larp.exe and vodka.exe.'
+    } catch { & $say "Not done: $($_.Exception.Message)" }
+}
+Add-Button 'Optimize PC' 345 {
+    if ($script:run) { & $say 'The game is running: after it ends.'; return }
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { & $say 'Optimize for my PC needs Rust (cargo).'; return }
+    $pgoRow.SelectedIndex = 2
+    $s = Get-Chosen; $s.Pgo3 = 'train'; Save-Settings $s
+    & $say ('Optimize for my PC: press Play and drive around the city for 15 minutes or more. That run uses a slower ' +
+        'training build; when the game ends its counts are merged and every Play after builds the optimized larp.exe.')
+}
+Add-Button 'Trainer files' 455 { Start-Process explorer.exe -ArgumentList ('"'+$home_+'"') }
+Add-Button 'Zip last run' 565 {
+    # The ZIP of the run that ended last in this window, made now (with the zip box unticked it was not made).
+    if ($script:run) { & $say 'The game is running: zip after it ends.'; return }
+    if (-not $script:lastRun) { & $say 'No run has ended since this window opened.'; return }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $note = [Microsoft.VisualBasic.Interaction]::InputBox('In a line: how did it go? (OK with nothing is fine)', 'Squeegeeta', '')
+    & $say 'Zipping the logs...'
+    try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
+}
+Add-Button 'Shortcut' 345 {
+    try {
+        $toolsDir = Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer\launcher'
+        . (Join-Path $toolsDir 'Shortcuts.ps1')
+        New-SqueegeetaShortcuts $here $toolsDir ([Environment]::GetFolderPath('Desktop'))
+        & $say 'SqueeGTA VI and SqueeGTA VI Trainer shortcuts created.'
+    } catch { & $say $_.Exception.Message }
+}
+
+[void]$form.ShowDialog()
+
+# The window was closed while the game still runs: wait for it, then the note and the ZIP all the same.
+if ($script:run -and -not $script:run.Done) {
+    $watch.Stop()
+    while (-not (Step-Run $script:run)) { Start-Sleep -Seconds 1 }
+    if ((Read-Settings).ZipLogs -eq '0') { return }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $note = [Microsoft.VisualBasic.Interaction]::InputBox(
+        'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',
+        'Squeegeeta', '')
+    $zip = Save-Run $script:run $note
+    [void][System.Windows.Forms.MessageBox]::Show("Logs: $zip", 'Squeegeeta')
+}
+
+# Update + reload: the updated script, read anew from disk, in this process (no second check).
+if ($script:reloadAfter) {
+    & $PSCommandPath -Updated
+    exit 0
+}
+

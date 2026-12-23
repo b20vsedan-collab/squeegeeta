@@ -1,0 +1,559 @@
+{
+ "groups": {
+  "Player": {
+   "Health and abilities": "god regen stamina focus noRagdoll invisible superJump walkOnWater fastRun runRate",
+   "Police and witnesses": "neverWanted policeIgnore everyoneIgnore wanted",
+   "Weapons": "infAmmo explosiveAmmo oneShot gunMode"
+  },
+  "Vehicles": {
+   "Vehicle protection": "vehGod vehAutoRepair seatbelt vehInvisible power enterSpawned",
+   "Quick spawn and upkeep": "model warp repair clean wantedLoop"
+  },
+  "World": {
+   "Weather and physics": "weather holdWeather rain wind gravity",
+   "Time": "frozen sync speed",
+   "Population": "traffic peds noCops noTrains noBoats fleePeds"
+  },
+  "HUD and tools": {
+   "ViceMenu": "showCoords showSpeed saveWarning accent layout language",
+   "Squeegeeta driving": "hud clock recording slot"
+  }
+ },
+ "fields": {
+  "god": {
+   "label": "God mode",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "neverWanted": {
+   "label": "Never wanted",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "policeIgnore": {
+   "label": "Police ignore you",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "everyoneIgnore": {
+   "label": "Everyone ignores you",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "noRagdoll": {
+   "label": "No ragdoll",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "invisible": {
+   "label": "Invisible",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "stamina": {
+   "label": "Unlimited stamina",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "focus": {
+   "label": "Unlimited focus",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.14.0"
+  },
+  "fastRun": {
+   "label": "Fast run",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "superJump": {
+   "label": "Super jump",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "walkOnWater": {
+   "label": "Walk on water (on foot)",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.10.0"
+  },
+  "explosiveAmmo": {
+   "label": "Explosive bullets",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "oneShot": {
+   "label": "One-shot kills (aimed target)",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "infAmmo": {
+   "label": "Infinite ammo (no reload)",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "vehGod": {
+   "label": "Indestructible vehicle",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "vehAutoRepair": {
+   "label": "Auto repair",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "seatbelt": {
+   "label": "Seatbelt (never fall off)",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "vehInvisible": {
+   "label": "Invisible vehicle",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "enterSpawned": {
+   "label": "Enter spawned vehicle",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 1,
+   "since": "0.6.0"
+  },
+  "holdWeather": {
+   "label": "Keep this weather",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "noCops": {
+   "label": "No random police",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "noTrains": {
+   "label": "No random trains",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "noBoats": {
+   "label": "No random boats",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "fleePeds": {
+   "label": "Pedestrians flee",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "showCoords": {
+   "label": "Show position",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "showSpeed": {
+   "label": "Speedometer",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "saveWarning": {
+   "label": "Modded save warning",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 1,
+   "since": "0.24.0"
+  },
+  "regen": {
+   "label": "Health regeneration",
+   "options": [
+    "Normal",
+    "Off",
+    "x2",
+    "x5",
+    "x10"
+   ],
+   "default": 0,
+   "since": "0.14.0"
+  },
+  "gunMode": {
+   "label": "Gun mode",
+   "options": [
+    "Normal",
+    "Delete",
+    "Push",
+    "Freeze",
+    "Set on fire",
+    "Teleport to"
+   ],
+   "default": 0,
+   "since": "0.14.0"
+  },
+  "runRate": {
+   "label": "Run speed",
+   "options": [
+    "x1.25",
+    "x1.5",
+    "x2",
+    "x2.5",
+    "x3"
+   ],
+   "default": 2,
+   "since": "0.6.0"
+  },
+  "wanted": {
+   "label": "Wanted level preset",
+   "options": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "power": {
+   "label": "Engine power",
+   "options": [
+    "x1",
+    "x2",
+    "x5",
+    "x10",
+    "x25",
+    "x50"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "weather": {
+   "label": "Weather",
+   "options": [
+    "Sunny",
+    "Clear",
+    "High pressure",
+    "Mixed",
+    "Fog",
+    "Heavy fog",
+    "Heavy rain",
+    "Thunderstorm",
+    "Lightning",
+    "Tropical storm",
+    "Hurricane"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "rain": {
+   "label": "Rain",
+   "options": [
+    "none",
+    "0.25",
+    "0.5",
+    "1"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "wind": {
+   "label": "Wind speed",
+   "options": [
+    "0 m/s",
+    "3 m/s",
+    "8 m/s",
+    "12 m/s"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "accent": {
+   "label": "Accent",
+   "options": [
+    "Pink",
+    "Orange",
+    "Teal",
+    "Green",
+    "Purple",
+    "Red"
+   ],
+   "default": 0,
+   "since": "0.12.0"
+  },
+  "layout": {
+   "label": "Layout",
+   "options": [
+    "Left",
+    "Right",
+    "Centre",
+    "Compact",
+    "Sidebar"
+   ],
+   "default": 0,
+   "since": "0.12.0"
+  },
+  "traffic": {
+   "label": "Traffic",
+   "options": [
+    "x0",
+    "x0.25",
+    "x0.5",
+    "x0.75",
+    "x1",
+    "x1.5",
+    "x2"
+   ],
+   "default": 4,
+   "since": "0.6.0"
+  },
+  "peds": {
+   "label": "Pedestrians (how many)",
+   "options": [
+    "x0",
+    "x0.25",
+    "x0.5",
+    "x0.75",
+    "x1",
+    "x1.5",
+    "x2"
+   ],
+   "default": 4,
+   "since": "0.6.0"
+  },
+  "gravity": {
+   "label": "Gravity",
+   "options": [
+    "Normal",
+    "Low",
+    "Very low",
+    "None"
+   ],
+   "default": 0,
+   "since": "0.6.0"
+  },
+  "model": {
+   "label": "Quick spawn model",
+   "options": [
+    "Banshee",
+    "Ambulance",
+    "Rhode"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "warp": {
+   "label": "Enter quick spawn",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "repair": {
+   "label": "Repair every second",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "clean": {
+   "label": "Keep clean",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "wantedLoop": {
+   "label": "Clear wanted every 1s",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "hud": {
+   "label": "MPH and recording HUD",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "clock": {
+   "label": "0-60 mph timer",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "recording": {
+   "label": "Record drive (10 Hz)",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "slot": {
+   "label": "Road book slot",
+   "options": [
+    "Highway start",
+    "Downtown",
+    "Garage",
+    "Beach",
+    "Stunt spot",
+    "Custom"
+   ],
+   "default": 0,
+   "source": "custom"
+  },
+  "frozen": {
+   "label": "Freeze clock",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "time"
+  },
+  "sync": {
+   "label": "Follow PC clock",
+   "options": [
+    "Off",
+    "On"
+   ],
+   "default": 0,
+   "source": "time"
+  },
+  "speed": {
+   "label": "Game speed",
+   "options": [
+    "Normal",
+    "0.75x",
+    "0.5x",
+    "0.25x"
+   ],
+   "default": 0,
+   "source": "time"
+  },
+  "language": {
+   "label": "Language",
+   "options": [
+    "Automatic",
+    "English",
+    "Chinese"
+   ],
+   "default": 0,
+   "source": "menu"
+  }
+ }
+}

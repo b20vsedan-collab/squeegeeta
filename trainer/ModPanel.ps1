@@ -1,0 +1,109 @@
+New-Page 'Mods'
+$script:modRows=@{}
+$script:modLabels=@{}
+$script:modPrefs=Read-ObjectFile "$home_\mods.json"
+function Add-ModRow($key,$title,$note) {
+    $v=if ($script:modPrefs[$key]) {'1'} else {'0'}
+    $script:modRows[$key]=Add-Choice $title @((Item 'Off' '0'),(Item 'On' '1')) $v $note
+    $label=New-Object Windows.Forms.Label
+    $label.Width=210
+    $label.ForeColor=$muted
+    $label.Text='Not installed'
+    Add-Row 'Installed version' $label $note
+    $script:modLabels[$key]=$label
+}
+function Show-ModVersions {
+    foreach ($id in $script:modLabels.Keys) {
+        $rec=Read-ObjectFile "$home_\packages\$id\installed.json"
+        if ($rec.version) { $script:modLabels[$id].Text=$rec.version }
+    }
+}
+function Save-ModChoices {
+    foreach ($id in $script:modRows.Keys) {
+        $script:modPrefs[$id]=$script:modRows[$id].SelectedItem.Value -eq '1'
+    }
+    Write-ProfileText "$home_\mods.json" ($script:modPrefs|ConvertTo-Json)
+}
+function Run-ModSetup([bool]$refresh) {
+    $script:modMessage.Text='Checking packages...'
+    $shared=[hashtable]::Synchronized(@{message='Checking packages...'})
+    $worker=[PowerShell]::Create()
+    $form.Enabled=$false
+    try {
+        [void]$worker.AddScript({
+            param($dir,$root,$prefs,$refresh,$shared)
+            $ErrorActionPreference='Stop'
+            . "$dir\Profiles.ps1"
+            . "$dir\Mods.ps1"
+            Sync-Mods $root $prefs $refresh { param($msg) $shared.message=$msg }
+        }).AddArgument($PSScriptRoot).AddArgument($home_).AddArgument($script:modPrefs).AddArgument($refresh).AddArgument($shared)
+        $task=$worker.BeginInvoke()
+        while (!$task.IsCompleted) {
+            $script:modMessage.Text=$shared.message
+            & $say $shared.message
+            Start-Sleep -Milliseconds 125
+        }
+        [void]$worker.EndInvoke($task)
+        if ($worker.HadErrors) { throw $worker.Streams.Error[0] }
+        $script:modMessage.Text='Ready for next launch'
+    } catch {
+        $script:modMessage.Text='Setup failed'
+        [IO.File]::WriteAllText("$home_\mod-error.txt",$_.Exception.Message)
+        throw
+    } finally {
+        $worker.Dispose()
+        $form.Enabled=$true
+        Show-ModVersions
+    }
+}
+Add-Section 'City life' 'Vice Living adds phone apps via VISE. Open the phone with D-pad Up. Use F2 for parking slots and saved vehicles.'
+Add-ModRow Living 'Vice Living' 'Requires VISE and WebView2. VISE is installed alongside the private runner.'
+Add-ModRow Cars 'Persistent Cars' 'Use F2. Avoid storing the same car in two garages.'
+Add-Section 'World and camera' 'F12 or RB + Left for weather. F1 or LB + Right for free camera. ViceMenu keeps RB + Right.'
+Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trainer World tab.'
+Add-ModRow Camera 'Simple Camera' 'Built on first use with Visual Studio C++ tools. Pinned build with remapped controller shortcut.'
+Add-Section 'Leonida Undead' 'A separate session and save copy. F4 opens the zombie menu. Choose a map and Start for solo play.'
+Add-ModRow Zombies 'Zombie mode' 'Pauses the other mods and ViceMenu. Off restores your trainer profile on next Play.'
+Add-Section 'Manage packages' 'Save keeps your choices. Play installs missing packages. Update checks enabled releases. Camera stays pinned.'
+$modInstall=New-Object Windows.Forms.Button
+$modInstall.Text='Install / update enabled'
+$modInstall.Width=214
+$modInstall.Height=29
+Add-Row 'GitHub releases' $modInstall
+$script:modMessage=New-Object Windows.Forms.Label
+$script:modMessage.Width=218
+$script:modMessage.Text='Trainer must be on to play mods'
+Add-Row 'Status' $script:modMessage
+Add-Section 'Quick selection' 'City enables Living, Cars, Weather and Camera. Trainer only disables all five. Press Save or Play to apply.'
+$cityMods=New-Object Windows.Forms.Button
+$cityMods.Text='City'
+$cityMods.Width=210
+$cityMods.Height=27
+Add-Row 'Four mods' $cityMods
+$cityMods.Add_Click({
+    $script:modRows.Zombies.SelectedIndex=0
+    foreach ($id in 'Living','Cars','Weather','Camera') { $script:modRows[$id].SelectedIndex=1 }
+})
+$clearMods=New-Object Windows.Forms.Button
+$clearMods.Text='Trainer only'
+$clearMods.Width=210
+$clearMods.Height=27
+Add-Row 'Disable extras' $clearMods
+$clearMods.Add_Click({ foreach ($row in $script:modRows.Values) { $row.SelectedIndex=0 } })
+$modInstall.Add_Click({
+    try {
+        Save-ModChoices
+        if (!$script:modPrefs.Zombies -and !(Test-Path "$home_\mods\bundle.json")) { Install-Menu $home_ }
+        Run-ModSetup $true
+        & $say 'Mod setup complete. Press Play to launch.'
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Mod setup failed') }
+})
+function Set-ModAvailability {
+    $normal=$script:modRows.Zombies.SelectedIndex -ne 1
+    foreach ($id in 'Living','Cars','Weather','Camera') { $script:modRows[$id].Enabled=$normal }
+    if (!$normal) { $script:modMessage.Text='Zombies only | separate saves' }
+    else { $script:modMessage.Text='Trainer must be on to play mods' }
+}
+$script:modRows.Zombies.Add_SelectedIndexChanged({ Set-ModAvailability })
+Set-ModAvailability
+Show-ModVersions
