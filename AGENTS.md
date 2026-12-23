@@ -1588,3 +1588,14 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   ViceHook (Update-Menu, at most every 12 h, same checks, non-blocking; vicehook-update.txt says what happened).
   Not done: ambient peds already present at load (Lua can't list peds), city ambience audio, doors, mission markers.
 - Batch 116b: Wasteland holds the clock at 19:00 (dusk) by default (SET_CLOCK_TIME + PAUSE_CLOCK, released on unload or by menu > Time); caps and runner share per phase (day / dusk / night); with the clock held a day survived is 30 minutes alive.
+- Batch 117 (Dec 23, user: no "psycho", breaks between waves, loot, safehouses; document what we can reach).
+  Wasteland 0.3: calm 3 min (3 stragglers; 3 supply crates per calm, ammo crate or medical box with a map marker,
+  E / A to search: ammo +2 magazines per weapon, 35% a weapon, or full health), 30 s warning, horde 4 min (+10%
+  runners). Safehouses: the session's start point plus 2 claimed from the menu; no spawns within 70 m, heal inside,
+  zombies turned away there in a calm only (a horde can break in). Menu: claim/give up, skip to the next horde.
+  WastelandCore.asi (trainer\wasteland\WastelandCore.cpp, no ViceHook SDK: scriptRegister/scriptWait/getGameBase by
+  GetProcAddress) locks both leads' criminal profile with Leonida Undead's four functions, byte-checked; no unlock on
+  unload (unsafe there; the save is Wasteland's own). Built by the Trainer (Get-WastelandCore, BuildWasteland.cmd) only
+  for Wasteland sessions; MSVC build checked on the user's PC (150 KB, exit 0), MinGW here. Lua tested 10 simulated
+  minutes against a stub. docs/integration-reference.md (the four ways in, by area, with status) and
+  docs/game-functions.md (all 6,868 Lua-callable natives, generated from ViceHook's luanatives.h, CC BY 4.0 names).
