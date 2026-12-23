@@ -79,7 +79,7 @@ if ($moves) {
     Add-Type -AssemblyName System.Windows.Forms
     $moving = New-Object System.Windows.Forms.Form
     $moving.Text = 'Squeegeeta'; $moving.StartPosition = 'CenterScreen'; $moving.FormBorderStyle = 'FixedDialog'
-    $moving.ClientSize = New-Object System.Drawing.Size(560, 90); $moving.ControlBox = $false
+    $moving.ClientSize = New-Object System.Drawing.Size(680, 110); $moving.ControlBox = $false
     $movingText = New-Object System.Windows.Forms.Label
     $movingText.Dock = 'Fill'; $movingText.Padding = New-Object System.Windows.Forms.Padding(12)
     $movingText.Text = "Moving Squeegeeta's saves, settings and shader cache into one folder:`n$dataRoot`n(once; a few minutes across drives)"
@@ -93,6 +93,19 @@ foreach ($m in $movesLeft) {
     if ($m.To -eq $home_) { $home_ = $m.From } elseif ($m.To -eq $larpRoot) { $larpRoot = $m.From }
 }
 $settingsFile = Join-Path $home_ 'settings.json'
+# (12-23) Desktop shortcuts made before today start a Trainer copy in %LOCALAPPDATA% (which no longer fits this
+# launcher) with the hidden-window and bypass flags antivirus watches for: made again for the repository's trainer\.
+$trainerTools = Join-Path $here 'trainer'
+$trainerLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SqueeGTA VI Trainer.lnk'
+if ((Test-Path -LiteralPath $trainerLink) -and (Test-Path -LiteralPath (Join-Path $trainerTools 'Shortcuts.ps1'))) {
+    try {
+        $oldArgs = (New-Object -ComObject WScript.Shell).CreateShortcut($trainerLink).Arguments
+        if ($oldArgs -match 'SqueegeetaTrainer\\launcher|WindowStyle Hidden') {
+            . (Join-Path $trainerTools 'Shortcuts.ps1')
+            New-SqueegeetaShortcuts $here $trainerTools ([Environment]::GetFolderPath('Desktop'))
+        }
+    } catch { Write-Warning "Shortcuts not updated: $($_.Exception.Message)" }
+}
 $larpExe = Join-Path $here 'target\release\larp.exe'
 # Profile-guided optimisation ("Optimize for my PC"): a training build that counts what runs, played once, then
 # builds that use the counts. Each in its own target folder, so the plain build stays as it is.

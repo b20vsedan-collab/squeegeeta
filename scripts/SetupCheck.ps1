@@ -16,6 +16,7 @@ $script:SqGameBlake3 = 'b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f7165
 #   <parent>\squeegeeta            the repository (scripts, source, target\ with larp.exe)
 #   <parent>\squeegeeta-data\launcher  settings.json, logs, runs, the optimized build's counts, VODKA / GIMZZY copies
 #   <parent>\squeegeeta-data\larp      larp's data (saves, the game's settings), cache (shaders), runtime
+#   <parent>\squeegeeta-data\trainer   the Trainer's own settings, saves, mods and downloaded mod packages
 function Get-SqDataRoot([string]$Repo) { Join-Path (Split-Path -Parent $Repo) 'squeegeeta-data' }
 function Get-SqRuntimeRoot([string]$Repo) { Join-Path (Get-SqDataRoot $Repo) 'larp\runtime' }
 
@@ -25,7 +26,8 @@ function Get-SqLegacyMoves([string]$Repo) {
     $data = Get-SqDataRoot $Repo
     @(
         @{ From = (Join-Path $env:LOCALAPPDATA 'squeegeeta'); To = (Join-Path $data 'launcher') },
-        @{ From = (Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'); To = (Join-Path $data 'larp') }
+        @{ From = (Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp'); To = (Join-Path $data 'larp') },
+        @{ From = (Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer'); To = (Join-Path $data 'trainer') }
     ) | Where-Object { (Test-Path -LiteralPath $_.From) -and -not (Get-Item -LiteralPath $_.From -Force).LinkType }
 }
 
@@ -60,9 +62,22 @@ function Move-SqLegacyData([string]$Repo, [scriptblock]$Say = { param($t) Write-
             $need = Get-SqFolderBytes $m.From
             $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($m.To))).AvailableFreeSpace
             if ($free -lt $need + 2GB) { & $Say "Not enough free space to move $($m.From) ($([Math]::Round($need / 1GB, 1)) GB): it stays where it is."; $left += $m; continue }
-            & $Say "Moving $([Math]::Round($need / 1GB, 1)) GB from $($m.From) to $($m.To) (once; a few minutes)..."
-            & robocopy $m.From $m.To /E /MOVE /XO /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-            if ($LASTEXITCODE -ge 8) { & $Say "The move of $($m.From) stopped (robocopy $LASTEXITCODE): the rest stays there."; $left += $m; continue }
+            $total = [Math]::Round($need / 1GB, 1)
+            & $Say "Moving $total GB from $($m.From) to $($m.To) (once)..."
+            # In the background, with what has arrived said every few seconds (12-23: 30 GB across drives took long
+            # enough to look stuck). Closing the window midway is safe: each file is copied before it is deleted.
+            $before = $(if (Test-Path -LiteralPath $m.To) { Get-SqFolderBytes $m.To } else { 0 })
+            $rc = Start-Process -FilePath 'robocopy.exe' -WindowStyle Hidden -PassThru -ArgumentList @(
+                "`"$($m.From)`"", "`"$($m.To)`"", '/E', '/MOVE', '/XO', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+            $null = $rc.Handle
+            $began = Get-Date
+            while (-not $rc.WaitForExit(4000)) {
+                $done = [Math]::Max(0, (Get-SqFolderBytes $m.To) - $before)
+                $mins = ((Get-Date) - $began).TotalMinutes
+                $eta = $(if ($done -gt 0 -and $mins -gt 0.2) { " - about $([Math]::Ceiling(($need - $done) / ($done / $mins))) min left" } else { '' })
+                & $Say ("Moving into one folder (once): {0:N1} of {1:N1} GB{2}`n{3}`n-> {4}" -f ($done / 1GB), $total, $eta, $m.From, $m.To)
+            }
+            if ($rc.ExitCode -ge 8) { & $Say "The move of $($m.From) stopped (robocopy $($rc.ExitCode)): the rest stays there."; $left += $m; continue }
             # (/XO leaves a file the data folder has newer; it stays in the old folder, which then stays.)
             if (Test-Path -LiteralPath $m.From) {
                 if (-not (Get-ChildItem -LiteralPath $m.From -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) { Remove-Item -LiteralPath $m.From -Recurse -Force -ErrorAction SilentlyContinue }
@@ -425,9 +440,9 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
             return $true
         }
         'shortcut' {
-            # With the Trainer installed (its tools in %LOCALAPPDATA%\SqueegeetaTrainer\launcher), its own shortcuts:
-            # SqueeGTA VI and SqueeGTA VI Trainer. Otherwise the launcher's.
-            $toolsDir = Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer\launcher'
+            # With the Trainer (its scripts in this repository's trainer\ since 12-23), its own shortcuts: SqueeGTA VI and
+            # SqueeGTA VI Trainer. Otherwise the launcher's.
+            $toolsDir = Join-Path $Repo 'trainer'
             if (Test-Path -LiteralPath (Join-Path $toolsDir 'Shortcuts.ps1')) {
                 . (Join-Path $toolsDir 'Shortcuts.ps1')
                 New-SqueegeetaShortcuts $Repo $toolsDir ([Environment]::GetFolderPath('Desktop'))

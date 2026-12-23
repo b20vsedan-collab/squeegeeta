@@ -1510,3 +1510,24 @@ lives in %LOCALAPPDATA%\SqueegeetaTrainer (its launcher\Shortcuts.ps1 makes the 
   compiled shaders would remove Export/Import runtime. Not done yet.
 - Trainer (still outside the repo, %LOCALAPPDATA%\SqueegeetaTrainer): copying mod files itself instead of extracting
   and running install.ps1 waits for its code.
+
+## Batch 114 (Dec 23, Claude) - the Trainer in the repository, from the repository
+
+User pushed the Trainer's scripts (7cf35035, trainer/). The first one-folder move ran on the user's PC: 30.7 GB from
+%LOCALAPPDATA%\squeegeeta-test\larp to D:\GTA6\Squeegeeta\squeegeeta-data\larp took long enough to look stuck.
+
+- Move-SqLegacyData: robocopy in the background with "x of y GB, about n min left" every 4 s in the move window.
+  Third move: %LOCALAPPDATA%\SqueegeetaTrainer -> squeegeeta-data\trainer (junction left).
+- Trainer runs from repo trainer\ (Trainer.ps1 finds the repository as its parent, the game through game-path.txt via
+  SetupCheck's Get-SqGameExe, its data via Get-SqDataRoot with the old folders as fallback). Patches updated for the
+  current launcher: SetupCheck dot-sourced from $here\scripts, $home_ = squeegeeta-data\trainer (else the old folder),
+  pgo from squeegeeta-data\launcher\pgo, the Squeegeeta.lnk patch only when present. `Trainer.ps1 -CheckOnly` with the
+  game check stubbed passes in pwsh. Trainer.generated.ps1 and the launcher-menu.json copy are git-ignored outputs.
+- trainer/Shortcuts.ps1: no -WindowStyle Hidden / -ExecutionPolicy Bypass (CurrentUser RemoteSigned set; bypass only
+  where policy blocks it), minimized window. The launcher remakes both SqueeGTA VI shortcuts at start when the Trainer
+  one still points into %LOCALAPPDATA%\SqueegeetaTrainer\launcher or carries WindowStyle Hidden. Check my PC's
+  shortcut fix uses repo trainer\Shortcuts.ps1.
+- trainer/Mods.ps1 Expand-ModZip: scripts and programs (ps1, cmd, bat, vbs, js, wsf, lnk, msi, reg, exe) are never
+  unpacked (Copy-ModTree never deployed them); an access-denied unpack says the antivirus blocked which file.
+  Note: Copy-ModTree has always skipped .exe, so Vice Living's ViceLivingPhone.exe (its phone host) is not deployed;
+  the phone apps may need it.

@@ -1,21 +1,31 @@
 param([switch]$CheckOnly)
 $ErrorActionPreference='Stop'
-$repo='D:\GTA6\Squeegeeta\squeegeeta'
+# (12-23) Run from the repository's trainer\ folder, so it updates with the launcher; an older installed copy outside
+# the repository still finds the repository at its old place.
+$repo=Split-Path -Parent $PSScriptRoot
+if (!(Test-Path "$repo\scripts\Squeegeeta.ps1")) { $repo='D:\GTA6\Squeegeeta\squeegeeta' }
+. "$repo\scripts\SetupCheck.ps1"
 . "$PSScriptRoot\Runtime.ps1"
 . "$PSScriptRoot\Profiles.ps1"
-Check-Game 'D:\GTA6\game_scarlett_master.exe'
+$game=Get-SqGameExe $repo
+if (!$game) { throw 'No game found: pick game_scarlett_master.exe in the regular launcher (Check my PC) first.' }
+Check-Game $game
 $src=Get-Content "$repo\scripts\Squeegeeta.ps1" -Raw -Encoding UTF8
 function Patch([string]$old,[string]$new) {
     if ([regex]::Matches($script:src,[regex]::Escape($old)).Count -ne 1) { throw "Launcher changed. Cannot safely locate $old" }
     $script:src=$script:src.Replace($old,$new)
 }
-Patch '$here = (Resolve-Path (Join-Path $PSScriptRoot ''..'')).Path' @'
-$here = 'D:\GTA6\Squeegeeta\squeegeeta'
-. "$PSScriptRoot\Runtime.ps1"
-. "$PSScriptRoot\Profiles.ps1"
-'@
-Patch '$home_ = Join-Path $env:LOCALAPPDATA ''squeegeeta''' '$home_ = Join-Path $env:LOCALAPPDATA ''SqueegeetaTrainer'''
-Patch '$pgoDir = Join-Path $home_ ''pgo''' '$pgoDir = Join-Path $env:LOCALAPPDATA ''squeegeeta\pgo'''
+Patch '$here = (Resolve-Path (Join-Path $PSScriptRoot ''..'')).Path' @"
+`$here = '$repo'
+. "`$PSScriptRoot\Runtime.ps1"
+. "`$PSScriptRoot\Profiles.ps1"
+"@
+# The launcher's check module from the repository (the generated script runs from trainer\).
+Patch ". (Join-Path `$PSScriptRoot 'SetupCheck.ps1')" ". (Join-Path `$here 'scripts\SetupCheck.ps1')"
+# Its own settings, saves and mods: squeegeeta-data\trainer once moved there, else where they were.
+Patch "`$home_ = Join-Path `$dataRoot 'launcher'" "`$home_ = `$(if (Test-Path (Join-Path `$dataRoot 'trainer')) { Join-Path `$dataRoot 'trainer' } else { Join-Path `$env:LOCALAPPDATA 'SqueegeetaTrainer' })"
+# The optimized build's counts are the regular launcher's (one build for both).
+Patch '$pgoDir = Join-Path $home_ ''pgo''' '$pgoDir = Join-Path $dataRoot ''launcher\pgo'''
 Patch '$gameDir = Join-Path $larpRoot' '$gameDir = Join-Path $home_'
 Patch '$cache = Join-Path $larpRoot ''cache''; $data = Join-Path $larpRoot ''data''' @'
 $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $home_ 'data'
@@ -66,7 +76,7 @@ $start=$src.IndexOf("Add-Button 'Update + reload' 455 {")
 $end=$src.IndexOf("`n}",$start)
 if ($start -lt 0 -or $end -le $start) { throw 'Cannot locate update control' }
 $src=$src.Remove($start,$end+2-$start).Insert($start,'Add-Button ''Trainer files'' 455 { Start-Process explorer.exe -ArgumentList (''"''+$home_+''"'') }')
-if (!$src.Contains('New-SqueegeetaShortcuts')) {
+if (!$src.Contains('New-SqueegeetaShortcuts') -and $src.Contains("'Squeegeeta.lnk'")) {
     Patch "'Squeegeeta.lnk'" "'Squeegeeta Trainer.lnk'"
 }
 $src=$src.Replace('Updated to the latest build.','Trainer uses the local build.').Replace('A "Squeegeeta" shortcut','A "Squeegeeta Trainer" shortcut')
@@ -75,10 +85,14 @@ $errors=$null
 [void][Management.Automation.Language.Parser]::ParseInput($src,[ref]$null,[ref]$errors)
 if ($errors) { throw ($errors | Out-String) }
 if ($CheckOnly) { Write-Host 'Game, launcher anchors and generated PowerShell syntax passed.'; return }
-$root=Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer'
-$original=Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp\data\7952987A'
+# The one data folder (squeegeeta-data beside the repository) once the launcher has moved things there, else the old.
+$dataRoot=Get-SqDataRoot $repo
+function Pick-Folder($new,$old) { if (Test-Path -LiteralPath $new) { $new } else { $old } }
+$root=Pick-Folder "$dataRoot\trainer" (Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer')
+$original=Join-Path (Pick-Folder "$dataRoot\larp" (Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp')) 'data\7952987A'
+$launcherHome=Pick-Folder "$dataRoot\launcher" (Join-Path $env:LOCALAPPDATA 'squeegeeta')
 if (!(Test-Path "$root\data\7952987A\saves")) { [void](Copy-Progress $root $original) }
-if (!(Test-Path "$root\settings.json")) { Copy-Item "$env:LOCALAPPDATA\squeegeeta\settings.json" "$root\settings.json" }
+if (!(Test-Path "$root\settings.json")) { Copy-Item "$launcherHome\settings.json" "$root\settings.json" }
 Copy-Item "$repo\scripts\launcher-menu.json" $PSScriptRoot -Force
 $path="$PSScriptRoot\Trainer.generated.ps1"
 Set-Content -LiteralPath $path -Value $src -Encoding UTF8

@@ -27,10 +27,17 @@ function Expand-ModZip($file,$to) {
             $total+=$item.Length
             if ($total -gt 3GB -or $name -match '(^\\|:|(?:^|\\)\.\.?(?:\\|$))') { throw 'Unsafe archive entry' }
             if ($name.EndsWith('\')) { continue }
+            # (12-23) Scripts and programs are never unpacked: Deploy-Mod copies none of them (Copy-ModTree skips them),
+            # and a mod's own install.ps1 on disk is what antivirus quarantined mid-unpack (Bitdefender,
+            # CMD:Heur...Pantera, on Vice Living's), failing the whole setup with "access denied".
+            if ($name -match '\.(ps1|psm1|cmd|bat|vbs|js|wsf|lnk|msi|reg|exe)$') { continue }
             $dest=[IO.Path]::GetFullPath("$to\$name")
             if (!$dest.StartsWith("$to\",[StringComparison]::OrdinalIgnoreCase)) { throw 'Archive path outside staging' }
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($item,$dest)
+            try { [IO.Compression.ZipFileExtensions]::ExtractToFile($item,$dest) }
+            catch [UnauthorizedAccessException], [IO.IOException] {
+                throw "Your antivirus blocked $([IO.Path]::GetFileName($dest)) while unpacking (check its quarantine). Add an exception for $(Split-Path (Split-Path $to)) or restore the file, then Play again."
+            }
         }
     } finally { $zip.Dispose() }
 }
