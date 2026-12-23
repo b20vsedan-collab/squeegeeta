@@ -10,7 +10,7 @@
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
 local OWNER = "Wasteland"
-local runThreat, refill, equipKit -- the run's pressure, the ammo refill and the kits (below)
+local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
 -- The game's own ped models Leonida Undead uses for its zombies (64-bit model keys).
@@ -872,6 +872,7 @@ vh.every(500, function()
   updateCycle(me, mePos)
   updateSafe(me, mePos)
   updateZombies(me, mePos)
+  steadyAgain()
   moveVoices()
   updatePet(me, mePos)
   updateDay()
@@ -911,9 +912,54 @@ local function clock(ms)
   local s = math.max(0, ms // 1000)
   return string.format("%d:%02d", s // 60, s % 60)
 end
+-- (0.12, user: hit with a car they don't fall, they ride on the hood.) Zombies can't ragdoll (so body shots don't
+-- knock them down), which stops a car too. A zombie touching the player's moving vehicle gets its ragdoll back for
+-- 2.5 s, is thrown off the car by the speed of the hit, and takes damage by it (about 50 km/h throws, faster kills).
+-- Checked only while the player drives, and only for zombies within 8 m.
+local function rams(me)
+  local car = n("PED::GET_VEHICLE_PED_IS_USING", me, false)
+  if not car then return end
+  local speed = n("ENTITY::GET_ENTITY_SPEED", car)
+  if speed < 4 then return end
+  local cp = pos(car)
+  for _, z in ipairs(zombies) do
+    if z.ped and not z.deadAt and not z.hitUntil then
+      local zp = pos(z.ped)
+      if dist(zp, cp) < 8 and n("ENTITY::IS_ENTITY_TOUCHING_ENTITY", car, z.ped) then
+        local now = vh.ticks()
+        z.hitUntil = now + 2500
+        n("PED::SET_PED_CAN_RAGDOLL", z.ped, true)
+        n("PED::CLEAR_RAGDOLL_BLOCKING_FLAGS", z.ped, 0x7FFFFFFF)
+        local dx, dy = zp.x - cp.x, zp.y - cp.y
+        local len = math.max(0.1, math.sqrt(dx * dx + dy * dy))
+        local push = math.min(40, speed * 1.6)
+        pcall(n, "ENTITY::APPLY_FORCE_TO_ENTITY", z.ped, 1, {x = dx / len * push, y = dy / len * push, z = push * 0.35},
+          {x = 0, y = 0, z = 0}, 0, false, false, true, false, true)
+        n("PED::APPLY_DAMAGE_TO_PED", z.ped, math.floor(speed * 12), 0, me, false, 0)
+        if z.idle then wake(z, me, now) end
+      end
+    end
+  end
+end
+steadyAgain = function()
+  local now = vh.ticks()
+  for _, z in ipairs(zombies) do
+    if z.hitUntil and now >= z.hitUntil then
+      z.hitUntil = nil
+      if z.ped and not z.deadAt and exists(z.ped) and not dead(z.ped) then
+        n("PED::SET_PED_CAN_RAGDOLL", z.ped, false)
+        n("PED::SET_RAGDOLL_BLOCKING_FLAGS", z.ped, 0x7FFFFFFF)
+        z.nextTask = 0 -- back after the player
+      end
+    end
+  end
+end
+
 local menuFrame -- the pause menu, below
 vh.on_frame(function()
   if menuFrame and menuFrame() then return end
+  local driver = player()
+  if driver then rams(driver) end
   for _, z in ipairs(zombies) do
     if z.ped and not z.deadAt then n("PED::SET_PED_MOVE_RATE_OVERRIDE", z.ped, z.runner and 1.1 or 0.78) end
   end
