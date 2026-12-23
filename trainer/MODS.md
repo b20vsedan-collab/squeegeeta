@@ -92,8 +92,9 @@ loads straight into it, on its own copy of your save. Turn it off to get your no
 - The clock is held at dusk (19:00): sunset light through the fog. Zombies come at you from the fog, 40 to 65 m out.
   Let the clock run (menu > Time) for day, dusk and night: few by day, more at dusk, most and fastest at night. Shots
   to the head put them down fastest; they don't fall over from body shots.
-- A dog follows you and goes for zombies that get within 14 m of you. If it dies, another finds you in 2 minutes.
-- Top left: days survived (30 minutes alive at dusk, or each dawn with the clock running), kills, zombies near you.
+- A dog follows you, rides along in your car (out of sight) and gets out with you, and goes for zombies that get
+  within 14 m of you. It can't be hurt; menu > Call your pet brings it back if it's lost.
+- Top centre: days survived (30 minutes alive at dusk, or each dawn with the clock running), kills, zombies near you.
 - **F4 > Lua mods > Wasteland:** pick your dog, call it back, dusk held or the clock running, zombie numbers (Low, Normal, High), zombies off, the
   counter on or off, reset days and kills.
 - Cars someone is driving, and people, are cleared out to 160 m round you from the moment you load and all the time

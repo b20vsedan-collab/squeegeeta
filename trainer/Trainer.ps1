@@ -79,6 +79,8 @@ Patch '        LARP_DATA_DIR = $data' @'
         LARP_DATA_DIR = $data
         LARP_NO_MODS = $(if ($s.TrainerMode -eq '1') {'0'} else {'1'})
 '@
+# (12-23, user) No FPS counter in the Trainer unless chosen: F9 still brings it up in game.
+Patch "Overlay = 'mini'" "Overlay = 'off'"
 Patch '$defaults = [ordered]@{' @'
 $defaults = [ordered]@{
     TrainerMode = '1'
@@ -125,7 +127,15 @@ $root=Pick-Folder "$dataRoot\trainer" (Join-Path $env:LOCALAPPDATA 'SqueegeetaTr
 $original=Join-Path (Pick-Folder "$dataRoot\larp" (Join-Path $env:LOCALAPPDATA 'squeegeeta-test\larp')) 'data\7952987A'
 $launcherHome=Pick-Folder "$dataRoot\launcher" (Join-Path $env:LOCALAPPDATA 'squeegeeta')
 if (!(Test-Path "$root\data\7952987A\saves")) { [void](Copy-Progress $root $original) }
-if (!(Test-Path "$root\settings.json")) { Copy-Item "$launcherHome\settings.json" "$root\settings.json" }
+if (!(Test-Path "$root\settings.json")) {
+    Copy-Item "$launcherHome\settings.json" "$root\settings.json"
+    # The launcher's settings, but the Trainer starts with its FPS counter off.
+    try {
+        $first = Get-Content "$root\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        $first | Add-Member -NotePropertyName Overlay -NotePropertyValue 'off' -Force
+        Set-Content -LiteralPath "$root\settings.json" -Value ($first | ConvertTo-Json -Depth 10) -Encoding UTF8
+    } catch { }
+}
 Copy-Item "$repo\scripts\launcher-menu.json" $PSScriptRoot -Force
 $path="$PSScriptRoot\Trainer.generated.ps1"
 Set-Content -LiteralPath $path -Value $src -Encoding UTF8

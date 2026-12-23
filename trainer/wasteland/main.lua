@@ -9,7 +9,6 @@
 -- How a zombie is made (models, combat attributes, tasks, no ragdoll) follows Leonida Undead (MIT, ssyst3mfr), which
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
-local npc = require("npc")
 local OWNER = "Wasteland"
 
 -- The game's own ped models Leonida Undead uses for its zombies (64-bit model keys).
@@ -117,7 +116,7 @@ end
 -- already in the world when the save loads. Lua can't list them, so a grid of points out to 160 m is swept with the
 -- game's "closest" queries: a vehicle with someone at the wheel (not the player's) goes with its driver, a person
 -- who isn't the player, the dog or a zombie (those are mission entities) goes. Parked cars stay as wrecks.
-local pet, petName, petDownAt
+local pet, petName
 local SWEEP = {{0, 0}}
 for _, r in ipairs({35, 70, 105, 140, 160}) do
   for k = 0, 7 do SWEEP[#SWEEP + 1] = {math.cos(k * math.pi / 4) * r, math.sin(k * math.pi / 4) * r} end
@@ -125,7 +124,8 @@ end
 local sweepAt, swept = 1, {cars = 0, people = 0, since = 0}
 local function sweepPoint(me, mine, c, off)
   local at = {x = c.x + off[1], y = c.y + off[2], z = c.z}
-  local okV, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", at, 30.0, 0, 127)
+  local okV, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", at, 30.0, 0, 70) -- 70: ViceMenu's and Kerosene's flags
+  if okV and not v then okV, v = pcall(n, "VEHICLE::GET_CLOSEST_VEHICLE", at, 30.0, 0, 0) end
   if okV and v and v ~= mine and not n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", v) then
     local driver = n("VEHICLE::GET_PED_IN_VEHICLE_SEAT", v, -1)
     if (driver and driver ~= me) or n("ENTITY::GET_ENTITY_SPEED", v) > 1.0 then
@@ -134,10 +134,10 @@ local function sweepPoint(me, mine, c, off)
     end
   end
   local out = vh.buffer(16)
-  local okP, found = pcall(n, "PED::GET_CLOSEST_PED", at, 30.0, true, true, out, false, true, true, false)
+  local okP, found = pcall(n, "PED::GET_CLOSEST_PED", at, 30.0, true, true, out, false, false, false, false) -- as ViceMenu
   if okP and found then
     local p = out:entity(0)
-    if p and p ~= me and not (pet and p == pet.ped) and not n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", p) and not n("PED::IS_PED_A_PLAYER", p)
+    if p and p ~= me and not (pet and p == pet) and not n("ENTITY::IS_ENTITY_A_MISSION_ENTITY", p) and not n("PED::IS_PED_A_PLAYER", p)
       and n("PED::IS_PED_HUMAN", p) and not n("PED::IS_PED_IN_ANY_VEHICLE", p, false, false, false) then
       if vh.delete_entity(p) then swept.people = swept.people + 1 end
     end
@@ -221,47 +221,92 @@ local function spawnZombie(me)
   zombies[#zombies + 1] = {ped = p, runner = runner, engaged = runner, nextTask = now + 2500, born = now, lastNear = now}
 end
 
+-- The dog, kept the way Vice Living keeps its pets (pets.cpp): on the player's side and shielded from their shots,
+-- deaf to the world's events so it keeps its orders, tuned to fight rather than flee, riding along hidden in the
+-- player's car (this game won't seat an animal) and out beside them again, brought back when it falls behind. It
+-- can't be hurt. (0.4 used ViceHook's npc library: left standing when the player drove off, it turned on them.)
+local petTask, petTarget, petTaskAt, petCar = nil, nil, 0, nil
+local function besideMe(me)
+  return n("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0.8, y = -1.4, z = 0})
+end
+local function setUpPet(p, me)
+  n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", p, true, true)
+  n("ENTITY::SET_ENTITY_INVINCIBLE", p, true)
+  n("ENTITY::SET_ENTITY_CAN_BE_DAMAGED", p, false)
+  n("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", p, true)
+  n("PED::SET_PED_KEEP_TASK", p, true)
+  local side = n("PED::GET_PED_RELATIONSHIP_GROUP_HASH", me)
+  n("ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP", p, false, side)
+  n("PED::SET_PED_RELATIONSHIP_GROUP_HASH", p, side)
+  pcall(n, "FLOCK::SET_ANIMAL_TUNING_BOOL_PARAM", p, 44, false) -- doesn't bolt when alarmed
+  pcall(n, "FLOCK::SET_ANIMAL_TUNING_BOOL_PARAM", p, 32, true)  -- never retreats from melee
+  pcall(n, "FLOCK::SET_ANIMAL_TUNING_FLOAT_PARAM", p, 74, 1.0)  -- fights rather than flees
+  n("PED::SET_PED_CONFIG_FLAG", p, 154, true)                    -- takes the player's threats as its own
+  n("PED::SET_PED_FLEE_ATTRIBUTES", p, 0, false)
+end
 local function spawnPet()
-  if pet then pet:remove() end
-  pet, petDownAt = nil, nil
+  if pet then vh.delete_entity(pet) end
+  pet, petTask, petCar = nil, nil, nil
   local me = player()
   if not me then return end
   local choice = PETS[cfg.pet] or PETS[1]
-  local at = n("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 1.5, y = -1.5, z = 0})
-  local why
-  pet, why = npc.spawn(choice[2], at, {
-    name = "pet", side = "friend",
-    on_death = function()
-      pet, petDownAt = nil, vh.ticks()
-      say(choice[1] .. " is down. Another finds you in 2 minutes.")
-    end,
-  })
-  if not pet then return say("No pet: " .. tostring(why)) end
-  vh.entity_owner(pet.ped, OWNER)
-  petName = choice[1]
-  pet:follow("player")
+  local p = vh.spawn_ped(choice[2], besideMe(me), n("ENTITY::GET_ENTITY_HEADING", me))
+  if not p then return say("No " .. choice[1] .. ": the game refused the model.") end
+  me = player()
+  if not me then return vh.delete_entity(p) end
+  vh.entity_owner(p, OWNER)
+  setUpPet(p, me)
+  pet, petName = p, choice[1]
+end
+local function petTo(where)
+  n("ENTITY::SET_ENTITY_COORDS", pet, where, false, false, false, false, -1.0)
+  petTask = nil
 end
 
--- The pet goes for the nearest zombie close to the player, then comes back to heel.
+-- The dog goes for the nearest zombie close to the player, else follows at heel.
 local function updatePet(me, mePos)
-  if not pet then
-    if petDownAt and vh.ticks() - petDownAt > 120000 then spawnPet() end
+  if not pet then return end
+  if not exists(pet) then pet = nil return vh.after(2000, spawnPet) end
+  local now = vh.ticks()
+  local car = n("PED::GET_VEHICLE_PED_IS_USING", me, false)
+  if car then -- ride along, out of sight
+    if petTask == "car" and petCar == car then return end
+    if petTask == "car" then n("ENTITY::DETACH_ENTITY", pet, false, false) end
+    n("TASK::CLEAR_PED_TASKS_IMMEDIATELY", pet, false, false)
+    n("ENTITY::SET_ENTITY_VISIBLE", pet, false)
+    n("ENTITY::SET_ENTITY_COLLISION", pet, false, false, false)
+    n("ENTITY::ATTACH_ENTITY_TO_ENTITY", pet, car, 0, {x = 0, y = 0, z = 0.3}, {x = 0, y = 0, z = 0}, false, false, false, false, 2)
+    petTask, petCar = "car", car
     return
   end
-  if not pet:alive() then return end
-  local order = pet:order()
-  if order == "fight" then return end
+  if petTask == "car" then -- out with the player
+    n("ENTITY::DETACH_ENTITY", pet, false, false)
+    n("ENTITY::SET_ENTITY_COLLISION", pet, true, true, false)
+    n("ENTITY::SET_ENTITY_VISIBLE", pet, true)
+    petTo(besideMe(me))
+    petCar = nil
+  end
+  local d = dist(pos(pet), mePos)
+  if d > 35 then return petTo(besideMe(me)) end -- fell behind, or stuck
   local best, bestD
   for _, z in ipairs(zombies) do
     if not z.deadAt and z.ped then
-      local d = dist(pos(z.ped), mePos)
-      if d < 14 and (not bestD or d < bestD) then best, bestD = z, d end
+      local zd = dist(pos(z.ped), mePos)
+      if zd < 14 and (not bestD or zd < bestD) then best, bestD = z, zd end
     end
   end
-  if best then pet:fight(best.ped)
-  elseif order ~= "follow" then pet:follow("player") end
-  local pp = pet:pos()
-  if pp and dist(pp, mePos) > 80 then spawnPet() end -- lost (left behind in a car, say)
+  if best then
+    if petTask ~= "fight" or petTarget ~= best.ped or now - petTaskAt > 6000 then
+      n("TASK::TASK_COMBAT_PED", pet, best.ped, 0, 0, 0, 0)
+      petTask, petTarget, petTaskAt = "fight", best.ped, now
+    end
+    return
+  end
+  if petTask ~= "follow" or now - petTaskAt > 8000 then
+    n("TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY", pet, me, {x = 0.8, y = -1.4, z = 0}, d > 8 and 3.0 or 2.0, -1, 0.75,
+      true, false, false, false, false)
+    petTask, petTarget, petTaskAt = "follow", nil, now
+  end
 end
 
 local function updateZombies(me, mePos)
@@ -474,12 +519,17 @@ local function clock(ms)
   local s = math.max(0, ms // 1000)
   return string.format("%d:%02d", s // 60, s % 60)
 end
-local startSweeps = 0
+local startSweeps, playerSince = 0, nil
 vh.on_frame(function()
   holdWorldThisFrame()
-  if startSweeps < 120 then -- the first 120 frames sweep the whole grid each frame: gone before they're seen
+  -- The first 120 frames from 1 s after the player is there sweep the whole grid each frame (the "closest" queries
+  -- fault while the world is still loading, Kerosene found): the traffic is gone as the picture comes up.
+  if startSweeps < 120 then
     local me = player()
-    if me then startSweeps = startSweeps + 1 sweep(me, #SWEEP) end
+    if me then
+      playerSince = playerSince or vh.ticks()
+      if vh.ticks() - playerSince > 1000 then startSweeps = startSweeps + 1 sweep(me, #SWEEP) end
+    end
   end
   -- A crate within reach: E (A on the pad) searches it.
   local me = player()
@@ -505,13 +555,13 @@ vh.on_frame(function()
   local wave = cycle.phase == "horde" and string.format("HORDE %d  %s LEFT", hordes + 1, clock(left))
     or string.format("CALM  HORDE %d IN %s", hordes + 1, clock(left))
   vh.draw.text(string.format("%s  |  DAY %d  |  KILLS %d  |  NEAR %d%s", wave, days, kills, aliveCount(), inSafe and "  |  SAFE" or ""),
-    0.02, 0.03, 0.022, cycle.phase == "horde" and 0xFFFF7060 or 0xFFD8D8D8, 0)
+    0.5, 0.012, 0.02, cycle.phase == "horde" and 0xFFFF7060 or 0xFFD8D8D8, 1) -- top centre, off the health bar
 end)
 
 -- After a death: the ones round the old body go, the dog comes back.
 vh.on("player_spawned", function()
   clearZombies()
-  startSweeps = 0
+  startSweeps, playerSince = 0, nil
   aliveSince = vh.ticks()
   setPhase("calm", CALM_MS) -- a calm to get back on your feet
   vh.after(3000, spawnPet)
@@ -519,6 +569,7 @@ end)
 
 vh.on_unload(function()
   clearZombies()
+  if pet then vh.delete_entity(pet) end
   for _, c in ipairs(crates) do removeCrate(c) end
   for _, m in ipairs(safeMarkers) do vh.marker_remove(m) end
   if prompt then vh.hud.clear(prompt, "prompt") end
