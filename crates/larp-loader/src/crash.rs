@@ -391,13 +391,54 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     // SAFETY: as above.
     if FATAL.contains(&unsafe { (*(*info).ExceptionRecord).ExceptionCode }) {
         // SAFETY: as above.
-        unsafe { report("first-chance exception", info, false) };
+        let at = unsafe { (*(*info).ExceptionRecord).ExceptionAddress } as usize;
+        match first_chance_turn(at) {
+            // SAFETY: as above.
+            Some(1..=5) => unsafe { report("first-chance exception", info, false) },
+            Some(n) if n.is_power_of_two() => {
+                // SAFETY: as above.
+                unsafe { report(&format!("first-chance exception (the {n}th at this address; the others not listed)"), info, false) }
+            }
+            Some(_) => {}
+            None => unsafe { report("first-chance exception", info, false) },
+        }
         // SAFETY: as above.
         if unsafe { writes_zero(&*(*info).ExceptionRecord) } && stacks_at_kill() {
             crate::stacks::dump_stacks();
         }
     }
     EXCEPTION_CONTINUE_SEARCH
+}
+
+/// How many first-chance faults this address has had, this one included; `None` once the table is full.
+///
+/// (12-23) A probe that faults on purpose and is caught (ViceHook's memory reads, from a Lua mod's calls) came 800
+/// times a second: each reported with a 40-frame stack walk and a log write, the frame stalled ~200 ms every few
+/// seconds (Wasteland, 11-75 MB logs a session). Each address is reported its first 5 times, then at every power of
+/// two with the count; an exception nobody handles is still reported in full by `report_unhandled`.
+fn first_chance_turn(at: usize) -> Option<u32> {
+    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    const SLOTS: usize = 256;
+    static AT: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
+    static TIMES: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
+    if at == 0 {
+        return None;
+    }
+    let start = (at >> 4) % SLOTS;
+    for i in 0..SLOTS {
+        let slot = (start + i) % SLOTS;
+        let held = AT[slot].load(Ordering::Acquire);
+        if held == at
+            || (held == 0
+                && match AT[slot].compare_exchange(0, at, Ordering::AcqRel, Ordering::Acquire) {
+                    Ok(_) => true,
+                    Err(other) => other == at,
+                })
+        {
+            return Some(TIMES[slot].fetch_add(1, Ordering::AcqRel).saturating_add(1));
+        }
+    }
+    None
 }
 
 /// A write to address 0: how the title kills itself on purpose. Its
