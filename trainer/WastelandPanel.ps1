@@ -3,10 +3,10 @@
 # (Runtime.ps1 Set-WastelandSession), which wins at the start of a session; the F3 menu in game changes things for that
 # session. Features added to the mode get their settings here.
 # (wlPrefs, wlRows and Add-WlChoice come from WastelandTrainer.ps1, dot-sourced first on the Trainer tab.)
-Add-Section 'The run' 'Get from a start to an evacuation point, through goals done in order. Each session is a new run: die or quit and it is lost; reach the evacuation and you are out. The dog waits at the first goal.'
+Add-Section 'The run' 'Get from a start, through goals done in order, to an evacuation point one leg past the last. Each session is a new run: die or quit and it is lost; reach the evacuation and you are out. The dog waits at the first goal.'
 Add-WlChoice runMode 'Mode' @((Item 'Run to the evacuation (goals)' '1'),(Item 'Endless survival' '0')) '1' ''
 Add-WlChoice startAt 'Start' @((Item 'Random' '0'),(Item 'Vice Beach' '1'),(Item 'Hamlet' '2'),(Item 'Belville' '3'),(Item 'Port Gellhorn' '4'),(Item 'Grassrivers' '5'),(Item 'Kalaga' '6')) '0' 'You are taken there when a run starts.'
-Add-WlChoice endAt 'Evacuation' @((Item 'Random (the farther of two)' '0'),(Item 'VCIA airport' '1'),(Item 'Mile Zero Air Station' '2'),(Item 'Corsair Key' '3'),(Item 'Bonanza' '4')) '0' ''
+Add-WlChoice legs 'Distance between goals' @((Item 'Short: 350-550 m' '1'),(Item 'Medium: 450-800 m' '2'),(Item 'Long: 800-1300 m' '3')) '2' 'The evacuation is one more leg past the last goal. 4 goals at Medium is about 3-4 km.'
 Add-WlChoice goals 'Goals on the way' @((Item '2' '2'),(Item '3' '3'),(Item '4' '4'),(Item '5' '5'),(Item '6' '6')) '4' 'Gas stations (fuel), shops (supplies), points of interest (hold out and signal).'
 Add-WlChoice kit 'Starting kit' @((Item 'None (what you carry)' '0'),(Item 'Survivor: machete, pistol' '1'),(Item 'Scavenger: bat, shotgun' '2'),(Item 'Soldier: knife, pistol, rifle' '3'),(Item 'Rampage: machete, SMG, shotgun' '4')) '0' 'Given when a run starts (in Endless survival, each session).'
 Add-WlChoice startAmmo 'Starting ammo' @((Item 'What the kit comes with' '0'),(Item 'Full for every gun' '1'),(Item 'Infinite' '2')) '0' ''

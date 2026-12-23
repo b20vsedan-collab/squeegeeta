@@ -16,6 +16,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
@@ -36,9 +37,11 @@ struct Entity {
 struct Vector3 {
     float x = 0, y = 0, z = 0, w = 0;
 };
+using ScriptListFn = int (*)(uint32_t*, uint32_t*, int);
 using InitFn = void (*)(uint64_t);
 using PushFn = void (*)(uint64_t);
 using CallFn = uint64_t* (*)();
+ScriptListFn g_scriptList = nullptr;
 InitFn g_init = nullptr;
 PushFn g_push = nullptr;
 CallFn g_call = nullptr;
@@ -180,6 +183,7 @@ constexpr uint64_t PED_IN_SEAT = 0x8F49AC9944BF22DDull, ENTITY_COORDS = 0x6C660B
 constexpr uint64_t SET_MISSION_ENTITY = 0xF7D1A79123E63D77ull, DELETE_PED = 0x066C9A3A33F10EBFull;
 constexpr uint64_t DELETE_VEHICLE = 0x73B58F071DF56F62ull, DELETE_ENTITY = 0x42E65B68B32C7387ull;
 constexpr uint64_t SET_COORDS = 0xF9F5FD94F97BC258ull, FREEZE = 0x294E68AB82610485ull;
+constexpr uint64_t TERMINATE_THREAD = 0xBF15E5AD7812AD51ull;
 }  // namespace id
 
 bool exists(const Entity& e) { return e.valid() && call<bool>(id::DOES_ENTITY_EXIST, e); }
@@ -219,8 +223,69 @@ void keepLeadAway(const Entity& me) {
     logf("the other lead turned up %.0f m off: sent back below the map", dist(lp, c));
 }
 
+// ---- the game's scripts (0.16, user: "dynamic scenes" still appear on the drive) -----------------------------------
+// Which scripts run those scenes isn't known (ViceHook has the running scripts' name hashes, not their names). So:
+// every second, the scripts that started or ended are written to WastelandCore.log with where the player was; a
+// script seen starting where a scene appeared can then go in WastelandBlock.txt (beside this file: one 0x hash a
+// line, # for notes), and any thread of a script on it is ended as it starts. Nothing is ended unless listed.
+constexpr int kMaxScripts = 512;
+uint32_t g_seen[kMaxScripts], g_blocked[64], g_ended[256];
+int g_seenN = -1, g_blockedN = 0, g_endedN = 0;
+void loadBlockList() {
+    wchar_t path[MAX_PATH];
+    if (!GetModuleFileNameW(g_self, path, MAX_PATH)) return;
+    wchar_t* slash = wcsrchr(path, L'\\');
+    if (!slash) return;
+    wcscpy(slash + 1, L"WastelandBlock.txt");
+    FILE* f = _wfopen(path, L"r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof(line), f) && g_blockedN < 64) {
+        char* p = line;
+        while (*p == ' ' || *p == '\t') ++p;
+        if (*p == '#' || *p == '\n' || *p == '\r' || !*p) continue;
+        g_blocked[g_blockedN++] = uint32_t(strtoul(p, nullptr, 16));
+    }
+    fclose(f);
+    logf("scripts: %d on the block list", g_blockedN);
+}
+bool inList(const uint32_t* list, int n, uint32_t v) {
+    for (int i = 0; i < n; ++i)
+        if (list[i] == v) return true;
+    return false;
+}
+void watchScripts(const Entity& me) {
+    if (!g_scriptList) return;
+    static uint32_t ids[kMaxScripts], hashes[kMaxScripts];
+    int n = g_scriptList(ids, hashes, kMaxScripts);
+    if (n < 0) return;
+    if (n > kMaxScripts) n = kMaxScripts;
+    const Vector3 at = coords(me);
+    // End the blocked ones (each thread once).
+    for (int i = 0; i < n; ++i)
+        if (inList(g_blocked, g_blockedN, hashes[i]) && !inList(g_ended, g_endedN, ids[i])) {
+            call<void>(id::TERMINATE_THREAD, int(ids[i]));
+            if (g_endedN < 256) g_ended[g_endedN++] = ids[i];
+            logf("scripts: ended 0x%08X (thread %u, blocked) at %.0f, %.0f", hashes[i], ids[i], at.x, at.y);
+        }
+    if (g_seenN < 0) {  // the first look: what runs anyway
+        char line[4096];
+        int len = snprintf(line, sizeof(line), "scripts: %d running at the start:", n);
+        for (int i = 0; i < n && len < int(sizeof(line)) - 12; ++i) len += snprintf(line + len, sizeof(line) - len, " %08X", hashes[i]);
+        logf("%s", line);
+    } else {
+        for (int i = 0; i < n; ++i)
+            if (!inList(g_seen, g_seenN, hashes[i])) logf("scripts: started 0x%08X (thread %u) at %.0f, %.0f", hashes[i], ids[i], at.x, at.y);
+        for (int i = 0; i < g_seenN; ++i)
+            if (!inList(hashes, n, g_seen[i])) logf("scripts: ended 0x%08X at %.0f, %.0f", g_seen[i], at.x, at.y);
+    }
+    memcpy(g_seen, hashes, sizeof(uint32_t) * size_t(n));
+    g_seenN = n;
+}
+
 void scriptMain() {
-    DWORD started = GetTickCount(), lastGuard = 0;
+    DWORD started = GetTickCount(), lastGuard = 0, lastScripts = 0;
+    loadBlockList();
     for (;;) {
         const DWORD now = GetTickCount();
         // The profile: once the save has had 10 s to load the leads' records.
@@ -228,6 +293,12 @@ void scriptMain() {
             lastGuard = now;
             if (!g_on) lock();
             else guard();
+        }
+        // The game's scripts, once a second while the player is there.
+        if (g_init && now - lastScripts >= 1000) {
+            lastScripts = now;
+            const Entity me = call<Entity>(id::PLAYER_PED_ID);
+            if (exists(me)) watchScripts(me);
         }
         // The other lead, once a second while the player is there.
         if (g_init && now - g_lastLead >= 1000) {
@@ -255,6 +326,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         g_wait = vh ? reinterpret_cast<WaitFn>(GetProcAddress(vh, "scriptWait")) : nullptr;
         g_base = vh ? reinterpret_cast<BaseFn>(GetProcAddress(vh, "getGameBase")) : nullptr;
         g_init = vh ? reinterpret_cast<InitFn>(GetProcAddress(vh, "nativeInit")) : nullptr;
+        g_scriptList = vh ? reinterpret_cast<ScriptListFn>(GetProcAddress(vh, "scriptList")) : nullptr;
         g_push = vh ? reinterpret_cast<PushFn>(GetProcAddress(vh, "nativePush64")) : nullptr;
         g_call = vh ? reinterpret_cast<CallFn>(GetProcAddress(vh, "nativeCall")) : nullptr;
         if (!reg || !g_wait || !g_base || !g_init || !g_push || !g_call) {

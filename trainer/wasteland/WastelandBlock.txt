@@ -1,0 +1,3 @@
+# Game scripts WastelandCore.asi ends whenever they start, in Wasteland sessions only: one 32-bit name hash a line
+# (0x...), as WastelandCore.log prints them ("scripts: started 0x... at x, y"). Add a script here only once the log
+# shows it starting where a random scene appeared; a script the story needs, ended, can break the story's flow.

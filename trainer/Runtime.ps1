@@ -177,9 +177,12 @@ function Set-WastelandSession($Root,[bool]$On) {
         Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'wasteland\sounds') -Filter *.wav -ErrorAction SilentlyContinue | Copy-Item -Destination $script -Force
         if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }
         $core = Get-WastelandCore $Root
-        if ($core) { Copy-Item -LiteralPath $core -Destination (Join-Path $mods 'WastelandCore.asi') -Force }
+        if ($core) {
+            Copy-Item -LiteralPath $core -Destination (Join-Path $mods 'WastelandCore.asi') -Force
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'wasteland\WastelandBlock.txt') -Destination (Join-Path $mods 'WastelandBlock.txt') -Force
+        }
     } else {
-        Remove-Item -LiteralPath (Join-Path $mods 'WastelandCore.asi') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $mods 'WastelandCore.asi'),(Join-Path $mods 'WastelandBlock.txt') -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $story) {
             if ((Get-Content -LiteralPath $story -Raw).Trim() -eq ';none') { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $story -Force }
             else { Move-Item -LiteralPath $story -Destination $ini -Force }

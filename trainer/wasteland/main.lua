@@ -11,6 +11,7 @@
 local n, say = vh.native, vh.notify
 local OWNER = "Wasteland"
 local updateFuel, useJerryCan, fuelOf, addJerry, alarmed, alarmActive -- fuel and car alarms (below)
+local run, currentGoal -- the run and its current goal (below)
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
@@ -74,8 +75,8 @@ do
   cfg.godStart = pick("godStart", 0, 1) == 1
   cfg.runMode = pick("runMode", 0, 1) or 1
   cfg.startAt = pick("startAt", 0, 6) or 0
-  cfg.endAt = pick("endAt", 0, 4) or 0
   cfg.goals = pick("goals", 2, 6) or 4
+  cfg.legs = pick("legs", 1, 3) or 2
   cfg.newRun = pick("newRun", 0, 1) == 1
   cfg.startCar = pick("startCar", 0, 5) or 0
   cfg.startAmmo = pick("startAmmo", 0, 2) or 0
@@ -555,11 +556,11 @@ local function removeCrate(c)
   if c.marker then vh.marker_remove(c.marker) end
   c.obj, c.marker = nil, nil
 end
-local function placeCrate(me)
+local function placeCrate(me, toward)
   local c = pos(me)
   for _ = 1, 12 do
-    local a = math.random() * 2 * math.pi
-    local d = CRATE_NEAR + math.random() * (CRATE_FAR - CRATE_NEAR)
+    local a = toward and (toward + (math.random() * 2 - 1) * 0.87) or math.random() * 2 * math.pi
+    local d = toward and (90 + math.random() * 130) or (CRATE_NEAR + math.random() * (CRATE_FAR - CRATE_NEAR))
     local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
     local gz = groundAt(x, y, c.z + 30.0)
     if gz and math.abs(gz - c.z) < 15 then
@@ -581,6 +582,25 @@ local function placeCrate(me)
     end
   end
 end
+-- (0.16, user: more loot, a reason to stop on the way.) Crates kept ahead of the player, toward the goal: up to 4
+-- within 350 m, placed 90-220 m out within 50 degrees of the way to the goal; ones left 450 m behind go.
+local lootAt = 0
+local function lootAhead(me, mePos)
+  local now = vh.ticks()
+  if now - lootAt < 4000 then return end
+  lootAt = now
+  local keep, near = {}, 0
+  for _, c in ipairs(crates) do
+    local d = dist(c.at, mePos)
+    if d > 450 then removeCrate(c) else keep[#keep + 1] = c if d < 350 then near = near + 1 end end
+  end
+  crates = keep
+  if near >= 4 then return end
+  local g = run and not run.won and currentGoal()
+  local toward = g and math.atan(g.y - mePos.y, g.x - mePos.x) or nil
+  placeCrate(me, toward)
+end
+
 local function loot(c)
   local me = player()
   if not me then return end
@@ -615,10 +635,6 @@ local STARTS = {
   {"Vice Beach", 1804, 725}, {"Hamlet", -2762, -3392}, {"Belville", -971, 3301},
   {"Port Gellhorn", -6330, 4108}, {"Grassrivers", -4733, -2424}, {"Kalaga", -3158, 6921},
 }
-local ENDS = {
-  {"VCIA airport", -2453, -738, "a plane out"}, {"Mile Zero Air Station", -6703, -6570, "the military's last flight"},
-  {"Corsair Key", -853, -3762, "a boat out"}, {"Bonanza", -3864, 8368, "the rescue on the north shore"},
-}
 local TASKS = {
   gas = {"Siphon fuel at the gas station in %s", 25, 35}, shop = {"Scavenge supplies in %s", 25, 35},
   poi = {"Hold out in %s and signal for rescue", 75, 45}, property = {"Clear and hold a building in %s", 60, 45},
@@ -627,7 +643,7 @@ local GOAL_KINDS = {"gas", "shop", "poi", "shop", "gas", "property"}
 -- (0.13, user: like an extraction shooter: in the run you have your stuff; out, you made it or you didn't; no going
 -- back.) A run lasts one session: a new one at every load, none kept; dying ends it (a new one starts); the stats
 -- (days, kills, hordes) are the run's own. Lifetime counts only: runsWon, runsLost.
-local run = nil -- {start=, finish=, goals={{kind=, place=, x=, y=}...}, at=, held=, won=}
+run = nil -- {start=, finish=, goals={{kind=, place=, x=, y=}...}, at=, held=, won=}
 local runMarker, holding, lastObjective = nil, false, ""
 local function d2(a, b) local x, y = a.x - b.x, a.y - b.y return math.sqrt(x * x + y * y) end
 
@@ -638,40 +654,47 @@ runThreat = function()
   return {level = level, mul = 1 + 0.3 * level, runners = 0.06 * level, horde = holding or (alarmActive and alarmActive())}
 end
 
+-- (0.16, user: shorter, not three hours a run.) A run is a chain: from the start, legs of 350-550, 450-800 or
+-- 800-1300 m (the Wasteland tab), turning a little each time, each goal the nearest place of its kind to the leg's
+-- end; the evacuation is one leg past the last goal, at the nearest point of interest, property or town to it.
+local LEGS = {{350, 550}, {450, 800}, {800, 1300}}
+local EXITS = {"a helicopter", "a boat", "an armoured convoy", "the last bus out"}
+local function nearestOf(kinds, target, avoid, minFrom, prev)
+  local best, bestD, bestKind
+  for _, kind in ipairs(kinds) do
+    for _, pl in ipairs(PLACES[kind]) do
+      local at = {x = pl[3], y = pl[4]}
+      if not avoid[pl[1]] and d2(at, prev) > minFrom then
+        local dd = d2(at, target)
+        if not bestD or dd < bestD then best, bestD, bestKind = pl, dd, kind end
+      end
+    end
+  end
+  return best, bestKind
+end
 local function newRun()
   local s = cfg.startAt > 0 and cfg.startAt or math.random(#STARTS)
   local st = {x = STARTS[s][2], y = STARTS[s][3]}
-  local e = cfg.endAt
-  if e == 0 then -- random: the farthest of two picks, so a run is a journey
-    local a, b = math.random(#ENDS), math.random(#ENDS)
-    local function far(i) return d2(st, {x = ENDS[i][2], y = ENDS[i][3]}) end
-    e = far(a) >= far(b) and a or b
-  end
-  local en = {x = ENDS[e][2], y = ENDS[e][3]}
-  -- Goals spaced along the line from start to end, each the nearest place of its kind to a point near the line, at
-  -- least 700 m from the one before.
-  local dx, dy = en.x - st.x, en.y - st.y
-  local len = math.max(1, math.sqrt(dx * dx + dy * dy))
-  local goals, prev = {}, st
-  for k = 1, cfg.goals do
-    local t = k / (cfg.goals + 1)
-    local side = (math.random() * 2 - 1) * math.min(900, len * 0.15)
-    local target = {x = st.x + dx * t - dy / len * side, y = st.y + dy * t + dx / len * side}
-    local kind = GOAL_KINDS[(k - 1) % #GOAL_KINDS + 1]
-    local best, bestD
-    for _, pl in ipairs(PLACES[kind]) do
-      local at = {x = pl[3], y = pl[4]}
-      local used = false
-      for _, g in ipairs(goals) do if g.place == pl[1] then used = true end end
-      local dd = d2(at, target)
-      if not used and d2(at, prev) > 700 and (not bestD or dd < bestD) then best, bestD = pl, dd end
-    end
-    if best then
-      goals[#goals + 1] = {kind = kind, place = best[1], area = best[2] ~= "" and best[2] or best[1], x = best[3], y = best[4]}
-      prev = {x = best[3], y = best[4]}
+  local leg = LEGS[cfg.legs] or LEGS[2]
+  local heading = math.random() * 2 * math.pi
+  local goals, used, prev = {}, {}, st
+  for k = 1, cfg.goals + 1 do
+    heading = heading + (math.random() * 2 - 1) * 0.7
+    local d = leg[1] + math.random() * (leg[2] - leg[1])
+    local target = {x = prev.x + math.cos(heading) * d, y = prev.y + math.sin(heading) * d}
+    local kinds = k <= cfg.goals and {GOAL_KINDS[(k - 1) % #GOAL_KINDS + 1]} or {"poi", "property", "town"}
+    local pl, kind = nearestOf(kinds, target, used, leg[1] * 0.6, prev)
+    if pl then
+      used[pl[1]] = true
+      local g = {kind = kind, place = pl[1], area = pl[2] ~= "" and pl[2] or pl[1], x = pl[3], y = pl[4]}
+      if k > cfg.goals then g.evac, g.exit = true, EXITS[math.random(#EXITS)] end
+      goals[#goals + 1] = g
+      heading = math.atan(pl[4] - prev.y, pl[3] - prev.x) -- on from where the chain actually went
+      prev = {x = pl[3], y = pl[4]}
     end
   end
-  run = {start = s, finish = e, goals = goals, at = 1, held = 0, won = false, kills0 = 0}
+  local evac = table.remove(goals) -- the last is the evacuation
+  run = {start = s, evac = evac, goals = goals, at = 1, held = 0, won = false, kills0 = 0}
   kills, days, hordes = 0, 0, 0
   vh.store.set("kills", 0) vh.store.set("days", 0) vh.store.set("hordes", 0)
   return true
@@ -745,14 +768,13 @@ end
 
 local function goalText(g)
   if not g then return "" end
-  if g.evac then return string.format("Get to %s and hold out for %s", ENDS[run.finish][1], ENDS[run.finish][4]) end
+  if g.evac then return string.format("Hold the evacuation point in %s until %s comes", g.area, g.exit) end
   return string.format(TASKS[g.kind][1], g.area)
 end
-local function currentGoal()
+currentGoal = function()
   if not run or run.won then return nil end
   if run.at <= #run.goals then return run.goals[run.at] end
-  local e = ENDS[run.finish]
-  return {evac = true, x = e[2], y = e[3], hold = 180, reach = 60}
+  return run.evac
 end
 local function goalHold(g) return g.evac and 180 or TASKS[g.kind][2] end
 local function goalReach(g) return g.evac and 60 or TASKS[g.kind][3] end
@@ -783,7 +805,10 @@ local function startRun(place)
     if cfg.startAmmo == 2 then ui.infinite = true end
     if cfg.startCar > 0 then spawnBeside(START_CARS[cfg.startCar][2], START_CARS[cfg.startCar][1]) end
     addJerry(2)
-    say(string.format("A run from %s to %s: %d goals on the way. The first is on your map.", s[1], ENDS[run.finish][1], #run.goals))
+    local total, prev = 0, {x = s[2], y = s[3]}
+    for _, g in ipairs(run.goals) do total = total + d2(prev, g) prev = g end
+    total = total + d2(prev, run.evac)
+    say(string.format("A run from %s: %d goals, then out by %s. About %.1f km. The first goal is marked.", s[1], #run.goals, run.evac.exit, total / 1000))
   end)
 end
 
@@ -815,7 +840,7 @@ local function updateRun(me, mePos)
       if run.at > #run.goals + 1 then
         run.won = true
         vh.store.set("runsWon", vh.store.get("runsWon", 0) + 1)
-        vh.hud.hint(string.format("You made it out of %s: %s. %d killed on the way.", ENDS[run.finish][1], ENDS[run.finish][4], kills - (run.kills0 or 0)),
+        vh.hud.hint(string.format("Out of %s by %s. %d killed on the way.", run.evac.area, run.evac.exit, kills - (run.kills0 or 0)),
           "EVACUATED", 15)
         cfg.zombies = false
         clearZombies()
@@ -828,12 +853,14 @@ local function updateRun(me, mePos)
       showGoal()
     end
   end
-  local text
+  -- (0.16, user: the goal line at the bottom all the time is annoying.) A new goal is said once; the panel at the top
+  -- right keeps it, with the distance and an arrow.
   local cur = currentGoal()
-  if not cur then text = "Evacuated. Start a new run from F3 > Run or the launcher."
-  elseif holding then text = string.format("%s: %d s", goalText(cur), math.max(0, math.ceil(goalHold(cur) - run.held)))
-  else text = string.format("%s%s: %.1f km", cur.evac and "" or string.format("Goal %d/%d: ", run.at, #run.goals), goalText(cur), d2(mePos, cur) / 1000) end
-  if text ~= lastObjective then vh.hud.objective(text, 0) lastObjective = text end
+  local text = cur and goalText(cur) or ""
+  if text ~= lastObjective then
+    lastObjective = text
+    if text ~= "" then vh.hud.subtitle((cur.evac and "Last: " or string.format("Goal %d of %d: ", run.at, #run.goals)) .. text, 6) end
+  end
 end
 
 -- (0.14, user: cars at hand plus a key cloner make it easy; most found cars should be empty or nearly.) The game has
@@ -975,6 +1002,7 @@ vh.every(500, function()
   timed("updatePet", updatePet, me, mePos)
   timed("updateDay", updateDay)
   timed("updateRun", updateRun, me, mePos)
+  timed("lootAhead", lootAhead, me, mePos)
   timed("holdAim", holdAim)
   timed("updateFuel", updateFuel, me, mePos)
 end)
@@ -1082,16 +1110,56 @@ vh.on_frame(function()
     vh.after(0, function() loot(c) end)
   end
   if not cfg.hud then return end
+  -- (0.16, user: a more digestible HUD.) One panel at the top right: the goal (number, what to do, distance and an
+  -- arrow that turns with the camera), a bar while holding it, the horde clock and kills, fuel while driving.
+  local X, W, Y = 0.765, 0.22, 0.02
+  local WHITE, SOFT, RED, BG = 0xFFFFFFFF, 0xC8C8C8FF, 0xFF6A5AFF, 0x0C0D10B0
+  local lines = {}
+  local g = cfg.runMode == 1 and run and not run.won and currentGoal()
+  local me2 = player()
+  local mePos2 = me2 and pos(me2)
+  local h = 0.034 + (g and 0.048 or 0) + ((g and holding) and 0.016 or 0) + (fuelOf() and 0.022 or 0)
+  vh.draw.rect(X, Y, W, h, BG)
+  vh.draw.rect(X, Y, 0.003, h, cycle.phase == "horde" and RED or 0x7A7A7AFF)
+  local y = Y + 0.008
+  if g and mePos2 then
+    local dx, dy = g.x - mePos2.x, g.y - mePos2.y
+    local dm = math.sqrt(dx * dx + dy * dy)
+    vh.draw.text(g.evac and "EVACUATION" or string.format("GOAL %d / %d", run.at, #run.goals), X + 0.012, y, 0.019, RED, 0)
+    vh.draw.text(dm >= 1000 and string.format("%.1f km", dm / 1000) or string.format("%d m", math.floor(dm)), X + W - 0.03, y, 0.019, WHITE, 2)
+    -- the arrow: the goal's direction against the camera's
+    local ok, rot = pcall(n, "CAM::GET_GAMEPLAY_CAM_ROT", 2)
+    if ok and rot then
+      local rel = math.atan(-dx, dy) - rot.z
+      local cx, cy, r = X + W - 0.015, y + 0.011, 0.009
+      local fx, fy = -math.sin(rel), -math.cos(rel)
+      local px, py = math.cos(rel), -math.sin(rel)
+      local k = 0.5625 -- screen height / width
+      vh.draw.poly({cx + fx * r * k, cy + fy * r,
+        cx - fx * r * 0.6 * k + px * r * 0.55 * k, cy - fy * r * 0.6 + py * r * 0.55,
+        cx - fx * r * 0.6 * k - px * r * 0.55 * k, cy - fy * r * 0.6 - py * r * 0.55}, WHITE)
+    end
+    y = y + 0.024
+    local what = goalText(g)
+    if #what > 44 then what = what:sub(1, 42) .. ".." end
+    vh.draw.text(what, X + 0.012, y, 0.016, SOFT, 0)
+    y = y + 0.024
+    if holding then
+      local part = math.min(1, run.held / goalHold(g))
+      vh.draw.rect(X + 0.012, y, W - 0.024, 0.008, 0xFFFFFF26)
+      vh.draw.rect(X + 0.012, y, (W - 0.024) * part, 0.008, RED)
+      y = y + 0.016
+    end
+  end
   local left = cycle.endsAt - vh.ticks()
-  local wave = cycle.phase == "horde" and string.format("HORDE %d  %s LEFT", hordes + 1, clock(left))
-    or string.format("CALM  HORDE %d IN %s", hordes + 1, clock(left))
+  local clockText = cycle.phase == "horde" and ("HORDE  " .. clock(left)) or ("HORDE IN  " .. clock(left))
+  vh.draw.text(string.format("%s     %d KILLED%s", clockText, kills, inSafe and "     SAFE" or ""), X + 0.012, y, 0.017,
+    cycle.phase == "horde" and RED or WHITE, 0)
+  y = y + 0.022
   local fuel = fuelOf()
   if fuel then
-    vh.draw.text(string.format("FUEL %d%%   JERRY CANS %d", math.floor(fuel + 0.5), jerry), 0.5, 0.04, 0.02, fuel < 10 and 0xFF7060FF or 0xE6E6E6FF, 1)
+    vh.draw.text(string.format("FUEL %d%%     JERRY CANS %d", math.floor(fuel + 0.5), jerry), X + 0.012, y, 0.017, fuel < 10 and RED or SOFT, 0)
   end
-  local goalTag = (cfg.runMode == 1 and run and not run.won) and (run.at > #run.goals and "  |  EVAC" or string.format("  |  GOAL %d/%d", run.at, #run.goals)) or ""
-  vh.draw.text(string.format("%s%s  |  DAY %d  |  KILLS %d  |  NEAR %d%s", wave, goalTag, days, kills, aliveCount(), inSafe and "  |  SAFE" or ""),
-    0.5, 0.012, 0.02, cycle.phase == "horde" and 0xFF7060FF or 0xE6E6E6FF, 1) -- colours are 0xRRGGBBAA -- top centre, off the health bar
 end)
 
 -- After a death: the ones round the old body go, the dog comes back.
@@ -1189,7 +1257,7 @@ local TABS = {
     local rows = {}
     if run and not run.won then
       rows[#rows + 1] = {"From", STARTS[run.start][1]}
-      rows[#rows + 1] = {"To", ENDS[run.finish][1]}
+      rows[#rows + 1] = {"Out by", run.evac.exit .. ", " .. run.evac.area}
       rows[#rows + 1] = {g.evac and "Now" or string.format("Goal %d of %d", run.at, #run.goals), nil, nil, goalText(g)}
       local me = player()
       if me then rows[#rows + 1] = {"Distance", string.format("%.1f km", d2(pos(me), g) / 1000)} end
