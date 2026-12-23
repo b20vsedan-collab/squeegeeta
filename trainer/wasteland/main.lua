@@ -13,6 +13,7 @@ local OWNER = "Wasteland"
 local updateFuel, useJerryCan, fuelOf, addJerry, alarmed, alarmActive, setTank -- fuel and car alarms (below)
 local run, currentGoal -- the run and its current goal (below)
 local pushing = false -- holding a goal: they come close and fast
+local placeCrate -- supply crates (below)
 local alarmUntil = 0 -- a car alarm or gunfire: a horde's push until then
 local runThreat, refill, equipKit, steadyAgain -- the run's pressure, the ammo refill, the kits, car hits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
@@ -28,7 +29,7 @@ local PETS = {
 }
 -- How many zombies at once near the player, by day and by night. The cap is what costs frames: every zombie near the
 -- player is AI the game runs each frame.
-local DENSITY = {{"Low", 6, 9, 12}, {"Normal", 10, 14, 18}, {"High", 14, 20, 26}} -- day, dusk, night
+local DENSITY = {{"Low", 10, 14, 18}, {"Normal", 16, 22, 28}, {"High", 22, 30, 38}} -- day, dusk, night (0.19: more)
 local RUNNERS = {day = 0.1, dusk = 0.22, night = 0.35}
 -- (User: dusk, not pure night.) The clock is held at 19:00 unless the menu lets it run. With the clock held, a day
 -- survived is 30 minutes alive.
@@ -37,14 +38,14 @@ local TIMES = {"Dusk, held", "Clock runs"}
 local SPAWN_NEAR, SPAWN_FAR, GONE_AT = 40, 65, 140
 ZOMBIE_HEALTH = 260
 CALM_MS, HORDE_MS = 180000, 240000
-local WARN_MS, STRAGGLERS = 30000, 3
+local WARN_MS, STRAGGLERS = 30000, 6
 local SAFE_R, SAFE_SPAWN_R, SAFE_MAX = 25, 70, 3
 local CRATES = {
   {kind = "ammo", model = "prop_am_ammo_crate_01a", label = "Search the ammo crate", colour = "yellow"},
   {kind = "medical", model = "prop_am_box_cardboard_medical_01a", label = "Search the medical box", colour = "green"},
 }
 CRATES_PER_CALM = 3
-local CRATES_MAX, CRATE_NEAR, CRATE_FAR = 6, 70, 190
+local CRATES_MAX, CRATE_NEAR, CRATE_FAR = 14, 70, 190
 -- Weapons a crate can hold (hashes from ViceMenu's weapon list).
 local FINDS = {
   {"Machete", 0xED6E6008}, {"Baseball Bat", 0x29E48687}, {"Pistol", 0x7F0243FE}, {"Girardi Verro Shotgun", 0x218CBD7D},
@@ -283,7 +284,7 @@ end
 -- (0.11, user: hordes already around that can be drawn.) Lurkers: packs of 3 to 5 standing and shuffling about in
 -- the fog 55 to 110 m out, always, calm or horde. They come for you when you get within 20 m, shoot within 60 m of
 -- them, or hurt one; then they are ordinary hunters. Kept apart from the wave count.
-local LURK = {10, 16, 24} -- by the Zombies setting (0.17: more, a zombie land)
+local LURK = {16, 24, 32} -- by the Zombies setting (0.19: more again, a zombie land)
 local function lurkerCount()
   local c = 0
   for _, z in ipairs(zombies) do if z.idle and not z.deadAt then c = c + 1 end end
@@ -466,6 +467,11 @@ local function updateZombies(me, mePos)
         z.deadAt = now
         kills = kills + 1
         vh.store.set("kills", kills)
+        -- (0.19, user: not enough loot) about one in eight carried something
+        if math.random() < 0.125 then
+          local at = pos(z.ped)
+          vh.after(0, function() local p2 = player() if p2 then placeCrate(p2, nil, at) end end)
+        end
       else
         local zp = pos(z.ped)
         local d = dist(zp, mePos)
@@ -576,11 +582,11 @@ local function removeCrate(c)
   if c.marker then vh.marker_remove(c.marker) end
   c.obj, c.marker = nil, nil
 end
-local function placeCrate(me, toward)
-  local c = pos(me)
+placeCrate = function(me, toward, around)
+  local c = around or pos(me)
   for _ = 1, 12 do
     local a = toward and (toward + (math.random() * 2 - 1) * 0.87) or math.random() * 2 * math.pi
-    local d = toward and (90 + math.random() * 130) or (CRATE_NEAR + math.random() * (CRATE_FAR - CRATE_NEAR))
+    local d = around and (2 + math.random() * 10) or toward and (60 + math.random() * 120) or (CRATE_NEAR + math.random() * (CRATE_FAR - CRATE_NEAR))
     local x, y = c.x + math.cos(a) * d, c.y + math.sin(a) * d
     local gz = groundAt(x, y, c.z + 30.0)
     if gz and math.abs(gz - c.z) < 15 then
@@ -607,7 +613,7 @@ end
 local lootAt = 0
 local function lootAhead(me, mePos)
   local now = vh.ticks()
-  if now - lootAt < 4000 then return end
+  if now - lootAt < 2500 then return end
   lootAt = now
   local keep, near = {}, 0
   for _, c in ipairs(crates) do
@@ -615,7 +621,7 @@ local function lootAhead(me, mePos)
     if d > 450 then removeCrate(c) else keep[#keep + 1] = c if d < 350 then near = near + 1 end end
   end
   crates = keep
-  if near >= 4 then return end
+  if near >= 7 then return end
   local g = run and not run.won and currentGoal()
   local toward = g and math.atan(g.y - mePos.y, g.x - mePos.x) or nil
   placeCrate(me, toward)
@@ -633,7 +639,7 @@ local function loot(c)
       local add = math.max(w.magazine_size or 0, 10) * 2
       if vh.ped_ammo_set(me, w.weapon, w.rounds, math.min(100000, w.total + add)) then found[#found + 1] = "ammo" end
     end
-    if math.random() < 0.35 then
+    if math.random() < 0.5 then
       local f = FINDS[math.random(#FINDS)]
       if vh.give_weapon(me, f[2]) then found[#found + 1] = f[1] end
     end
@@ -677,7 +683,7 @@ end
 -- (0.16, user: shorter, not three hours a run.) A run is a chain: from the start, legs of 350-550, 450-800 or
 -- 800-1300 m (the Wasteland tab), turning a little each time, each goal the nearest place of its kind to the leg's
 -- end; the evacuation is one leg past the last goal, at the nearest point of interest, property or town to it.
-local LEGS = {{350, 550}, {450, 800}, {800, 1300}}
+local LEGS = {{200, 350}, {300, 500}, {500, 900}} -- (0.19, user: too much running)
 local EXITS = {"a helicopter", "a boat", "an armoured convoy", "the last bus out"}
 local function nearestOf(kinds, target, avoid, minFrom, prev)
   local best, bestD, bestKind
@@ -868,6 +874,10 @@ local function updateRun(me, mePos)
   pushing = holding
   if holding then
     if not was then vh.hud.toast(g.evac and "The last stand. Hold on." or "They hear you. Hold your ground.", 4) end
+    if not g.lootDone then -- supplies about the goal
+      g.lootDone = true
+      vh.after(0, function() local p2 = player() if p2 then for _ = 1, 3 do placeCrate(p2, nil, {x = g.x, y = g.y, z = mePos.z}) end end end)
+    end
     run.held = run.held + 0.5
     if run.held >= hold then
       run.held = 0
@@ -1095,7 +1105,7 @@ vh.every(1200, function()
   local threat = runThreat()
   if threat.horde or cycle.phase == "horde" then cap = math.floor(cap * threat.mul + 0.5)
   else cap = math.min(cap, STRAGGLERS + threat.level) end
-  cap = math.min(cap, ({18, 28, 40})[cfg.density] or 28) -- what the CPU can carry
+  cap = math.min(cap, ({26, 40, 56})[cfg.density] or 40) -- what the CPU can carry
   if aliveCount() >= cap then return end
   spawning = true
   local ok, err = pcall(timed, "spawnZombie", spawnZombie, me)
