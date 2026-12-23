@@ -157,10 +157,18 @@ function Set-WastelandSession($Root,[bool]$On) {
         if (!(Test-Path -LiteralPath $story)) {
             if (Test-Path -LiteralPath $ini) { Copy-Item -LiteralPath $ini -Destination $story } else { Set-Content -LiteralPath $story -Value ';none' }
         }
-        # (0.6) holdWeather 0: Wasteland's Lua mod holds and rotates the weather itself.
-        Write-MenuValues $ini @{ weather = 5; holdWeather = 0; traffic = 0; peds = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
+        # (0.6) holdWeather 0: Wasteland's Lua mod holds and rotates the weather itself. (0.8) No traffic or peds
+        # values: the engine makes no people or cars in a Wasteland session (Get-SessionGraphics).
+        Write-MenuValues $ini @{ weather = 5; holdWeather = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1 }
         New-Item -ItemType Directory -Force $script | Out-Null
         foreach ($file in 'main.lua','manifest.ini') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
+        # Progress (days, kills, safehouses, the F3 menu's choices) kept between sessions outside the script folder.
+        $kept = Join-Path $Root 'wasteland\store.json'
+        if (Test-Path -LiteralPath $kept) { Copy-Item -LiteralPath $kept -Destination (Join-Path $script 'store.json') -Force }
+        # The Wasteland tab's choices (WastelandPanel.ps1), read by main.lua at load; Start over is for this launch.
+        $mode = Read-ObjectFile (Join-Path $Root 'wasteland-mode.json')
+        Write-ProfileText (Join-Path $script 'settings.txt') ((@($mode.Keys | Sort-Object | ForEach-Object { "$_=$([int]$mode[$_])" })) -join "`r`n")
+        if ([int]$mode.reset -eq 1) { $mode.reset = 0; Write-ProfileText (Join-Path $Root 'wasteland-mode.json') ($mode | ConvertTo-Json) }
         # Its sounds (made by wasteland\tools\make_sounds.py): groans, yells, the horde siren.
         Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'wasteland\sounds') -Filter *.wav -ErrorAction SilentlyContinue | Copy-Item -Destination $script -Force
         if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }
@@ -172,11 +180,32 @@ function Set-WastelandSession($Root,[bool]$On) {
             if ((Get-Content -LiteralPath $story -Raw).Trim() -eq ';none') { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $story -Force }
             else { Move-Item -LiteralPath $story -Destination $ini -Force }
         }
+        if (Test-Path -LiteralPath (Join-Path $script 'store.json')) {
+            New-Item -ItemType Directory -Force (Join-Path $Root 'wasteland') | Out-Null
+            Copy-Item -LiteralPath (Join-Path $script 'store.json') -Destination (Join-Path $Root 'wasteland\store.json') -Force
+        }
         if (Test-Path -LiteralPath $script) { Remove-Item -LiteralPath $script -Recurse -Force }
         if (Test-Path -LiteralPath $parked) {
             if (Test-Path -LiteralPath $weather) { Remove-Item -LiteralPath $parked -Force } else { Move-Item -LiteralPath $parked -Destination $weather }
         }
     }
+}
+# (12-23, user: "give me back my input lag" with mods on; "use what exists" for Wasteland's empty city.) What a session
+# changes of the player's settings, for that launch only. With the trainer and any mod on (and the choice on the Mods
+# tab left at Lighter): upscaler Quality for Ultra quality or DLAA, crowds and traffic at most 70 %, game detail
+# Lighter. Trainer alone: nothing (the story settings). Wasteland: that, and crowds and traffic 0 (the engine's
+# population hooks, crates/larp-hle/src/population.rs: the game makes no people or cars, at no cost a frame).
+function Get-SessionGraphics($s, $prefs, [bool]$Wasteland) {
+    $o = @{}
+    if ($s.TrainerMode -ne '1') { return $o }
+    $mods = $Wasteland -or $prefs.Living -or $prefs.Cars -or $prefs.Weather -or $prefs.Camera
+    if ($mods -and ($Wasteland -or $prefs.Lighter -ne $false)) {
+        if ($s.Quality3 -in 'ultraquality','dlaa') { $o.Quality3 = 'quality' }
+        foreach ($k in 'Crowd','Traffic') { if (!$s[$k] -or [double]$s[$k] -gt 0.7) { $o[$k] = '0.7' } }
+        if ($s.GameDetail2 -in 'smart','') { $o.GameDetail2 = 'lighter' }
+    }
+    if ($Wasteland) { $o.Crowd = '0'; $o.Traffic = '0' }
+    return $o
 }
 function Prepare-Engine($Root,$Exe,$Game,$prefs) {
     Check-Game $Game

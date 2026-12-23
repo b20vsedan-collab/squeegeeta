@@ -1,7 +1,9 @@
-New-Page 'Mods'
 $script:modRows=@{}
 $script:modLabels=@{}
 $script:modPrefs=Read-ObjectFile "$home_\mods.json"
+# (12-23) Zombie mode is gone from the Trainer; Wasteland is its own launcher (Wasteland.ps1).
+$script:modPrefs.Zombies=$false
+$script:modPrefs.Wasteland=($env:SQ_WASTELAND -eq '1')
 function Add-ModRow($key,$title,$note) {
     $v=if ($script:modPrefs[$key]) {'1'} else {'0'}
     $script:modRows[$key]=Add-Choice $title @((Item 'Off' '0'),(Item 'On' '1')) $v $note
@@ -47,7 +49,7 @@ function Run-ModSetup([bool]$refresh) {
         if ($worker.HadErrors) { throw $worker.Streams.Error[0] }
         $script:modMessage.Text='Ready for next launch'
         # (12-23) Vice Living's phone apps are drawn with WebView2: without it they stay dark, with nothing said.
-        if ($script:modPrefs.Living -and !$script:modPrefs.Zombies -and !(Test-WebView2)) {
+        if ($script:modPrefs.Living -and !(Test-WebView2)) {
             $script:modMessage.Text='Phone apps need WebView2'
             $answer=[Windows.Forms.MessageBox]::Show('Vice Living''s phone apps need Microsoft Edge WebView2, which this PC does not have. Open its download page now?','Vice Living','YesNo','Information')
             if ($answer -eq 'Yes') { Start-Process 'https://developer.microsoft.com/microsoft-edge/webview2/' }
@@ -68,9 +70,9 @@ Add-ModRow Cars 'Persistent Cars' 'Use F2. Avoid storing the same car in two gar
 Add-Section 'World and camera' 'F12 or RB + Left for weather. F1 or LB + Right for free camera. ViceMenu keeps RB + Right.'
 Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trainer World tab.'
 Add-ModRow Camera 'Simple Camera' 'Built on first use with Visual Studio C++ tools. Pinned build with remapped controller shortcut.'
-Add-Section 'Zombies' 'Each is a separate session with its own save copy. Zombie mode: Leonida Undead rounds (F4, pick a map). Wasteland: your world emptied and overrun.'
-Add-ModRow Zombies 'Zombie mode' 'Pauses the other mods and ViceMenu. Off restores your trainer profile on next Play.'
-$script:modRows['Wasteland']=Add-Choice 'Wasteland' @((Item 'Off' '0'),(Item 'On' '1')) $(if ($script:modPrefs['Wasteland']) {'1'} else {'0'}) 'Heavy fog, no traffic or people, zombies round you (more and faster at night), a dog that fights them. F4 > Lua mods > Wasteland. Weather and seasons pauses for it.'
+Add-Section 'Graphics with mods' 'Mods add work on the game''s own threads. Lighter takes some of it back for that session: upscaler Quality, crowds and traffic 70 %, game detail Lighter. Your saved settings stay as they are.'
+$script:modRows['Lighter']=Add-Choice 'With mods on' @((Item 'Lighter (less input lag, recommended)' '1'),(Item 'Story-mode settings' '0')) $(if ($script:modPrefs['Lighter'] -eq $false) {'0'} else {'1'}) 'Trainer only, no mods: always your story-mode settings.'
+if ($env:SQ_WASTELAND -eq '1') { Add-Section 'Wasteland' 'This launcher plays Wasteland on its own save copy, with the mods above. Empty city, fog, zombies, your dog; F3 in game for its menu.' }
 Add-Section 'Manage packages' 'Save keeps your choices. Play installs missing packages. Update checks enabled releases. Camera stays pinned.'
 $modInstall=New-Object Windows.Forms.Button
 $modInstall.Text='Install / update enabled'
@@ -99,8 +101,6 @@ $cityMods.Width=210
 $cityMods.Height=27
 Add-Row 'Four mods' $cityMods
 $cityMods.Add_Click({
-    $script:modRows.Zombies.SelectedIndex=0
-    $script:modRows.Wasteland.SelectedIndex=0
     foreach ($id in 'Living','Cars','Weather','Camera') { $script:modRows[$id].SelectedIndex=1 }
 })
 $clearMods=New-Object Windows.Forms.Button
@@ -108,11 +108,11 @@ $clearMods.Text='Trainer only'
 $clearMods.Width=210
 $clearMods.Height=27
 Add-Row 'Disable extras' $clearMods
-$clearMods.Add_Click({ foreach ($row in $script:modRows.Values) { $row.SelectedIndex=0 } })
+$clearMods.Add_Click({ foreach ($id in 'Living','Cars','Weather','Camera') { $script:modRows[$id].SelectedIndex=0 } })
 $modInstall.Add_Click({
     try {
         Save-ModChoices
-        if (!$script:modPrefs.Zombies -and !(Test-Path "$home_\mods\bundle.json")) { Install-Menu $home_ }
+        if (!(Test-Path "$home_\mods\bundle.json")) { Install-Menu $home_ }
         Run-ModSetup $true
         & $say 'Mod setup complete. Press Play to launch.'
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Mod setup failed') }
@@ -132,12 +132,5 @@ $modRemove.Add_Click({
         & $say $(if ($r.Backup) { "Mods removed. Their data: $($r.Backup)" } else { 'Mods removed (nothing of theirs to keep).' })
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Uninstall mods') }
 })
-function Set-ModAvailability {
-    $normal=$script:modRows.Zombies.SelectedIndex -ne 1
-    foreach ($id in 'Living','Cars','Weather','Camera') { $script:modRows[$id].Enabled=$normal }
-    if (!$normal) { $script:modMessage.Text='Zombies only | separate saves' }
-    else { $script:modMessage.Text='Trainer must be on to play mods' }
-}
-$script:modRows.Zombies.Add_SelectedIndexChanged({ Set-ModAvailability })
-Set-ModAvailability
+$script:modMessage.Text='Trainer must be on to play mods'
 Show-ModVersions

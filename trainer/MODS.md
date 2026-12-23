@@ -82,27 +82,30 @@ Waves of zombies in a zone you hold; every kill pays, spend it in the shop or th
 - Co-op (up to 4): F4 > Lobby settings > Create lobby gives an invite code; friends use Join lobby. It needs UDP port
   27420 open (UPnP, or open it in your router).
 
-## Wasteland (our own)
+## Wasteland (our own launcher)
 
-Your story world, emptied and overrun. Turn **Wasteland** on in the Mods tab (Zombie mode off) and press Play: the game
-loads straight into it, on its own copy of your save. Turn it off to get your normal world and settings back.
+Wasteland has its own launcher, **SqueeGTA VI Wasteland** (trainer\Wasteland.ps1; its first run puts the shortcut on
+the desktop beside the Trainer's). It uses the Trainer's mods and data, on its own copy of your save and with its own
+settings. The Trainer itself no longer has Zombie mode or Wasteland.
 
-- Heavy fog for 12 minutes, then 8 of a lighter gloom (mist, fog or drizzle) where the skyline shows, round again; no traffic, no people, no police, trains or boats; you are never wanted. Parked cars
-  stay. Dynamic Weather pauses for the session.
-- The clock is held at dusk (19:00): sunset light through the fog. Zombies come at you from the fog, 40 to 65 m out.
-  Let the clock run (menu > Time) for day, dusk and night: few by day, more at dusk, most and fastest at night. Shots
-  to the head put them down fastest; they don't fall over from body shots.
-- A dog follows you, rides along in your car (out of sight) and gets out with you, and goes for zombies that get
-  within 14 m of you. It can't be hurt; menu > Call your pet brings it back if it's lost.
-- Top centre: days survived (30 minutes alive at dusk, or each dawn with the clock running), kills, zombies near you.
-- The dead groan, and yell when they're on you; walkers shamble. A siren sounds 30 seconds before a horde.
-- **F3, or hold View on a pad: the Wasteland menu.** The game pauses (the horde and weather timers too). Tabs (Q/E or
-  LB/RB): Loadout (kits: Survivor, Scavenger, Soldier, Rampage; refill ammo; infinite ammo; single weapons), Vehicle
-  (rusty pickup, off-roader, SUV, jeep, ambulance, fire truck, dirt bikes: brought to you, you at the wheel; repair),
-  Character (heal, invincible), Dog (breed, call), World (weather, time, zombie numbers, zombies on, skip to the horde),
-  Safehouses (claim, go to one, give one up), Stats. Up/down picks a row, left/right changes it, Enter or A does it,
-  Backspace, B or F3 resumes.
-- **F4 > Lua mods > Wasteland:** pick your dog, call it back, dusk held or the clock running, the weather (rotate, heavy fog only, lighter only), zombie numbers (Low, Normal, High), zombies off, the
-  counter on or off, reset days and kills.
-- Cars with anyone in them (out to 1,500 m) and people (out to 500 m) are cleared from the moment you load and all the
-  time after; parked cars stay as wrecks. Phone Jason (or Lucia) and they won't come: the other lead is kept away.
+- **Its Wasteland tab** (it opens on it): zombies at once, toughness, voices, calm and horde lengths, supply crates,
+  time (dusk held or the clock running), weather (rotate, heavy fog, lighter gloom), dog, starting kit, and Start over
+  for the next launch. New features get their settings here.
+- **The empty city** is set at the engine: crowds and traffic 0, so the game makes no people or cars, at no cost a
+  frame. Parked cars may go with the traffic too. The graphics are the Trainer's lighter mods profile.
+- Fog all session, rotating with a lighter gloom; police, trains and boats off; never wanted. Dynamic Weather pauses.
+- The dead come out of the fog 40 to 65 m away, groan, yell up close, shamble. Calm (supply crates on the map: yellow
+  ammo, green medical; E or A to search), a 30-second siren, a horde. Safehouses (where you start, and up to 2 more):
+  no spawns within 70 m, you heal inside, safe in a calm; a horde can break in.
+- A dog follows you, rides along in cars, fights for you, and can't be hurt. Jason (or Lucia) won't come when phoned.
+- Your criminal profile is held: killing zombies won't make you a psycho.
+- **F3, or hold View on a pad: the Wasteland menu.** The game pauses (timers too). Tabs (Q/E or LB/RB): Loadout,
+  Vehicle, Character, Dog, World, Safehouses (claim, go to one, give one up), Stats. Up/down, left/right, Enter or A,
+  Backspace, B or F3 to resume.
+- Top centre: the horde clock, day, kills, zombies near you, and SAFE in a safehouse.
+
+## Graphics with mods (Trainer)
+
+On the Mods tab: **With mods on: Lighter** (the default) takes back some of the work the mods add, for that session
+only: upscaler Quality instead of Ultra quality, crowds and traffic at most 70 %, game detail Lighter. **Story-mode
+settings** keeps yours. With the trainer alone and no mods, your story-mode settings always.

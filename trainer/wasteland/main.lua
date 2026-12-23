@@ -10,6 +10,7 @@
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
 local OWNER = "Wasteland"
+local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
 -- The game's own ped models Leonida Undead uses for its zombies (64-bit model keys).
 local ZOMBIES = {0xFBC06C02C6060292, 0x45AB7E764CE674A0, 0xCF33E8150110E5C8}
@@ -29,21 +30,22 @@ local RUNNERS = {day = 0.08, dusk = 0.2, night = 0.35}
 local DUSK_HOUR, DAY_MS = 19, 30 * 60 * 1000
 local TIMES = {"Dusk, held", "Clock runs"}
 local SPAWN_NEAR, SPAWN_FAR, GONE_AT = 40, 65, 140
-local ZOMBIE_HEALTH = 260
-local CALM_MS, HORDE_MS, WARN_MS, STRAGGLERS = 180000, 240000, 30000, 3
+ZOMBIE_HEALTH = 260
+CALM_MS, HORDE_MS = 180000, 240000
+local WARN_MS, STRAGGLERS = 30000, 3
 local SAFE_R, SAFE_SPAWN_R, SAFE_MAX = 25, 70, 3
 local CRATES = {
   {kind = "ammo", model = "prop_am_ammo_crate_01a", label = "Search the ammo crate", colour = "yellow"},
   {kind = "medical", model = "prop_am_box_cardboard_medical_01a", label = "Search the medical box", colour = "green"},
 }
-local CRATES_PER_CALM, CRATES_MAX, CRATE_NEAR, CRATE_FAR = 3, 6, 70, 190
+CRATES_PER_CALM = 3
+local CRATES_MAX, CRATE_NEAR, CRATE_FAR = 6, 70, 190
 -- Weapons a crate can hold (hashes from ViceMenu's weapon list).
 local FINDS = {
   {"Machete", 0xED6E6008}, {"Baseball Bat", 0x29E48687}, {"Pistol", 0x7F0243FE}, {"Girardi Verro Shotgun", 0x218CBD7D},
   {"Vom Feuer VF5 SMG", 0x9B877501}, {"Assault Rifle", 0xA13BCF8E},
 }
 local GROUND_Z = vh.native_id("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD")
-local DISABLE_ROAD_POPULATION = 0x577DA37A39233D5C -- (bool, bool), as Leonida Undead calls it
 
 local cfg = {
   density = vh.store.get("density", 2),
@@ -52,7 +54,28 @@ local cfg = {
   zombies = vh.store.get("zombies", true),
   time = vh.store.get("time", 1),
   weather = vh.store.get("weather", 1),
+  voices = true, kit = 0,
 }
+-- (0.8, user: the Wasteland launcher's own settings.) Its Wasteland tab writes settings.txt here (key=number per line);
+-- what it sets wins at the start of a session, and the F3 menu changes things for that session.
+do
+  local t = {}
+  for k, v in (vh.read_file("settings.txt") or ""):gmatch("(%w+)=(%-?%d+)") do t[k] = tonumber(v) end
+  local function pick(key, lo, hi) local v = t[key] if v and v >= lo and v <= hi then return v end end
+  cfg.density = pick("density", 1, 3) or cfg.density
+  cfg.time = pick("time", 1, 2) or cfg.time
+  cfg.weather = pick("weather", 1, 3) or cfg.weather
+  cfg.pet = pick("pet", 1, 5) or cfg.pet
+  if t.voices then cfg.voices = t.voices == 1 end
+  cfg.kit = pick("kit", 0, 4) or 0
+  CALM_MS = (pick("calm", 1, 15) or 3) * 60000
+  HORDE_MS = (pick("horde", 1, 15) or 4) * 60000
+  CRATES_PER_CALM = pick("crates", 0, 8) or CRATES_PER_CALM
+  ZOMBIE_HEALTH = ({200, 260, 400})[pick("toughness", 1, 3) or 2]
+  if t.reset == 1 then
+    vh.store.set("days", 0) vh.store.set("kills", 0) vh.store.set("hordes", 0) vh.store.delete("safehouses")
+  end
+end
 local aliveSince
 local kills = vh.store.get("kills", 0)
 local days = vh.store.get("days", 0)
@@ -96,14 +119,8 @@ local function aliveCount()
   return c
 end
 
--- The world: nobody else on the streets, no traffic, no police. Parked cars stay (abandoned).
-local function holdWorldThisFrame()
-  n("PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME", 0.0)
-  n("PED::_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME", 0.0)
-  n("PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME", 0.0)
-  n("VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", 0.0)
-  n("VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", 0.0)
-end
+-- The world: the launcher has the engine make no people or cars (crowds and traffic 0); this keeps police, trains and
+-- boats off and the player unwanted, twice a second.
 local function holdWorldOften(me)
   n("VEHICLE::SET_RANDOM_TRAINS", false)
   n("VEHICLE::SET_RANDOM_BOATS", false)
@@ -111,7 +128,6 @@ local function holdWorldOften(me)
   n("PLAYER::SET_MAX_WANTED_LEVEL", 0)
   n("PLAYER::CLEAR_PLAYER_WANTED_LEVEL", me)
   n("PLAYER::SET_POLICE_IGNORE_PLAYER", me, true)
-  pcall(n, DISABLE_ROAD_POPULATION, true, true)
 end
 
 -- (0.6, user: rotate between the dead-city fog and a lighter, still gloomy look for skyline shots, not so gradually
@@ -163,7 +179,7 @@ local function voicesPlaying()
   return #voices
 end
 local function speak(z, d, now)
-  if now < (z.nextVoice or 0) or d > 40 or voicesPlaying() >= MAX_VOICES then return end
+  if not cfg.voices or now < (z.nextVoice or 0) or d > 40 or voicesPlaying() >= MAX_VOICES then return end
   local yell = d < 5 and math.random() < 0.4
   local file = yell and string.format("yell%d.wav", math.random(YELLS)) or string.format("groan%02d.wav", math.random(GROANS))
   local ok, id = pcall(vh.audio.play_at, file, pos(z.ped), yell and 30 or 38, {volume = yell and 1.0 or 0.85})
@@ -568,7 +584,6 @@ local function clock(ms)
 end
 local menuFrame -- the pause menu, below
 vh.on_frame(function()
-  holdWorldThisFrame()
   if menuFrame and menuFrame() then return end
   for _, z in ipairs(zombies) do
     if z.ped and not z.deadAt then n("PED::SET_PED_MOVE_RATE_OVERRIDE", z.ped, z.runner and 1.1 or 0.78) end
@@ -625,7 +640,7 @@ vh.after(5000, function()
   showSafehouses()
   if me then for _ = 1, CRATES_PER_CALM do placeCrate(me) end end
   spawnPet()
-  say("Wasteland. The city is gone quiet. Horde " .. (hordes + 1) .. " comes in 3 minutes: supplies are on the map.")
+  say("Wasteland. The city is gone quiet. Horde " .. (hordes + 1) .. " comes in " .. (CALM_MS // 60000) .. " minutes: supplies are on the map.")
 end)
 
 -- ===================================================================================================================
@@ -847,6 +862,9 @@ vh.every(1000, function()
   if ui.infinite then refill(me) end
   if ui.invincible then n("ENTITY::SET_ENTITY_INVINCIBLE", me, true) end
 end)
+
+-- The launcher's starting kit, once the player is there.
+if cfg.kit > 0 then vh.after(7000, function() equipKit(cfg.kit) end) end
 
 -- F4 > Lua mods > Wasteland
 local menu = vh.page("Wasteland")

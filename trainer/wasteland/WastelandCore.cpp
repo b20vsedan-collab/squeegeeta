@@ -4,20 +4,9 @@
 // killing zombies doesn't change it. The Trainer copies this file into mods\ only for a Wasteland session, which has its
 // own save copy.
 //
-// (0.6) It also keeps the streets empty, which Lua can't do well: Lua has no list of the world's cars and people, and
-// the "closest vehicle" query only finds some. Cars out to 1,500 m and people out to 500 m: every half second (every 150 ms for the first 20 s) the cars and people
-// round the player are found three ways, as Leonida Undead's sweep does: ViceHook's worldGetAll (entities with a
-// script handle), the game's own entities-near-a-point query (item sets), and each ped's list of nearby peds and
-// vehicles. A car with anyone in it (not the player) goes with its occupants; a person who isn't the player goes.
-// Parked, empty cars stay (wrecks); mission entities stay (the dog, zombies, crates, other mods' things). The other
-// lead (Jason or Lucia), who turns up in a car when phoned, is sent back below the map, where the game keeps the lead
-// you aren't playing, and the car goes.
-//
-// How: the game keeps, per lead (key: joaat of the first name), a score and a lock mode; mode 3 is locked. We read both,
-// set mode 3 and put the score back whenever it moves. The four
-// game functions and their first bytes are the ones Leonida Undead (MIT, ssyst3mfr) found for build 1.0.2.1, the same
-// mechanism as Menyoo DX12's "Lock Karma / Profile"; each is called only when its first 8 bytes are the expected ones,
-// so another game build gets no lock rather than a crash.
+// (0.8) It also keeps the other lead (Jason or Lucia), who turns up in a car when phoned, away. The streets are empty
+// because the launcher sets crowds and traffic to 0 at the engine (the game makes none): 0.6-0.7 swept them here
+// instead, three searches out to 1.5 km twice a second, and play hitched.
 //
 // ViceHook is reached by name (GetProcAddress on ViceHook.dll), so this builds with a plain compiler and no ViceHook SDK:
 // scriptRegister gives a script on the game's script thread (game code is only called from there), scriptWait yields,
@@ -47,11 +36,9 @@ struct Entity {
 struct Vector3 {
     float x = 0, y = 0, z = 0, w = 0;
 };
-using WorldFn = int (*)(int, Entity*, int);
 using InitFn = void (*)(uint64_t);
 using PushFn = void (*)(uint64_t);
 using CallFn = uint64_t* (*)();
-WorldFn g_world = nullptr;
 InitFn g_init = nullptr;
 PushFn g_push = nullptr;
 CallFn g_call = nullptr;
@@ -193,11 +180,6 @@ constexpr uint64_t PED_IN_SEAT = 0x8F49AC9944BF22DDull, ENTITY_COORDS = 0x6C660B
 constexpr uint64_t SET_MISSION_ENTITY = 0xF7D1A79123E63D77ull, DELETE_PED = 0x066C9A3A33F10EBFull;
 constexpr uint64_t DELETE_VEHICLE = 0x73B58F071DF56F62ull, DELETE_ENTITY = 0x42E65B68B32C7387ull;
 constexpr uint64_t SET_COORDS = 0xF9F5FD94F97BC258ull, FREEZE = 0x294E68AB82610485ull;
-constexpr uint64_t NEARBY_PEDS = 0x8173B594DC070A03ull, NEARBY_VEHICLES = 0x05DEF27D30079634ull;
-constexpr uint64_t CREATE_ITEMSET = 0xCCDFF9A55E50E9F7ull, DESTROY_ITEMSET = 0xEFAB646D8ED43960ull;
-constexpr uint64_t ITEMSET_SIZE = 0x539FE756AA0D1C8Aull, INDEXED_ITEM = 0xF05489EDD8A5D1D3ull;
-constexpr uint64_t ENTITIES_NEAR_POINT = 0xF9ACE1E1A64A83B4ull, PED_FROM_ITEM = 0xBF98232BC004EAACull;
-constexpr uint64_t VEHICLE_FROM_ITEM = 0xE8C8E64C1A873751ull;
 }  // namespace id
 
 bool exists(const Entity& e) { return e.valid() && call<bool>(id::DOES_ENTITY_EXIST, e); }
@@ -205,9 +187,6 @@ Vector3 coords(const Entity& e) { return call<Vector3>(id::ENTITY_COORDS, e, fal
 float dist(const Vector3& a, const Vector3& b) {
     const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
     return sqrtf(x * x + y * y + z * z);
-}
-bool kept(const Entity& e) {  // the game's and every mod's own: missions, the dog, zombies, crates
-    return call<bool>(id::IS_MISSION_ENTITY, e) || call<uint32_t>(id::POPULATION_TYPE, e) == 7;
 }
 bool remove(const Entity& e) {
     if (!exists(e)) return true;
@@ -222,150 +201,26 @@ bool remove(const Entity& e) {
     return !exists(e);
 }
 
-// A list the game wrote into a buffer (GET_PED_NEARBY_*): its first word points at {type, ?, count, ?, element type,
-// then 16-byte references from word 5} (Kerosene's game.cpp, as Leonida Undead reads it).
-template <typename Fill, typename Accept>
-void scanManaged(Fill fill, Accept accept) {
-    alignas(16) uint64_t buf[8] = {};
-    fill(reinterpret_cast<uint64_t>(buf));
-    const uint64_t arr = buf[0];
-    if (!readable(arr, 0x30)) return;
-    const uint64_t* q = reinterpret_cast<const uint64_t*>(arr);
-    const uint64_t count = q[2];
-    if (count == 0 || count > 512 || !readable(arr + 0x28, size_t(count) * 16)) return;
-    for (uint64_t i = 0; i < count; ++i) {
-        Entity e;
-        e.a = q[5 + i * 2];
-        e.b = q[6 + i * 2];
-        if (e.valid()) accept(e);
-    }
-}
-
-constexpr int kCap = 1024;
-Entity g_peds[kCap], g_vehs[kCap];
-int g_np = 0, g_nv = 0;
-int g_itemOrder = 0;  // 0 not known yet, 1 (index, set), 2 (set, index)
-void addTo(Entity* list, int& n, const Entity& e) {
-    if (!e.valid() || n >= kCap) return;
-    for (int i = 0; i < n; ++i)
-        if (list[i] == e) return;
-    list[n++] = e;
-}
-void nearPoint(const Vector3& c, float r, int type) {  // type 1 peds, 2 vehicles
-    const int set = call<int>(id::CREATE_ITEMSET, true);
-    if (set == 0 || set == -1) return;
-    call<int>(id::ENTITIES_NEAR_POINT, c, r, set, type);
-    const int size = call<int>(id::ITEMSET_SIZE, set);
-    const uint64_t from = type == 2 ? id::VEHICLE_FROM_ITEM : id::PED_FROM_ITEM;
-    auto get = [&](int i, int order) {
-        const int item = order == 1 ? call<int>(id::INDEXED_ITEM, i, set) : call<int>(id::INDEXED_ITEM, set, i);
-        return call<Entity>(from, item);
-    };
-    for (int i = 0; i < size && i < 800; ++i) {
-        Entity e;
-        if (g_itemOrder) e = get(i, g_itemOrder);
-        else
-            for (int order : {1, 2}) {
-                e = get(i, order);
-                if (exists(e)) { g_itemOrder = order; break; }
-            }
-        if (type == 2) addTo(g_vehs, g_nv, e);
-        else addTo(g_peds, g_np, e);
-    }
-    call<void>(id::DESTROY_ITEMSET, set);
-}
-
-int g_carsGone = 0, g_peopleGone = 0, g_leadSent = 0;
-DWORD g_lastReport = 0;
-constexpr float kPeopleR = 500.f, kCarsR = 1500.f;  // (0.7, user: a car still seen now and then) Leonida's 1500 m for cars
-
-void sweep(const Entity& me) {
-    const Vector3 c = coords(me);
-    const Entity mine = call<Entity>(id::VEHICLE_PED_IS_USING, me, false);
+// The other lead (Jason or Lucia), who turns up in a car when phoned: back below the map, where the game keeps the
+// lead you aren't playing, and the car goes. Looked at once a second (a call and a position: nothing a frame).
+DWORD g_lastLead = 0;
+void keepLeadAway(const Entity& me) {
     const Entity lead = call<Entity>(id::SECONDARY_PLAYER_PED);
-    g_np = g_nv = 0;
-    if (g_world) {
-        int n = g_world(1, g_vehs, kCap);  // VH_WORLD_VEHICLES
-        g_nv = n < 0 ? 0 : (n > kCap ? kCap : n);
-        n = g_world(0, g_peds, kCap);  // VH_WORLD_PEDS
-        g_np = n < 0 ? 0 : (n > kCap ? kCap : n);
-    }
-    nearPoint(c, kCarsR, 2);
-    nearPoint(c, kPeopleR, 1);
-    scanManaged([&](uint64_t b) { call<void>(id::NEARBY_VEHICLES, me, b); }, [&](const Entity& e) { addTo(g_vehs, g_nv, e); });
-    scanManaged([&](uint64_t b) { call<void>(id::NEARBY_PEDS, me, b, -1); }, [&](const Entity& e) { addTo(g_peds, g_np, e); });
-    for (int i = 0; i < g_np && i < 24; ++i) {  // what the people found know of round them, as Leonida's hops
-        const Entity src = g_peds[i];
-        if (!exists(src)) continue;
-        scanManaged([&](uint64_t b) { call<void>(id::NEARBY_VEHICLES, src, b); }, [&](const Entity& e) { addTo(g_vehs, g_nv, e); });
-    }
-
-    // The other lead: back below the map, the car gone.
-    if (exists(lead) && lead != me) {
-        Vector3 lp = coords(lead);
-        if (lp.z > -100.f && dist(lp, c) < 250.f) {
-            const Entity car = call<Entity>(id::VEHICLE_PED_IS_USING, lead, false);
-            Vector3 below = lp;
-            below.z = -180.f;
-            call<void>(id::SET_COORDS, lead, below, false, false, false, false, -1.0f);
-            call<void>(id::FREEZE, lead, true);
-            if (exists(car) && car != mine) remove(car);
-            ++g_leadSent;
-            logf("the other lead turned up %.0f m off: sent back below the map", dist(lp, c));
-        }
-    }
-
-    for (int i = 0; i < g_nv; ++i) {
-        const Entity v = g_vehs[i];
-        if (v == mine || !exists(v) || !call<bool>(id::IS_ENTITY_A_VEHICLE, v) || dist(coords(v), c) > kCarsR) continue;
-        bool someone = false, player = false;
-        for (int s = -1; s < 6; ++s) {
-            const Entity o = call<Entity>(id::PED_IN_SEAT, v, s);
-            if (!o.valid()) continue;
-            someone = true;
-            if (o == me || o == lead || call<bool>(id::IS_PED_A_PLAYER, o)) player = true;
-        }
-        if (!someone || player || kept(v)) continue;  // parked and empty: a wreck; or a mission's or a mod's
-        for (int s = -1; s < 6; ++s) {
-            const Entity o = call<Entity>(id::PED_IN_SEAT, v, s);
-            if (o.valid() && !kept(o)) remove(o);
-        }
-        if (remove(v)) ++g_carsGone;
-    }
-    for (int i = 0; i < g_np; ++i) {
-        const Entity p = g_peds[i];
-        if (p == me || p == lead || !exists(p) || !call<bool>(id::IS_ENTITY_A_PED, p)) continue;
-        if (call<bool>(id::IS_PED_A_PLAYER, p) || !call<bool>(id::IS_PED_HUMAN, p) || kept(p)) continue;
-        if (call<Entity>(id::VEHICLE_PED_IS_USING, p, false).valid()) continue;  // with their car, above
-        if (dist(coords(p), c) > kPeopleR) continue;
-        if (remove(p)) ++g_peopleGone;
-    }
-    const DWORD now = GetTickCount();
-    if (now - g_lastReport > 30000 && (g_carsGone || g_peopleGone)) {
-        logf("streets: %d cars and %d people cleared (lists: %d cars, %d people; item order %d)", g_carsGone, g_peopleGone,
-             g_nv, g_np, g_itemOrder);
-        g_carsGone = g_peopleGone = 0;
-        g_lastReport = now;
-    }
-}
-
-// A fault in the sweep (a call this build doesn't like) turns the sweep off, not the game.
-bool g_sweepOn = true;
-void safeSweep(const Entity& me) {
-#ifdef _MSC_VER
-    __try {
-        sweep(me);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_sweepOn = false;
-        logf("streets: the sweep faulted (0x%08lX): turned off for this session", GetExceptionCode());
-    }
-#else
-    sweep(me);
-#endif
+    if (!exists(lead) || lead == me) return;
+    const Vector3 lp = coords(lead), c = coords(me);
+    if (lp.z <= -100.f || dist(lp, c) > 250.f) return;
+    const Entity car = call<Entity>(id::VEHICLE_PED_IS_USING, lead, false);
+    const Entity mine = call<Entity>(id::VEHICLE_PED_IS_USING, me, false);
+    Vector3 below = lp;
+    below.z = -180.f;
+    call<void>(id::SET_COORDS, lead, below, false, false, false, false, -1.0f);
+    call<void>(id::FREEZE, lead, true);
+    if (exists(car) && car != mine) remove(car);
+    logf("the other lead turned up %.0f m off: sent back below the map", dist(lp, c));
 }
 
 void scriptMain() {
-    DWORD started = GetTickCount(), playerAt = 0, lastSweep = 0, lastGuard = 0;
+    DWORD started = GetTickCount(), lastGuard = 0;
     for (;;) {
         const DWORD now = GetTickCount();
         // The profile: once the save has had 10 s to load the leads' records.
@@ -374,17 +229,11 @@ void scriptMain() {
             if (!g_on) lock();
             else guard();
         }
-        // The streets: from 1 s after the player is there (the world's queries fault while it is still loading).
-        const Entity me = call<Entity>(id::PLAYER_PED_ID);
-        if (exists(me)) {
-            if (!playerAt) playerAt = now;
-            const DWORD every = now - playerAt < 20000 ? 150 : 500;
-            if (g_sweepOn && g_init && now - playerAt > 1000 && now - lastSweep >= every) {
-                lastSweep = now;
-                safeSweep(me);
-            }
-        } else {
-            playerAt = 0;
+        // The other lead, once a second while the player is there.
+        if (g_init && now - g_lastLead >= 1000) {
+            g_lastLead = now;
+            const Entity me = call<Entity>(id::PLAYER_PED_ID);
+            if (exists(me)) keepLeadAway(me);
         }
         g_wait(0);
     }
@@ -405,7 +254,6 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         g_unregister = vh ? reinterpret_cast<UnregisterFn>(GetProcAddress(vh, "scriptUnregister")) : nullptr;
         g_wait = vh ? reinterpret_cast<WaitFn>(GetProcAddress(vh, "scriptWait")) : nullptr;
         g_base = vh ? reinterpret_cast<BaseFn>(GetProcAddress(vh, "getGameBase")) : nullptr;
-        g_world = vh ? reinterpret_cast<WorldFn>(GetProcAddress(vh, "worldGetAll")) : nullptr;
         g_init = vh ? reinterpret_cast<InitFn>(GetProcAddress(vh, "nativeInit")) : nullptr;
         g_push = vh ? reinterpret_cast<PushFn>(GetProcAddress(vh, "nativePush64")) : nullptr;
         g_call = vh ? reinterpret_cast<CallFn>(GetProcAddress(vh, "nativeCall")) : nullptr;

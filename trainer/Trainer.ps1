@@ -1,4 +1,8 @@
-param([switch]$CheckOnly,[switch]$NoUpdate)
+param([switch]$CheckOnly,[switch]$NoUpdate,[switch]$Wasteland)
+# (12-23, user: three launchers) -Wasteland (Wasteland.ps1) makes the Wasteland launcher from the same code: the
+# Trainer's mods and data, its own save copy and settings, the empty city set at the engine. Without it, the Trainer
+# (no zombie options).
+$env:SQ_WASTELAND=$(if ($Wasteland) { '1' } else { '0' })
 $ErrorActionPreference='Stop'
 # (12-23) Run from the repository's trainer\ folder, so it updates with the launcher; an older installed copy outside
 # the repository still finds the repository at its old place.
@@ -17,7 +21,7 @@ if (!$CheckOnly -and !$NoUpdate -and (Get-Command git -ErrorAction SilentlyConti
         elseif ($fetch.ExitCode) { $env:SQ_TRAINER_UPDATE_NOTE='Update check failed (offline?): playing the build here.' }
         elseif ([int](& git -C $repo rev-list --count 'HEAD..FETCH_HEAD' 2>$null) -gt 0) {
             $out=& git -C $repo merge --ff-only --quiet FETCH_HEAD 2>&1 | ForEach-Object { "$_" }
-            if ($LASTEXITCODE -eq 0) { $ErrorActionPreference=$eap; & $PSCommandPath -NoUpdate; return }
+            if ($LASTEXITCODE -eq 0) { $ErrorActionPreference=$eap; & $PSCommandPath -NoUpdate -Wasteland:$Wasteland; return }
             $env:SQ_TRAINER_UPDATE_NOTE="Update not applied ($(($out | Select-Object -Last 1))): playing the build here."
         } else { $env:SQ_TRAINER_UPDATE_NOTE='Up to date.' }
     } catch { $env:SQ_TRAINER_UPDATE_NOTE="Update check failed: $($_.Exception.Message)" }
@@ -50,23 +54,17 @@ Patch '$cache = Join-Path $larpRoot ''cache''; $data = Join-Path $larpRoot ''dat
 $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $home_ 'data'
         if ($s.TrainerMode -eq '1') {
             & $Say 'Preparing ViceHook and verifying files. First download may take a minute...'
-            if ($script:modPrefs.Zombies -and $script:modPrefs.Wasteland) { throw 'Zombie mode and Wasteland are separate sessions: turn one of them off on the Mods tab.' }
-            if (!$script:modPrefs.Zombies -and !$script:modPrefs.Wasteland -and $script:modPrefs.Weather -and $script:trainerControls.holdWeather.SelectedIndex -eq 1) {
+            if (!$script:modPrefs.Wasteland -and $script:modPrefs.Weather -and $script:trainerControls.holdWeather.SelectedIndex -eq 1) {
                 throw 'Turn off Keep this weather in Trainer > World before enabling dynamic weather.'
             }
             $engineExe = Prepare-Engine $home_ $larpExe $game $script:modPrefs
             Run-ModSetup $false
-            if ($script:modPrefs.Zombies) {
-                $data="$home_\undead\data"
-                if (!(Test-Path "$data\7952987A\saves")) { [void](Copy-Progress "$home_\undead" "$home_\data\7952987A") }
-            } else {
-                Set-WastelandSession $home_ $false
-                Apply-Startup $home_ $script:catalog.fields
-                if ($script:modPrefs.Wasteland) {
-                    Set-WastelandSession $home_ $true
-                    $data="$home_\wasteland\data"
-                    if (!(Test-Path "$data\7952987A\saves")) { [void](Copy-Progress "$home_\wasteland" "$home_\data\7952987A") }
-                }
+            Set-WastelandSession $home_ $false
+            Apply-Startup $home_ $script:catalog.fields
+            if ($script:modPrefs.Wasteland) {
+                Set-WastelandSession $home_ $true
+                $data="$home_\wasteland\data"
+                if (!(Test-Path "$data\7952987A\saves")) { [void](Copy-Progress "$home_\wasteland" "$home_\data\7952987A") }
             }
         }
 '@
@@ -74,6 +72,18 @@ Patch 'function Start-Game($s, [scriptblock]$Say) {' @'
 function Start-Game($s, [scriptblock]$Say) {
     if ($s.Engine2 -ne 'squeegeeta' -or $s.Pgo3 -eq 'train') { throw 'Use Squeegeeta without PGO training for this profile.' }
     if (!(Test-Path "$home_\data\7952987A\saves")) { throw 'Trainer data missing' }
+    # (12-23, user) Graphics for the session: lighter with mods on (input lag back), the empty city for Wasteland.
+    # For this launch only: Save-Settings writes the player's own values back (below).
+    $script:profileSession = $s
+    $script:profileKeep = @{}
+    $over = Get-SessionGraphics $s $script:modPrefs ($env:SQ_WASTELAND -eq '1')
+    foreach ($k in $over.Keys) { $script:profileKeep[$k] = $s[$k]; $s[$k] = $over[$k] }
+    if ($over.Count) { & $Say ('Session graphics: ' + (($over.Keys | Sort-Object | ForEach-Object { "$_ $($over[$_])" }) -join ', ')) }
+'@
+Patch '    ([pscustomobject]$s) | ConvertTo-Json | Set-Content -LiteralPath $settingsFile -Encoding UTF8' @'
+    $out = [ordered]@{}
+    foreach ($k in $s.Keys) { $out[$k] = $(if ([object]::ReferenceEquals($s, $script:profileSession) -and $script:profileKeep.Contains($k)) { $script:profileKeep[$k] } else { $s[$k] }) }
+    ([pscustomobject]$out) | ConvertTo-Json | Set-Content -LiteralPath $settingsFile -Encoding UTF8
 '@
 Patch '        LARP_DATA_DIR = $data' @'
         LARP_DATA_DIR = $data
@@ -85,11 +95,21 @@ Patch '$defaults = [ordered]@{' @'
 $defaults = [ordered]@{
     TrainerMode = '1'
 '@
-Patch '$form.Text = ''SqueeGTA IV''' '$form.Text = ''Squeegeeta Trainer 0.3 | Separate story saves'''
+if ($Wasteland) {
+    Patch '$form.Text = ''SqueeGTA IV''' '$form.Text = ''SqueeGTA VI Wasteland | its own save'''
+    Patch "`$settingsFile = Join-Path `$home_ 'settings.json'" "`$settingsFile = Join-Path `$home_ 'wasteland-settings.json'"
+} else {
+    Patch '$form.Text = ''SqueeGTA IV''' '$form.Text = ''Squeegeeta Trainer 0.3 | Separate story saves'''
+}
 Patch "New-Page 'Picture'" @'
 New-Page 'Trainer'
 . "$PSScriptRoot\Panel.ps1"
+New-Page 'Mods'
 . "$PSScriptRoot\ModPanel.ps1"
+if ($env:SQ_WASTELAND -eq '1') {
+    New-Page 'Wasteland'
+    . "$PSScriptRoot\WastelandPanel.ps1"
+}
 New-Page 'Picture'
 '@
 Patch '$s.Engine2 = $engine.SelectedItem.Value' @'
@@ -99,17 +119,29 @@ $s.Engine2 = $engine.SelectedItem.Value
 Patch '        $script:run = Start-Game $s $say' @'
         Save-Startup
         Save-ModChoices
+        if (Get-Command Save-WastelandChoices -ErrorAction SilentlyContinue) { Save-WastelandChoices }
         $script:run = Start-Game $s $say
 '@
-Patch 'Save-Settings (Get-Chosen); & $say "Saved to $settingsFile"' 'try { Save-Startup; Save-ModChoices; Save-Settings (Get-Chosen); & $say "Trainer settings saved for next launch." } catch { & $say $_.Exception.Message }'
+Patch 'Save-Settings (Get-Chosen); & $say "Saved to $settingsFile"' 'try { Save-Startup; Save-ModChoices; if (Get-Command Save-WastelandChoices -ErrorAction SilentlyContinue) { Save-WastelandChoices }; Save-Settings (Get-Chosen); & $say "Settings saved for next launch." } catch { & $say $_.Exception.Message }'
 # Update + reload as in the launcher (it reopens the Trainer, which regenerates from the updated launcher), and the
 # Trainer's own folder beside it.
+# (12-23, user) Tabs: the Trainer opens on Trainer, then Mods, then Engine (the launcher's Play page, renamed: it holds
+# the engine's choices); Wasteland opens on Wasteland, then Trainer and Engine, with no Mods tab (the Trainer sets the
+# mods up; Wasteland uses them).
 Patch '[void]$form.ShowDialog()' @'
 Add-Button 'Trainer files' 675 { Start-Process explorer.exe -ArgumentList ('"'+$home_+'"') }
+foreach ($pg in @($tabs.TabPages)) { if ($pg.Text -eq 'Play') { $pg.Text = 'Engine' } }
+$first = $(if ($env:SQ_WASTELAND -eq '1') { @('Wasteland','Trainer','Engine') } else { @('Trainer','Mods','Engine') })
+if ($env:SQ_WASTELAND -eq '1') { foreach ($pg in @($tabs.TabPages)) { if ($pg.Text -eq 'Mods') { $tabs.TabPages.Remove($pg) } } }
+for ($i = $first.Count - 1; $i -ge 0; $i--) {
+    $pg = @($tabs.TabPages | Where-Object { $_.Text -eq $first[$i] })[0]
+    if ($pg) { $tabs.TabPages.Remove($pg); $tabs.TabPages.Insert(0, $pg) }
+}
+$tabs.SelectedIndex = 0
 [void]$form.ShowDialog()
 '@
 # (One line, so a checkout with CRLF line ends matches too.)
-Patch "    & `$PSCommandPath -Updated" "    & (Join-Path `$PSScriptRoot 'Trainer.ps1') -NoUpdate"
+Patch "    & `$PSCommandPath -Updated" "    & (Join-Path `$PSScriptRoot 'Trainer.ps1') -NoUpdate -Wasteland:(`$env:SQ_WASTELAND -eq '1')"
 Patch "`$script:updateNote = 'Updated to the latest build.'" "`$script:updateNote = `$env:SQ_TRAINER_UPDATE_NOTE"
 if (!$src.Contains('New-SqueegeetaShortcuts') -and $src.Contains("'Squeegeeta.lnk'")) {
     Patch "'Squeegeeta.lnk'" "'Squeegeeta Trainer.lnk'"
@@ -136,8 +168,10 @@ if (!(Test-Path "$root\settings.json")) {
         Set-Content -LiteralPath "$root\settings.json" -Value ($first | ConvertTo-Json -Depth 10) -Encoding UTF8
     } catch { }
 }
+# Wasteland's own settings start as the Trainer's.
+if ($Wasteland -and !(Test-Path "$root\wasteland-settings.json")) { Copy-Item "$root\settings.json" "$root\wasteland-settings.json" }
 Copy-Item "$repo\scripts\launcher-menu.json" $PSScriptRoot -Force
-$path="$PSScriptRoot\Trainer.generated.ps1"
+$path=$(if ($Wasteland) { "$PSScriptRoot\Wasteland.generated.ps1" } else { "$PSScriptRoot\Trainer.generated.ps1" })
 Set-Content -LiteralPath $path -Value $src -Encoding UTF8
 & $path -Updated
 
