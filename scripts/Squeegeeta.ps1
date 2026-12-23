@@ -2107,15 +2107,12 @@ Add-Button 'Zip last run' 565 {
     try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
 }
 Add-Button 'Shortcut' 345 {
-    $shell = New-Object -ComObject WScript.Shell
-    $desktop = [Environment]::GetFolderPath('Desktop')
-    $link = $shell.CreateShortcut((Join-Path $desktop 'Squeegeeta.lnk'))
-    $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
-    $link.WorkingDirectory = $here
-    $link.IconLocation = $(if (Test-Path -LiteralPath $larpExe) { "$larpExe,0" } else { "$env:SystemRoot\System32\shell32.dll,137" })
-    $link.Save()
-    & $say 'A "Squeegeeta" shortcut is on your desktop.'
+    try {
+        $toolsDir = Join-Path $env:LOCALAPPDATA 'SqueegeetaTrainer\launcher'
+        . (Join-Path $toolsDir 'Shortcuts.ps1')
+        New-SqueegeetaShortcuts $here $toolsDir ([Environment]::GetFolderPath('Desktop'))
+        & $say 'SqueeGTA VI and SqueeGTA VI Trainer shortcuts created.'
+    } catch { & $say $_.Exception.Message }
 }
 
 [void]$form.ShowDialog()

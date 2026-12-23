@@ -4,6 +4,10 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Desktop shortcuts (based on 829201a9)
+
+Shortcut creates SqueeGTA VI and SqueeGTA VI Trainer via local SqueegeetaTrainer\launcher\Shortcuts.ps1. InstallShortcuts.ps1 installs the companion files. Tested with disposable .lnk files. Gameplay unverified. No performance changes.
+
 ## What this is
 
 Squeegeeta runs the Xbox Series build of GTA VI on one Windows PC. Since 2026-12-07 it is
