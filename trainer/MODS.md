@@ -88,9 +88,13 @@ Wasteland has its own launcher, **SqueeGTA VI Wasteland** (trainer\Wasteland.ps1
 the desktop beside the Trainer's). It uses the Trainer's mods and data, on its own copy of your save and with its own
 settings. The Trainer itself no longer has Zombie mode or Wasteland.
 
-- **Its Wasteland tab** (it opens on it): zombies at once, toughness, voices, calm and horde lengths, supply crates,
-  time (dusk held or the clock running), weather (rotate, heavy fog, lighter gloom), dog, starting kit, and Start over
-  for the next launch. New features get their settings here.
+- **Its Wasteland tab** (it opens on it; the start button is called Wasteland): zombies at once, toughness, voices,
+  calm and horde lengths, supply crates, time (dusk held or the clock running), weather (rotate, heavy fog, lighter
+  gloom), dog, starting kit, Start over for the next launch, and below them the mods to use (as the Trainer's Mods tab).
+  New features get their settings here.
+- **Its Trainer tab** is the Trainer's (F4 ViceMenu works in Wasteland: spawn vehicles, weapons, props), with the
+  mode's own settings at the end: where a session starts (where the save left you, or safehouse 1), your safehouses
+  (listed, and cleared for a fresh start), start invincible.
 - **The empty city** is set at the engine: crowds and traffic 0, so the game makes no people or cars, at no cost a
   frame. Parked cars may go with the traffic too. The graphics are the Trainer's lighter mods profile.
 - Fog all session, rotating with a lighter gloom; police, trains and boats off; never wanted. Dynamic Weather pauses.

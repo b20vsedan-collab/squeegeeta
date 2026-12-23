@@ -97,6 +97,7 @@ $defaults = [ordered]@{
 '@
 if ($Wasteland) {
     Patch '$form.Text = ''SqueeGTA IV''' '$form.Text = ''SqueeGTA VI Wasteland | its own save'''
+    Patch "Add-Button 'Play' 15 -Primary {" "Add-Button 'Wasteland' 15 -Primary {"
     Patch "`$settingsFile = Join-Path `$home_ 'settings.json'" "`$settingsFile = Join-Path `$home_ 'wasteland-settings.json'"
 } else {
     Patch '$form.Text = ''SqueeGTA IV''' '$form.Text = ''Squeegeeta Trainer 0.3 | Separate story saves'''
@@ -104,12 +105,16 @@ if ($Wasteland) {
 Patch "New-Page 'Picture'" @'
 New-Page 'Trainer'
 . "$PSScriptRoot\Panel.ps1"
-New-Page 'Mods'
-. "$PSScriptRoot\ModPanel.ps1"
 if ($env:SQ_WASTELAND -eq '1') {
+    # The Trainer tab's Wasteland settings (safehouses, where a session starts), then one Wasteland tab: the mode's
+    # settings and the mods' optional ones (the Trainer's Mods tab, renamed and moved to the front).
+    . "$PSScriptRoot\WastelandTrainer.ps1"
     New-Page 'Wasteland'
     . "$PSScriptRoot\WastelandPanel.ps1"
+} else {
+    New-Page 'Mods'
 }
+. "$PSScriptRoot\ModPanel.ps1"
 New-Page 'Picture'
 '@
 Patch '$s.Engine2 = $engine.SelectedItem.Value' @'
@@ -130,13 +135,16 @@ Patch 'Save-Settings (Get-Chosen); & $say "Saved to $settingsFile"' 'try { Save-
 # mods up; Wasteland uses them).
 Patch '[void]$form.ShowDialog()' @'
 Add-Button 'Trainer files' 675 { Start-Process explorer.exe -ArgumentList ('"'+$home_+'"') }
-foreach ($pg in @($tabs.TabPages)) { if ($pg.Text -eq 'Play') { $pg.Text = 'Engine' } }
+# (Rebuilt in order, not TabPages.Insert: before the window is shown, Insert drops the page; 12-23 every moved tab was
+# gone.)
+$all = @($tabs.TabPages)
+foreach ($pg in $all) { if ($pg.Text -eq 'Play') { $pg.Text = 'Engine' } }
 $first = $(if ($env:SQ_WASTELAND -eq '1') { @('Wasteland','Trainer','Engine') } else { @('Trainer','Mods','Engine') })
-if ($env:SQ_WASTELAND -eq '1') { foreach ($pg in @($tabs.TabPages)) { if ($pg.Text -eq 'Mods') { $tabs.TabPages.Remove($pg) } } }
-for ($i = $first.Count - 1; $i -ge 0; $i--) {
-    $pg = @($tabs.TabPages | Where-Object { $_.Text -eq $first[$i] })[0]
-    if ($pg) { $tabs.TabPages.Remove($pg); $tabs.TabPages.Insert(0, $pg) }
-}
+$ordered = @()
+foreach ($name in $first) { $ordered += @($all | Where-Object { $_.Text -eq $name }) }
+$ordered += @($all | Where-Object { $first -notcontains $_.Text })
+$tabs.TabPages.Clear()
+$tabs.TabPages.AddRange([Windows.Forms.TabPage[]]$ordered)
 $tabs.SelectedIndex = 0
 [void]$form.ShowDialog()
 '@

@@ -68,6 +68,8 @@ do
   cfg.pet = pick("pet", 1, 5) or cfg.pet
   if t.voices then cfg.voices = t.voices == 1 end
   cfg.kit = pick("kit", 0, 4) or 0
+  cfg.start = pick("start", 0, 1) or 0
+  cfg.godStart = pick("godStart", 0, 1) == 1
   CALM_MS = (pick("calm", 1, 15) or 3) * 60000
   HORDE_MS = (pick("horde", 1, 15) or 4) * 60000
   CRATES_PER_CALM = pick("crates", 0, 8) or CRATES_PER_CALM
@@ -863,8 +865,15 @@ vh.every(1000, function()
   if ui.invincible then n("ENTITY::SET_ENTITY_INVINCIBLE", me, true) end
 end)
 
--- The launcher's starting kit, once the player is there.
+-- The launcher's starting kit, place and invincibility, once the player is there.
 if cfg.kit > 0 then vh.after(7000, function() equipKit(cfg.kit) end) end
+if cfg.godStart then ui.invincible = true end
+if cfg.start == 1 then
+  vh.after(4500, function()
+    local me, h = player(), safehouses[1]
+    if me and h then n("ENTITY::SET_ENTITY_COORDS", me, {x = h.x, y = h.y, z = h.z}, false, false, false, false, -1.0) end
+  end)
+end
 
 -- F4 > Lua mods > Wasteland
 local menu = vh.page("Wasteland")

@@ -1,13 +1,8 @@
 # The Wasteland launcher's own tab (dot-sourced by the generated Wasteland script, on the page New-Page 'Wasteland'
-# made). Its choices go to squeegeeta-data\trainer\wasteland-mode.json, and at Play to the Lua mod's settings.txt
+# made); the mods' optional settings follow it on the same tab (ModPanel.ps1). Its choices go to squeegeeta-data\trainer\wasteland-mode.json, and at Play to the Lua mod's settings.txt
 # (Runtime.ps1 Set-WastelandSession), which wins at the start of a session; the F3 menu in game changes things for that
 # session. Features added to the mode get their settings here.
-$script:wlPrefs=Read-ObjectFile "$home_\wasteland-mode.json"
-$script:wlRows=[ordered]@{}
-function Add-WlChoice($key,$title,$items,$default,$note) {
-    $current=if ($null -ne $script:wlPrefs[$key]) { [string]$script:wlPrefs[$key] } else { $default }
-    $script:wlRows[$key]=Add-Choice $title $items $current $note
-}
+# (wlPrefs, wlRows and Add-WlChoice come from WastelandTrainer.ps1, dot-sourced first on the Trainer tab.)
 Add-Section 'The dead' 'They come out of the fog 40 to 65 m away. Each one near you is AI the game runs every frame: more of them costs frames.'
 Add-WlChoice density 'Zombies at once' @((Item 'Low: 6 by day, 9 at dusk, 12 at night' '1'),(Item 'Normal: 10, 14, 18' '2'),(Item 'High: 14, 20, 26' '3')) '2' 'Day, dusk and night counts. In a calm only 3 stragglers.'
 Add-WlChoice toughness 'Toughness' @((Item 'Weak (200 health)' '1'),(Item 'Normal (260)' '2'),(Item 'Tough (400)' '3')) '2' 'Head shots put any of them down fastest.'

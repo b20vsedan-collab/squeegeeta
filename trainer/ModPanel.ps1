@@ -70,9 +70,11 @@ Add-ModRow Cars 'Persistent Cars' 'Use F2. Avoid storing the same car in two gar
 Add-Section 'World and camera' 'F12 or RB + Left for weather. F1 or LB + Right for free camera. ViceMenu keeps RB + Right.'
 Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trainer World tab.'
 Add-ModRow Camera 'Simple Camera' 'Built on first use with Visual Studio C++ tools. Pinned build with remapped controller shortcut.'
+if ($env:SQ_WASTELAND -ne '1') {
 Add-Section 'Graphics with mods' 'Mods add work on the game''s own threads. Lighter takes some of it back for that session: upscaler Quality, crowds and traffic 70 %, game detail Lighter. Your saved settings stay as they are.'
 $script:modRows['Lighter']=Add-Choice 'With mods on' @((Item 'Lighter (less input lag, recommended)' '1'),(Item 'Story-mode settings' '0')) $(if ($script:modPrefs['Lighter'] -eq $false) {'0'} else {'1'}) 'Trainer only, no mods: always your story-mode settings.'
-if ($env:SQ_WASTELAND -eq '1') { Add-Section 'Wasteland' 'This launcher plays Wasteland on its own save copy, with the mods above. Empty city, fog, zombies, your dog; F3 in game for its menu.' }
+}
+if ($env:SQ_WASTELAND -eq '1') { Add-Section 'Mods in Wasteland' 'Turn the ones you want on or off here; they install as in the Trainer. Graphics are always the lighter mods profile, with the city empty at the engine.' }
 Add-Section 'Manage packages' 'Save keeps your choices. Play installs missing packages. Update checks enabled releases. Camera stays pinned.'
 $modInstall=New-Object Windows.Forms.Button
 $modInstall.Text='Install / update enabled'
