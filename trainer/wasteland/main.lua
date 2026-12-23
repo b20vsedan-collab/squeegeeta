@@ -10,7 +10,7 @@
 -- proved it in this game build.
 local n, say = vh.native, vh.notify
 local OWNER = "Wasteland"
-local runThreat, refill -- the run's pressure, and the ammo refill (both below)
+local runThreat, refill, equipKit -- the run's pressure, the ammo refill and the kits (below)
 local ZOMBIE_HEALTH, CALM_MS, HORDE_MS, CRATES_PER_CALM -- set below, then by the launcher's settings.txt
 
 -- The game's own ped models Leonida Undead uses for its zombies (64-bit model keys).
@@ -55,7 +55,7 @@ local cfg = {
   zombies = vh.store.get("zombies", true),
   time = vh.store.get("time", 1),
   weather = vh.store.get("weather", 1),
-  voices = true, kit = 0, runMode = 1, startAt = 0, endAt = 0, goals = 4, newRun = false,
+  voices = true, kit = 0, startCar = 0, startAmmo = 0, rewards = true, runMode = 1, startAt = 0, endAt = 0, goals = 4, newRun = false,
 }
 -- (0.8, user: the Wasteland launcher's own settings.) Its Wasteland tab writes settings.txt here (key=number per line);
 -- what it sets wins at the start of a session, and the F3 menu changes things for that session.
@@ -76,6 +76,9 @@ do
   cfg.endAt = pick("endAt", 0, 4) or 0
   cfg.goals = pick("goals", 2, 6) or 4
   cfg.newRun = pick("newRun", 0, 1) == 1
+  cfg.startCar = pick("startCar", 0, 5) or 0
+  cfg.startAmmo = pick("startAmmo", 0, 2) or 0
+  cfg.rewards = pick("rewards", 0, 1) ~= 0
   CALM_MS = (pick("calm", 1, 15) or 3) * 60000
   HORDE_MS = (pick("horde", 1, 15) or 4) * 60000
   CRATES_PER_CALM = pick("crates", 0, 8) or CRATES_PER_CALM
@@ -597,6 +600,44 @@ local function newRun()
   return true
 end
 
+-- (0.10, user: a starting loadout without the trainer; things at the goals that help: rare cars, dirt bikes.) Each
+-- goal done leaves a vehicle beside you, rarer as the run goes on (the last goal's is the prize), and a weapon.
+local START_CARS = {{"Dirt bike", "sanchez"}, {"Quad", "blazer4"}, {"Rusty pickup", "rebel"}, {"Off-roader", "kamacho"}, {"Wastelander", "wastelander"}}
+local REWARD_TIERS = {
+  {{"Sanchez dirt bike", "sanchez"}, {"Manchez dirt bike", "manchez"}, {"Enduro bike", "enduro"}, {"Blazer quad", "blazer4"}, {"Verus quad", "verus"}},
+  {{"Bandito buggy", "bandito"}, {"Outlaw off-roader", "outlaw"}, {"Wastelander", "wastelander"}, {"Dominator buggy", "dominatorbuggy"}},
+  {{"Police riot van (armoured)", "riot"}, {"Stockade security truck (armoured)", "stockade"}, {"Patriot", "patriot3"}, {"Ridgway", "ridgway"}, {"Zombie bobber", "zombieb"}},
+  {{"Military APC (armoured)", "apc"}, {"Zorrusso hypercar", "zorrusso"}, {"Emerus hypercar", "emerus"}, {"Thrax hypercar", "thrax"}},
+}
+local REWARD_GUNS = {{"Pistol", 0x7F0243FE}, {"Girardi Verro Shotgun", 0x218CBD7D}, {"Vom Feuer VF5 SMG", 0x9B877501}, {"Assault Rifle", 0xA13BCF8E}}
+local function spawnBeside(model, label, ahead)
+  local me = player()
+  local key = me and vh.find_model(model)
+  if not key then return nil end
+  local at = n("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 3.5, y = ahead or 6.0, z = 0})
+  local car = vh.spawn_vehicle(key, at, n("ENTITY::GET_ENTITY_HEADING", me))
+  if not car then return nil end
+  n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", car, true, true) -- yours: the stray-traffic check leaves it
+  vh.entity_owner(car, OWNER)
+  local m = vh.marker_add_for and vh.marker_add_for(car, "friendly")
+  if m then vh.marker_colour(m, "light_blue") vh.after(90000, function() vh.marker_remove(m) end) end
+  return car
+end
+local function giveReward(goalIndex, total)
+  local tier = math.min(4, math.max(1, math.ceil(goalIndex * 4 / math.max(1, total))))
+  local pickList = REWARD_TIERS[tier]
+  local car = pickList[math.random(#pickList)]
+  local gun = REWARD_GUNS[math.min(#REWARD_GUNS, tier)]
+  vh.after(0, function()
+    local got = spawnBeside(car[2], car[1])
+    local me = player()
+    local armed = me and vh.give_weapon(me, gun[2])
+    if me then refill(me) end
+    local function a(x) return (x:match("^[AEIOUaeiou]") and "an " or "a ") .. x end
+    say(string.format("Left here for you: %s%s.", got and a(car[1]) or "nothing on wheels", armed and (" and " .. a(gun[1])) or ""))
+  end)
+end
+
 -- Put the player at x, y on the ground: high up and held still until the ground there has loaded.
 local function placeAt(x, y)
   local me = player()
@@ -646,6 +687,11 @@ local function startRun(place)
     local at = place and placeAt(s[2], s[3])
     local me = player()
     if me then claimSafehouse(at or pos(me), true) end
+    -- The starting loadout: kit, ammo and a vehicle beside you.
+    if cfg.kit > 0 then equipKit(cfg.kit) end
+    if me and cfg.startAmmo >= 1 then refill(me) end
+    if cfg.startAmmo == 2 then ui.infinite = true end
+    if cfg.startCar > 0 then spawnBeside(START_CARS[cfg.startCar][2], START_CARS[cfg.startCar][1]) end
     say(string.format("A run from %s to %s: %d goals on the way. The first is on your map.", s[1], ENDS[run.finish][1], #run.goals))
   end)
 end
@@ -669,6 +715,7 @@ local function updateRun(me, mePos)
         n("ENTITY::SET_ENTITY_HEALTH", me2, n("ENTITY::GET_ENTITY_MAX_HEALTH", me2, false), nil, false, false)
         refill(me2)
       end
+      if cfg.rewards and run.at <= #run.goals + 1 then giveReward(run.at - 1, #run.goals) end
       if run.at > #run.goals + 1 then
         run.won = true
         vh.store.set("runsWon", vh.store.get("runsWon", 0) + 1)
@@ -869,7 +916,7 @@ refill = function(me)
     vh.ped_ammo_set(me, w.weapon, math.min(w.magazine_size or w.rounds, full), full)
   end
 end
-local function equipKit(i)
+equipKit = function(i)
   local me = player()
   if not me then return end
   for _, w in ipairs(KITS[i][2]) do vh.give_weapon(me, w) end
@@ -1103,7 +1150,7 @@ vh.every(1000, function()
 end)
 
 -- The launcher's starting kit, place and invincibility, once the player is there.
-if cfg.kit > 0 then vh.after(7000, function() equipKit(cfg.kit) end) end
+if cfg.kit > 0 and cfg.runMode ~= 1 then vh.after(7000, function() equipKit(cfg.kit) end) end
 if cfg.godStart then ui.invincible = true end
 if cfg.start == 1 then
   vh.after(4500, function()

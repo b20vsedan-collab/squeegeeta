@@ -104,6 +104,11 @@ settings. The Trainer itself no longer has Zombie mode or Wasteland.
   and resupplies you and makes them worse: more at once, more runners, shorter calms. Then the evacuation shows
   (green): the last stand, 3 minutes against everything. A run carries on between sessions until you are out; F3 >
   Run, or the launcher's "Start a new run", begins another.
+- **Starting loadout** (The run section): a kit (Survivor, Scavenger, Soldier, Rampage), ammo (the kit's, full, or
+  infinite) and a vehicle beside you (dirt bike, quad, rusty pickup, off-roader, Wastelander), given when a run starts.
+- **Rewards at goals:** each goal done leaves a vehicle beside you (marked light blue for 90 s) and a weapon, rarer as
+  the run goes on: dirt bikes and quads, then buggies and off-roaders, then armoured vans (police riot van, security
+  stockade) and the zombie bobber, and at the last goal a military APC or a hypercar; pistol, shotgun, SMG, rifle.
 - **The empty city** is set at the engine: crowds and traffic 0, so the game makes no people or cars, at no cost a
   frame. Parked cars may go with the traffic too. The graphics are the Trainer's lighter mods profile.
 - Fog all session, rotating with a lighter gloom; police, trains and boats off; never wanted. Dynamic Weather pauses.
