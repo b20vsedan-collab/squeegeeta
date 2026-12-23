@@ -81,6 +81,12 @@ $modRemove.Text='Uninstall mods'
 $modRemove.Width=214
 $modRemove.Height=29
 Add-Row 'Start over' $modRemove 'Removes every installed mod and download, as on a new PC. Saves, Trainer settings and the ViceMenu trainer stay; mod data (homes, garages, seasons) moves to backups.'
+$modGuide=New-Object Windows.Forms.Button
+$modGuide.Text='How to use the mods'
+$modGuide.Width=214
+$modGuide.Height=29
+$modGuide.Add_Click({ Start-Process notepad.exe -ArgumentList ('"'+(Join-Path $PSScriptRoot 'MODS.md')+'"') })
+Add-Row 'In game' $modGuide 'Keys, controller buttons and what each mod does (trainer\MODS.md).'
 $script:modMessage=New-Object Windows.Forms.Label
 $script:modMessage.Width=218
 $script:modMessage.Text='Trainer must be on to play mods'
