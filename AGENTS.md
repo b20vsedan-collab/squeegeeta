@@ -1727,3 +1727,12 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
 - Batch 131 (Dec 24, user: full-size reflections "was the fix" for the reflection blur; "default it to on"). The
   launcher's FullReflections is '1' by default (On first in the list). Saved settings keep their value; larp's own
   default stays off.
+- Batch 132 (Dec 24, user: "make sure all 3 of my launchers are in parity graphics settings wise"; downtune with mods).
+  They had drifted: the Trainer's and Wasteland's settings.json, settings.ini and controls.ini were copied from story
+  mode once. Now every Play there takes story mode's (Runtime.ps1 Get-StorySettings, Set-SessionFiles; Mods tab,
+  Graphics from: Story mode | Its own, mods.json `StoryGraphics`), for that launch only; the folder's own settings.ini
+  is kept as settings.own.ini and comes back with Its own. controls.ini is copied while story mode's is newer. Not
+  shared: $storyKeepOwn. A new launcher setting is shared by itself. Lighter (mods on, always in Wasteland) now also
+  turns off full-size reflections and puts local_shadow_quality and reflection_quality at default. Not played yet.
+  Figures before: Dec 22 Trainer sessions with mods, before Lighter, about 29-30 fps at 5,000-6,500 draws, story
+  about 34 at 5,000; the card 93-96 % busy in both.

@@ -78,8 +78,10 @@ Add-ModRow Cars 'Persistent Cars' 'Use F2. Avoid storing the same car in two gar
 Add-Section 'World and camera' 'F12 or RB + Left for weather. F1 or LB + Right for free camera. ViceMenu keeps RB + Right.'
 Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trainer World tab.'
 Add-ModRow Camera 'Simple Camera' 'Built on first use with Visual Studio C++ tools. Pinned build with remapped controller shortcut.'
+Add-Section 'Graphics' 'Story mode: every Play uses the settings and keyboard keys of the SqueeGTA VI launcher, so all three stay the same.'
+$script:modRows['StoryGraphics']=Add-Choice 'Graphics from' @((Item 'Story mode (recommended)' '1'),(Item 'Its own' '0')) $(if ($script:modPrefs['StoryGraphics'] -eq $false) {'0'} else {'1'}) 'Its own: the Picture and Quality tabs here.'
 if ($env:SQ_WASTELAND -ne '1') {
-Add-Section 'Graphics with mods' 'Mods add work on the game''s own threads. Lighter takes some of it back for that session: upscaler Quality, crowds and traffic 70 %, game detail Lighter. Your saved settings stay as they are.'
+Add-Section 'Graphics with mods' 'Mods add work on the game''s own threads. Lighter takes some of it back for that session: upscaler Quality, crowds and traffic 70 %, game detail Lighter, reflections and lamp shadows at the game''s own quality. Your saved settings stay as they are.'
 $script:modRows['Lighter']=Add-Choice 'With mods on' @((Item 'Lighter (recommended)' '1'),(Item 'Story-mode settings' '0')) $(if ($script:modPrefs['Lighter'] -eq $false) {'0'} else {'1'}) 'Lighter means less input lag. With no mods on, your story-mode settings are always used.'
 }
 if ($env:SQ_WASTELAND -eq '1') { Add-Section 'Mods in Wasteland' 'The ones you want on in Wasteland; they install as in the Trainer. Graphics are always the lighter mods profile, with the city empty at the engine.' }

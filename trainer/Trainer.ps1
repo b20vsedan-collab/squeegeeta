@@ -67,18 +67,22 @@ $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $home_ 'data'
                 if (!(Test-Path "$data\7952987A\saves")) { [void](Copy-Progress "$home_\wasteland" "$home_\data\7952987A") }
             }
         }
+        Set-SessionFiles (Join-Path $larpRoot 'data\7952987A') (Join-Path $data '7952987A') ($null -ne $script:storyNow) `
+            (Test-LighterSession $s $script:modPrefs ($env:SQ_WASTELAND -eq '1'))
 '@
 Patch 'function Start-Game($s, [scriptblock]$Say) {' @'
 function Start-Game($s, [scriptblock]$Say) {
     if ($s.Engine2 -ne 'squeegeeta' -or $s.Pgo3 -eq 'train') { throw 'Use Squeegeeta without PGO training for this profile.' }
     if (!(Test-Path "$home_\data\7952987A\saves")) { throw 'Trainer data missing' }
-    # (12-23, user) Graphics for the session: lighter with mods on (input lag back), the empty city for Wasteland.
+    # (12-23, user) Graphics for the session: story mode's (12-24), lighter with mods on (input lag back), the empty
+    # city for Wasteland.
     # For this launch only: Save-Settings writes the player's own values back (below).
     $script:profileSession = $s
     $script:profileKeep = @{}
-    $over = Get-SessionGraphics $s $script:modPrefs ($env:SQ_WASTELAND -eq '1')
+    $script:storyNow = $(if ($script:modPrefs.StoryGraphics -ne $false) { Get-StorySettings (Join-Path $dataRoot 'launcher\settings.json') $s $defaults } else { $null })
+    $over = Get-SessionGraphics $s $script:modPrefs ($env:SQ_WASTELAND -eq '1') $script:storyNow
     foreach ($k in $over.Keys) { $script:profileKeep[$k] = $s[$k]; $s[$k] = $over[$k] }
-    if ($over.Count) { & $Say ('Session graphics: ' + (($over.Keys | Sort-Object | ForEach-Object { "$_ $($over[$_])" }) -join ', ')) }
+    if ($over.Count) { & $Say ('Session graphics: ' + (($over.Keys | Sort-Object | ForEach-Object { $_ } | Where-Object { $_ -ne 'PictureWritten' } | ForEach-Object { "$_ $($over[$_])" }) -join ', ')) }
 '@
 Patch '    ([pscustomobject]$s) | ConvertTo-Json | Set-Content -LiteralPath $settingsFile -Encoding UTF8' @'
     $out = [ordered]@{}
@@ -115,6 +119,9 @@ if ($env:SQ_WASTELAND -eq '1') {
 New-Page 'Mods'
 . "$PSScriptRoot\ModPanel.ps1"
 New-Page 'Picture'
+if ($script:modPrefs.StoryGraphics -ne $false) {
+    Add-Section 'Using story mode''s graphics' 'Play here takes the Picture and Quality choices of the SqueeGTA VI launcher. To use the ones on these tabs, set Graphics from to Its own on the Mods tab.'
+}
 '@
 Patch '$s.Engine2 = $engine.SelectedItem.Value' @'
 $s.Engine2 = $engine.SelectedItem.Value

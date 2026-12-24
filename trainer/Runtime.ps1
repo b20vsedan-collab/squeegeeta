@@ -197,22 +197,67 @@ function Set-WastelandSession($Root,[bool]$On) {
         }
     }
 }
-# (12-23, user: "give me back my input lag" with mods on; "use what exists" for Wasteland's empty city.) What a session
-# changes of the player's settings, for that launch only. With the trainer and any mod on (and the choice on the Mods
-# tab left at Lighter): upscaler Quality for Ultra quality or DLAA, crowds and traffic at most 70 %, game detail
-# Lighter. Trainer alone: nothing (the story settings). Wasteland: that, and crowds and traffic 0 (the engine's
-# population hooks, crates/larp-hle/src/population.rs: the game makes no people or cars, at no cost a frame).
-function Get-SessionGraphics($s, $prefs, [bool]$Wasteland) {
+# (12-24, user: the three launchers in parity.) Story mode is the one that gets tuned: the Trainer and Wasteland take
+# its launcher settings and in-game graphics at every Play (Mods tab, Graphics from: Story mode), for that launch only.
+# Left out: what is each launcher's own (FPS counter, sound, engine and build choices, one-time marks, test recordings).
+$script:storyKeepOwn = 'TrainerMode','Overlay','AudioDeviceId','AudioDeviceName','Volume','Engine2','Pgo3','Profile',
+    'ProfileKey','Profile101','Capture102','City102','Trial104','AbTest13','ZipLogs','SettingsReset1','LampShadows1',
+    'VodkaNvProfile1','NvProfile1','NvProfile2','RecordThreadsLast'
+function Get-StorySettings($File, $s, $Defaults) {
+    if (!(Test-Path -LiteralPath $File)) { return $null }
+    try { $saved = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
+    if (!$saved) { return $null }
     $o = @{}
-    if ($s.TrainerMode -ne '1') { return $o }
-    $mods = $Wasteland -or $prefs.Living -or $prefs.Cars -or $prefs.Weather -or $prefs.Camera
-    if ($mods -and ($Wasteland -or $prefs.Lighter -ne $false)) {
-        if ($s.Quality4 -in 'ultraquality','dlaa') { $o.Quality4 = 'quality' }
-        foreach ($k in 'Crowd','Traffic') { if (!$s[$k] -or [double]$s[$k] -gt 0.7) { $o[$k] = '0.7' } }
-        if ($s.GameDetail2 -in 'smart','') { $o.GameDetail2 = 'lighter' }
+    foreach ($k in @($s.Keys)) {
+        if ($k -in $script:storyKeepOwn) { continue }
+        # A setting newer than story mode's file: the launcher's default, as story mode itself would use.
+        $v = if ($saved.PSObject.Properties[$k]) { [string]$saved.$k } elseif ($Defaults -and $Defaults.Contains($k)) { [string]$Defaults[$k] } else { continue }
+        if ([string]$s[$k] -ne $v) { $o[$k] = $v }
     }
-    if ($Wasteland) { $o.Crowd = '0'; $o.Traffic = '0' }
     return $o
+}
+# (12-23, user: "give me back my input lag" with mods on; "use what exists" for Wasteland's empty city.) What a session
+# changes of the player's settings, for that launch only: story mode's ($Story, from Get-StorySettings), and with the
+# trainer and any mod on (and the Mods tab left at Lighter): upscaler Quality for Ultra quality or DLAA, crowds and
+# traffic at most 70 %, game detail Lighter, reflections at the game's own size. Trainer alone: story mode's as they
+# are. Wasteland: lighter always, and crowds and traffic 0 (the engine's population hooks,
+# crates/larp-hle/src/population.rs: the game makes no people or cars, at no cost a frame).
+function Test-LighterSession($s, $prefs, [bool]$Wasteland) {
+    if ($s.TrainerMode -ne '1') { return $false }
+    return [bool]($Wasteland -or (($prefs.Living -or $prefs.Cars -or $prefs.Weather -or $prefs.Camera) -and $prefs.Lighter -ne $false))
+}
+function Get-SessionGraphics($s, $prefs, [bool]$Wasteland, $Story) {
+    $o = @{}
+    if ($Story) { foreach ($k in $Story.Keys) { $o[$k] = $Story[$k] } }
+    if (Test-LighterSession $s $prefs $Wasteland) {
+        $now = { param($k) if ($o.ContainsKey($k)) { $o[$k] } else { $s[$k] } }
+        if ((& $now 'Quality4') -in 'ultraquality','dlaa') { $o.Quality4 = 'quality' }
+        foreach ($k in 'Crowd','Traffic') { $v = & $now $k; if (!$v -or [double]$v -gt 0.7) { $o[$k] = '0.7' } }
+        if ((& $now 'GameDetail2') -in 'smart','') { $o.GameDetail2 = 'lighter' }
+        if ((& $now 'FullReflections') -eq '1') { $o.FullReflections = '0' }
+    }
+    if ($Wasteland -and $s.TrainerMode -eq '1') { $o.Crowd = '0'; $o.Traffic = '0' }
+    return $o
+}
+# Story mode's in-game graphics (settings.ini) for this session's data folder. The folder's own file is kept beside it
+# (settings.own.ini) and comes back when the choice is Its own. Lighter: lamp shadows and reflections back to the
+# game's own quality. controls.ini: story mode's while it is the newer one.
+function Set-SessionFiles($StoryDir, $Dir, [bool]$FromStory, [bool]$Lighter) {
+    $file = Join-Path $Dir 'settings.ini'; $own = Join-Path $Dir 'settings.own.ini'; $from = Join-Path $StoryDir 'settings.ini'
+    if (!$FromStory) {
+        if (Test-Path -LiteralPath $own) { Move-Item -LiteralPath $own -Destination $file -Force }
+    } elseif (Test-Path -LiteralPath $from) {
+        [void](New-Item -ItemType Directory -Force $Dir)
+        if ((Test-Path -LiteralPath $file) -and !(Test-Path -LiteralPath $own)) { Copy-Item -LiteralPath $file -Destination $own }
+        $lines = @(Get-Content -LiteralPath $from -Encoding UTF8)
+        if ($Lighter) { $lines = @($lines | ForEach-Object { $_ -replace '^(\s*(?:local_shadow_quality|reflection_quality)\s*=\s*)[^;#]*?(\s*[;#].*)?$', '${1}default${2}' }) }
+        Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+    }
+    $keys = Join-Path $StoryDir 'controls.ini'; $mine = Join-Path $Dir 'controls.ini'
+    if ((Test-Path -LiteralPath $keys) -and (Test-Path -LiteralPath $Dir) -and
+        (!(Test-Path -LiteralPath $mine) -or (Get-Item -LiteralPath $keys).LastWriteTimeUtc -gt (Get-Item -LiteralPath $mine).LastWriteTimeUtc)) {
+        Copy-Item -LiteralPath $keys -Destination $mine -Force
+    }
 }
 # (12-23, user: pop-ups at the bottom about mods.) ViceHook's own update check off ([updates] check=0): the launcher
 # keeps ViceHook up to date itself (Update-Menu), so its in-game notice only repeats that.
