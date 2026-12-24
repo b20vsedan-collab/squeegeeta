@@ -395,6 +395,7 @@ $defaults = [ordered]@{
     JitterCeil = '0'
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
+    FullReflections = '0'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
     # earlier one does not hold it off (the user does not pick it).
@@ -1198,6 +1199,7 @@ function Start-Game($s, [scriptblock]$Say) {
     if (-not $gimzzy) {
         if ($s.JoinWake -ne '0') { $env_.LARP_JOIN_WAKE = $s.JoinWake }
         if ($s.RecordSide -ne '0') { $env_.LARP_RECORD_SIDE = $s.RecordSide }
+        if ($s.FullReflections -eq '1') { $env_.LARP_FULL_REFLECTIONS = '1' }
     } elseif (-not $vodka) {
         $env_.LARP_JOIN_WAKE = $s.JoinWake
         $env_.LARP_RECORD_SIDE = @{ '0' = '0'; priority = '1'; report = 'report' }[$s.RecordSide]
@@ -1809,6 +1811,7 @@ if (-not $pic) {
 
 # ---- Quality: the game's [untested] options
 New-Page 'Quality'
+$fullReflRow = $null
 $unt = @($gameOpts.Values | Where-Object { $_.Section -eq 'untested' })
 if (-not $unt) {
     Add-Section 'Not read yet' 'Start the game once. It then writes its settings file, and these settings appear.'
@@ -1829,6 +1832,7 @@ if (-not $unt) {
     foreach ($g in $groups.Keys) {
         if (-not $groups[$g]) { continue }
         Add-Section $g $(if ($g -eq 'Probably do nothing') { 'No part of the game was found that uses these.' } else { '' })
+        if ($g -eq 'Lighting and reflections') { $fullReflRow = Add-Choice 'Full-size reflections' @((Item 'Off (game default)' '0'), (Item 'On' '1')) $settings.FullReflections 'The game works out reflections at half size and stretches them. On does them at full size. Costs graphics card time.' }
         foreach ($o in $groups[$g]) { Add-GameOption $o }
     }
 }
@@ -2093,6 +2097,7 @@ function Get-Chosen {
     $s.ProfileKey = $ProfileKeyRow.SelectedItem.Value
     $s.JoinWake = $joinWake.SelectedItem.Value
     $s.RecordSide = $recordSide.SelectedItem.Value
+    if ($fullReflRow) { $s.FullReflections = $fullReflRow.SelectedItem.Value }
     $s.ShaderPack = $shaderPackRow.SelectedItem.Value
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
     $s.StreamBudget2 = $streamRow.SelectedItem.Value

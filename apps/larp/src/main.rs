@@ -8,6 +8,7 @@ mod agility;
 mod census;
 mod copyback;
 mod fgtools;
+mod full_reflections;
 mod header;
 mod heap_events;
 mod hooks;

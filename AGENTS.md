@@ -1671,3 +1671,10 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   sample mask now run the translation's variant (pipeline.rs). A replacement, not VODKA's opt.rs pass: opt.rs is in the
   shader cache's key, so touching it rebuilds every shader. Checked on the user's PC with their own container
   (created-shaders.bin holds it): validated, interface accepted, pipeline created. Look in game: not yet seen.
+- Batch 126 (Dec 24, user's pictures: brown smears and a straight brightness seam on a car's hood and roof, with
+  Reflection quality already High). Below Ultra global illumination the title traces reflections on half the grid; the
+  level comes from global_illumination_quality, not reflection_quality. Ported VODKA's switch (951d032):
+  LARP_FULL_REFLECTIONS, setting FullReflections, Quality tab > Lighting and reflections > Full-size reflections, off by
+  default. That it cures the smears, and its frame cost: not yet seen in game. VODKA's tile-list fix (f00685b) is only
+  for leaving Ultra in play, not ported. User on the same day: Reflection quality High looks clean; soft shadow edges
+  Ultra looks smooth on the road; ragged sun shadows on her back still open (next try: Sun shadows High).

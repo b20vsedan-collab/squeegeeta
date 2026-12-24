@@ -294,6 +294,7 @@ pub fn run(
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
+    crate::full_reflections::install(&hash, image.base());
     crate::hooks::lod_scale(&hash, image.base());
     // Squeegeeta, from VODKA: crowd and traffic density, live (`larp_hle::population`).
     crate::hooks::population(&hash, image.base());
