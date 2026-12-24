@@ -1650,3 +1650,9 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   shaders, so no change in shaders/replace since Dec 7 had reached the game** (larp's Dec 9-11 ray-tracing speedups too).
   Get-ShaderPack now uses target\shader-replace; 'Shader set' on Testing (ShaderPack ours | larp) goes back. Look
   confirmed in game: not yet.
+  **Correction (same day, user's picture: ragged headlight shadow edges on the new build):** the title runs
+  rt_local_shadows = low, and the atlas fix above is for medium and up, so it is probably not what the user saw. At low,
+  lamps and headlights use shadow maps, and the title sets local_shadow_quality = low too. Set-LampShadows
+  (LampShadows1, once, only where the file says default) makes it high, as Tequila recommends. Frame cost and look: not
+  yet measured. If it stays ragged: compare with Shader set = Original at the same spot; then VODKA's road material fixes
+  under headlights (1951ae2 rings, 643a8c3 speckles; d4f7cbbbf181e452), not ported.

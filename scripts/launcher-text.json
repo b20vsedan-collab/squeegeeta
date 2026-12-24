@@ -65,7 +65,7 @@
  },
  "local_shadow_quality": {
   "label": "Lamp and headlight shadows",
-  "about": "Shadows from street lights, headlights and lamps. Higher looks better and costs more graphics card time."
+  "about": "How sharp shadows from street lights, headlights and lamps are.\nThe game's own choice is Low, which leaves ragged, pixelated edges. Higher costs more graphics card time."
  },
  "directional_screen_space_shadow_quality": {
   "label": "Fine contact shadows",

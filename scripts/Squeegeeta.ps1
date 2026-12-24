@@ -416,6 +416,7 @@ $defaults = [ordered]@{
     FedDirect3 = 'heap'           # heap | 1 | 0: the game's graphics heap (and with 1 buffer objects) in card memory the CPU writes (12-10: objects too was slower)
     CopyOnGraphics3 = '1'         # 1 | 0: the copies ahead of a submission on the graphics queue (12-10: ~70 copies a frame are left; their queue's hand-over cost ~5 ms)
     PictureWritten = ''           # the picture values the launcher last wrote into settings.ini (JSON)
+    LampShadows1 = ''             # '' until lamp and headlight shadows were put from the game's low to high, once
     SettingsReset1 = ''           # '' until the one-time reset of the game's settings to their defaults has run
     AbTest13 = '0'            # 0 (12-17: title cap measured, no gain) | titlecap | detail3 | rtshadows | pr424 | recordcores | recordlevel | join | record | sendprep | record+sendprep: in-run A/B
     Agility3 = '1'                 # 1 | 0: larp's D3D12 runtime (Agility SDK, byte-offset views) or Windows' own
@@ -653,6 +654,18 @@ function Reset-GameSettings([string]$Data) {
     }
     Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
     return $changed
+}
+
+# Once (setting LampShadows1; 12-24, user: headlight shadows with ragged, pixelated edges): the shadow maps of lamps and
+# headlights (local_shadow_quality) from the game's low to high, unless the user picked a value.
+function Set-LampShadows([string]$File, $s) {
+    if ($s.LampShadows1 -eq '1' -or -not (Test-Path -LiteralPath $File)) { return }
+    $lines = @(Get-Content -LiteralPath $File -Encoding UTF8)
+    if (-not ($lines -match '^\s*local_shadow_quality\s*=')) { return }
+    $new = @($lines | ForEach-Object { $_ -replace '^(\s*local_shadow_quality\s*=\s*)default\b', '${1}high' })
+    Set-Content -LiteralPath $File -Value $new -Encoding UTF8
+    $s.LampShadows1 = '1'
+    Save-Settings $s
 }
 
 # The launcher's picture choices into [picture] of larp's settings.ini, each only when it differs from what the
@@ -1151,6 +1164,7 @@ function Start-Game($s, [scriptblock]$Say) {
         Save-Settings $s
         & $Say "The game's settings were put back to their defaults ($n changed)."
     }
+    if (-not $gimzzy) { Set-LampShadows (Join-Path $data '7952987A\settings.ini') $s }
     Set-GameDetail $data $s.GameDetail2
     Set-Picture $data $picture $s
     # With the larger streaming pool, the streamer's upgrades a frame from the Series S's 5 to 20 (12-11: textures
@@ -1600,6 +1614,7 @@ function Read-KeyFile([string]$File) {
     }
     return $h
 }
+Set-LampShadows $gameIni $settings
 $gameOpts = Read-GameOptions $gameIni
 $menuNow = Read-KeyFile $menuIni
 $controlsNow = Read-KeyFile $controlsIni
@@ -1614,7 +1629,7 @@ try {
 # Rows bound to the files: [file kind, key, control, value at opening].
 $script:fileRows = @()
 function Add-GameOption($o) {
-    $items = @($o.Values | ForEach-Object { $v = ($_ -replace '^default \(.+\)$', 'default'); Item (Get-ValueText $_) $v })
+    $items = @($o.Values | ForEach-Object { $v = ($_ -replace '^default \(.+\)$', 'default'); Item ((Get-ValueText $_) + $(if ($o.Key -eq 'local_shadow_quality' -and $v -eq 'high') { ' (recommended)' })) $v })
     $t = Get-PlainText $o.Key $o.Title $o.About
     $c = Add-Choice $t.label $items $o.Value $t.about
     $script:fileRows += , @('ini', $o.Section, $o.Key, $c, $o.Value)
