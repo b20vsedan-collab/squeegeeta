@@ -116,55 +116,55 @@
   "about": "Shadows of hills and buildings far away. 0 is lowest, 3 is highest."
  },
  "texture_distance_all": {
-  "label": "Texture distance: everything",
+  "label": "Texture range: everything",
   "about": "How far away textures stay sharp. Above 1 stays detailed further away. Below 1 saves work and memory."
  },
  "texture_distance_high_mat": {
-  "label": "Texture distance: fine materials",
+  "label": "Texture range: fine materials",
   "about": "For the most detailed materials. Higher stays sharp further away."
  },
  "texture_distance_medium_mat": {
-  "label": "Texture distance: mid materials",
+  "label": "Texture range: mid materials",
   "about": "For medium-detail materials. Higher stays sharp further away."
  },
  "texture_distance_low_mat": {
-  "label": "Texture distance: simple materials",
+  "label": "Texture range: simple materials",
   "about": "For low-detail materials. Higher stays sharp further away."
  },
  "texture_distance_buildings": {
-  "label": "Texture distance: buildings",
+  "label": "Texture range: buildings",
   "about": "How far away buildings stay sharp. Above 1 stays detailed further away. Below 1 saves work and memory."
  },
  "texture_distance_objects": {
-  "label": "Texture distance: objects",
+  "label": "Texture range: objects",
   "about": "How far away props and street objects stay sharp. Above 1 stays detailed further away. Below 1 saves work and memory."
  },
  "texture_distance_hd_models": {
-  "label": "Texture distance: HD models",
+  "label": "Texture range: HD models",
   "about": "For the closest, most detailed models. Above 1 stays detailed further away. Below 1 saves work and memory."
  },
  "texture_distance_lone_hd": {
-  "label": "Texture distance: single HD",
+  "label": "Texture range: single HD",
   "about": "For HD models that have no far-away version. Above 1 stays detailed further away. Below 1 saves work and memory."
  },
  "texture_distance_distant": {
-  "label": "Texture distance: background",
+  "label": "Texture range: background",
   "about": "For models in the distance. Higher stays sharp further away."
  },
  "texture_distance_far_1": {
-  "label": "Texture distance: far step 1",
+  "label": "Texture range: far step 1",
   "about": "For step 1 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
  },
  "texture_distance_far_2": {
-  "label": "Texture distance: far step 2",
+  "label": "Texture range: far step 2",
   "about": "For step 2 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
  },
  "texture_distance_far_3": {
-  "label": "Texture distance: far step 3",
+  "label": "Texture range: far step 3",
   "about": "For step 3 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
  },
  "texture_distance_far_4": {
-  "label": "Texture distance: far step 4",
+  "label": "Texture range: far step 4",
   "about": "For step 4 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
  },
  "object_detail_distance": {

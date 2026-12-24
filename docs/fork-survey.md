@@ -51,3 +51,16 @@ ports of single commits.
 - **The Xbox GDK is not needed.** Microsoft's public GDK documentation is enough for what these projects
   implement (mandy keeps notes in `docs/gdk_public_reference.md`). The console-only parts of the GDK are under NDA
   and must not come into this repository (see asset-policy.md).
+
+## 2026-12-24 review
+
+GitHub copies of many forks are gone; git.gtahub.st carries mirrors. Read as source only, nothing run.
+
+| Fork | At | For an RTX 3080 |
+|---|---|---|
+| VODKA (git.gtahub.st/skuza/vodka) | v0.9.2, Dec 23 | Closest hardware (RTX 3070 figures). Promoted bindings (60e4ffd, v0.7.2): 13-15 % less card time claimed, marked preliminary; part of a translator rewrite. Shadow-tile fix 2d97892, local-shadow fix 951bb66 |
+| Darner (git.gtahub.st/TrustNo1/Darner) | Dec 23 | 285f460c five faster programs (tiled cascade shadows, four lighting passes); 90e1f1c5 driver at maximum performance |
+| Tequila | 0.5.2 | ~30 more replacement shaders, many unmeasured; 8632a93 took 8 back as slower, two of them (34fb51b8, f0c91b4d) also in Darner's five |
+| larp-more-better | v0.8.1, Dec 21 | No replacement shaders; memory and Ray Reconstruction work |
+| VIctory Bogdy (Radicle, iris.radicle.network) | 2.7.0, Dec 19 | AMD work; its notes say its NVIDIA items have not run on an NVIDIA card |
+| PengVIn (git.gtahub.st/joshdude/PengVIn) | 0.3.0, Dec 18 | Linux only, by its README; NVIDIA "later". A GitHub "PengVIn" with a Windows download is not this project |

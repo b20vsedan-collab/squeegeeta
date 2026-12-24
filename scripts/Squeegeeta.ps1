@@ -1465,7 +1465,7 @@ $tips.AutoPopDelay = 20000; $tips.InitialDelay = 400
 
 $tabs = New-Object SqTabs
 $tabs.Dock = 'Fill'
-$tabs.Padding = New-Object System.Drawing.Point(13, 7)
+$tabs.Padding = New-Object System.Drawing.Point(10, 7)
 $bottom = New-Object System.Windows.Forms.Panel
 $bottom.Dock = 'Bottom'; $bottom.Height = 84
 # (12-24, user: easier to take in.) What the setting under the mouse, or the chosen one, does: here, not in one-line pop-ups.
@@ -2237,7 +2237,10 @@ function Show-PcCheck {
     & $addButton 'Check again' { & $fill }
     & $addButton 'Close' { $f.Close() }
     Set-SqSkin $f
-    $f.Add_Shown({ & $fill })
+    # (The last column takes the width left: the header's end is Windows' own, white.)
+    $fit = { $w = $list.ClientSize.Width - $list.Columns[0].Width - $list.Columns[1].Width; if ($w -gt 100) { $list.Columns[2].Width = $w } }
+    $list.Add_Resize($fit)
+    $f.Add_Shown({ & $fit; & $fill; & $fit })
     [void]$f.ShowDialog($form)
 }
 function Invoke-TuneForPc {

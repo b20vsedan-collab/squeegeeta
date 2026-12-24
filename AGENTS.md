@@ -1623,3 +1623,20 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
 - Batch 121c (user's screenshot: the goal's debugdraw sphere, three upright wireframe circles 30 m across through the buildings). Replaced with a flat ring of 24 debugdraw lines at the goal's ground height, from 60 m; the beacon line thinner (0.0022).
 - Batch 121d (user's screenshot: the debugdraw ring floated at head height, on an awning; world drawing looks bad and costs frames; make it obvious what to do there; put a prop there). No debugdraw. Within 150 m props are spawned once at the goal (GOAL_PROPS by kind: ammo crate + work light at shops, jerry cans by the vehicle, prop_am_antenna_radio_01a for the radio mast, first-aid station for the medicine, barrier hut + floodlights + flares at the evacuation), ground found from 4 m above the player (not 500 m: roofs), frozen, Wasteland's; removed 60 s after the goal, all on a new run. One DRAW_LIGHT_WITH_RANGE a frame within 200 m (gold; green at the evacuation). Within 1.6x reach: a bar at the bottom centre with the step's verb (SEARCHING THE SHOP, FUELLING, TRANSMITTING..., GATHERING MEDICINE, HOLDING THE EVACUATION POINT), seconds left, red 'PAUSED: get back in the area' outside; DONE flash. Arrival line a subtitle. Panel moved to x 0.035 (the game's icon covered the G); its small bar dropped.
 - Batch 121e (user: centre the goal panel at the top; no status text at the bottom). Panel centred (0.5 - 0.12, y 0.015). say() logs only; every toast and subtitle goes to say except the radio lines; on screen only the DAY ZERO opening, RADIO lines, the goal bar, YOU DIED / EVACUATED. ViceMenu's 'Lua mod takes X ms a frame' notice can't be switched off (luahost kSlowMs 5 ms, once a session); it comes from one-off spikes (first model loads in spawnPack/lootAhead).
+- Batch 122 (Dec 24, user: Wasteland parked; review the forks; the main launcher to a 30 fps average; a dark launcher,
+  settings easier to read). **Where story mode stood** (19 sessions Dec 21-22, ultra quality, median ms by draws): 3k 27.9,
+  4k 30.6, 5k 32.4, 6k 33.8, 7k 35.5, 8k 37.0, 9k 38.5; the card 92-95 % busy, the CPU preparing 2.4-4.8 ms: the card is
+  the limit. Wasteland sessions at Quality ran 25.4 / 27.2 / 28.3 / 27.5 / 31.4 ms at 3k-7k (same engine, but an empty
+  city: a hint, not an A/B). **Picks:** Quality4 'quality' (was ultra quality), Governor5 '30' (was 25), DlssModel 'auto'
+  (LARP_DLSS_PRESET K on RTX 20/30, M else; M needs FP8 the RTX 30 lacks, reviewers saw ~20 % less fps with M on
+  those; our own DLSS pass: 1.8 ms on Dec 10). New keys, so saved old recommendations move once; other saved picks are
+  kept (Read-Settings). Not yet measured in game. PhaseScheduler3 stays off in the user's settings (their pick 12-16).
+  **Look:** scripts/LauncherTheme.ps1 (SqTabs, SqCombo, SqHeader, Set-SqSkin; the Trainer and Wasteland get it too), a
+  help panel in place of tooltips, scripts/launcher-text.json (plain names/texts for settings.ini and menu rows), City
+  test's switches sorted by topic on "Speed tweaks", one-time tests on Testing, "Turn all off" covers Experiments and
+  one-time tests only. The mouse wheel no longer changes a closed list. Fixed: PS 5.1 passes a JSON array on as one
+  object, so every launcher-menu.json row listed all rows' choices. Check a change with
+  scripts/tests/Show-LauncherPages.ps1 (pictures of every tab, cut-off text listed) from a temp clone, not the live copy.
+  **Next for the card, if needed:** one CardTimes2 run, then Darner's five shaders (285f460c; ~0.7 ms of passes in all;
+  needs LARP_SHADER_REPLACE at target\shader-replace). VODKA's promoted bindings (13-15 % less card time claimed,
+  "preliminary") need its translator: not ported.

@@ -60,7 +60,7 @@ foreach ($category in $script:catalog.groups.PSObject.Properties) {
                 'repair' {'Custom repair loop. Avoid enabling both auto repair options.'}
                 'recording' {'Records speed and location. Toggle off in game to flush the final segment.'}
                 'saveWarning' {'Available in ViceMenu 0.24 or later.'}
-                default { "$($field.label) | Default $($field.options[$field.default])" }
+                default { "$($field.label). Normally: $($field.options[$field.default])." }
             }
             $script:trainerControls[$key]=Add-Choice $field.label $choices ([string]$script:initialValues[$key]) $tip
         }

@@ -80,7 +80,7 @@ Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trai
 Add-ModRow Camera 'Simple Camera' 'Built on first use with Visual Studio C++ tools. Pinned build with remapped controller shortcut.'
 if ($env:SQ_WASTELAND -ne '1') {
 Add-Section 'Graphics with mods' 'Mods add work on the game''s own threads. Lighter takes some of it back for that session: upscaler Quality, crowds and traffic 70 %, game detail Lighter. Your saved settings stay as they are.'
-$script:modRows['Lighter']=Add-Choice 'With mods on' @((Item 'Lighter (less input lag, recommended)' '1'),(Item 'Story-mode settings' '0')) $(if ($script:modPrefs['Lighter'] -eq $false) {'0'} else {'1'}) 'Trainer only, no mods: always your story-mode settings.'
+$script:modRows['Lighter']=Add-Choice 'With mods on' @((Item 'Lighter (recommended)' '1'),(Item 'Story-mode settings' '0')) $(if ($script:modPrefs['Lighter'] -eq $false) {'0'} else {'1'}) 'Lighter means less input lag. With no mods on, your story-mode settings are always used.'
 }
 if ($env:SQ_WASTELAND -eq '1') { Add-Section 'Mods in Wasteland' 'The ones you want on in Wasteland; they install as in the Trainer. Graphics are always the lighter mods profile, with the city empty at the engine.' }
 Add-Section 'Manage packages' 'Save keeps your choices. Play installs missing packages. Update checks enabled releases. Camera stays pinned.'
@@ -104,7 +104,7 @@ $script:modMessage=New-Object Windows.Forms.Label
 $script:modMessage.Width=218
 $script:modMessage.Text='Trainer must be on to play mods'
 Add-Row 'Status' $script:modMessage
-Add-Section 'Quick selection' 'City enables Living, Cars, Weather and Camera. Trainer only disables all five. Press Save or Play to apply.'
+Add-Section 'Quick selection' 'City enables Living, Cars, Weather and Camera. Trainer only turns them all off. Press Save or Play to apply.'
 $cityMods=New-Object Windows.Forms.Button
 $cityMods.Text='City'
 $cityMods.Width=210
