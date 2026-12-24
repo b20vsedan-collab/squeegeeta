@@ -1661,3 +1661,13 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   Classic PC preset assume A jump, L3 sprint, B crouch, so its default keys are wrong for that layout. The Controls tab's
   labels name the pad button each key presses. And a controls.ini made by the launcher from larp's example became Custom
   at the first changed key, without keyboard_driving and the flight keys (W / S no longer drove): Save-GameFiles adds them.
+- Batch 125 (Dec 24, user: "i want my engine to be squeegta.exe not larp.exe"; black dots on the road under headlights).
+  **Name:** the program's Cargo target is `squeegta` (packages, folders, LARP_ variables and `-p larp` keep larp's names,
+  so its changes still merge; credit and GPL-3.0-or-later stay). NVIDIA's shader heap profile goes by the exe's name:
+  NvProfile2, set once at Play where NvProfile1 was. The Trainer and Wasteland run their own copy, **still named
+  larp.exe**: ViceHook tells the save folder by the names it knows (darner, victory, larp, vodka, ...).
+  **Road:** shaders/replace/d4f7cbbbf181e452.pixel.hlsl from VODKA (1951ae2 rings, 31f7b40; its gradients are #1566's
+  speckle fix), on view_heap_layout.hlsli so both heap sizes have it; a replaced pixel program's draws with a quad
+  sample mask now run the translation's variant (pipeline.rs). A replacement, not VODKA's opt.rs pass: opt.rs is in the
+  shader cache's key, so touching it rebuilds every shader. Checked on the user's PC with their own container
+  (created-shaders.bin holds it): validated, interface accepted, pipeline created. Look in game: not yet seen.

@@ -150,7 +150,7 @@ function Deploy-Mod($root,$id,$record) {
     Write-ProfileText "$cache\installed.json" ($record|ConvertTo-Json)
 }
 function Sync-Mods($root,$prefs,$refresh,$report) {
-    if (Get-Process larp -ErrorAction SilentlyContinue) { throw 'Close the game before changing mods.' }
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before changing mods.' }
     $ProgressPreference='SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     $ids=if ($prefs.Zombies) { 'Zombies' } else { 'VISE','Living','Cars','Weather','Camera' }
@@ -185,7 +185,7 @@ function Sync-Mods($root,$prefs,$refresh,$report) {
 # trainer (mods\ViceHook.dll and its scripts) stay. What a mod keeps of the player's (homes, garages, seasons) is
 # moved to backups\mods-<time>, not deleted; downloads are deleted (fetched again). Returns the backup folder.
 function Remove-Mods($root) {
-    if (Get-Process larp -ErrorAction SilentlyContinue) { throw 'Close the game before removing mods.' }
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before removing mods.' }
     $backup="$root\backups\mods-$(Get-Date -Format yyyyMMdd-HHmmss)"
     $moved=0
     $keep={

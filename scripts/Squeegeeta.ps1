@@ -4,7 +4,7 @@ Squeegeeta's settings window and launcher (larp underneath).
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Squeegeeta.ps1
 
 The window's look: LauncherTheme.ps1; plain words for the game's settings: launcher-text.json.
-Choices are kept in squeegeeta-data\launcher\settings.json beside this repository. Play builds larp.exe (a no-op when up to date), fetches
+Choices are kept in squeegeeta-data\launcher\settings.json beside this repository. Play builds squeegta.exe (a no-op when up to date), fetches
 larp's runtime folder once (its release ZIP: NVIDIA's and AMD's DLLs and larp's replacement shaders, no game files)
 and starts the game with the choices as LARP_* settings. The audio output device goes to larp as LARP_AUDIO_DEVICE,
 which answers the title's question for the default playback device with it. When the game closes or crashes, the
@@ -110,13 +110,13 @@ if ((Test-Path -LiteralPath $trainerLink) -and (Test-Path -LiteralPath (Join-Pat
         }
     } catch { Write-Warning "Shortcuts not updated: $($_.Exception.Message)" }
 }
-$larpExe = Join-Path $here 'target\release\larp.exe'
+$larpExe = Join-Path $here 'target\release\squeegta.exe'
 # Profile-guided optimisation ("Optimize for my PC"): a training build that counts what runs, played once, then
 # builds that use the counts. Each in its own target folder, so the plain build stays as it is.
 $pgoDir = Join-Path $home_ 'pgo'
 $pgoData = Join-Path $pgoDir 'larp.profdata'
-$pgoTrainExe = Join-Path $here 'target\pgo-gen\release\larp.exe'
-$pgoUseExe = Join-Path $here 'target\pgo-use\release\larp.exe'
+$pgoTrainExe = Join-Path $here 'target\pgo-gen\release\squeegta.exe'
+$pgoUseExe = Join-Path $here 'target\pgo-use\release\squeegta.exe'
 
 # llvm-profdata of the Rust toolchain (rustup's llvm-tools), installed once when missing.
 function Get-ProfData([scriptblock]$Say) {
@@ -145,7 +145,7 @@ function Complete-PgoTraining([scriptblock]$Say) {
     finally { $ErrorActionPreference = $oldEap }
     if ($code -ne 0) { & $Say "Optimize for my PC: the counts could not be merged: $(($out | Select-Object -Last 2) -join ' ')"; return $false }
     Set-Content -LiteralPath (Join-Path $pgoDir 'merged-by.txt') -Value $tool
-    & $Say 'Optimize for my PC: done. The next Play builds the optimized larp.exe (several minutes, once per update).'
+    & $Say 'Optimize for my PC: done. The next Play builds the optimized squeegta.exe (several minutes, once per update).'
     return $true
 }
 # GIMZZY's larp V4 (GPL-3.0-or-later, built on CNF larp with DILIH's and Darner's work; ~40 tuned switches on by
@@ -429,7 +429,8 @@ $defaults = [ordered]@{
     Pgo3 = ''                     # off | train | on: profile-guided optimisation ("Optimize for my PC"); '' = on when
                                   # a training run's counts are kept (12-12: the first try's merge used another toolchain)
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
-    NvProfile1 = '0'              # 1: NVIDIA's shader heap profile for larp.exe was set on this PC (Check my PC)
+    NvProfile1 = '0'              # 1: NVIDIA's shader heap profile for larp.exe (the engine's name until 12-24) was set on this PC
+    NvProfile2 = ''               # 1: the same for squeegta.exe; skipped: asked at Play and not set (Check my PC sets it)
     ZipLogs = '1'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
     Profile101 = 'off'
     City102 = '1'                 # 1..4 city comparisons, off returns to manual settings
@@ -824,7 +825,7 @@ function Start-Game($s, [scriptblock]$Say) {
             } catch { } finally { $ErrorActionPreference = $oldEap }
         }
         # Which build: plain, the PGO training one, or the one built with the counts (Optimize for my PC).
-        $script:larpExe = Join-Path $here 'target\release\larp.exe'
+        $script:larpExe = Join-Path $here 'target\release\squeegta.exe'
         $cargoArgs = @('build', '--release', '--locked', '-p', 'larp')
         $oldRustFlags = $env:RUSTFLAGS
         $kept = @(Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue)
@@ -841,7 +842,7 @@ function Start-Game($s, [scriptblock]$Say) {
             $env:RUSTFLAGS = "-Cprofile-generate=$pgoDir"
             $cargoArgs += @('--features', 'pgo-gen', '--target-dir', (Join-Path $here 'target\pgo-gen'))
             $script:larpExe = $pgoTrainExe
-            & $Say 'Optimize for my PC: building the training larp.exe (several minutes; it plays slower this once)...'
+            & $Say 'Optimize for my PC: building the training squeegta.exe (several minutes; it plays slower this once)...'
         } elseif ($s.Pgo3 -eq 'on') {
             # (12-13: fat LTO + x86-64-v3 tried again on this build, run 160946: 3-5 ms slower a frame at the same
             # draws than thin PGO (122149), the title's threads at 9.4 cores against 8.6-8.9. Second time; back.)
@@ -857,9 +858,9 @@ function Start-Game($s, [scriptblock]$Say) {
             $oldUse = Join-Path $here 'target\pgo-use-v3'
             if (Test-Path -LiteralPath $oldUse) { Remove-Item -LiteralPath $oldUse -Recurse -Force -ErrorAction SilentlyContinue }
             $script:larpExe = $pgoUseExe
-            & $Say 'Building optimized larp.exe. An update may take several minutes and repeat shader warm-up.'
+            & $Say 'Building optimized squeegta.exe. An update may take several minutes and repeat shader warm-up.'
         } else {
-            & $Say 'Building larp.exe. An update may take several minutes and repeat shader warm-up.'
+            & $Say 'Building squeegta.exe. An update may take several minutes and repeat shader warm-up.'
         }
         Push-Location $here
         # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
@@ -875,7 +876,7 @@ function Start-Game($s, [scriptblock]$Say) {
             & $Say "The optimized build failed: $why (log: $buildLog, also in this run's ZIP). Playing the plain build; Optimize for my PC is off."
             $s.Pgo3 = 'off'; Save-Settings $s
             $buildLog = Join-Path $home_ 'logs\build.log'
-            $script:larpExe = Join-Path $here 'target\release\larp.exe'
+            $script:larpExe = Join-Path $here 'target\release\squeegta.exe'
             Push-Location $here
             $ErrorActionPreference = 'Continue'
             try {
@@ -887,7 +888,17 @@ function Start-Game($s, [scriptblock]$Say) {
         # (Build scripts and procedural macros built with the training flags wrote counts of their own while
         # building: only the game's are kept.)
         if ($s.Pgo3 -eq 'train') { Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue | Remove-Item -Force }
-    } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'larp.exe is not built and cargo (Rust) is not installed.' }
+    } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'squeegta.exe is not built and cargo (Rust) is not installed.' }
+    # NVIDIA's shader heap goes by the program's name: a PC that had it for larp.exe gets it for squeegta.exe, once.
+    if (-not $gimzzy -and $s.NvProfile1 -eq '1' -and $s.NvProfile2 -eq '') {
+        & $Say 'The engine is now squeegta.exe: giving it NVIDIA''s shader heap (once; Windows asks for permission)...'
+        try {
+            $heap = Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait -PassThru
+            $s.NvProfile2 = $(if ($heap.ExitCode -eq 0) { '1' } else { 'skipped' })
+        } catch { $s.NvProfile2 = 'skipped' }
+        if ($s.NvProfile2 -ne '1') { & $Say 'Not set. Check my PC can set it later (NVIDIA shader heap setting).' }
+        Save-Settings $s
+    }
     $game = Get-GameExe
     if ($vodka) {
         # larp's runtime (the Agility D3D12, DLSS and the DLLs) beside vodka.exe, as for our own build.
@@ -1234,11 +1245,11 @@ function Start-Game($s, [scriptblock]$Say) {
     & $Say 'Starting the game (the first start of a build makes every shader first)...'
     $shell = [Diagnostics.Process]::Start($psi)
 
-    # larp.exe itself (under cmd): its process id for the window and its exit code.
+    # squeegta.exe itself (under cmd; the Trainer's copy and GIMZZY's are larp.exe): its process id for the window and its exit code.
     $larp = $null
     for ($i = 0; $i -lt 100 -and -not $larp; $i++) {
         Start-Sleep -Milliseconds 100
-        $larp = Get-Process larp -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $started.AddSeconds(-2) } | Select-Object -First 1
+        $larp = Get-Process squeegta, larp -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $started.AddSeconds(-2) } | Select-Object -First 1
     }
     # An earlier launcher set Windows' per-app device for larp.exe; that is given back to Windows here so only
     # LARP_AUDIO_DEVICE decides.
@@ -2264,7 +2275,7 @@ function Show-PcCheck {
         if (-not $c.Action) { $tipLabel.Text = "$($c.Name): $(if ($c.Fix) { $c.Fix } else { 'nothing to fix here.' })"; return }
         try {
             $ok = Invoke-SqFix $c.Action $here (Read-Settings) $sayHere
-            if ($ok -and $c.Action -eq 'nvprofile') { $s = Read-Settings; $s.NvProfile1 = '1'; Save-Settings $s }
+            if ($ok -and $c.Action -eq 'nvprofile') { $s = Read-Settings; $s.NvProfile1 = '1'; $s.NvProfile2 = '1'; Save-Settings $s }
         } catch { & $sayHere "$($c.Name): $($_.Exception.Message)" }
         & $fill
     }

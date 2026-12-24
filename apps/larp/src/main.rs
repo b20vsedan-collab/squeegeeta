@@ -65,9 +65,9 @@ static HEAP: larp_gpu::Counting<mimalloc::MiMalloc> = larp_gpu::Counting(mimallo
 
 #[derive(Parser)]
 #[command(
-    name = "larp",
+    name = "squeegta",
     version,
-    about = "Run an Xbox Series title natively on Windows"
+    about = "SqueeGTA VI's engine: runs an Xbox Series title natively on Windows (a modified larp, GPL-3.0-or-later)"
 )]
 struct Cli {
     /// Display language (e.g. en, de, fr, es, pl, pt-BR, ru, tr, zh-CN, zh-TW, auto).

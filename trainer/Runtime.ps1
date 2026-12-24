@@ -225,14 +225,15 @@ function Set-ViceHookQuiet($Mods) {
 }
 function Prepare-Engine($Root,$Exe,$Game,$prefs) {
     Check-Game $Game
-    if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'Close the running game first.' }
+    if (Get-Process -Name squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the running game first.' }
     if (Get-ChildItem "$env:LOCALAPPDATA\larp\mods" -File -Filter *.dll -ErrorAction SilentlyContinue) { throw 'Global larp mods detected. Resolve the conflict before launching.' }
     if (!$prefs.Zombies) { Install-Menu $Root }
     foreach ($m in "$Root\mods","$Root\undead\mods") { Set-ViceHookInFrame $m; Set-ViceHookQuiet $m }
     $dest=if ($prefs.Zombies) { "$Root\undead\bin" } elseif ($prefs.Living) { "$Root\livingbin" } else { "$Root\bin" }
     $bin = New-Item -ItemType Directory -Force $dest
     $source = Split-Path $Exe
-    Copy-Item -LiteralPath $Exe -Destination $bin.FullName -Force
+    # Named larp.exe here: ViceHook finds the save folder by the program's name and knows that one, not squeegta.exe.
+    Copy-Item -LiteralPath $Exe -Destination "$dest\larp.exe" -Force
     Get-ChildItem -LiteralPath $source -Filter *.dll -File | Where-Object Name -Match '^(msvcp140|vcruntime140(_1)?|SDL3|D3D12Core|dxil|dxcompiler)\.dll$' | Copy-Item -Destination $bin.FullName -Force
     if (Test-Path "$source\D3D12") {
         $agility = New-Item -ItemType Directory -Force "$dest\D3D12"

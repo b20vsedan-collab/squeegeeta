@@ -46,7 +46,7 @@ pub(crate) fn heap_fix_for(own_exe: Option<&std::path::Path>) -> String {
 /// PowerShell starts in `System32`, where a bare `larp.exe` is not found.
 #[cfg(any(windows, test))]
 fn nv_heap_fix(exe: Option<&std::path::Path>) -> String {
-    let exe = exe.map_or_else(|| "larp.exe".to_owned(), |path| path.display().to_string());
+    let exe = exe.map_or_else(|| "squeegta.exe".to_owned(), |path| path.display().to_string());
     larp_core::i18n::format("advisor.nv_heap_fix", &[&nv_heap_command(&exe)])
 }
 

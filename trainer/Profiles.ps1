@@ -9,7 +9,7 @@ function Get-ProgressHash($dir) {
     return ($lines -join '|')
 }
 function Copy-Progress($root,$original) {
-    if (Get-Process larp -ErrorAction SilentlyContinue) { throw 'Close the game before copying progress.' }
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before copying progress.' }
     if (!(Get-ChildItem "$original\saves" -File -Force -Recurse)) { throw 'No regular saves found.' }
     $live="$root\data\7952987A"
     $hash=Get-ProgressHash $original
@@ -29,7 +29,7 @@ function Copy-Progress($root,$original) {
         if (Test-Path "$original\$part") { Copy-Item "$original\$part" $new -Recurse -Force }
     }
     if ((Get-ProgressHash $new) -ne $hash -or (Get-ProgressHash $original) -ne $hash) { throw 'Save copy changed during verification. Original profiles untouched.' }
-    if (Get-Process larp -ErrorAction SilentlyContinue) { throw 'Game started during copy.' }
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Game started during copy.' }
     if (Test-Path $live) { [IO.Directory]::Move($live,$backup) }
     try { [IO.Directory]::Move($new,$live) } catch {
         if (Test-Path $backup) { [IO.Directory]::Move($backup,$live) }
@@ -115,7 +115,7 @@ function Read-Startup($root,$fields) {
     return $result
 }
 function Save-Startup {
-    if (Get-Process larp -ErrorAction SilentlyContinue) { throw 'Close the game before editing trainer settings.' }
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before editing trainer settings.' }
     $pending=Read-ObjectFile "$home_\pending.json"
     $custom=@{}
     foreach ($key in $script:trainerControls.Keys) {

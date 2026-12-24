@@ -13,7 +13,7 @@ $script:SqGameBlake3 = 'b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f7165
 
 # ---- One folder (2026-12-23): everything of Squeegeeta's beside its repository, so one antivirus exception (the folder
 # holding both) and the game's folder cover it. Beside, not inside: no git command can touch the saves.
-#   <parent>\squeegeeta            the repository (scripts, source, target\ with larp.exe)
+#   <parent>\squeegeeta            the repository (scripts, source, target\ with squeegta.exe)
 #   <parent>\squeegeeta-data\launcher  settings.json, logs, runs, the optimized build's counts, VODKA / GIMZZY copies
 #   <parent>\squeegeeta-data\larp      larp's data (saves, the game's settings), cache (shaders), runtime
 #   <parent>\squeegeeta-data\trainer   the Trainer's own settings, saves, mods and downloaded mod packages
@@ -113,7 +113,7 @@ function Get-SqExceptionFolders([string]$Repo) {
     $gx = Get-SqGameExe $Repo
     @(
         [pscustomobject]@{ Name = 'Exception: Squeegeeta folder'; Path = (Split-Path -Parent $Repo)
-            Why = 'larp.exe and its build, the launcher and Trainer scripts, the Trainer''s mods (ViceHook, Vice Living''s phone program), saves, settings and the shader cache' },
+            Why = 'squeegta.exe and its build, the launcher and Trainer scripts, the Trainer''s mods (ViceHook, Vice Living''s phone program), saves, settings and the shader cache' },
         [pscustomobject]@{ Name = 'Exception: game folder'; Path = $(if ($gx) { Split-Path -Parent $gx } else { '(pick the game first)' })
             Why = 'the game''s files, which larp loads and patches in memory' }
     )
@@ -129,7 +129,7 @@ function Get-SqAntivirusHelp([string]$Repo) {
         'larp loads the game into its own memory and patches it, and the Trainer''s mods load into the game. Behaviour-based',
         'antivirus (Bitdefender''s Advanced Threat Defense, for example) can mistake that for malware, quarantine a file and',
         'stop the game or a mod with "access denied" or a crash. Files that may be flagged:',
-        '  - larp.exe (built on this PC, so no antivirus has seen it before)',
+        '  - squeegta.exe (built on this PC, so no antivirus has seen it before)',
         '  - the launcher and Trainer PowerShell scripts',
         '  - mod files: ViceHook.dll, .asi mods, VISE (vise_core.dll, xinput1_4.dll), ViceLivingPhone.exe',
         '',
@@ -250,7 +250,7 @@ function Get-SqGameExe([string]$Repo) {
 }
 
 function Get-SqLarpExe([string]$Repo) {
-    foreach ($p in @('target\pgo-use\release\larp.exe', 'target\release\larp.exe')) {
+    foreach ($p in @('target\pgo-use\release\squeegta.exe', 'target\release\squeegta.exe')) {
         $f = Join-Path $Repo $p
         if (Test-Path -LiteralPath $f) { return $f }
     }
@@ -322,7 +322,7 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     if (Test-SqCommand git) { $c += New-SqCheck 'Software' 'Git' 'ok' ((& git --version 2>$null) -replace 'git version ', '') }
     else { $c += New-SqCheck 'Software' 'Git' 'fail' 'Not installed' 'Install Git (gets and updates Squeegeeta).' 'git' }
     if (Test-SqCommand cargo) { $c += New-SqCheck 'Software' 'Rust' 'ok' ((& rustc --version 2>$null) -replace 'rustc ', '') }
-    else { $c += New-SqCheck 'Software' 'Rust' 'fail' 'Not installed' 'Install Rust (rustup): it builds larp.exe.' 'rust' }
+    else { $c += New-SqCheck 'Software' 'Rust' 'fail' 'Not installed' 'Install Rust (rustup): it builds squeegta.exe.' 'rust' }
     $vs = Get-SqVsTools
     if ($vs) { $c += New-SqCheck 'Software' 'C++ build tools' 'ok' $vs }
     else { $c += New-SqCheck 'Software' 'C++ build tools' 'fail' 'Not installed' 'Install Visual Studio Build Tools with the C++ workload (about 6 GB, one admin prompt).' 'buildtools' }
@@ -344,7 +344,7 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     $gameExe = Get-SqGameExe $Repo
     $larp = Get-SqLarpExe $Repo
     if (-not $gameExe) { $c += New-SqCheck 'Game' 'Game files' 'fail' 'game_scarlett_master.exe not found' 'Point Squeegeeta at your own copy of the game (the folder with game_scarlett_master.exe).' 'gamepath' }
-    elseif (-not $larp) { $c += New-SqCheck 'Game' 'Game files' 'info' $gameExe 'Its version is checked once larp.exe is built (press Play once).' 'gamepath' }
+    elseif (-not $larp) { $c += New-SqCheck 'Game' 'Game files' 'info' $gameExe 'Its version is checked once squeegta.exe is built (press Play once).' 'gamepath' }
     else {
         $hash = ''
         try { $hash = ((& $larp inspect $gameExe 2>$null) | Where-Object { $_ -match '^blake3\s+([0-9a-f]{64})' } | Select-Object -First 1) -replace '^blake3\s+', '' } catch { }
@@ -358,12 +358,12 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
         $c += New-SqCheck 'Game' 'larp runtime folder' 'fail' 'Missing' ('Its download source (larp community releases) was taken down on 2026-12-15. On a PC that has it, ' +
             'Check my PC > Export runtime makes a ZIP; here, Import runtime puts it in place.') 'runtime-import'
     }
-    if ($larp) { $c += New-SqCheck 'Game' 'larp.exe' 'ok' $larp }
-    else { $c += New-SqCheck 'Game' 'larp.exe' 'info' 'Not built yet' 'Play builds it the first time (10-30 minutes).' }
+    if ($larp) { $c += New-SqCheck 'Game' 'squeegta.exe' 'ok' $larp }
+    else { $c += New-SqCheck 'Game' 'squeegta.exe' 'info' 'Not built yet' 'Play builds it the first time (10-30 minutes).' }
     if ($Hw.Nvidia.Present) {
-        if ($Settings -and $Settings.NvProfile1 -eq '1') { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'ok' 'Set (2 GB for larp.exe)' '' 'nvprofile' }
-        elseif ($larp) { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'warn' 'Not set on this PC' 'Set the driver profile for larp.exe (one admin prompt): fewer pipeline rebuilds while playing.' 'nvprofile' }
-        else { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'info' 'After the first build' 'Set once larp.exe is built.' }
+        if ($Settings -and $Settings.NvProfile2 -eq '1') { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'ok' 'Set (2 GB for squeegta.exe)' '' 'nvprofile' }
+        elseif ($larp) { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'warn' 'Not set on this PC' 'Set the driver profile for squeegta.exe (one admin prompt): fewer pipeline rebuilds while playing.' 'nvprofile' }
+        else { $c += New-SqCheck 'Game' 'NVIDIA shader heap setting' 'info' 'After the first build' 'Set once squeegta.exe is built.' }
     }
     $desk = [Environment]::GetFolderPath('Desktop')
     $lnk = @((Join-Path $desk 'Squeegeeta.lnk'), (Join-Path $desk 'SqueeGTA VI.lnk')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -459,8 +459,8 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
         }
         'nvprofile' {
             $larp = Get-SqLarpExe $Repo
-            if (-not $larp) { & $Say 'Play once first: larp.exe is not built yet.'; return $false }
-            & $Say 'Setting NVIDIA''s shader heap for larp.exe (Windows asks for permission)...'
+            if (-not $larp) { & $Say 'Play once first: squeegta.exe is not built yet.'; return $false }
+            & $Say 'Setting NVIDIA''s shader heap for squeegta.exe (Windows asks for permission)...'
             $p = Start-Process -FilePath $larp -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait -PassThru
             return ($p.ExitCode -eq 0)
         }

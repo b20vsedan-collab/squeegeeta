@@ -4,7 +4,7 @@ Squeegeeta setup for a new PC (2026-12-23). Gets everything Squeegeeta needs and
   1. Git (to get and update Squeegeeta), through winget, else Git for Windows' signed installer
   2. Squeegeeta itself into a folder of your choice (default: your user folder\Squeegeeta): the repository in its
      squeegeeta\ subfolder, saves, settings and caches beside it in squeegeeta-data\ (one antivirus exception)
-  3. Rust and Microsoft's C++ build tools (to build larp.exe), each only when missing
+  3. Rust and Microsoft's C++ build tools (to build squeegta.exe), each only when missing
   4. your game folder, the larp runtime (from a ZIP made on a PC that has it), a desktop shortcut
   5. a check of the PC (Resizable BAR, Windows, driver, memory, disk) and the launcher
 
@@ -132,7 +132,7 @@ Say (Get-SqAntivirusHelp $RepoDir) 'Yellow'
 $blocking = @($checks | Where-Object { $_.Status -eq 'fail' })
 Say ''
 if ($blocking.Count) { Say "$($blocking.Count) thing(s) above still need fixing (FIX). The launcher's Check my PC shows them again." 'Yellow' }
-else { Say 'Ready. The first Play builds larp.exe (10-30 minutes), then the game starts.' 'Green' }
+else { Say 'Ready. The first Play builds squeegta.exe (10-30 minutes), then the game starts.' 'Green' }
 if ($CheckOnly) { Read-Host 'Press Enter to close'; exit 0 }
 Say 'Opening the launcher. In it, Tune for my PC sets the picture for this hardware.' 'Cyan'
 # (No hidden window and no policy bypass where scripts are allowed: the pair is how malware starts PowerShell.)

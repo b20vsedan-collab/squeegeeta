@@ -27,7 +27,7 @@ $wlClear.Width=214
 $wlClear.Height=29
 Add-Row 'Start over on places' $wlClear 'The next session makes where you start your first safehouse again. Days and kills stay.'
 $wlClear.Add_Click({
-    if (Get-Process larp -ErrorAction SilentlyContinue) { return [void][Windows.Forms.MessageBox]::Show('Close the game first.','Wasteland') }
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { return [void][Windows.Forms.MessageBox]::Show('Close the game first.','Wasteland') }
     $store=Get-WlStore
     if ($store.ContainsKey('safehouses')) {
         $store.Remove('safehouses')
