@@ -1,0 +1,458 @@
+{
+ "language": {
+  "label": "Menu language",
+  "about": "Language of the F10 menu and the FPS counter. The game's own language is not changed."
+ },
+ "upscaler_sharpening": {
+  "label": "Sharpening",
+  "about": "Sharpens the upscaled picture. 0.1 is slight, 1 is strong.\nWorks with DLSS and FSR."
+ },
+ "hud_placement": {
+  "label": "Minimap position",
+  "about": "For ultrawide screens only (experimental).\nCentered keeps the minimap near the middle. Screen edges moves it out to the side."
+ },
+ "hud_scale": {
+  "label": "Minimap size",
+  "about": "How big the minimap is (experimental)."
+ },
+ "exposure": {
+  "label": "Brightness",
+  "about": "Makes the whole picture darker (below 0) or brighter (above 0)."
+ },
+ "texture_detail": {
+  "label": "Texture sharpness",
+  "about": "Lower only if your card runs out of memory. Each level down saves a lot of memory and makes textures blurrier."
+ },
+ "nvapi_cvv": {
+  "label": "Older RTX upload path",
+  "about": "Only for NVIDIA cards that cannot use the normal direct upload, such as RTX 20 or Windows 10.\nLeave at default on RTX 30 and newer with Windows 11. Needs a restart of the game."
+ },
+ "first_person": {
+  "label": "First-person view",
+  "about": "See through the character's eyes, on foot and in cars. F7 switches it in game."
+ },
+ "scaling_mode": {
+  "label": "Render size (no upscaler)",
+  "about": "Share of the screen size the game renders at.\nOnly used when the upscaler on the Play tab is Off."
+ },
+ "taa": {
+  "label": "Built-in edge smoothing",
+  "about": "The game's own anti-aliasing: 0 is off, 1 and 2 are on.\nNot used while DLSS or FSR is on, so leave it alone then."
+ },
+ "motion_blur": {
+  "label": "Motion blur",
+  "about": "Smears the picture when the camera or cars move fast."
+ },
+ "motion_blur_limit": {
+  "label": "Motion blur: longest smear",
+  "about": "The game uses 16. Lower keeps fast motion clearer. Needs motion blur on."
+ },
+ "motion_blur_scale": {
+  "label": "Motion blur: strength",
+  "about": "The game uses 1. Lower is weaker. Needs motion blur on."
+ },
+ "gamma": {
+  "label": "Gamma",
+  "about": "Balance of dark and bright areas. The game uses 15."
+ },
+ "sync_interval": {
+  "label": "Screen sync",
+  "about": "Screen refreshes per frame. Only matters with no frame rate cap, so leave it at default."
+ },
+ "directional_shadow_quality": {
+  "label": "Sun shadows",
+  "about": "Sharpness of shadows from the sun. Higher looks better and costs more graphics card time."
+ },
+ "local_shadow_quality": {
+  "label": "Lamp and headlight shadows",
+  "about": "Shadows from street lights, headlights and lamps. Higher looks better and costs more graphics card time."
+ },
+ "directional_screen_space_shadow_quality": {
+  "label": "Fine contact shadows",
+  "about": "Small shadows where objects touch, in sunlight. 0 is lowest, 3 is highest."
+ },
+ "rt_directional_shadows": {
+  "label": "Ray-traced sun shadows",
+  "about": "Softer, more accurate sun shadows. Higher looks better and costs more graphics card time."
+ },
+ "rt_local_shadows": {
+  "label": "Ray-traced lamp shadows",
+  "about": "More accurate shadows from nearby lights. Higher looks better and costs more graphics card time."
+ },
+ "rt_lod_light_shadows": {
+  "label": "Ray-traced distant lights",
+  "about": "Ray-traced shadows from lights far away. Off is lighter on the card."
+ },
+ "rt_dynamic_shadows": {
+  "label": "Ray-traced moving shadows",
+  "about": "Ray-traced shadows of people and cars. Off is lighter on the card and processor."
+ },
+ "shadow_alpha_shadow_quality": {
+  "label": "See-through shadows",
+  "about": "Shadows of glass, fences and leaves. Higher looks better and costs more graphics card time."
+ },
+ "shadow_alpha_tinted_shadows": {
+  "label": "Coloured glass shadows",
+  "about": "Tinted glass casts a coloured shadow."
+ },
+ "shadow_grass_shadows": {
+  "label": "Grass shadows",
+  "about": "Shadows cast by grass. Higher looks better and costs more graphics card time."
+ },
+ "shadow_long_shadows": {
+  "label": "Long shadows",
+  "about": "Lets shadows stretch further when the sun is low."
+ },
+ "shadow_particle_shadows": {
+  "label": "Smoke and dust shadows",
+  "about": "Shadows cast by smoke, dust and spray. Game detail on the Performance tab also sets this."
+ },
+ "shadow_soft_shadows": {
+  "label": "Soft shadow edges",
+  "about": "Blurs shadow edges with distance. Higher looks better and costs more graphics card time."
+ },
+ "world_height_shadow_quality": {
+  "label": "Distant land shadows",
+  "about": "Shadows of hills and buildings far away. 0 is lowest, 3 is highest."
+ },
+ "texture_distance_all": {
+  "label": "Texture distance: everything",
+  "about": "How far away textures stay sharp. Above 1 stays detailed further away. Below 1 saves work and memory."
+ },
+ "texture_distance_high_mat": {
+  "label": "Texture distance: fine materials",
+  "about": "For the most detailed materials. Higher stays sharp further away."
+ },
+ "texture_distance_medium_mat": {
+  "label": "Texture distance: normal materials",
+  "about": "For medium-detail materials. Higher stays sharp further away."
+ },
+ "texture_distance_low_mat": {
+  "label": "Texture distance: simple materials",
+  "about": "For low-detail materials. Higher stays sharp further away."
+ },
+ "texture_distance_buildings": {
+  "label": "Texture distance: buildings",
+  "about": "How far away buildings stay sharp. Above 1 stays detailed further away. Below 1 saves work and memory."
+ },
+ "texture_distance_objects": {
+  "label": "Texture distance: objects",
+  "about": "How far away props and street objects stay sharp. Above 1 stays detailed further away. Below 1 saves work and memory."
+ },
+ "texture_distance_hd_models": {
+  "label": "Texture distance: HD models",
+  "about": "For the closest, most detailed models. Above 1 stays detailed further away. Below 1 saves work and memory."
+ },
+ "texture_distance_lone_hd": {
+  "label": "Texture distance: single HD",
+  "about": "For HD models that have no far-away version. Above 1 stays detailed further away. Below 1 saves work and memory."
+ },
+ "texture_distance_distant": {
+  "label": "Texture distance: background",
+  "about": "For models in the distance. Higher stays sharp further away."
+ },
+ "texture_distance_far_1": {
+  "label": "Texture distance: far step 1",
+  "about": "For step 1 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
+ },
+ "texture_distance_far_2": {
+  "label": "Texture distance: far step 2",
+  "about": "For step 2 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
+ },
+ "texture_distance_far_3": {
+  "label": "Texture distance: far step 3",
+  "about": "For step 3 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
+ },
+ "texture_distance_far_4": {
+  "label": "Texture distance: far step 4",
+  "about": "For step 4 of 4 of the far-away city (4 is the furthest). Higher stays sharp further away."
+ },
+ "object_detail_distance": {
+  "label": "Object detail distance",
+  "about": "How far away objects keep full detail. Lower helps the processor and the card."
+ },
+ "grass_lod": {
+  "label": "Grass distance",
+  "about": "How far away grass is detailed. Above 1 stays detailed further away. Below 1 saves work and memory."
+ },
+ "small_cull_threshold": {
+  "label": "Hide tiny objects",
+  "about": "Objects smaller than this on screen are skipped. Higher hides more and runs faster."
+ },
+ "tree_quality": {
+  "label": "Trees",
+  "about": "Detail of trees. Higher looks better and costs more graphics card time."
+ },
+ "imposter_quality": {
+  "label": "Distant stand-ins",
+  "about": "Quality of the flat pictures used for far-away objects."
+ },
+ "fur_display_quality": {
+  "label": "Animal fur",
+  "about": "Detail of fur. Higher looks better and costs more graphics card time."
+ },
+ "hair_simulation_quality": {
+  "label": "Hair movement",
+  "about": "How well hair moves. Lower saves work."
+ },
+ "hair_gpu_memory_budget": {
+  "label": "Hair memory",
+  "about": "Card memory kept for hair. Lower saves memory; hair may look simpler."
+ },
+ "decoration_texture_shift": {
+  "label": "Posters and signs",
+  "about": "Blurs decoration textures in steps: 0 is full sharpness, 3 is the blurriest."
+ },
+ "texture_upgrades_a_frame": {
+  "label": "Texture loading speed",
+  "about": "Textures the game may sharpen per frame. Higher clears up blur sooner; too high can stutter."
+ },
+ "texture_streaming_quality": {
+  "label": "Texture loading quality",
+  "about": "How ambitious the game is about loading sharp textures."
+ },
+ "texture_level_bias": {
+  "label": "Texture sharpness offset",
+  "about": "Below 0 is sharper but can shimmer. Above 0 is blurrier."
+ },
+ "people_texture_limit": {
+  "label": "People: best texture",
+  "about": "The sharpest textures people may use. Lower saves card memory."
+ },
+ "people_props_texture_limit": {
+  "label": "People's items: best texture",
+  "about": "The sharpest textures for bags, phones and other things people carry."
+ },
+ "vehicle_texture_limit": {
+  "label": "Cars: best texture",
+  "about": "The sharpest textures cars may use. Lower saves card memory."
+ },
+ "weapon_texture_limit": {
+  "label": "Weapons: best texture",
+  "about": "The sharpest textures weapons may use. Lower saves card memory."
+ },
+ "decal_quality": {
+  "label": "Decals",
+  "about": "Bullet holes, dirt, road paint and stains."
+ },
+ "damage_models_enabled": {
+  "label": "Visible damage",
+  "about": "Cars and objects show dents and broken parts."
+ },
+ "vehicle_lod_bias": {
+  "label": "Car detail offset",
+  "about": "Shifts when cars switch to simpler models. The better direction is not confirmed; 0 is neutral."
+ },
+ "vehicle_hd_count": {
+  "label": "Cars in full detail",
+  "about": "How many cars may be in full detail at once."
+ },
+ "tree_tessellation_enabled": {
+  "label": "Rounder trees",
+  "about": "Adds extra shape to trunks and branches."
+ },
+ "water_quality": {
+  "label": "Water",
+  "about": "Overall look of water. Higher looks better and costs more graphics card time."
+ },
+ "water_lighting_quality": {
+  "label": "Water lighting",
+  "about": "How light plays on water. Higher looks better and costs more graphics card time."
+ },
+ "water_reflection_res_x": {
+  "label": "Water reflection: width",
+  "about": "Pixels across. Higher is sharper. Raise it together with the height."
+ },
+ "water_reflection_res_y": {
+  "label": "Water reflection: height",
+  "about": "Pixels down. Higher is sharper. Raise it together with the width."
+ },
+ "water_reflection_ssr": {
+  "label": "Water reflects the scene",
+  "about": "Water reflects what is on screen."
+ },
+ "water_simulation_quality": {
+  "label": "Water movement",
+  "about": "How water flows and reacts. Game detail on the Performance tab also sets this."
+ },
+ "water_surface_wave_sim_quality": {
+  "label": "Waves",
+  "about": "Detail of waves on the surface. Game detail on the Performance tab also sets this."
+ },
+ "water_tessellation_quality": {
+  "label": "Water shape detail",
+  "about": "How finely waves are shaped. Higher looks better and costs more graphics card time."
+ },
+ "volumetrics_quality": {
+  "label": "Fog and light shafts",
+  "about": "Quality of fog, haze and sun rays. Higher looks better and costs more graphics card time."
+ },
+ "volumetrics_lighting_quality": {
+  "label": "Light in fog",
+  "about": "How light glows in fog. Higher looks better and costs more graphics card time."
+ },
+ "volumetrics_raymarch_resolution_unclamped": {
+  "label": "Full-resolution fog",
+  "about": "Draws fog at full size. Sharper, and heavy on the card."
+ },
+ "particle_quality": {
+  "label": "Smoke, sparks and dust",
+  "about": "Detail of particle effects. Higher looks better and costs more graphics card time."
+ },
+ "deepsurface_quality": {
+  "label": "Sand and mud tracks",
+  "about": "Ground that sinks under feet and tyres."
+ },
+ "lighting_quality": {
+  "label": "Lighting",
+  "about": "Overall quality of lights. Higher looks better and costs more graphics card time."
+ },
+ "global_illumination_quality": {
+  "label": "Bounced light",
+  "about": "Light that bounces off walls and ground. Higher looks better and costs more graphics card time."
+ },
+ "reflection_quality": {
+  "label": "Reflections",
+  "about": "Reflections on cars, glass and wet roads. Higher looks better and costs more graphics card time."
+ },
+ "mirror_quality": {
+  "label": "Mirrors",
+  "about": "Sharpness of real mirrors. Higher looks better and costs more graphics card time."
+ },
+ "subsurface_scatter_quality": {
+  "label": "Skin lighting",
+  "about": "Soft light through skin, for more natural faces."
+ },
+ "alpha_transmission": {
+  "label": "Light through leaves",
+  "about": "Light that shines through leaves and cloth."
+ },
+ "ssro_sample_count": {
+  "label": "Reflection and shading samples",
+  "about": "Samples for on-screen reflections and corner shading. More is smoother and heavier."
+ },
+ "lens_flares_screen_res_div_exponent": {
+  "label": "Lens flare blur",
+  "about": "0 is full sharpness. Each step halves the resolution."
+ },
+ "tessellation": {
+  "label": "Surface shape detail",
+  "about": "Adds real bumps and curves to surfaces."
+ },
+ "pom_quality": {
+  "label": "Surface depth effect",
+  "about": "Makes bricks, stones and roads look deeper without extra shapes."
+ },
+ "bvh_quality": {
+  "label": "Ray-tracing accuracy",
+  "about": "Quality of the model of the city that rays are traced against. Higher costs more."
+ },
+ "async_compute_enabled": {
+  "label": "Overlap graphics work",
+  "about": "Lets the card run some work side by side."
+ },
+ "transfer_queues_enabled": {
+  "label": "Separate copy work",
+  "about": "Lets the game copy data on its own queue."
+ },
+ "map_msaa": {
+  "label": "Smooth map edges",
+  "about": "Anti-aliasing on the pause-menu map."
+ },
+ "vrs_enabled": {
+  "label": "Variable-rate shading",
+  "about": "Spends less effort on parts of the picture where it shows least. Can run faster and look softer."
+ },
+ "timecycle_quality": {
+  "label": "Sky and time-of-day",
+  "about": "Quality of the effects that change with the time of day."
+ },
+ "desired_fps": {
+  "label": "Desired frame rate",
+  "about": "No part of the game was found that uses this. It very likely does nothing. Use Frame rate cap on the Play tab."
+ },
+ "graphics_quality_preset": {
+  "label": "Graphics preset number",
+  "about": "No part of the game was found that uses this. It very likely does nothing."
+ },
+ "texture_quality": {
+  "label": "Texture quality",
+  "about": "No part of the game was found that uses this. It very likely does nothing."
+ },
+ "sharpen_intensity": {
+  "label": "Second sharpening",
+  "about": "No part of the game was found that uses this. It very likely does nothing."
+ },
+ "keep_graphics_pipelines": {
+  "label": "Keep shaders in memory",
+  "about": "Holds prepared shaders in PC memory. Only for PCs with 64 GB of RAM or more.\nTakes effect at the next start."
+ },
+ "sensitivity": {
+  "label": "Mouse sensitivity",
+  "about": "How far the camera turns when you move the mouse. 1 is normal."
+ },
+ "invert_y": {
+  "label": "Invert mouse up/down",
+  "about": "On: moving the mouse forward looks down."
+ },
+ "wheel_invert": {
+  "label": "Invert mouse wheel",
+  "about": "On: the wheel scrolls the other way."
+ },
+ "vehicle_auto_center": {
+  "label": "Re-center camera in cars",
+  "about": "On: the camera swings back behind the car, as on Xbox.\nAuto: it waits 1.5 seconds after you move the mouse.\nOff: it stays where you point it."
+ },
+ "prompts": {
+  "label": "Button icons",
+  "about": "Which button pictures the game shows. Auto matches the controller you use."
+ },
+ "ds_triggers": {
+  "label": "DualSense triggers",
+  "about": "Trigger resistance and rumble on a PS5 controller."
+ },
+ "ds_trigger_strength": {
+  "label": "DualSense trigger strength",
+  "about": "How strongly the PS5 triggers push back."
+ },
+ "ds_lightbar": {
+  "label": "DualSense light",
+  "about": "Dynamic follows the game (police lights, for example). Or pick one colour, or off."
+ },
+ "ds_haptics": {
+  "label": "DualSense vibration",
+  "about": "Detailed vibration on a PS5 controller. Needs a USB cable."
+ },
+ "haptics_gain": {
+  "label": "DualSense vibration strength",
+  "about": "Higher is stronger. +8 dB is normal."
+ },
+ "panel_corner": {
+  "label": "Corner",
+  "about": "Where the FPS counter sits."
+ },
+ "panel_scale": {
+  "label": "Size",
+  "about": "How big the FPS counter is."
+ },
+ "panel_opacity": {
+  "label": "Background strength",
+  "about": "0% is see-through, 100% is solid. For the detailed and large counters."
+ },
+ "panel_color": {
+  "label": "Background colour",
+  "about": "Colour behind the FPS counter."
+ },
+ "panel_small_detail": {
+  "label": "Extra numbers",
+  "about": "Adds frame time and the slowest 1% to the small counter."
+ },
+ "advisor": {
+  "label": "Start-up checks in the log",
+  "about": "Writes driver and memory advice to the log. Nothing shows in game."
+ },
+ "card_budget": {
+  "label": "Card memory limit",
+  "about": "Pretends the card has less memory. Leave at default unless other programs need the memory."
+ }
+}

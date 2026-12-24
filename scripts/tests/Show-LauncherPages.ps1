@@ -1,0 +1,53 @@
+<#
+Pictures of every tab of a launcher's window, without starting anything: for checking its look and text.
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\Show-LauncherPages.ps1 -Out <folder> [-Script <file>]
+Run it from a copy of the repository, not the one played from. The launcher runs up to its window with the update check
+off and no data moved or shortcut touched; the window opens off screen and closes again. Nothing is saved.
+#>
+param([Parameter(Mandatory)][string]$Out, [string]$Script = (Join-Path $PSScriptRoot '..\Squeegeeta.ps1'))
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force $Out | Out-Null
+$file = (Resolve-Path $Script).Path
+$src = [IO.File]::ReadAllText($file)
+function Swap([string]$old, [string]$new) {
+    if (([regex]::Matches($script:src, [regex]::Escape($old))).Count -ne 1) { throw "Not found once: $old" }
+    $script:src = $script:src.Replace($old, $new)
+}
+Swap '$moves = @(Get-SqLegacyMoves $here)' '$moves = @()'
+Swap '$trainerLink = Join-Path ([Environment]::GetFolderPath(''Desktop''))' '$trainerLink = Join-Path $env:TEMP'
+$shots = @'
+$form.StartPosition = 'Manual'; $form.Location = New-Object System.Drawing.Point(-6000, 0); $form.ShowInTaskbar = $false
+$form.Show(); [System.Windows.Forms.Application]::DoEvents()
+function Save-Shot([string]$Name) {
+    [System.Windows.Forms.Application]::DoEvents()
+    $b = New-Object System.Drawing.Bitmap($form.Width, $form.Height)
+    $form.DrawToBitmap($b, (New-Object System.Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
+    $b.Save((Join-Path $env:SQ_SHOTS "$Name.png")); $b.Dispose()
+}
+function Save-Pages($Strip, [string]$Name) {
+    for ($i = 0; $i -lt $Strip.TabPages.Count; $i++) {
+        $Strip.SelectedIndex = $i; $p = $Strip.TabPages[$i]
+        $n = "$Name$('{0:00}' -f $i)-$($p.Text -replace '\W', '')"
+        $inner = @($p.Controls | Where-Object { $_ -is [System.Windows.Forms.TabControl] })
+        if ($inner) { Save-Pages $inner[0] "$n-"; continue }
+        # A whole page in as many pictures as it takes.
+        $all = $p.DisplayRectangle.Height; $at = 0; $k = 0
+        do { $p.AutoScrollPosition = New-Object System.Drawing.Point(0, $at); Save-Shot "$n-$k"; $at += $p.ClientSize.Height - 30; $k++ } while ($at -lt $all - 30 -and $k -lt 8)
+        foreach ($c in $p.Controls) {
+            if ($c -is [System.Windows.Forms.Label] -and $c.AutoEllipsis -and [System.Windows.Forms.TextRenderer]::MeasureText($c.Text, $c.Font).Width -gt $c.Width) { "label cut: $($p.Text): $($c.Text)" }
+            if ($c -is [System.Windows.Forms.ComboBox]) { foreach ($item in $c.Items) { if ([System.Windows.Forms.TextRenderer]::MeasureText("$item", $c.Font).Width -gt $c.Width - 22) { "choice cut: $($p.Text): $item" } } }
+            if ($c.Tag -is [string[]] -and [System.Windows.Forms.TextRenderer]::MeasureText($c.Tag[1], $helpText.Font, (New-Object System.Drawing.Size($helpText.Width, 2000)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height -gt $helpText.Height) { "about cut: $($c.Tag[0])" }
+        }
+    }
+}
+$c = $quality; if ($c) { $helpName.Text = $c.Tag[0]; $helpText.Text = $c.Tag[1] }
+Save-Pages $tabs ''
+"picks: Quality4 $($quality.SelectedItem.Value), Governor5 $($governorRow.SelectedItem.Value), DlssModel $($modelRow.SelectedItem.Value), FrameRate3 $($fps.SelectedItem.Value)"
+$form.Close()
+return
+'@
+Swap '[void]$form.ShowDialog()' $shots
+$env:SQ_SHOTS = (Resolve-Path $Out).Path
+$copy = Join-Path (Split-Path $file) 'pages.shots.ps1'
+[IO.File]::WriteAllText($copy, $src)
+try { & $copy -Updated } finally { Remove-Item -LiteralPath $copy -Force }

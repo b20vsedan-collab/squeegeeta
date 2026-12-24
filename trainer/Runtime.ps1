@@ -207,7 +207,7 @@ function Get-SessionGraphics($s, $prefs, [bool]$Wasteland) {
     if ($s.TrainerMode -ne '1') { return $o }
     $mods = $Wasteland -or $prefs.Living -or $prefs.Cars -or $prefs.Weather -or $prefs.Camera
     if ($mods -and ($Wasteland -or $prefs.Lighter -ne $false)) {
-        if ($s.Quality3 -in 'ultraquality','dlaa') { $o.Quality3 = 'quality' }
+        if ($s.Quality4 -in 'ultraquality','dlaa') { $o.Quality4 = 'quality' }
         foreach ($k in 'Crowd','Traffic') { if (!$s[$k] -or [double]$s[$k] -gt 0.7) { $o[$k] = '0.7' } }
         if ($s.GameDetail2 -in 'smart','') { $o.GameDetail2 = 'lighter' }
     }

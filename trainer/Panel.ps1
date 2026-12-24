@@ -1,7 +1,7 @@
 $script:catalog=Get-Content "$PSScriptRoot\Options.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $script:initialValues=Read-Startup $home_ $script:catalog.fields
 $script:trainerControls=@{}
-$trainerPages=New-Object Windows.Forms.TabControl
+$trainerPages=New-Object SqTabs
 $trainerPages.Dock='Fill'
 $script:page.Controls.Add($trainerPages)
 function Start-TrainerPage($title) {

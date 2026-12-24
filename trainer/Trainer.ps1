@@ -96,11 +96,11 @@ $defaults = [ordered]@{
     TrainerMode = '1'
 '@
 if ($Wasteland) {
-    Patch '$form.Text = ''SqueeGTA IV''' '$form.Text = ''SqueeGTA VI Wasteland | its own save'''
+    Patch '$form.Text = ''SqueeGTA VI | Story mode''' '$form.Text = ''SqueeGTA VI Wasteland | Its own save'''
     Patch "Add-Button 'Play' 15 -Primary {" "Add-Button 'Wasteland' 15 -Primary {"
     Patch "`$settingsFile = Join-Path `$home_ 'settings.json'" "`$settingsFile = Join-Path `$home_ 'wasteland-settings.json'"
 } else {
-    Patch '$form.Text = ''SqueeGTA IV''' '$form.Text = ''Squeegeeta Trainer 0.3 | Separate story saves'''
+    Patch '$form.Text = ''SqueeGTA VI | Story mode''' '$form.Text = ''SqueeGTA VI Trainer | Its own saves'''
 }
 Patch "New-Page 'Picture'" @'
 New-Page 'Trainer'
@@ -145,6 +145,7 @@ $ordered += @($all | Where-Object { $first -notcontains $_.Text })
 $tabs.TabPages.Clear()
 $tabs.TabPages.AddRange([Windows.Forms.TabPage[]]$ordered)
 $tabs.SelectedIndex = 0
+Set-SqSkin $form
 [void]$form.ShowDialog()
 '@
 # (One line, so a checkout with CRLF line ends matches too.)

@@ -3,6 +3,7 @@ Squeegeeta's settings window and launcher (larp underneath).
 
   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Squeegeeta.ps1
 
+The window's look: LauncherTheme.ps1; plain words for the game's settings: launcher-text.json.
 Choices are kept in squeegeeta-data\launcher\settings.json beside this repository. Play builds larp.exe (a no-op when up to date), fetches
 larp's runtime folder once (its release ZIP: NVIDIA's and AMD's DLLs and larp's replacement shaders, no game files)
 and starts the game with the choices as LARP_* settings. The audio output device goes to larp as LARP_AUDIO_DEVICE,
@@ -362,8 +363,11 @@ public static class SqWindow
 $defaults = [ordered]@{
     Console = 'series-s'          # series-s | series-x
     Upscaler = 'dlss'             # dlss | fsr | off
-    Quality3 = 'ultraquality'     # ultraquality | quality | balanced | performance | ultra | dlaa (12-15: ultra quality, 77 %
-                                  # a side, uses the card's spare room: it is ~78 % busy in play at quality)
+    # (12-24, user: 30 fps on average.) The processor work got much cheaper since the 12-15 pick of ultra quality, and the
+    # card is the limit now: 92-95 % busy at every load from 2k draws up, 35.5 ms at 7k draws. Quality (67 % a side) draws
+    # a quarter fewer pixels.
+    Quality4 = 'quality'          # quality | ultraquality | balanced | performance | ultra | dlaa
+    DlssModel = 'auto'            # auto | M | L | K | 0 (12-24: auto is K on RTX 20/30, whose cards lack the FP8 maths M is made for)
     Display = 'borderless'        # windowed | maximized | borderless
     Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
     # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
@@ -384,7 +388,6 @@ $defaults = [ordered]@{
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
     DistanceFloor = 'off'
-    ModelOverride = 'off'
     RetainIndex = '0'
     CopyMemo = '0'
     WatchScan = '0'
@@ -399,8 +402,8 @@ $defaults = [ordered]@{
     PR424 = '1'                   # 1 | 0: larp PR #424's six CPU cuts (A/B 12-09: preparing 8.2 -> 4.4 ms a frame)
     Crowd = '0.85'                # 0.5 .. 1 (12-16: 85 %, title threads 10.5 cores against 11.0 at 100 %): crowd density (VODKA's population hooks; the governor scales it further when slow)
     Traffic = '0.85'              # 0.5 .. 1: traffic density
-    Governor4 = '30'              # 30 | 25 | off (12-13: the user's 30; run 165742 was the PGO training build, not a
-                                  # reading of it): the detail governor (object detail distance drawn in while frames run slow, 12-11)
+    Governor5 = '30'              # 30 | 25 | off: the detail governor (object detail distance drawn in while frames run slow,
+                                  # 12-11; 12-24: 30 again, the user's goal; a saved 25 was from before the card had room)
     SleepShort2 = '0'             # 0 | 1 | ab: the game's Sleep(2) polls as Sleep(1) (12-11 A/B: 40.2 vs 39.7 ms at 5k, no gain)
     StreamBudget2 = '6500'        # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11;
                                   # 12-15: 6.5 GB, the card at ~9 of its 12 GB in play with 5 GB)
@@ -489,6 +492,11 @@ function Read-Settings {
         try {
             $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
             foreach ($p in $saved.PSObject.Properties) { if ($s.Contains($p.Name)) { $s[$p.Name] = [string]$p.Value } }
+            # (12-24: choices kept under an older name. Only the old recommendations move to the new ones.)
+            $old = { param($k) if ($saved.PSObject.Properties[$k]) { [string]$saved.$k } else { '' } }
+            if ($null -eq $saved.PSObject.Properties['Quality4'] -and (& $old 'Quality3') -notin '', 'ultraquality') { $s.Quality4 = & $old 'Quality3' }
+            if ($null -eq $saved.PSObject.Properties['Governor5'] -and (& $old 'Governor4') -eq 'off') { $s.Governor5 = 'off' }
+            if ($null -eq $saved.PSObject.Properties['DlssModel'] -and (& $old 'ModelOverride') -in 'K', 'L', '0') { $s.DlssModel = & $old 'ModelOverride' }
             # Arm one rolling drive after the completed Batch 102 series only.
             if ($null -eq $saved.PSObject.Properties['Carry103'] -and $s.City102 -eq 'off' -and
                 $s.Capture102 -eq 'series' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
@@ -974,7 +982,7 @@ function Start-Game($s, [scriptblock]$Say) {
     # locks its row ("environment"); in the file, F10 can change them in play (2026-12-09).
     $picture = [ordered]@{
         upscaler = $s.Upscaler
-        upscaler_mode = @{ dlaa = 'native'; ultraquality = 'ultra quality'; quality = 'quality'; balanced = 'balanced'; performance = 'performance'; ultra = 'ultra performance' }[$s.Quality3]
+        upscaler_mode = @{ dlaa = 'native'; ultraquality = 'ultra quality'; quality = 'quality'; balanced = 'balanced'; performance = 'performance'; ultra = 'ultra performance' }[$s.Quality4]
         frame_rate = $(if ($s.FrameRate3) { $s.FrameRate3 } else { 'default' })
         frame_generation = 'off'
         frame_generator = 'default'
@@ -1003,14 +1011,14 @@ function Start-Game($s, [scriptblock]$Say) {
     # Crowds and traffic (crates/larp-hle/src/population.rs, from VODKA): the city's CPU load itself.
     # (VODKA reads the same two: our population hooks are its.)
     if (-not $gimzzy -or $vodka) { $env_.LARP_CROWD_DENSITY = $s.Crowd; $env_.LARP_TRAFFIC_DENSITY = $s.Traffic }
-    if ($s.Governor4 -eq '25' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '38'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.7' }
+    if ($s.Governor5 -eq '25' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR = '38'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.7' }
     # 30: 32 ms, distance down to 0.6, then crowds and traffic down to half (the city's own CPU load).
-    if ($s.Governor4 -eq '30' -and -not $gimzzy) {
+    if ($s.Governor5 -eq '30' -and -not $gimzzy) {
         $env_.LARP_DETAIL_GOVERNOR = '32'; $env_.LARP_DETAIL_GOVERNOR_FLOOR = '0.6'; $env_.LARP_DETAIL_GOVERNOR_CROWD_FLOOR = '0.5'
         # Capped at 30, a frame is 33.3 ms at best: lighten over 35 ms (under ~28.5 fps), and frames at the cap are fast.
         if ($s.FrameRate3 -in '30', '') { $env_.LARP_DETAIL_GOVERNOR = '34'; $env_.LARP_DETAIL_GOVERNOR_CAP_MS = '33.4' }
     }
-    if ($s.Governor4 -eq '25' -and $s.FrameRate3 -in '30', '' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR_CAP_MS = '33.4' }
+    if ($s.Governor5 -eq '25' -and $s.FrameRate3 -in '30', '' -and -not $gimzzy) { $env_.LARP_DETAIL_GOVERNOR_CAP_MS = '33.4' }
     if ($s.SleepShort2 -eq 'ab' -and -not $gimzzy) { $env_.LARP_AB_SLEEP_SHORT = '60' }
     # The submit path's clock per stage (crates/larp-gpu/src/submitzones.rs): cheap, always.
     if (-not $gimzzy) { $env_.LARP_SUBMIT_TIMES = '1' }
@@ -1029,10 +1037,17 @@ function Start-Game($s, [scriptblock]$Say) {
         foreach ($k in 'LARP_SUBRENDER_LPT', 'LARP_LIGHTING_SPLIT', 'LARP_LIGHTING_BOOST', 'LARP_P11_SPLIT', 'LARP_RT_PHASE_BOOST', 'LARP_LPT_DYNAMIC_POP') { $env_[$k] = '0' }
     }
     if ($s.Engine2 -eq 'squeegeeta') {
-        if ($s.Governor4 -in '25', '30' -and $s.DistanceFloor -in '0.8', '0.9') {
+        if ($s.Governor5 -in '25', '30' -and $s.DistanceFloor -in '0.8', '0.9') {
             $env_.LARP_DETAIL_GOVERNOR_FLOOR = $s.DistanceFloor
         }
-        if ($s.ModelOverride -in 'K', 'L', '0') { $env_.LARP_DLSS_PRESET = $s.ModelOverride }
+        # DLSS's model: M asks FP8 maths of the card, which RTX 20 and 30 do without: K, the model before it, is lighter there.
+        $model = $s.DlssModel
+        if ($model -eq 'auto') {
+            $names = ''
+            try { $names = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { $_.Name }) -join '; ' } catch { }
+            $model = $(if ($names -match 'RTX\s*[23]0[5-9]0' -and $names -notmatch 'RTX\s*[45]0[5-9]0') { 'K' } else { 'M' })
+        }
+        if ($model -in 'K', 'L', 'M', '0') { $env_.LARP_DLSS_PRESET = $model }
         if ($s.RetainIndex -eq '1') { $env_.LARP_SQ_RETAIN = '1' }
         if ($s.CopyMemo -eq '1') { $env_.LARP_COPY_MEMO = '1' }
         if ($s.WatchScan -eq '1') { $env_.LARP_SQ_WATCH_SCAN = '1' }
@@ -1422,31 +1437,51 @@ $gameIni = Join-Path $gameDir 'settings.ini'
 $menuIni = Join-Path $gameDir 'menu_style.ini'
 $controlsIni = Join-Path $gameDir 'controls.ini'
 
+. (Join-Path $here 'scripts\LauncherTheme.ps1')
+# Plain names and explanations for the game's own settings and larp's menu rows (scripts/launcher-text.json).
+$plainText = $null
+try { $plainText = Get-Content -LiteralPath (Join-Path $here 'scripts\launcher-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+function Get-PlainText([string]$Key, [string]$Label, [string]$About) {
+    $t = $(if ($plainText) { $plainText.PSObject.Properties[$Key] } else { $null })
+    if ($t) { return $t.Value }
+    return [pscustomobject]@{ label = $Label; about = $About }
+}
+
 $uiFont = New-Object System.Drawing.Font('Segoe UI', 9)
 $headFont = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
-$accent = [System.Drawing.Color]::FromArgb(0, 120, 212)
-$muted = [System.Drawing.Color]::FromArgb(96, 96, 96)
-$pageBack = [System.Drawing.Color]::White
+$accent = [SqSkin]::Pink
+$muted = [SqSkin]::Muted
+$pageBack = [SqSkin]::Page
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'SqueeGTA IV'
+$form.Text = 'SqueeGTA VI | Story mode'
 $form.Font = $uiFont
-$form.ClientSize = New-Object System.Drawing.Size(880, 620)
+$form.ClientSize = New-Object System.Drawing.Size(890, 760)
 $form.MinimumSize = New-Object System.Drawing.Size(760, 480)
 $form.StartPosition = 'CenterScreen'
-$form.BackColor = [System.Drawing.Color]::FromArgb(243, 243, 243)
+Set-SqWindowSkin $form
 $tips = New-Object System.Windows.Forms.ToolTip
 $tips.AutoPopDelay = 20000; $tips.InitialDelay = 400
 
-$tabs = New-Object System.Windows.Forms.TabControl
+$tabs = New-Object SqTabs
 $tabs.Dock = 'Fill'
-$tabs.Padding = New-Object System.Drawing.Point(14, 5)
+$tabs.Padding = New-Object System.Drawing.Point(13, 7)
 $bottom = New-Object System.Windows.Forms.Panel
 $bottom.Dock = 'Bottom'; $bottom.Height = 84
-$form.Controls.Add($tabs); $form.Controls.Add($bottom)
+# (12-24, user: easier to take in.) What the setting under the mouse, or the chosen one, does: here, not in one-line pop-ups.
+$help = New-Object System.Windows.Forms.Panel
+$help.Dock = 'Bottom'; $help.Height = 104; $help.BackColor = [SqSkin]::Field; $help.Padding = New-Object System.Windows.Forms.Padding(16, 8, 16, 6)
+$helpText = New-Object System.Windows.Forms.Label
+$helpText.Dock = 'Fill'; $helpText.ForeColor = [SqSkin]::Text; $helpText.UseMnemonic = $false
+$helpName = New-Object System.Windows.Forms.Label
+$helpName.Dock = 'Top'; $helpName.Height = 22; $helpName.Font = $headFont; $helpName.ForeColor = [SqSkin]::Teal; $helpName.UseMnemonic = $false
+$helpName.Text = 'What does this do?'; $helpText.Text = 'Point at any setting to read about it here.'
+$help.Controls.Add($helpText); $help.Controls.Add($helpName)
+$showAbout = { $t = $this.Tag; if ($t -is [string[]] -and $t.Count -eq 2) { $helpName.Text = $t[0]; $helpText.Text = $t[1] } }
+$form.Controls.Add($tabs); $form.Controls.Add($help); $form.Controls.Add($bottom); $form.Controls.Add((New-Object SqHeader))
 
 # A page: two columns of sections, each section put where the shorter column ends.
-$colW = 400
+$colW = 400; $labelW = 185
 $script:page = $null; $script:colY = @(12, 12); $script:col = 0
 function New-Page([string]$Title) {
     $p = New-Object System.Windows.Forms.TabPage
@@ -1467,8 +1502,11 @@ function Add-Section([string]$Title, [string]$Note = '') {
     if ($Note) {
         $n = New-Object System.Windows.Forms.Label
         $n.Text = $Note; $n.ForeColor = $muted; $n.Location = New-Object System.Drawing.Point($x, $y)
-        $n.Size = New-Object System.Drawing.Size($colW, 32)
-        $script:page.Controls.Add($n); $y += 34
+        # As tall as its text (it was two lines at most, the rest cut off).
+        $n.UseMnemonic = $false
+        $tall = [System.Windows.Forms.TextRenderer]::MeasureText($Note, $uiFont, (New-Object System.Drawing.Size(($colW - 8), 1000)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 4
+        $n.Size = New-Object System.Drawing.Size($colW, $tall)
+        $script:page.Controls.Add($n); $y += $tall + 4
     }
     $script:colY[$script:col] = $y
 }
@@ -1476,20 +1514,22 @@ function Add-Row([string]$Label, [System.Windows.Forms.Control]$Control, [string
     $x = 16 + $script:col * ($colW + 20)
     $y = $script:colY[$script:col]
     $l = New-Object System.Windows.Forms.Label
-    $l.Text = $Label; $l.AutoEllipsis = $true
-    $l.Location = New-Object System.Drawing.Point($x, ($y + 4)); $l.Size = New-Object System.Drawing.Size(165, 20)
-    $Control.Location = New-Object System.Drawing.Point(($x + 170), $y)
+    $l.Text = $Label; $l.AutoEllipsis = $true; $l.UseMnemonic = $false
+    $l.Location = New-Object System.Drawing.Point($x, ($y + 4)); $l.Size = New-Object System.Drawing.Size($labelW, 20)
+    $Control.Location = New-Object System.Drawing.Point(($x + $labelW + 5), $y)
     if ($Control.Width -lt 50 -or $Control -is [System.Windows.Forms.ComboBox] -or $Control -is [System.Windows.Forms.TextBox]) {
-        $Control.Width = $colW - 170
+        $Control.Width = $colW - $labelW - 5
     }
-    if ($About) { $tips.SetToolTip($l, $About); $tips.SetToolTip($Control, $About) }
+    if ($About) {
+        foreach ($c in $l, $Control) { $c.Tag = [string[]]@($Label, $About); $c.Add_MouseEnter($showAbout) }
+        $Control.Add_Enter($showAbout)
+    }
     $script:page.Controls.Add($l); $script:page.Controls.Add($Control)
     $script:colY[$script:col] = $y + [Math]::Max(30, $Control.Height + 8)
 }
 function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) }
 function New-Combo([object[]]$Items, [string]$Current) {
-    $c = New-Object System.Windows.Forms.ComboBox
-    $c.DropDownStyle = 'DropDownList'; $c.FlatStyle = 'System'; $c.DropDownWidth = 320
+    $c = New-Object SqCombo
     foreach ($item in $Items) { [void]$c.Items.Add($item) }
     $c.SelectedIndex = 0
     for ($i = 0; $i -lt $c.Items.Count; $i++) { if ($c.Items[$i].Value -eq $Current) { $c.SelectedIndex = $i } }
@@ -1559,7 +1599,8 @@ try { $menuCatalog = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'launch
 $script:fileRows = @()
 function Add-GameOption($o) {
     $items = @($o.Values | ForEach-Object { $v = ($_ -replace '^default \(.+\)$', 'default'); Item (Get-ValueText $_) $v })
-    $c = Add-Choice $o.Title $items $o.Value $o.About
+    $t = Get-PlainText $o.Key $o.Title $o.About
+    $c = Add-Choice $t.label $items $o.Value $t.about
     $script:fileRows += , @('ini', $o.Section, $o.Key, $c, $o.Value)
 }
 function Add-MenuOption([string]$Key) {
@@ -1570,7 +1611,8 @@ function Add-MenuOption([string]$Key) {
     $first = [string]$o.values[0].value
     if ($null -eq $now) { $now = $(if ($Key -eq 'panel_scale') { '100' } else { $first }) }
     $items = @($o.values | ForEach-Object { Item ([string]$_.text) ([string]$_.value) })
-    $c = Add-Choice $o.label $items $now $o.about
+    $t = Get-PlainText $Key $o.label $o.about
+    $c = Add-Choice $t.label $items $now $t.about
     $script:fileRows += , @($store, '', $Key, $c, $now)
 }
 $script:bindRows = @()
@@ -1578,7 +1620,7 @@ function Add-Binding([string]$Key, [string]$Label) {
     $t = New-Object System.Windows.Forms.TextBox
     $now = $(if ($controlsNow.ContainsKey($Key)) { $controlsNow[$Key] } elseif ($controlsExample.ContainsKey($Key)) { $controlsExample[$Key] } else { 'none' })
     $t.Text = $now
-    Add-Row $Label $t "Keys for '$Key', separated by commas (for example: F, E or MOUSE4), or none."
+    Add-Row $Label $t "The keys for this action. Separate several with commas, for example: F, MOUSE4.`nWrite none for no key."
     $script:bindRows += , @($Key, $t, $now)
 }
 
@@ -1656,42 +1698,44 @@ $managedKeys = @('upscaler', 'upscaler_mode', 'frame_rate', 'frame_generation', 
 # ---- Play
 New-Page 'Play'
 Add-Section 'Picture'
-$console = Add-Choice 'Console' @((Item 'Xbox Series S (faster)' 'series-s'), (Item 'Xbox Series X (sharper, heavier)' 'series-x')) $settings.Console 'Which console the game believes it runs on: Series X renders more detail.'
-$display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Window' 'windowed'), (Item 'Window, maximized' 'maximized')) $settings.Display
-$resolution = Add-Choice 'Output size' @((Item "Game default" ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160' '4k')) $settings.Resolution 'The size of the picture sent to the screen. Takes effect at the next start.'
-$upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item "Off (the game's own)" 'off')) $settings.Upscaler
-$quality = Add-Choice 'Upscaler quality' @((Item 'Ultra quality (sharper; uses the card''s spare room, recommended)' 'ultraquality'), (Item 'Quality' 'quality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native (DLAA, heaviest)' 'dlaa')) $settings.Quality3 'The size the game renders at before upscaling: Quality 67 %, Balanced 58 %, Performance 50 %.'
-$governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps: lighten more when needed' '30'), (Item 'Hold 25+ fps: lighten only when needed' '25'), (Item 'Off: full detail always' 'off')) $settings.Governor4 'In busy places: first the smallest objects, then far detail, then a few fewer people and cars, a little at a time, until frames are fast again; elsewhere nothing changes.'
-$crowdRow = Add-Choice 'Crowds' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many pedestrians the game spawns. Fewer: less CPU work in the city.'
-$trafficRow = Add-Choice 'Traffic' @((Item '100% (the game''s own)' '1'), (Item '85% (recommended)' '0.85'), (Item '70% (lighter city)' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars the game spawns. Fewer: less CPU work in the city.'
-$streamRow = Add-Choice 'Texture streaming' @((Item '6.5 GB (sharpest at speed, recommended for 12 GB cards)' '6500'), (Item '5 GB' '5000'), (Item '8 GB (16 GB cards)' '8000'), (Item '10 GB (24 GB and larger cards)' '10000'), (Item "Game default (Series S: about 4 GB)" ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget2 'How much memory the game may stream textures into. Too little: blurry textures when driving fast. Too much for the card: stutter.'
-$fps = Add-Choice 'Frame rate cap' @((Item '30 (recommended: even frame pacing)' '30'), (Item '40' '40'), (Item '60' '60'), (Item "Game default (30)" '')) $settings.FrameRate3
-$framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item "larp's own 2x (MVFG)" 'mvfg-2x')) $settings.FrameGen2 'Test 2x after base FPS stays above 25. Check input feel and ghosting. The log records base FPS separately.'
-$reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'Boost (card at full clock)' 'boost'), (Item 'Off' 'off')) $settings.Reflex
+$console = Add-Choice 'Console version' @((Item 'Xbox Series S (faster)' 'series-s'), (Item 'Xbox Series X (heavier)' 'series-x')) $settings.Console "Which Xbox the game thinks it runs on.`nSeries S: faster.  Series X: more detail, and more work for the card and processor."
+$display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Window' 'windowed'), (Item 'Maximized window' 'maximized')) $settings.Display 'How the game sits on your screen. Borderless lets you switch to other programs quickly.'
+$resolution = Add-Choice 'Screen size' @((Item 'Game default' ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160 (4K)' '4k')) $settings.Resolution 'Size of the finished picture. Bigger is sharper and slower. Takes effect at the next start.'
+$upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item 'Off (built-in)' 'off')) $settings.Upscaler "Draws the game smaller, then enlarges it cleanly for more FPS.`nDLSS: NVIDIA RTX cards.  FSR: any card."
+$quality = Add-Choice 'Upscaler quality' @((Item 'Quality (recommended)' 'quality'), (Item 'Ultra quality (sharper)' 'ultraquality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native / DLAA (heaviest)' 'dlaa')) $settings.Quality4 "How big the game is drawn before enlarging, on each side:`nNative 100%.  Ultra quality 77%.  Quality 67%.  Balanced 58%.  Performance 50%.  Ultra performance 33%.`nThe graphics card is the limit in the city, so this is the strongest FPS setting."
+$modelRow = Add-Choice 'DLSS model' @((Item 'Automatic (recommended)' 'auto'), (Item 'M (newest, heaviest)' 'M'), (Item 'L' 'L'), (Item 'K (lighter on RTX 20 / 30)' 'K'), (Item 'NVIDIA default' '0')) $settings.DlssModel "Which DLSS version cleans up the picture. The drawing size stays the same.`nAutomatic: K on RTX 20 and 30, where M costs much more; M on RTX 40 and newer."
+Add-Section 'Smoothness'
+$governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps (recommended)' '30'), (Item 'Hold 25 fps' '25'), (Item 'Off (full detail always)' 'off')) $settings.Governor5 "Trims a little detail only while the game runs slower than this, and gives it back after.`nOrder: tiny objects, then far detail, then a few fewer people and cars."
+$fps = Add-Choice 'Frame rate cap' @((Item '30 (most even)' '30'), (Item '40' '40'), (Item '60' '60'), (Item 'Game default (30)' '')) $settings.FrameRate3 "The most frames per second the game may reach.`n30 feels most even. 60 lets quiet places run faster, but the rate moves around more."
+$framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item 'MVFG 2x (built-in)' 'mvfg-2x')) $settings.FrameGen2 "Adds made-up frames between real ones. Looks smoother, but controls feel slower and edges can ghost.`nBest left off below a steady 30 real FPS."
+$reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'On + Boost' 'boost'), (Item 'Off' 'off')) $settings.Reflex "Makes controls respond sooner on NVIDIA cards.`nBoost also keeps the card at full speed, using more power."
+Add-Section 'City and textures'
+$crowdRow = Add-Choice 'Crowds' @((Item '100% (game default)' '1'), (Item '85% (recommended)' '0.85'), (Item '70%' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many people are on the streets. Fewer means less work in the city.'
+$trafficRow = Add-Choice 'Traffic' @((Item '100% (game default)' '1'), (Item '85% (recommended)' '0.85'), (Item '70%' '0.7'), (Item '50%' '0.5')) $settings.Traffic 'How many moving and parked cars there are. Fewer means less work in the city.'
+$streamRow = Add-Choice 'Texture memory' @((Item '6.5 GB (12 GB cards)' '6500'), (Item '5 GB (10 GB cards)' '5000'), (Item '8 GB (16 GB cards)' '8000'), (Item '10 GB (24 GB cards)' '10000'), (Item 'Game default (about 4 GB)' ''), (Item '3 GB (8 GB cards)' '3000')) $settings.StreamBudget2 "Card memory kept for textures. Pick the line that matches your card.`nToo little: blurry roads at speed.  Too much: stutter."
 Add-Section 'Sound'
-$audio = Add-Choice 'Output device' $audioItems $settings.AudioDeviceId
+$audio = Add-Choice 'Play sound through' $audioItems $settings.AudioDeviceId 'The speakers or headphones the game uses. Other programs are not changed.'
 $volume = New-Object System.Windows.Forms.TrackBar
 $volume.Minimum = 0; $volume.Maximum = 100; $volume.TickFrequency = 10; $volume.SmallChange = 1; $volume.LargeChange = 5
 $volume.Height = 30; $volume.AutoSize = $false; $volume.BackColor = $pageBack; $volume.TickStyle = 'None'
 $v = 100; if ([int]::TryParse([string]$settings.Volume, [ref]$v)) { $volume.Value = [Math]::Max(0, [Math]::Min(100, $v)) }
-Add-Row "Volume: $($volume.Value) %" $volume
-$volume.Width = $colW - 170
+Add-Row "Volume: $($volume.Value) %" $volume 'How loud the game is. Used at the next start.'
+$volume.Width = $colW - $labelW - 5
 $volLabel = $script:page.Controls[$script:page.Controls.Count - 2]
 $volume.Add_ValueChanged({ $volLabel.Text = "Volume: $($volume.Value) %" })
-Add-Section 'Controls and HUD'
-$controls = Add-Choice 'Input' @((Item 'Automatic' 'auto'), (Item 'Keyboard and mouse' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls 'Automatic follows the device used last.'
-$overlay = Add-Choice 'FPS counter' @((Item 'Small (F9 in game cycles it)' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay
-Add-Section 'Keys in game' 
+Add-Section 'Controls and FPS counter'
+$controls = Add-Choice 'Play with' @((Item 'Automatic' 'auto'), (Item 'Keyboard and mouse' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls 'Automatic follows whichever you touched last.'
+$overlay = Add-Choice 'FPS counter' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay 'The counter in the corner at the start. F9 changes it in game. Its look is on the HUD tab.'
 $keysNote = New-Object System.Windows.Forms.Label
-$keysNote.Text = "F10  settings menu`nF9    FPS counter: small, detailed, off`nF7    first / third person"
-$keysNote.ForeColor = $muted; $keysNote.AutoSize = $false; $keysNote.Size = New-Object System.Drawing.Size(230, 52)
-Add-Row '' $keysNote
+$keysNote.Text = "F10   settings menu`nF9     FPS counter`nF7     first / third person"
+$keysNote.ForeColor = $muted; $keysNote.AutoSize = $false; $keysNote.Size = New-Object System.Drawing.Size(210, 52)
+Add-Row 'Keys in game' $keysNote
 
 # ---- Picture: the game's [picture] options
 New-Page 'Picture'
 $pic = @($gameOpts.Values | Where-Object { $_.Section -eq 'picture' -and $managedKeys -notcontains $_.Key })
 if (-not $pic) {
-    Add-Section 'Not read yet' 'Play once: the game writes its settings file at its first start, and these rows come from it.'
+    Add-Section 'Not read yet' 'Start the game once. It then writes its settings file, and these settings appear.'
 } else {
     $groups = [ordered]@{ 'Display' = @(); 'Upscaling and detail' = @(); 'Motion and frames' = @(); 'HUD' = @(); 'Other' = @() }
     foreach ($o in $pic) {
@@ -1711,11 +1755,12 @@ if (-not $pic) {
 New-Page 'Quality'
 $unt = @($gameOpts.Values | Where-Object { $_.Section -eq 'untested' })
 if (-not $unt) {
-    Add-Section 'Not read yet' 'Play once: the game writes its settings file at its first start, and these rows come from it.'
+    Add-Section 'Not read yet' 'Start the game once. It then writes its settings file, and these settings appear.'
 } else {
-    $groups = [ordered]@{ 'Shadows' = @(); 'Textures and detail' = @(); 'Water, sky and effects' = @(); 'Lighting and reflections' = @(); 'Other' = @() }
+    $groups = [ordered]@{ 'Shadows' = @(); 'Textures and detail' = @(); 'Water, sky and effects' = @(); 'Lighting and reflections' = @(); 'Other' = @(); 'Probably do nothing' = @() }
     foreach ($o in $unt) {
         $g = switch -Regex ($o.Key) {
+            '^(desired_fps|graphics_quality_preset|texture_quality|sharpen_intensity)$' { 'Probably do nothing'; break }
             'shadow' { 'Shadows'; break }
             'texture|lod|detail|grass|tree|imposter|fur|hair|distance|cull' { 'Textures and detail'; break }
             'water|wave|cloud|fog|volum|sky|particle|rain' { 'Water, sky and effects'; break }
@@ -1724,11 +1769,9 @@ if (-not $unt) {
         }
         $groups[$g] += $o
     }
-    $first = $true
+    Add-Section 'About this tab' 'The game''s own quality settings. Game default is the Xbox choice. How much each one changes on PC is not fully tested, so change a few at a time.'
     foreach ($g in $groups.Keys) {
         if (-not $groups[$g]) { continue }
-        Add-Section $g $(if ($first) { 'The game reads these; how much each changes on PC is not yet known.' } else { '' })
-        $first = $false
         foreach ($o in $groups[$g]) { Add-GameOption $o }
     }
 }
@@ -1749,7 +1792,7 @@ $bindGroups = [ordered]@{
 }
 $firstBind = $true
 foreach ($g in $bindGroups.Keys) {
-    Add-Section $g $(if ($firstBind) { 'Mouse buttons: MOUSE1 to MOUSE5. Several keys: separate with commas.' } else { '' })
+    Add-Section $g $(if ($firstBind) { 'Mouse buttons are MOUSE1 to MOUSE5.' } else { '' })
     $firstBind = $false
     foreach ($k in $bindGroups[$g]) {
         $words = ($k -replace '_key$', '' -replace '_', ' ')
@@ -1759,144 +1802,143 @@ foreach ($g in $bindGroups.Keys) {
 
 # ---- HUD: larp's panels
 New-Page 'HUD'
-Add-Section 'Performance panel'
+Add-Section 'FPS counter' 'Turn it on or off on the Play tab, or with F9 in game.'
 foreach ($k in 'panel_corner', 'panel_scale', 'panel_opacity', 'panel_color', 'panel_small_detail') { Add-MenuOption $k }
-Add-Section 'Start-up'
+Add-Section 'Log'
 Add-MenuOption 'advisor'
 
 # ---- Performance: Squeegeeta's switches, memory and the layer's options
 New-Page 'Performance'
-Add-Section 'Game (processor)'
+Add-Section 'Most useful here'
+$gameDetail = Add-Choice 'Game detail' @((Item 'Smart (recommended)' 'smart'), (Item 'Game default' ''), (Item 'Lighter' 'lighter'), (Item 'Lightest' 'lightest')) $settings.GameDetail2 "Smart: simpler water movement and no smoke shadows. Looks nearly the same.`nLighter: also less far detail, grass and hair movement.`nLightest: the least the game can draw and simulate."
 $pgoNow = $(if ($settings.Pgo3 -in 'on', 'train') { $settings.Pgo3 } elseif ($settings.Pgo3 -eq '' -and (Test-Path -LiteralPath $pgoData)) { 'on' } else { 'off' })
-$phaseRow = Add-Choice 'Render-phase scheduler' @((Item 'On: faster on average (VODKA; hitch fixes of 12-16)' '1'), (Item 'Off: the game''s own order' '0')) $settings.PhaseScheduler3 'Hands out the longest render jobs first and splits the lighting work over several threads, so the game''s frame finishes sooner on more cores.'
-$splitRow = Add-Choice 'Split frame submissions' @((Item 'Off (less input lag)' '0'), (Item 'On: the card starts on half a frame sooner' '1')) $settings.SplitSubmit 'A frame''s work goes to the graphics card in two halves, the first while the second is prepared. Felt like slightly more input lag.'
-$pgoRow = Add-Choice 'Optimized build' @((Item 'On: built from your recorded play (rebuilds a few minutes after updates)' 'on'), (Item 'Off: the plain build (quicker after updates)' 'off'), (Item 'Record again: next session is a slower training run' 'train')) $pgoNow 'larp.exe tuned by the compiler to what your play runs most (profile-guided optimisation; Optimize PC records it).'
-$gameDetail = Add-Choice 'Game detail' @((Item 'Smart: less water and particle-shadow work, the look kept (recommended)' 'smart'), (Item 'Game default' ''), (Item 'Lighter: less distant detail, grass, simulation' 'lighter'), (Item 'Lightest: the least the game simulates' 'lightest')) $settings.GameDetail2
-$thinRow = Add-Choice 'Draw recording' @((Item "On the game's threads (recommended)" '0'), (Item "Thin: larp's threads translate (testing; flicker)" '1')) $settings.ThinRecording2 'Thin recording (from Darner): the game''s threads only write their draw calls down; larp''s threads translate them.'
-$recordSide = Add-Choice 'Recording priority' @((Item 'Raised (recommended)' 'priority'), (Item "Game default" '0'), (Item 'Count only (report)' 'report')) $settings.RecordSide
-$joinWake = Add-Choice 'Wake workers at joins' @((Item 'For queued work (recommended)' '1'), (Item 'Off' '0'), (Item 'Every worker' 'all'), (Item 'Count only (report)' 'report')) $settings.JoinWake
-$userEvents = Add-Choice 'Wake-up events' @((Item 'User mode (recommended)' '1'), (Item 'Windows' '0')) $settings.UserEvents
-$signalSpin = Add-Choice 'Thread wake-ups' @((Item 'Sleep at once (recommended)' '0'), (Item 'Spin 20 us first' '20'), (Item 'Spin 50 us first' '50')) $settings.SignalSpin2
-$recordThreadsRow = Add-Choice 'Recording threads' @((Item 'Testing: 8 and 6 by turns, one per session' 'alternate'), (Item 'Testing: alternate 7 and 8 per run' 'alternate78'), (Item '8 (the most)' '8'), (Item '7' '7'), (Item '6' '6'), (Item "5 (the game's own)" '5')) $settings.RecordThreads2 'How many threads record the game''s draw calls. More threads share the work; try fewer if other threads compete for CPU time.'
-$sleepRow = Add-Choice 'Game polling sleeps' @((Item "As the game asks (2 ms, recommended)" '0'), (Item 'Shorter (1 ms; no gain measured)' '1'), (Item 'Testing: both, 60 s each' 'ab')) $settings.SleepShort2 'The game''s threads that wait for work by sleeping 2 ms at a time sleep 1 ms, and so notice sooner.'
-$quickPolls = Add-Choice 'Thread polling' @((Item 'Fast (recommended)' '1'), (Item 'Windows' '0')) $settings.QuickPolls
+$pgoRow = Add-Choice 'Tuned build' @((Item 'On (faster)' 'on'), (Item 'Off (quicker updates)' 'off'), (Item 'Record again next time' 'train')) $pgoNow "A version of Squeegeeta built around how you play. After an update it rebuilds for a few minutes.`nRecord again: the next session runs slower while it takes new notes."
+Add-Section 'Processor' 'The recommended choices were tested in the city. Change them only to track down a problem.'
+$phaseRow = Add-Choice 'Smart job order' @((Item 'On (recommended)' '1'), (Item 'Off' '0')) $settings.PhaseScheduler3 'Starts the longest drawing jobs first and spreads lighting over more cores, so frames finish sooner.'
+$splitRow = Add-Choice 'Send frames in two halves' @((Item 'Off (recommended)' '0'), (Item 'On' '1')) $settings.SplitSubmit 'The card starts on the first half while the second is prepared. Felt slightly slower to control when tested.'
+$thinRow = Add-Choice 'Thin draw recording' @((Item 'Off (recommended)' '0'), (Item 'On (textures flickered)' '1')) $settings.ThinRecording2 'Moves drawing work off the game''s own threads. In testing it flickered and ran slower.'
+$recordSide = Add-Choice 'Drawing thread priority' @((Item 'Raised (recommended)' 'priority'), (Item 'Game default' '0'), (Item 'Only count (for logs)' 'report')) $settings.RecordSide 'Lets the threads that prepare the picture go ahead of less urgent work.'
+$recordThreadsRow = Add-Choice 'Drawing threads' @((Item '8 (recommended)' '8'), (Item '7' '7'), (Item '6' '6'), (Item '5 (game default)' '5'), (Item 'Test: 8 and 6 in turn' 'alternate'), (Item 'Test: 7 and 8 in turn' 'alternate78')) $settings.RecordThreads2 'How many threads prepare the picture. Try fewer if other programs need the processor. The tests switch once per session.'
+$joinWake = Add-Choice 'Wake helper threads early' @((Item 'When work waits (recommended)' '1'), (Item 'Off' '0'), (Item 'Wake every helper' 'all'), (Item 'Only count (for logs)' 'report')) $settings.JoinWake 'Wakes sleeping helpers as soon as the main thread needs them.'
+$userEvents = Add-Choice 'Fast thread signals' @((Item 'On (recommended)' '1'), (Item 'Off (use Windows)' '0')) $settings.UserEvents 'Threads signal each other without going through Windows each time.'
+$quickPolls = Add-Choice 'Fast thread checks' @((Item 'On (recommended)' '1'), (Item 'Off (use Windows)' '0')) $settings.QuickPolls 'Answers simple "is it done yet?" checks directly, where that is safe.'
+$signalSpin = Add-Choice 'Wait before sleeping' @((Item 'None (recommended)' '0'), (Item '20 microseconds' '20'), (Item '50 microseconds' '50')) $settings.SignalSpin2 'How long a thread watches for its signal before it sleeps. Longer keeps the processor busier.'
+$sleepRow = Add-Choice 'Shorter waiting naps' @((Item 'Off (recommended)' '0'), (Item 'On (no gain measured)' '1'), (Item 'Test: swap every 60 s' 'ab')) $settings.SleepShort2 'Waiting threads check for work every 1 ms instead of 2 ms.'
 Add-Section 'Graphics card'
-$fedRow = Add-Choice 'Game data to the card' @((Item 'Straight into card memory (recommended)' 'heap'), (Item 'Also buffer objects (slower)' '1'), (Item 'Through the copy queue' '0')) $settings.FedDirect3 'With ReBAR the game''s graphics data is written into the card''s memory directly.'
-$copyRow = Add-Choice 'Uploads' @((Item 'On the graphics queue (recommended)' '1'), (Item 'On the copy queue' '0')) $settings.CopyOnGraphics3
-$rtRow = Add-Choice 'Ray-tracing builds' @((Item 'Fast tracing (recommended)' '1'), (Item 'Fast tracing, everything' 'all'), (Item "Game default" '0')) $settings.RtFastTrace2
+$fedRow = Add-Choice 'Send data straight to card' @((Item 'On (recommended)' 'heap'), (Item 'Everything (slower)' '1'), (Item 'Off (use copy queue)' '0')) $settings.FedDirect3 'Writes the game''s drawing data directly into card memory. Needs Resizable BAR, which Check my PC looks for.'
+$copyRow = Add-Choice 'Copy data while drawing' @((Item 'On (recommended)' '1'), (Item 'Off (separate queue)' '0')) $settings.CopyOnGraphics3 'Copies on the same queue as drawing, so the card waits less between the two.'
+$rtRow = Add-Choice 'Faster ray tracing' @((Item 'On (recommended)' '1'), (Item 'On for everything' 'all'), (Item 'Off (game default)' '0')) $settings.RtFastTrace2 'Prepares the ray-tracing model of the city so rays run faster. About 2% faster when measured.'
 Add-Section 'Graphics driver'
-$driverCompile = Add-Choice 'Shader compiling' @((Item 'Behind the game (recommended)' 'low'), (Item 'Normal priority' 'normal')) $settings.DriverCompile
-$preuse = Add-Choice 'Shader warm-up' @((Item 'At the menu (recommended)' 'hold'), (Item 'In the background while playing' 'background'), (Item 'Off' 'off')) $settings.Preuse
-$agilityRow = Add-Choice 'D3D12 runtime' @((Item "larp's Agility SDK (recommended)" '1'), (Item "Windows' own" '0')) $settings.Agility3
+$driverCompile = Add-Choice 'Shader building priority' @((Item 'Low (recommended)' 'low'), (Item 'Normal' 'normal')) $settings.DriverCompile 'Low keeps new shaders from taking processor time away from the game.'
+$preuse = Add-Choice 'Prepare shaders early' @((Item 'At the menu (recommended)' 'hold'), (Item 'While playing' 'background'), (Item 'Off' 'off')) $settings.Preuse "Gets shaders ready before you need them, for fewer hitches.`nAt the menu: a longer wait there, smoother play after."
+$agilityRow = Add-Choice 'DirectX version' @((Item 'Included (recommended)' '1'), (Item 'From Windows' '0')) $settings.Agility3 'Which DirectX 12 files are used. The included ones are newer.'
 Add-Section 'Memory'
-# (The streaming pool is the Play tab's "Texture streaming", passed at the launch, which goes first.)
+# (The streaming pool is the Play tab's "Texture memory", passed at the launch, which goes first.)
 Add-MenuOption 'card_budget'
 $layer = @($gameOpts.Values | Where-Object { $_.Section -eq 'layer' })
-if ($layer) { Add-Section 'Layer'; foreach ($o in $layer) { Add-GameOption $o } }
+if ($layer) { foreach ($o in $layer) { Add-GameOption $o } }
 
 # ---- Testing
 New-Page 'Testing'
-Add-Section 'Engine'
-$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this build)' 'squeegeeta'), (Item "VODKA $vodkaVersion (download, to compare)" 'vodka'), (Item "GIMZZY's larp V4 (download)" 'gimzzy')) $settings.Engine2
-Add-Section 'Measuring'
-$abRow = Add-Choice 'In-run A/B test' @((Item 'Off (just play)' '0'), (Item 'Game thread priorities held at above normal on/off every 60 s (nothing visible)' 'titlecap'), (Item 'Particles, decals, vehicle detail, lighting, screen-space samples: each on its own timer' 'detail3'), (Item 'Ray-traced moving shadows on/off every 60 s' 'rtshadows'), (Item 'larp PR #424 on/off every 60 s' 'pr424'), (Item 'Recording threads on 2 cores (60 s)' 'recordcores'), (Item 'Recording priority: highest vs time critical' 'recordlevel'), (Item 'Recording priority + send as prepared' 'record+sendprep'), (Item 'Send as prepared on/off every 60 s' 'sendprep'), (Item 'Recording priority on/off every 60 s' 'record'), (Item 'Join wake on/off every 60 s' 'join')) $settings.AbTest13
-$cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On: per-pass card times in the log (costs ~2 %)' '1')) $settings.CardTimes2 'For diagnosing: what the card spends each frame on, by kind of work.'
-$profileBox = Add-Choice 'CPU profiling' @((Item 'Off' 'off'), (Item 'Auto throughout city tests' 'series'), (Item 'Auto all session, once' 'rolling'), (Item 'Auto 15 min, once' 'low'), (Item 'First 15 min, once' 'full')) $settings.Capture102 'Auto captures sustained drops below 26 FPS. City tests use five-minute files throughout the drive.'
+Add-Section 'After the game closes'
 # (12-17, user: "a setting to not zip logs every close"): off, the game's end only says where the log is; the
 # 'Zip last run' button makes the ZIP afterwards.
 $zipBox = New-Object System.Windows.Forms.CheckBox
-$zipBox.Text = 'Ask for a note and zip the logs when the game ends'
+$zipBox.Text = 'Ask and make a ZIP'
 $zipBox.AutoSize = $true; $zipBox.BackColor = $pageBack
 $zipBox.Checked = ($settings.ZipLogs -ne '0')
-Add-Row '' $zipBox
+Add-Row 'Logs' $zipBox 'Ticked: asks how it went, then saves the logs as a ZIP on your desktop. Unticked: use Zip last run when you want one.'
+Add-Section 'Measuring' 'Leave these off to just play.'
+$profileBox = Add-Choice 'Processor recording' @((Item 'Off' 'off'), (Item 'During city tests' 'series'), (Item 'Whole session, once' 'rolling'), (Item '15 minutes, once' 'low'), (Item 'First 15 minutes, once' 'full')) $settings.Capture102 "Records what the processor is doing for the logs.`nAll but First 15 minutes save only slow moments (below 26 FPS)."
+$cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On (costs about 2%)' '1')) $settings.CardTimes2 'Logs how long the card spends on each kind of work.'
+$abRow = Add-Choice 'On/off test while playing' @((Item 'Off' '0'), (Item 'Game thread priority' 'titlecap'), (Item 'Detail settings' 'detail3'), (Item 'Ray-traced moving shadows' 'rtshadows'), (Item 'larp PR #424' 'pr424'), (Item 'Drawing threads on 2 cores' 'recordcores'), (Item 'Drawing priority: high / max' 'recordlevel'), (Item 'Drawing priority + sending' 'record+sendprep'), (Item 'Send frames as prepared' 'sendprep'), (Item 'Drawing thread priority' 'record'), (Item 'Wake helper threads' 'join')) $settings.AbTest13 "Switches one thing on and off about every 60 seconds so the log can compare them.`nDetail settings switches particles, decals, car detail, lighting and reflections, each on its own timer."
+$paceRow = Add-Choice 'Reflex wait test' @((Item 'Off' 'off'),(Item 'Next start, once' 'once')) $settings.Pace106 'Compares Reflex timing for about two minutes. Needs Reflex on, the city drive test off and frame generation off. Controls may feel different briefly.'
+$trialRow = Add-Choice 'Frame generation trial' @((Item 'Off' '0'),(Item 'Next start, once' '1')) $settings.Trial104 'Tries FSR 2x once and logs the real FPS. Needs the upscaler on, the city drive test off and Frame generation off.'
+$cityRow = Add-Choice 'City drive test' @((Item 'Off (your own settings)' 'off'), (Item '1 of 4: 7 threads, read on' '1'), (Item '2 of 4: 7 threads, read off' '2'), (Item '3 of 4: 8 threads, read off' '3'), (Item '4 of 4: 8 threads, read on' '4')) $settings.City102 "Four drives that compare Drawing threads and Read each entry once (Experiments tab), and override both.`nMoves on after 5 minutes of play and a normal exit. Drive the same route each time."
+Add-Section 'Engine'
+$engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this one)' 'squeegeeta'), (Item "VODKA $vodkaVersion" 'vodka'), (Item 'GIMZZY V4' 'gimzzy')) $settings.Engine2 'Runs the game with another project''s engine to compare. The others are downloaded, and their download pages may be gone.'
 
-New-Page 'City test'
-Add-Section 'Batch 111' 'Shader warm-up may repeat on first launch. Disable all eight for Batch 110 behavior.'
-$rowAsync111 = Add-Choice 'Burst texture reader' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Async111 'Offer unfinished textures to an idle helper. No extra backlog.'
-$rowSteal111 = Add-Choice 'Parallel drain work' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Steal111 'Process pending textures before waiting for the front reader.'
-$rowStream111 = Add-Choice 'Stream copy commands' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Stream111 'Record texture copies without building a temporary list per upload.'
-$rowFold111 = Add-Choice 'Skip overwritten copies' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Fold111 'Only skip adjacent writes to matching texture regions.'
-$rowShape111 = Add-Choice 'Reuse descriptor shapes' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Shape111 'Check the last exact view shape before hashing.'
-$rowOnce111 = Add-Choice 'Single mip decode' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Once111 'Reuse decoded level zero for compatible CPU and GPU images.'
-$rowDirect111 = Add-Choice 'Direct mip file reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Direct111 'Read plain files directly into private mip buffers.'
-$rowTail111 = Add-Choice 'Recent mip destination' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Tail111 'Check the last texture before searching the whole batch.'
-Add-Section 'Batch 110' 'First launch may repeat shader warm-up. Turn these five off for the previous processing paths.'
-$rowRetire110 = Add-Choice 'Grouped upload release' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Retire110 'Keep all upload owners until their shared completion gate.'
-$rowMips110 = Add-Choice 'Reuse mip index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mips110 'Recycle bounded empty maps between large texture batches.'
-$rowRoot110 = Add-Choice 'Root table index' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Root110 'Index six or more root tables per stage.'
-$rowBytes110 = Add-Choice 'Byte slot mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Bytes110 'Speed up descriptor refresh for changed slot locations.'
-$rowLock110 = Add-Choice 'Submission timing' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Lock110 'Measure direct, deferred, presentation and fence lock waits.'
-Add-Section 'Batch 109' 'Streaming and draw processing. Disable all eight to use the Batch 108 paths.'
-$rowIndex109 = Add-Choice 'Large mip batches' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Index109 'Use a texture index after 64 unique textures. Keep smaller batches linear.'
-$rowSet109 = Add-Choice 'Texture deduplication' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Set109 'Use hashed membership while preserving first-seen order.'
-$rowUpload109 = Add-Choice 'Upload scratch reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Upload109 'Recycle empty barrier storage between texture uploads.'
-$rowBarrier109 = Add-Choice 'Mip barrier reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Barrier109 'Keep barrier capacity between copies without moving any barriers.'
-$rowRange109 = Add-Choice 'Descriptor blocks' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Range109 'Check 32 transient descriptors at a time. Requires fast carry.'
-$rowProbe109 = Add-Choice 'Streaming diagnostics' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Probe109 'Log mip batch peaks and submission lock waits.'
-$rowHandoff109 = Add-Choice 'Short lock spin' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Handoff109 'Experimental. Try the same submit lock briefly before blocking.'
-$rowMesh109 = Add-Choice 'Mesh output linking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mesh109 'Experimental. Omit unused trailing mesh outputs. May recompile shaders.'
-Add-Section 'Batch 108' 'Downtown driving. Turn both off for the previous draw path.'
-$reset108Row = Add-Choice 'Sparse table reset' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Reset108 'Reset bound slots and skip trimming discarded tables.'
-$record108Row = Add-Choice 'Early descriptor reuse' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Record108 'Keep unchanged transient records when fast carry is eligible.'
-Add-Section 'Batch 107' 'Independent draw optimizations. Disable both for Batch 106 behavior.'
-$finishRow = Add-Choice 'Reuse table lookup' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Finish107 'Finish validated tables without a second lookup.'
-$placeRow = Add-Choice 'Direct table placement' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Place107 'Skip scratch work when no view needs remapping.'
-Add-Section 'Batch 106' 'Automatic comparison during ordinary play. Normal Reflex timing returns after 128 active seconds.'
-$paceRow = Add-Choice 'Reflex wait comparison' @((Item 'Off' 'off'),(Item 'Next eligible launch' 'once')) $settings.Pace106 'Alternates the driver wait only. Requires Reflex on, manual city mode and frame generation off. Input feel may change briefly.'
-$localRow = Add-Choice 'Local descriptor mask' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Local106 'Track the first 64 slots without allocating or clearing a full table bitmap.'
-Add-Section 'Batch 105' 'High-speed driving. Turn off these four switches to compare against Batch 104.'
-$Texture105Row = Add-Choice 'Cache texture layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Texture105 'Reuse texture dimensions and mip offsets after checking every layout field.'
-$Mip105Row = Add-Choice 'Compact mip tracking' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Mip105 'Track completed levels without a tree allocation for common textures.'
-$Upload105Row = Add-Choice 'Plan disjoint uploads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Upload105 'Sort disjoint uploads once. Overlapping writes use the normal barrier planner.'
-$Clock105Row = Add-Choice 'Protect recent views' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Clock105 'Prevent late workers from moving the last-used frame backwards.'
-Add-Section 'Batch 104' 'Each change can be tested independently.'
-$Layout104Row = Add-Choice 'Reuse table layouts' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Layout104 'Compare the full layout before reusing parsed entries.'
-$Read104Row = Add-Choice 'Read moved slots once' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Read104 'Use one synchronized descriptor snapshot when revisiting a moved slot.'
-$Srv104Row = Add-Choice 'Reuse SRV descriptions' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Srv104 'Check the slot and reuse its view description. GPU writes still run.'
-$Bind104Row = Add-Choice 'Trim binding clears' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Bind104 'Only clear padding when the shader fills every preceding word.'
-$Hash104Row = Add-Choice 'Skip repeat statistics' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Hash104 'Skip diagnostic hashes of rebuilt tables. FPS and CPU profiling still work.'
-Add-Section 'Frame generation trial' 'Optional after stable 25-30 base FPS. Leave off for the first drive.'
-$trialRow = Add-Choice 'FSR 2x trial' @((Item 'Off' '0'),(Item 'Next launch only' '1')) $settings.Trial104 'Requires manual city settings, upscaling on and normal frame generation off. Logs real FPS.'
-Add-Section 'Batch 103' 'City driving. Disable either change independently to compare with Batch 102.'
-$carryRow = Add-Choice 'Reuse descriptor flags' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Carry103 'Keep existing flags after an identical record passes the usual checks.'
-$deltaRow = Add-Choice 'Update pending reads' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Delta103 'Only add newly pending reads on standing tables.'
-Add-Section 'Vice City driving' 'Overrides Recording threads and Single descriptor read for four runs. Off restores manual choices.'
-$cityRow = Add-Choice 'Next comparison' @((Item 'Off (manual settings)' 'off'), (Item '1 / 4   7 workers, single read on' '1'), (Item '2 / 4   7 workers, single read off' '2'), (Item '3 / 4   8 workers, single read off' '3'), (Item '4 / 4   8 workers, single read on' '4')) $settings.City102 'Advances on a clean exit after 5 minutes of gameplay. Use the same drive for each run.'
-Add-Section 'Renderer experiments' 'Independent switches. Keep these unchanged across the four comparison runs.'
-$parallelRow = Add-Choice 'Parallel index scan' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Parallel102 'Split large batches of released and changed descriptors. GPU writes stay ordered.'
-$stageRow = Add-Choice 'Single-pass staging' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Stage102 'Update pending work while visiting a table and reuse its existing index.'
-$feedRow = Add-Choice 'Inline upload record' @((Item 'Off' '0'),(Item 'On' '1')) $settings.Feed102 'Skip a temporary allocation for single upload announcements.'
+# (12-24: by what they do, not by the batch they came with; the batch is in each one's text.)
+New-Page 'Speed tweaks'
+function Add-Switch([string]$Label, [string]$Current, [string]$About) { Add-Choice $Label @((Item 'Off' '0'),(Item 'On' '1')) $Current $About }
+Add-Section 'About this tab' 'Small speed-ups inside the engine. Everything here is normally On and does not change the picture. If something looks wrong, turn one off at a time.'
+Add-Section 'Loading textures'
+$rowAsync111 = Add-Switch 'Extra loading helper' $settings.Async111 'Gives unfinished textures to an idle thread. (Batch 111)'
+$rowSteal111 = Add-Switch 'Load while waiting' $settings.Steal111 'Works on waiting textures instead of standing by for the first one. (Batch 111)'
+$rowDirect111 = Add-Switch 'Read files directly' $settings.Direct111 'Reads plain texture files straight to where they are needed. (Batch 111)'
+$rowOnce111 = Add-Switch 'Unpack textures once' $settings.Once111 'Unpacks the sharpest level once and uses it for both processor and card. (Batch 111)'
+$rowTail111 = Add-Switch 'Check last texture first' $settings.Tail111 'Looks at the texture just used before searching the whole list. (Batch 111)'
+$rowMips110 = Add-Switch 'Reuse texture lists' $settings.Mips110 'Keeps empty lists for the next big load instead of making new ones. (Batch 110)'
+$rowIndex109 = Add-Switch 'Index big loads' $settings.Index109 'Uses a quick lookup when more than 64 textures load at once. (Batch 109)'
+$rowSet109 = Add-Switch 'Skip duplicates quickly' $settings.Set109 'Finds textures listed twice faster, keeping their order. (Batch 109)'
+$Texture105Row = Add-Switch 'Remember texture sizes' $settings.Texture105 'Reuses sizes and offsets after checking that nothing changed. (Batch 105)'
+$Mip105Row = Add-Switch 'Compact progress notes' $settings.Mip105 'Tracks finished texture levels with less memory work. (Batch 105)'
+Add-Section 'Sending textures to the card'
+$rowStream111 = Add-Switch 'Copy without a list' $settings.Stream111 'Writes copy commands straight away, with no temporary list. (Batch 111)'
+$rowFold111 = Add-Switch 'Skip replaced copies' $settings.Fold111 'Skips a copy that the very next one overwrites. (Batch 111)'
+$rowRetire110 = Add-Switch 'Free uploads in groups' $settings.Retire110 'Releases finished uploads together. (Batch 110)'
+$rowUpload109 = Add-Switch 'Reuse upload space' $settings.Upload109 'Keeps working space between uploads. (Batch 109)'
+$rowBarrier109 = Add-Switch 'Reuse copy lists' $settings.Barrier109 'Keeps list space between copies. The order of work stays the same. (Batch 109)'
+$Upload105Row = Add-Switch 'Plan separate uploads' $settings.Upload105 'Sorts uploads that do not overlap just once. (Batch 105)'
+$feedRow = Add-Switch 'Small upload notes' $settings.Feed102 'Avoids a temporary memory request for single uploads. (Batch 102)'
+Add-Section 'Preparing draws'
+$rowShape111 = Add-Switch 'Reuse the last view' $settings.Shape111 'Checks whether the last view matches before looking it up. (Batch 111)'
+$rowRoot110 = Add-Switch 'Index table slots' $settings.Root110 'Quick lookup when a shader uses six or more tables. (Batch 110)'
+$rowBytes110 = Add-Switch 'Faster change check' $settings.Bytes110 'Finds changed slots faster. (Batch 110)'
+$rowRange109 = Add-Switch 'Check slots in blocks' $settings.Range109 'Checks 32 slots at a time. Needs Keep slot flags on. (Batch 109)'
+$reset108Row = Add-Switch 'Reset only used slots' $settings.Reset108 'Clears only the slots that were in use. (Batch 108)'
+$record108Row = Add-Switch 'Keep unchanged slots' $settings.Record108 'Leaves slots alone when their contents did not change. (Batch 108)'
+$finishRow = Add-Switch 'One table lookup' $settings.Finish107 'Finishes a checked table without looking it up again. (Batch 107)'
+$placeRow = Add-Switch 'Place tables directly' $settings.Place107 'Skips extra work when nothing in the table moved. (Batch 107)'
+$localRow = Add-Switch 'Small slot map' $settings.Local106 'Tracks the first 64 slots without a full-size map. (Batch 106)'
+$Clock105Row = Add-Switch 'Protect recent views' $settings.Clock105 'Stops slow threads from marking a view as older than it is. (Batch 105)'
+Add-Section 'Reusing earlier work'
+$Layout104Row = Add-Switch 'Reuse table layouts' $settings.Layout104 'Reuses a layout after comparing all of it. (Batch 104)'
+$Read104Row = Add-Switch 'Read moved slots once' $settings.Read104 'Takes one reading of a slot that moved. (Batch 104)'
+$Srv104Row = Add-Switch 'Reuse view details' $settings.Srv104 'Reuses a view''s description after checking its slot. (Batch 104)'
+$Bind104Row = Add-Switch 'Clear less' $settings.Bind104 'Clears only the padding when a shader fills the rest. (Batch 104)'
+$carryRow = Add-Switch 'Keep slot flags' $settings.Carry103 'Keeps a slot''s flags when its contents are identical. (Batch 103)'
+$deltaRow = Add-Switch 'Track only new reads' $settings.Delta103 'Adds only the reads that are new to a table. (Batch 103)'
+$parallelRow = Add-Switch 'Scan with more threads' $settings.Parallel102 'Splits big batches of changed slots over several threads. (Batch 102)'
+$stageRow = Add-Switch 'Update tables in one go' $settings.Stage102 'Updates waiting work while it is already visiting the table. (Batch 102)'
+Add-Section 'For the logs'
+$rowLock110 = Add-Switch 'Log card waiting' $settings.Lock110 'Notes how long threads wait to hand work to the card. (Batch 110)'
+$rowProbe109 = Add-Switch 'Log texture loading' $settings.Probe109 'Notes the biggest texture loads and their waits. (Batch 109)'
+$Hash104Row = Add-Switch 'Skip repeat statistics' $settings.Hash104 'On leaves out a slow statistic. FPS and other logs still work. (Batch 104)'
+
 New-Page 'Experiments'
-Add-Section 'Squeegeeta only' 'Changes apply on the next Play. Off restores the original behavior.'
-$entry101Row = Add-Choice 'Single descriptor read' @((Item 'Off' '0'), (Item 'On' '1')) $settings.Entry101 'Reuse the entry number read while resolving the view. Disable if geometry looks wrong.'
-$ordered101Row = Add-Choice 'Skip sorted lists' @((Item 'Off' '0'), (Item 'On' '1')) $settings.Ordered101 'Check for ordered table indices before sorting. Duplicate removal still runs.'
-$mergeRow = Add-Choice 'Single-pass ranges' @((Item 'Off' '0'), (Item 'On' '1')) $settings.MergeWatch 'Scan sorted memory changes once during a full range scan. Use with Adaptive range scan.'
-$reuseRow = Add-Choice 'Reuse slot storage' @((Item 'Off' '0'), (Item 'On' '1')) $settings.ReuseSlots 'Reuse temporary slot storage across frames, up to 512 KiB per heap.'
-$RetainIndexRow = Add-Choice 'Keep stable indexes' @((Item 'Off' '0'), (Item 'On' '1')) $settings.RetainIndex 'When a buffer changes, keep unchanged address and entry indexes.'
-$CopyMemoRow = Add-Choice 'Reuse buffer lookups' @((Item 'Off' '0'), (Item 'On' '1')) $settings.CopyMemo 'Reuse buffer lookups within one binding scope. Check for misplaced geometry.'
-$WatchScanRow = Add-Choice 'Adaptive range scan' @((Item 'Off' '0'), (Item 'On' '1')) $settings.WatchScan 'Scan each watched range once when many memory ranges change.'
-$SlotBitsRow = Add-Choice 'Dense slot sorting' @((Item 'Off' '0'), (Item 'On' '1')) $settings.SlotBits 'Remove duplicate slot numbers with a bit set on dense updates.'
-Add-Section 'Picture and build' 'Rebuild on profile change can take several minutes on first use.'
-$distanceRow = Add-Choice 'Minimum draw distance' @((Item 'Off (use Steady frame rate)' 'off'), (Item '80% minimum' '0.8'), (Item '90% minimum' '0.9')) $settings.DistanceFloor 'Requires Steady frame rate. More distant detail can cost FPS or reduce crowds sooner.'
-$modelRow = Add-Choice 'DLSS preset override' @((Item 'Off (original M)' 'off'), (Item 'NVIDIA default' '0'), (Item 'Request K' 'K'), (Item 'Request L' 'L')) $settings.ModelOverride 'Keeps render resolution unchanged. Driver support determines the effective model.'
-$JitterCeilRow = Add-Choice 'Round DLSS phases up' @((Item 'Off' '0'), (Item 'On' '1')) $settings.JitterCeil 'Try this on fine objects in motion. Check fences and foliage for shimmer.'
-$ProfileKeyRow = Add-Choice 'Rebuild on profile change' @((Item 'Off' '0'), (Item 'On' '1')) $settings.ProfileKey 'Only for optimized builds. A different profile triggers a fresh compile. Switching off can also rebuild.'
-
+Add-Section 'About this tab' 'Unproven ideas, normally Off. They apply at the next Play. If something looks wrong, use Turn all off.'
 $resetExperiments = New-Object System.Windows.Forms.Button
-$resetExperiments.Text = 'Turn all experiments off'
-$resetExperiments.Width = 190
+$resetExperiments.Text = 'Turn all off'
+$resetExperiments.Width = 210; $resetExperiments.Height = 28
 $resetExperiments.Add_Click({
-    foreach ($row in @($paceRow, $localRow, $Texture105Row, $Mip105Row, $Upload105Row, $Clock105Row, $trialRow, $Layout104Row, $Read104Row, $Srv104Row, $Bind104Row, $Hash104Row, $carryRow, $deltaRow, $cityRow, $parallelRow, $stageRow, $feedRow, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $modelRow, $JitterCeilRow, $ProfileKeyRow)) {
+    foreach ($row in @($paceRow, $trialRow, $cityRow, $rowHandoff109, $rowMesh109, $entry101Row, $ordered101Row, $mergeRow, $reuseRow, $RetainIndexRow, $CopyMemoRow, $WatchScanRow, $SlotBitsRow, $distanceRow, $JitterCeilRow, $ProfileKeyRow)) {
         $row.SelectedIndex = 0
     }
-    $status.Text = 'Experiments off. Choose Save or Play to keep these settings.'
+    $status.Text = 'Experiments and one-time tests are off. Press Save or Play to keep that.'
 })
-Add-Row '' $resetExperiments
+Add-Row 'All experiments' $resetExperiments 'Sets everything on this tab to Off, with the one-time tests on the Testing tab. Speed tweaks are not changed.'
+Add-Section 'Picture'
+$distanceRow = Add-Choice 'Least draw distance' @((Item 'Off (automatic)' 'off'), (Item '80%' '0.8'), (Item '90%' '0.9')) $settings.DistanceFloor "The least far detail Steady frame rate may leave you with.`nHigher keeps more in the distance, but costs FPS or thins crowds sooner."
+$JitterCeilRow = Add-Switch 'Extra DLSS sample' $settings.JitterCeil 'Rounds DLSS''s sample count up. May help thin fences and leaves; may shimmer.'
+Add-Section 'Engine'
+$entry101Row = Add-Switch 'Read each entry once' $settings.Entry101 'Reuses a number already read. This one is On by default. Turn it off if shapes look wrong.'
+$ordered101Row = Add-Switch 'Skip sorting sorted lists' $settings.Ordered101 'Checks whether a list is already in order before sorting it.'
+$WatchScanRow = Add-Switch 'Adaptive memory scan' $settings.WatchScan 'Checks each watched area once when many change together.'
+$mergeRow = Add-Switch 'One-pass memory scan' $settings.MergeWatch 'Goes through sorted changes once. Use together with Adaptive memory scan.'
+$reuseRow = Add-Switch 'Keep slot memory' $settings.ReuseSlots 'Keeps up to 512 KB of working space per heap between frames.'
+$RetainIndexRow = Add-Switch 'Keep steady indexes' $settings.RetainIndex 'Keeps the parts of an index that did not change.'
+$CopyMemoRow = Add-Switch 'Reuse buffer lookups' $settings.CopyMemo 'Remembers lookups for a short time. Watch for misplaced objects.'
+$SlotBitsRow = Add-Switch 'Fast slot sorting' $settings.SlotBits 'Removes repeated slot numbers faster in big updates.'
+$rowHandoff109 = Add-Switch 'Wait briefly for a turn' $settings.Handoff109 'Retries for a moment before a thread goes to sleep. (Batch 109)'
+$rowMesh109 = Add-Switch 'Drop unused mesh data' $settings.Mesh109 'Leaves out data the next step never reads. May rebuild shaders. (Batch 109)'
+$ProfileKeyRow = Add-Switch 'Rebuild on new recording' $settings.ProfileKey 'Rebuilds the Tuned build when its recording changes. Can take several minutes, also when turned off.'
 
-Add-Section 'Recover a previous log' 'After a restart, select a play log to save it as a ZIP on your desktop. No exit code is assumed.'
+New-Page 'Logs'
+Add-Section 'Save an older log' 'If the PC restarted or the launcher was closed, pick a play log here to save it as a ZIP on your desktop.'
 $recoverButton = New-Object System.Windows.Forms.Button
 $recoverButton.Text = 'Choose play log...'
-$recoverButton.Width = 190
+$recoverButton.Width = 210; $recoverButton.Height = 28
 $recoverButton.Add_Click({
     $picker = New-Object System.Windows.Forms.OpenFileDialog
     try {
@@ -1913,13 +1955,13 @@ $recoverButton.Add_Click({
     } catch { $status.Text = "Could not save log: $($_.Exception.Message)" }
     finally { $picker.Dispose() }
 })
-Add-Row '' $recoverButton
+Add-Row 'Play log' $recoverButton 'Saves only the log you pick. How that session ended is not known.'
 
 # ---- Under the tabs: the buttons and the status line
 $status = New-Object System.Windows.Forms.Label
 $status.Location = New-Object System.Drawing.Point(16, 52); $status.Size = New-Object System.Drawing.Size(500, 26)
 $status.Anchor = 'Left, Right, Bottom'; $status.ForeColor = $muted
-$status.Text = $(if ($script:updateNote) { "$($script:updateNote) Pick your settings, then Play." } else { 'Pick your settings, then Play. Hover a setting for what it does.' })
+$status.Text = $(if ($script:updateNote) { "$($script:updateNote) Pick your settings, then Play." } else { 'Pick your settings, then Play. Point at one to see what it does.' })
 $bottom.Controls.Add($status)
 # The build this folder holds (2026-12-11, user: show where I am), bottom right.
 $versionLabel = New-Object System.Windows.Forms.Label
@@ -1956,7 +1998,7 @@ function Get-Chosen {
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value
     $s.Upscaler = $upscaler.SelectedItem.Value
-    $s.Quality3 = $quality.SelectedItem.Value
+    $s.Quality4 = $quality.SelectedItem.Value
     $s.FrameRate3 = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
     $s.FrameGen2 = $framegen.SelectedItem.Value
@@ -1969,7 +2011,7 @@ function Get-Chosen {
     $s.UserEvents = $userEvents.SelectedItem.Value
     $s.Preuse = $preuse.SelectedItem.Value
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
-    $s.ModelOverride = $modelRow.SelectedItem.Value
+    $s.DlssModel = $modelRow.SelectedItem.Value
     $s.Entry101 = $entry101Row.SelectedItem.Value
     $s.Ordered101 = $ordered101Row.SelectedItem.Value
     $s.MergeWatch = $mergeRow.SelectedItem.Value
@@ -1989,7 +2031,7 @@ function Get-Chosen {
     $s.Pgo3 = $pgoRow.SelectedItem.Value
     $s.SplitSubmit = $splitRow.SelectedItem.Value
     $s.PhaseScheduler3 = $phaseRow.SelectedItem.Value
-    $s.Governor4 = $governorRow.SelectedItem.Value
+    $s.Governor5 = $governorRow.SelectedItem.Value
     $s.Crowd = $crowdRow.SelectedItem.Value
     $s.Traffic = $trafficRow.SelectedItem.Value
     $s.City102 = $cityRow.SelectedItem.Value
@@ -2046,7 +2088,7 @@ function Get-Chosen {
 $script:buttonX = 16
 function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primary) {
     $b = New-Object System.Windows.Forms.Button
-    $b.Text = $Text; $b.FlatStyle = 'System'
+    $b.Text = $Text; if ($Primary) { $b.Tag = 'primary' }
     $b.Size = New-Object System.Drawing.Size($(if ($Primary) { 120 } else { 112 }), 32)
     $b.Location = New-Object System.Drawing.Point($script:buttonX, 12)
     $script:buttonX += $b.Width + 8
@@ -2066,7 +2108,7 @@ $watch.Add_Tick({
             $state106 = Get-UploadState $script:run.Log
             if ($state106 -eq 'fallback') {
                 $script:uploadWarning = $true
-                $status.ForeColor = [Drawing.Color]::DarkRed
+                $status.ForeColor = [SqSkin]::Orange
                 $status.Text = 'Direct GPU uploads unavailable. Check Resizable BAR after play.'
                 $script:uploadChecks = 12
             } elseif ($state106 -eq 'direct') {
@@ -2124,6 +2166,15 @@ function Show-PcCheck {
     $f.Text = 'Check my PC'; $f.StartPosition = 'CenterParent'; $f.Font = $form.Font
     $f.ClientSize = New-Object System.Drawing.Size(860, 520); $f.MinimumSize = New-Object System.Drawing.Size(700, 400)
     $list = New-Object System.Windows.Forms.ListView
+    Set-SqWindowSkin $f
+    $list.BackColor = [SqSkin]::Page; $list.ForeColor = [SqSkin]::Text; $list.BorderStyle = 'None'; Set-SqBarSkin $list
+    $list.OwnerDraw = $true
+    $list.Add_DrawItem({ $_.DrawDefault = $true }); $list.Add_DrawSubItem({ $_.DrawDefault = $true })
+    $list.Add_DrawColumnHeader({
+        $b = New-Object System.Drawing.SolidBrush([SqSkin]::Field)
+        $_.Graphics.FillRectangle($b, $_.Bounds); $b.Dispose()
+        [System.Windows.Forms.TextRenderer]::DrawText($_.Graphics, $_.Header.Text, $form.Font, $_.Bounds, [SqSkin]::Teal, [System.Windows.Forms.TextFormatFlags]'Left, VerticalCenter')
+    })
     $list.View = 'Details'; $list.FullRowSelect = $true; $list.MultiSelect = $false; $list.Dock = 'Fill'
     [void]$list.Columns.Add('Check', 210); [void]$list.Columns.Add('Result', 300); [void]$list.Columns.Add('What to do', 330)
     $tipLabel = New-Object System.Windows.Forms.Label
@@ -2140,7 +2191,7 @@ function Show-PcCheck {
             $mark = switch ($c.Status) { 'ok' { 'OK' } 'warn' { 'Warning' } 'fail' { 'Needs fixing' } default { 'Info' } }
             $row = New-Object System.Windows.Forms.ListViewItem($c.Name)
             [void]$row.SubItems.Add("$mark - $($c.Detail)"); [void]$row.SubItems.Add($c.Fix)
-            $row.ForeColor = switch ($c.Status) { 'ok' { [Drawing.Color]::DarkGreen } 'warn' { [Drawing.Color]::DarkGoldenrod } 'fail' { [Drawing.Color]::DarkRed } default { [Drawing.Color]::DimGray } }
+            $row.ForeColor = switch ($c.Status) { 'ok' { [SqSkin]::Teal } 'warn' { [SqSkin]::Orange } 'fail' { [Drawing.Color]::FromArgb(255, 112, 128) } default { [SqSkin]::Muted } }
             $row.Tag = $c
             [void]$list.Items.Add($row)
         }
@@ -2174,6 +2225,7 @@ function Show-PcCheck {
     }
     & $addButton 'Check again' { & $fill }
     & $addButton 'Close' { $f.Close() }
+    Set-SqSkin $f
     $f.Add_Shown({ & $fill })
     [void]$f.ShowDialog($form)
 }
@@ -2182,12 +2234,12 @@ function Invoke-TuneForPc {
     $hw = Get-SqHardware
     $tune = Get-SqTuning $hw $null
     $rows = @(
-        @{ Key = 'Console'; Combo = $console; Label = 'Console' },
-        @{ Key = 'Quality3'; Combo = $quality; Label = 'Upscaler quality' },
-        @{ Key = 'StreamBudget2'; Combo = $streamRow; Label = 'Texture streaming' },
+        @{ Key = 'Console'; Combo = $console; Label = 'Console version' },
+        @{ Key = 'Quality4'; Combo = $quality; Label = 'Upscaler quality' },
+        @{ Key = 'StreamBudget2'; Combo = $streamRow; Label = 'Texture memory' },
         @{ Key = 'Crowd'; Combo = $crowdRow; Label = 'Crowds' },
         @{ Key = 'Traffic'; Combo = $trafficRow; Label = 'Traffic' },
-        @{ Key = 'Governor4'; Combo = $governorRow; Label = 'Steady frame rate' },
+        @{ Key = 'Governor5'; Combo = $governorRow; Label = 'Steady frame rate' },
         @{ Key = 'GameDetail2'; Combo = $gameDetail; Label = 'Game detail' },
         @{ Key = 'FrameRate3'; Combo = $fps; Label = 'Frame rate cap' }
     )
@@ -2238,7 +2290,7 @@ Add-Button 'Zip last run' 565 {
     & $say 'Zipping the logs...'
     try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
 }
-[void]$form.ShowDialog()
+Set-SqSkin $form; [void]$form.ShowDialog()
 
 # The window was closed while the game still runs: wait for it, then the note and the ZIP all the same.
 if ($script:run -and -not $script:run.Done) {

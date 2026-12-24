@@ -540,29 +540,29 @@ function Get-SqTuning($Hw, $Settings) {
         # Series X adds the game's own work too (more objects, more draws): only with a processor past the defaults' one.
         if ($cpu -eq 'high') { $t.Console = 'series-x'; $why.Console = "Xbox Series X picture (more detail): $gpuName and $($Hw.Cpu) have the room" }
         else { $t.Console = 'series-s'; $why.Console = 'Xbox Series S picture: Series X adds processor work this CPU does not have to spare' }
-        $t.Quality3 = $(if ($vram -ge 24000) { 'dlaa' } else { 'ultraquality' })
-        $why.Quality3 = $(if ($vram -ge 24000) { 'Native resolution (DLAA): the card can afford it' } else { 'Ultra quality upscaling' })
+        $t.Quality4 = $(if ($vram -ge 24000) { 'dlaa' } else { 'ultraquality' })
+        $why.Quality4 = $(if ($vram -ge 24000) { 'Native resolution (DLAA): the card can afford it' } else { 'Ultra quality upscaling' })
     } else {
         $t.Console = 'series-s'; $why.Console = 'Xbox Series S picture (lighter, as tuned on the RTX 3080)'
-        $t.Quality3 = $(if ($gpu -eq 'mid') { 'ultraquality' } else { 'quality' })
-        $why.Quality3 = $(if ($gpu -eq 'mid') { 'Ultra quality upscaling' } else { 'Quality upscaling (lighter for a smaller card)' })
+        $t.Quality4 = 'quality'
+        $why.Quality4 = 'Quality upscaling: the card is the limit in the city'
     }
     $t.StreamBudget2 = $(if ($vram -ge 20000) { '10000' } elseif ($vram -ge 15000) { '8000' } elseif ($vram -ge 11000) { '6500' } elseif ($vram -ge 9500) { '5000' } else { '3000' })
     $why.StreamBudget2 = "Texture streaming $([Math]::Round([int]$t.StreamBudget2 / 1000, 1)) GB for a $([Math]::Round($vram / 1024)) GB card"
     switch ($cpu) {
         'high' {
             $t.Crowd = '1'; $t.Traffic = '1'; $why.Crowd = "Full crowds and traffic: $($Hw.Cpu) has the threads"
-            $t.Governor4 = '25'; $why.Governor4 = 'Steady frame rate lightens only below 25 fps'
+            $t.Governor5 = '25'; $why.Governor5 = 'Steady frame rate lightens only below 25 fps'
             $t.GameDetail2 = ''; $why.GameDetail2 = "Game detail: the game's own (water simulation and particle shadows back on)"
         }
         'mid' {
             $t.Crowd = '0.85'; $t.Traffic = '0.85'; $why.Crowd = 'Crowds and traffic 85% (as tuned)'
-            $t.Governor4 = '30'; $why.Governor4 = 'Steady frame rate holds 30 fps'
+            $t.Governor5 = '30'; $why.Governor5 = 'Steady frame rate holds 30 fps'
             $t.GameDetail2 = 'smart'; $why.GameDetail2 = 'Game detail: smart (as tuned)'
         }
         default {
             $t.Crowd = '0.7'; $t.Traffic = '0.7'; $why.Crowd = 'Crowds and traffic 70% for a smaller processor'
-            $t.Governor4 = '30'; $why.Governor4 = 'Steady frame rate holds 30 fps'
+            $t.Governor5 = '30'; $why.Governor5 = 'Steady frame rate holds 30 fps'
             $t.GameDetail2 = 'smart'; $why.GameDetail2 = 'Game detail: smart'
         }
     }
