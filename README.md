@@ -5,6 +5,10 @@ title on Windows, tuned for one game: the Xbox Series master build of GTA VI (`g
 `b99f876b...`). You need your own copy of the game; nothing from it is downloaded. Tuned and tested on a GeForce RTX
 3080 12 GB, a Ryzen 7 5800X3D and 64 GB of memory, with Resizable BAR on.
 
+RTX 3080 w/ Ryzen 5800X3D (No Frame Gen) Results:
+29+ FPS in Downtown
+35+ FPS outside of Downtown
+
 ## Start
 
 - **A new PC:** [docs/setup-new-pc.md](docs/setup-new-pc.md). One script installs what is missing (Git, Rust,
@@ -24,7 +28,7 @@ Squeegeeta\
     larp\              saves and the game's settings (data\), shader cache (cache\), runtime\
 ```
 
-larp loads the game into its own memory and patches it, which behaviour-based antivirus (such as Bitdefender's
+squeegta loads the game into its own memory and patches it, which behaviour-based antivirus (such as Bitdefender's
 Advanced Threat Defense) can mistake for malware; Check my PC says which exceptions to add.
 
 ## For whoever works on this
