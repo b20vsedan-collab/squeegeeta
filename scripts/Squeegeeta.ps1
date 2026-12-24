@@ -890,7 +890,8 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Pgo3 -eq 'train') { Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue | Remove-Item -Force }
     } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'squeegta.exe is not built and cargo (Rust) is not installed.' }
     # NVIDIA's shader heap goes by the program's name: a PC that had it for larp.exe gets it for squeegta.exe, once.
-    if (-not $gimzzy -and $s.NvProfile1 -eq '1' -and $s.NvProfile2 -eq '') {
+    # (Not in the Trainer's or Wasteland's launcher: their copy of the engine is named larp.exe.)
+    if (-not $gimzzy -and (Split-Path $home_ -Leaf) -eq 'launcher' -and $s.NvProfile1 -eq '1' -and $s.NvProfile2 -eq '') {
         & $Say 'The engine is now squeegta.exe: giving it NVIDIA''s shader heap (once; Windows asks for permission)...'
         try {
             $heap = Start-Process -FilePath $larpExe -ArgumentList 'nv-profile', '--mb', '2048', '--exe', 'vodka.exe' -Verb RunAs -Wait -PassThru
