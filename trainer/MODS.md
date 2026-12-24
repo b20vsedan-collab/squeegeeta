@@ -41,6 +41,8 @@ Homes, garages, businesses, cars, clothes and pets, bought from the game's phone
   action. Your home's doors open for you; fridge, cooker, shower, gym, mirror, wardrobes with saved outfits, a bed to
   wake up in. Garage doors open as you drive up: drive in and press E to park, E on foot takes a car out. At your
   businesses, E at a door locks or opens it; hold E for a delivery shift.
+- Cars you buy are kept by Vice Living itself, in its own Cars app: bring one to you from there. Persistent Cars is a
+  separate mod and not needed for it.
 - About 40 seconds after the game starts, Vice Living checks its own setup and says on screen if anything is missing.
 - If an app stays dark: your antivirus may have stopped `ViceLivingPhone.exe` (Check my PC > Antivirus exceptions), or
   WebView2 is missing (the Trainer offers it at setup).
