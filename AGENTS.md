@@ -1746,3 +1746,13 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   the foot now says what it does in the help panel. **Defaults for a new PC were not the ones played with**: city
   comparison, pacing test, recording and ZIP question on, five speed tweaks off, cap 30, phase scheduler on. Now as the
   user plays. reflection_quality goes low -> high once (ReflectionsHigh1), as lamp shadows did.
+- Batch 134 (Dec 24, user: daytime picture grainier than last evening, hair worst, "when we re did some of the shaders").
+  Settings, DLSS size, model K and jitter were the same in the good session (bcd6440c) and the bad one (af6e4d05). Taken
+  back: (1) LARP_HAIR_TILE_SHADOWS off by default: it sends all sunlit hair to the title's hair tile shadows, which
+  Series S does not use; on in every session since batch 127, and the user's picture shows flat woven hair. (2) the 75
+  replacements that lost `precise` in batch 130 and its 4 new ones: no gain in fps was measured. (3) 191ecaed's edge
+  averaging (batch 127). Shaders are now bcd6440c's plus the NaN guards in c4183d3cbee28e8e and b96880482a17f632. Kept:
+  the texture bias of 0, cleaning before DLSS, full-size reflections. **(1) is the best founded; (2) and (3) are a
+  return to what looked good, not a proven cause.** If the grain stays: the texture bias (LARP_TITLE_MIP_BIAS=1) and
+  LARP_DLSS_SANITIZE=0 are what is left. apps/larp/build.rs now deletes compiled replacements whose source is gone (they kept loading). Bridge concrete has real grooves; do not compare it with asphalt. Lesson: a
+  look change from a fork goes in one at a time, and is seen by day before the next.

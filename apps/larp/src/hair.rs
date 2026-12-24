@@ -13,7 +13,8 @@
 //! the ray-traced shadows of the local lights, which the same bytes turn on, are as they were.
 //! The list of boxes is bounded (+0x516e2d0 drops a box when it is full), so more boxes cannot
 //! run past its end. The title's bytes are compared first; another build is left alone.
-//! `LARP_HAIR_TILE_SHADOWS=0` leaves the title as it is.
+//! Off unless `LARP_HAIR_TILE_SHADOWS=1`: on Series S at 1280x720 under DLSS Quality a
+//! player reported flat, woven-looking hair in the sun with it on (Dec 24).
 //!
 //! From larp-more-better v0.8.1 (`apps/larp/src/hair.rs`, GPL-3.0-or-later).
 
@@ -43,21 +44,18 @@ fn matches(base: usize, size: usize, at: usize, bytes: &[u8]) -> bool {
     unsafe { std::slice::from_raw_parts((base + at) as *const u8, bytes.len()) == bytes }
 }
 
-/// Applies the patch to the title image of `size` bytes at `base`, unless
-/// `LARP_HAIR_TILE_SHADOWS=off`. Call before the title runs.
+/// Applies the patch to the title image of `size` bytes at `base` with
+/// `LARP_HAIR_TILE_SHADOWS=on`. Call before the title runs.
 pub fn install(base: usize, size: usize) {
     let mode = std::env::var("LARP_HAIR_TILE_SHADOWS").unwrap_or_default();
     match mode.trim().to_ascii_lowercase().as_str() {
-        "off" | "0" => tracing::info!(
-            "title patch: hair tile shadows left as the title has them (LARP_HAIR_TILE_SHADOWS=off)"
+        "" | "off" | "0" => tracing::info!(
+            "title patch: hair tile shadows left as the title has them (LARP_HAIR_TILE_SHADOWS=on changes them)"
         ),
-        "" | "on" | "1" => tracing::info!("title patch: {}", hair_tile_shadows(base, size)),
-        other => {
-            tracing::warn!(
-                "title patch: LARP_HAIR_TILE_SHADOWS={other} is not known (on, off); on"
-            );
-            tracing::info!("title patch: {}", hair_tile_shadows(base, size));
-        }
+        "on" | "1" => tracing::info!("title patch: {}", hair_tile_shadows(base, size)),
+        other => tracing::warn!(
+            "title patch: LARP_HAIR_TILE_SHADOWS={other} is not known (on, off); hair left as the title has it"
+        ),
     }
 }
 

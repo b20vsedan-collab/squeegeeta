@@ -226,6 +226,27 @@ fn parallel_jobs() -> usize {
     std::thread::available_parallelism().map_or(2, |n| n.get().min(4))
 }
 
+/// Deletes from `dir` what an earlier build made of a source that is gone: the layer loads every
+/// program in the folder, so a replacement taken out of `shaders/replace` would stay in the game.
+/// Only names this script writes (`<16 hex digits>.<stage>.<dxil|views|interface>`) are touched.
+fn drop_orphans(sources: &Path, dir: &Path) {
+    for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        let (Some(name), Some(kind)) =
+            (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
+        else {
+            continue;
+        };
+        let source = match kind {
+            "dxil" => "hlsl",
+            "views" | "interface" => kind,
+            _ => continue,
+        };
+        if profile(name).is_some() && path.is_file() && !sources.join(format!("{name}.{source}")).exists() {
+            std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        }
+    }
+}
+
 fn replacements() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let shaders = repo.join("shaders");
@@ -268,6 +289,9 @@ fn replacements() {
     }
     files.sort();
     std::fs::create_dir_all(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    for dir in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152", "rt-counts", "rt-counts/heap-2097152"] {
+        drop_orphans(&sources, &out.join(dir));
+    }
     let mut include = None;
     shader_inputs(&shaders, &mut include);
     // The compiler and build script are inputs like an include: an output older
