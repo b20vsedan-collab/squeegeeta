@@ -1835,19 +1835,19 @@ $bindGroups = [ordered]@{
     'Vehicle keys' = @('handbrake', 'horn', 'radio_wheel', 'headlights')
     'Menu and camera keys' = @('menu', 'pause', 'map', 'confirm', 'cancel', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'right_stick_up', 'right_stick_down', 'right_stick_left', 'right_stick_right', 'right_stick_mouse', 'left_stick_drag', 'right_stick_drag')
 }
-# larp's key names are older than the game's layout: 'sprint' presses A (jump), 'jump' X (melee), 'crouch' L3 (sprint)
-# 'reload' B, 'look_behind' R3 (which crouches, by the user's pad; larp's notes say B). So each label names its pad button.
+# Each label names its pad button: larp's notes give the game's Default layout as A jump, L3 sprint, B crouch, but the
+# user's pad has the classic one (A sprint, X jump, B reload, L3 crouch, R3 look behind), which is what larp's key names say.
 $bindNames = @{
-    sprint = 'Jump (A / Cross)'; jump = 'Melee (X / Square)'; crouch = 'Sprint (L3)'; reload = 'Reload (B / Circle)'; interact = 'D-pad right (extra key)'
+    sprint = 'Sprint (A / Cross)'; jump = 'Jump (X / Square)'; crouch = 'Crouch (L3)'; reload = 'Reload (B / Circle)'; interact = 'D-pad right (extra key)'
     weapon_wheel = 'Weapon wheel (LB / L1)'; focus = 'Focus (L3 + R3)'
     move_up = 'Forward'; move_down = 'Back'; move_left = 'Left'; move_right = 'Right'; walk = 'Walk slowly'; cover = 'Take cover (RB / R1)'
-    enter_vehicle = 'Interact / car (Y / Triangle)'; aim_key = 'Aim (LT / L2)'; shoot_key = 'Shoot (RT / R2)'; view = 'Change camera (View)'; look_behind = 'Crouch / look back (R3)'
+    enter_vehicle = 'Interact / car (Y / Triangle)'; aim_key = 'Aim (LT / L2)'; shoot_key = 'Shoot (RT / R2)'; view = 'Change camera (View)'; look_behind = 'Look behind (R3)'
     dpad_up = 'D-pad up'; dpad_down = 'D-pad down'; dpad_left = 'D-pad left'; dpad_right = 'D-pad right'
     right_stick_mouse = 'Right stick by mouse (hold)'; left_stick_drag = 'Left stick by mouse drag'; right_stick_drag = 'Right stick by mouse drag'
 }
 $firstBind = $true
 foreach ($g in $bindGroups.Keys) {
-    Add-Section $g $(if ($firstBind) { 'Mouse buttons are MOUSE1 to MOUSE5.' } else { '' })
+    Add-Section $g $(if ($firstBind) { 'Mouse buttons are MOUSE1 to MOUSE5. Each key presses the controller button in brackets.' } else { '' })
     $firstBind = $false
     foreach ($k in $bindGroups[$g]) {
         $words = $bindNames[$k]
