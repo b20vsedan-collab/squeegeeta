@@ -1541,8 +1541,8 @@ function New-Page([string]$Title) {
     [void]$tabs.TabPages.Add($p)
     $script:page = $p; $script:colY = @(12, 12); $script:col = 0
 }
-function Add-Section([string]$Title, [string]$Note = '') {
-    $script:col = $(if ($script:colY[1] -lt $script:colY[0]) { 1 } else { 0 })
+function Add-Section([string]$Title, [string]$Note = '', [switch]$Left) {
+    $script:col = $(if ($Left) { 0 } elseif ($script:colY[1] -lt $script:colY[0]) { 1 } else { 0 })
     $x = 16 + $script:col * ($colW + 20)
     $y = $script:colY[$script:col]
     if ($y -gt 12) { $y += 10 }
@@ -1795,7 +1795,7 @@ $volume.Add_ValueChanged({ $volLabel.Text = "Volume: $($volume.Value) %" })
 # (12-24, user: profiles by hardware, under Sound.) The Trainer and Wasteland take story mode's settings: only here.
 $script:hwRows = $null
 if ((Split-Path $home_ -Leaf) -eq 'launcher') {
-    Add-Section 'Hardware profile' 'A starting point for your PC. Picking a part changes the settings for you; press Save or Play to keep them. Run Check my PC first: these count on everything there being done, such as Resizable BAR.'
+    Add-Section 'Hardware profile' 'A starting point for your PC. Picking a part changes the settings for you; press Save or Play to keep them. Run Check my PC first: these count on everything there being done, such as Resizable BAR.' -Left
     $gpuItems = @(Item 'My own settings' '') + @($SqGpus | ForEach-Object { Item $_.Name $_.Key }) + @(Item 'Not listed (lightest)' 'other')
     $cpuItems = @(Item 'My own settings' '') + @($SqCpus | ForEach-Object { Item $_.Name $_.Key }) + @(Item 'Not listed (lightest)' 'other')
     $gpuPick = Add-Choice 'Graphics card' $gpuItems $settings.GpuPick "Sets picture size, upscaler quality, texture memory and reflections. Tested on an RTX 3080 12 GB; the others are estimates from it.`
