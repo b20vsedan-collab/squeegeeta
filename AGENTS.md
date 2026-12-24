@@ -1724,3 +1724,6 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   needs translator rules); 6f225b64 (needs the tile lists of 1aa247ed's revision); 0aa79340 (Linux); AMD, HDR, ultrawide,
   frame generation, Ray Reconstruction; Tequila's freeze, weather and heap fixes (large, tied to its engine, and
   nothing in the user's logs asks for them); reader priority (aac6d77: `LARP_DSTORAGE_BOOST` was slower here).
+- Batch 131 (Dec 24, user: full-size reflections "was the fix" for the reflection blur; "default it to on"). The
+  launcher's FullReflections is '1' by default (On first in the list). Saved settings keep their value; larp's own
+  default stays off.

@@ -395,7 +395,7 @@ $defaults = [ordered]@{
     JitterCeil = '0'
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
-    FullReflections = '0'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
+    FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
     # earlier one does not hold it off (the user does not pick it).
@@ -1832,7 +1832,7 @@ if (-not $unt) {
     foreach ($g in $groups.Keys) {
         if (-not $groups[$g]) { continue }
         Add-Section $g $(if ($g -eq 'Probably do nothing') { 'No part of the game was found that uses these.' } else { '' })
-        if ($g -eq 'Lighting and reflections') { $fullReflRow = Add-Choice 'Full-size reflections' @((Item 'Off (game default)' '0'), (Item 'On' '1')) $settings.FullReflections 'The game works out reflections at half size and stretches them. On does them at full size. Costs graphics card time.' }
+        if ($g -eq 'Lighting and reflections') { $fullReflRow = Add-Choice 'Full-size reflections' @((Item 'On (default)' '1'), (Item 'Off (the game''s own)' '0')) $settings.FullReflections 'The game works out reflections at half size and stretches them. On does them at full size. Turn it off for more fps.' }
         foreach ($o in $groups[$g]) { Add-GameOption $o }
     }
 }
