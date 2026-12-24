@@ -43,6 +43,9 @@ function Save-Pages($Strip, [string]$Name) {
 }
 $c = $quality; if ($c) { $helpName.Text = $c.Tag[0]; $helpText.Text = $c.Tag[1] }
 Save-Pages $tabs ''
+# As Save and Play read the window (no choice was changed, so the game's files are not written).
+$read = Get-Chosen
+"settings read: $($read.Count), empty of a value: $((@($read.Keys | Where-Object { $null -eq $read[$_] }) -join ', '))"
 "picks: Quality4 $($quality.SelectedItem.Value), Governor5 $($governorRow.SelectedItem.Value), DlssModel $($modelRow.SelectedItem.Value), FrameRate3 $($fps.SelectedItem.Value)"
 if ($env:SQ_SHOTS_PC -eq '1') {
     $shotTimer = New-Object System.Windows.Forms.Timer; $shotTimer.Interval = 1500
