@@ -62,7 +62,7 @@ pub use script_guard::{enable_script_guard, script_guard_notice};
 pub use stacks::{dump_stacks, dump_stacks_on_schedule};
 pub use threads::disable_thread_calls;
 pub use thunks::UnimplementedPolicy;
-pub use tls::title_tls_index;
+pub use tls::{title_code_before_tls, title_tls_index};
 #[cfg(feature = "diagnostics")]
 pub use tls_watch::{TlsWatchCounts, tls_watch_counts};
 pub use windows::{

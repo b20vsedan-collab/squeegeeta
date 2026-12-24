@@ -24,6 +24,26 @@ pub use native::{
     HwStage, NativeProgram, ResourceType, RootParam, RootType, UsedResource, native_programs,
 };
 
+/// Sets a temporary mode of the translation for `f`, and puts the one before back, on a panic too: pipeline workers catch
+/// one and go on with other shaders (hodenbaer's #1505).
+fn with_translation_setting<T: Copy + 'static, R>(
+    key: &'static std::thread::LocalKey<std::cell::Cell<T>>,
+    value: T,
+    f: impl FnOnce() -> R,
+) -> R {
+    struct Restore<'a, T: Copy>(&'a std::cell::Cell<T>, T);
+    impl<T: Copy> Drop for Restore<'_, T> {
+        fn drop(&mut self) {
+            self.0.set(self.1);
+        }
+    }
+
+    key.with(|cell| {
+        let _restore = Restore(cell, cell.replace(value));
+        f()
+    })
+}
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ShaderError {
     #[error("not a DXBC container")]
@@ -73,9 +93,11 @@ pub fn sources() -> &'static [&'static str] {
         include_str!("emit/bitcode.rs"),
         include_str!("emit/bitcode/opt.rs"),
         include_str!("emit/by_hash.rs"),
+        include_str!("emit/by_hash/rr_raw.rs"),
         include_str!("emit/container.rs"),
         include_str!("emit/halves.rs"),
         include_str!("emit/lower.rs"),
+        include_str!("emit/lower/rr_raw.rs"),
         include_str!("emit/made.rs"),
         include_str!("emit/mod.rs"),
         include_str!("emit/sampler.rs"),

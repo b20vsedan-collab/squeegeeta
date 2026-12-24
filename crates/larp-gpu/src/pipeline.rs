@@ -64,6 +64,10 @@ pub(crate) struct Shader {
     translated: OnceLock<Option<Translated>>,
     /// A pixel program's quad mask variant ([`Shader::quad_translated`]).
     quad: OnceLock<Option<Translated>>,
+    /// The raw reflection sibling of one of the five raw programs ([`Shader::rr_raw_translated`]),
+    /// made only on a boot that asks for the raw rays (`crate::rrraw`).
+    /// Adapted from larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
+    rr_raw: OnceLock<Option<Translated>>,
 }
 
 impl std::fmt::Debug for Shader {
@@ -112,6 +116,7 @@ fn shader_hashed(stage: &'static str, bytes: &[u8], full: blake3::Hash) -> Arc<S
                 container: bytes.to_vec(),
                 translated: OnceLock::new(),
                 quad: OnceLock::new(),
+                rr_raw: OnceLock::new(),
             })
         })
         .clone()
@@ -336,6 +341,61 @@ fn timed(cell: &OnceLock<Option<Translated>>, init: impl FnOnce() -> Option<Tran
     t.as_ref()
 }
 
+impl Shader {
+    /// The program's hash when it is one of the five Beer RR programs that
+    /// have a raw reflection sibling (`larp_shader::emit::rr_raw`).
+    pub(crate) fn rr_raw_program(&self) -> Option<u64> {
+        let hash = u64::from_str_radix(&self.hash, 16).ok()?;
+        larp_shader::emit::rr_raw(hash).then_some(hash)
+    }
+
+    /// [`Self::rr_raw_program`] on a boot that prepares raw siblings; `None`
+    /// otherwise, before the hash is even parsed.
+    pub(crate) fn rr_raw_wanted(&self) -> Option<u64> {
+        raw_program_when(crate::rrraw::state::preparing(), || self.rr_raw_program())
+    }
+
+    /// The raw reflection sibling, made on first use with the boot's keep mask.
+    pub(crate) fn rr_raw_translated(&self) -> Option<&Translated> {
+        timed(&self.rr_raw, || self.rr_raw_translated_for(crate::rrraw::state::boot_keep()))
+    }
+
+    pub(crate) fn rr_raw_translated_for(&self, keep: u16) -> Option<Translated> {
+        if self.container.is_empty() {
+            return None;
+        }
+        self.rr_raw_program()?;
+        let zone = larp_tracy::zone!("shader translation (rr raw variant)", "{}", self.hash);
+        let done = translate_rr_raw(&self.container, larp_shader::emit::RrRaw { keep });
+        drop(zone);
+        match done {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(hash = %self.hash, keep, error = %e, "rr raw variant: does not translate, the stock program stays bound");
+                None
+            }
+        }
+    }
+}
+
+/// The raw reflection sibling of `container` (`larp_shader::emit::translate_rr_raw`).
+fn translate_rr_raw(container: &[u8], raw: larp_shader::emit::RrRaw) -> Result<Translated, String> {
+    use larp_shader::{Container, FourCC};
+    crate::descriptor::host::probe_view_limit();
+    let c = Container::parse(container).map_err(|e| e.to_string())?;
+    let programs = match c.part(FourCC::DXIL) {
+        Some(part) => larp_shader::native_programs(part.data).map_err(|e| e.to_string())?,
+        None => Vec::new(),
+    };
+    let host = crate::shader_cache::host_shader_rr_raw(container, raw)?;
+    Ok(native_half(host, programs))
+}
+
+/// `program()` only on a boot that prepares raw siblings.
+fn raw_program_when(preparing: bool, program: impl FnOnce() -> Option<u64>) -> Option<u64> {
+    if preparing { program() } else { None }
+}
+
 /// Whether the console depth-tests the pixel program of `container` before it
 /// runs (its depth control's test-before-the-program bit, 12, with no depth,
 /// stencil or coverage export, bits 0 to 2 and 8). For the diagnostics'
@@ -384,6 +444,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
         container: Vec::new(),
         translated,
         quad: OnceLock::new(),
+        rr_raw: OnceLock::new(),
     }))
 }
 

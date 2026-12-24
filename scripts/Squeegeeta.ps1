@@ -395,7 +395,7 @@ $defaults = [ordered]@{
     JitterCeil = '1'
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
-    RayRecon = 'off'              # off | on | raw: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0)
+    RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
@@ -1095,9 +1095,10 @@ function Start-Game($s, [scriptblock]$Say) {
         }
         if ($model -in 'K', 'L', 'M', '0') { $env_.LARP_DLSS_PRESET = $model }
         # Ray Reconstruction (from Tequila): in DLSS's place, so only with DLSS.
-        if ($s.RayRecon -in 'on', 'raw' -and $s.Upscaler -eq 'dlss') {
+        if ($s.RayRecon -in 'on', 'raw', 'max' -and $s.Upscaler -eq 'dlss') {
             $env_.LARP_RR = '1'
             if ($s.RayRecon -eq 'raw') { $env_.LARP_RR_GAME_BLUR = '0' }
+            if ($s.RayRecon -eq 'max') { $env_.LARP_RR_RAW_TITLE = 'beer' }
         }
         if ($s.RetainIndex -eq '1') { $env_.LARP_SQ_RETAIN = '1' }
         if ($s.CopyMemo -eq '1') { $env_.LARP_COPY_MEMO = '1' }
@@ -1779,14 +1780,21 @@ $resolution = Add-Choice 'Screen size' @((Item 'Game default' ''), (Item '1920 x
 $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item 'Off (built-in)' 'off')) $settings.Upscaler "Draws the game smaller, then enlarges it cleanly for more FPS.`nDLSS: NVIDIA RTX cards.  FSR: any card."
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality (recommended)' 'quality'), (Item 'Ultra quality (sharper)' 'ultraquality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native / DLAA (heaviest)' 'dlaa')) $settings.Quality4 "How big the game is drawn before enlarging, on each side:`nNative 100%.  Ultra quality 77%.  Quality 67%.  Balanced 58%.  Performance 50%.  Ultra performance 33%.`nThe graphics card is the limit in the city, so this is the strongest FPS setting."
 $modelRow = Add-Choice 'DLSS model' @((Item 'Automatic (recommended)' 'auto'), (Item 'M (newest, heaviest)' 'M'), (Item 'L' 'L'), (Item 'K (lighter on RTX 20 / 30)' 'K'), (Item 'NVIDIA default' '0')) $settings.DlssModel "Which DLSS version cleans up the picture. The drawing size stays the same.`nAutomatic: K on RTX 20 and 30, where M costs much more; M on RTX 40 and newer."
-$rayRecon = Add-Choice 'Ray Reconstruction' @((Item 'Off (recommended)' 'off'), (Item 'On' 'on'), (Item 'On, raw reflections' 'raw')) $settings.RayRecon "An NVIDIA model that cleans up ray traced light and reflections in DLSS's place. Costs frame rate; best with 12 GB or more.`nRaw reflections also turns off the game's own reflection blur: sharper, but it can sparkle. New and little tested. Taken at the next start."
+# Max: the engine's raw reflection rays, offered on cards with the speed and the memory for them (Get-SqMaxRays).
+$fgNames = @()
+try { $fgNames = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { }
+if ($env:SQ_TEST_GPU) { $fgNames = @($env:SQ_TEST_GPU) }   # scripts/tests: the window as another card sees it
+$rrItems = @((Item 'Off (recommended)' 'off'), (Item 'On' 'on'), (Item 'On, raw reflections' 'raw'))
+$rrAbout = "An NVIDIA model that cleans up ray traced light and reflections in DLSS's place. Costs frame rate; best with 12 GB or more.`nRaw reflections also turns off the game's own reflection blur: sharper, but it can sparkle. New and little tested. Taken at the next start."
+if ((Get-SqMaxRays $fgNames) -or $settings.RayRecon -eq 'max') {
+    $rrItems += Item 'Max ray tracing (experimental)' 'max'
+    $rrAbout += "`nMax ray tracing: full-size reflections from rays alone, always at Ultra. Heaviest, about 2.5 GB more video memory. Experimental."
+}
+$rayRecon = Add-Choice 'Ray Reconstruction' $rrItems $settings.RayRecon $rrAbout
 Add-Section 'Smoothness'
 $governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps (recommended)' '30'), (Item 'Hold 25 fps' '25'), (Item 'Off (full detail always)' 'off')) $settings.Governor5 "Trims a little detail only while the game runs slower than this, and gives it back after.`nOrder: tiny objects, then far detail, then a few fewer people and cars."
 $fps = Add-Choice 'Frame rate cap' @((Item '30 (most even)' '30'), (Item '40' '40'), (Item '60' '60'), (Item 'Game default (30)' '')) $settings.FrameRate3 "The most frames per second the game may reach.`n30 feels most even. 60 lets quiet places run faster, but the rate moves around more."
 # NVIDIA's own frame generation only on the cards it starts on (RTX 40: 2x, RTX 50: up to 4x).
-$fgNames = @()
-try { $fgNames = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { }
-if ($env:SQ_TEST_GPU) { $fgNames = @($env:SQ_TEST_GPU) }   # scripts/tests: the window as another card sees it
 $fgMost = Get-SqDlssFrameGen $fgNames
 $fgItems = @(Item 'Off (recommended)' 'off')
 if ($fgMost -ge 2) { $fgItems += Item 'NVIDIA DLSS 2x' 'dlss-2x' }

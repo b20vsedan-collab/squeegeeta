@@ -1774,3 +1774,11 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   cut guides, shared hit reads, title-settings switch. Memory is counted under Sharpen's pool. A log with it on says
   "Ray Reconstruction: frames so far" with the shares that had ray distances and a camera. With it off nothing of it
   runs. Second layer, not here: Beer RR's own raw rays (rrraw/, about 15,000 lines, title patches, shader siblings).
+- Batch 138 (Dec 24, user: "Port second part now"). The second layer: Beer's raw reflection rays, `LARP_RR_RAW_TITLE=beer`
+  (larp-gpu `rrraw.rs`, `rrraw/`; larp-shader `by_hash/rr_raw.rs`, `lower/rr_raw.rs`; larp-hle `rrtitle.rs`; from Tequila
+  0.6.0). Launcher: Ray Reconstruction, "Max ray tracing (experimental)" (`RayRecon` = max), offered only on RTX cards with
+  16 GB and speed (SetupCheck.ps1 Get-SqMaxRays); not on the user's 3080. Off everywhere, in no profile. When asked for:
+  render targets share no memory (`poolheap::shared()`, about 2.5 GB more), reflection_quality held at Ultra, seven places
+  of the title written (`arm_at_boot`), and run.rs then skips `raw_reflections` and `full_reflections`, which write the
+  same places. A refusal leaves the title stock; the log's lines start LARP_RR_RAW. With it off the engine asks `armed()`
+  only. Left out: raw_shadows, Tequila's camera hook (the title's view of the frame stands in). **Never run in the game.**

@@ -46,6 +46,13 @@ static USED: AtomicU64 = AtomicU64::new(0);
 static FELL_BACK: AtomicU64 = AtomicU64::new(0);
 static LAST_TAKEN: AtomicU8 = AtomicU8::new(0);
 static SWITCHES: AtomicU64 = AtomicU64::new(0);
+static EVER_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Whether NGX failed to create or evaluate Ray Reconstruction at least once this run (a size
+/// refusal does not count).
+pub(crate) fn ever_failed() -> bool {
+    EVER_FAILED.load(Relaxed)
+}
 /// Whether converted guide targets ([`convert::record`]) may be resident.
 static TARGETS_LIVE: AtomicBool = AtomicBool::new(false);
 static HIT: Mutex<Option<(usize, u64)>> = Mutex::new(None);
@@ -469,7 +476,54 @@ pub(crate) fn switching(by_rr: bool) -> bool {
     last != 0 && last != want
 }
 
+/// Whether Ray Reconstruction is denoising, judged over runs rather than the last dispatch: SR
+/// takes over only after more than [`RR_STOCK_AFTER_FALLBACKS`] fallbacks in a row, and RR again
+/// after [`RR_RAW_AFTER_RECONSTRUCTIONS`] reconstructions in a row. A lone SR dispatch (a refused
+/// raw frame, a second view) then does not send Beer RR back to the title's denoisers and
+/// forward again, each switch restarting Ray Reconstruction's history. Adapted from
+/// larp-more-better v0.8.1 (GPL-3.0-or-later).
+const RR_STOCK_AFTER_FALLBACKS: u32 = 4;
+const RR_RAW_AFTER_RECONSTRUCTIONS: u32 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DenoiseRuns {
+    denoising: bool,
+    fallbacks: u32,
+    reconstructions: u32,
+}
+
+impl DenoiseRuns {
+    const fn new() -> Self {
+        Self { denoising: true, fallbacks: 0, reconstructions: 0 }
+    }
+
+    fn evaluated(&mut self, reconstructed: bool) -> bool {
+        if reconstructed {
+            self.fallbacks = 0;
+            self.reconstructions = self.reconstructions.saturating_add(1);
+            if !self.denoising && self.reconstructions >= RR_RAW_AFTER_RECONSTRUCTIONS {
+                self.denoising = true;
+            }
+        } else {
+            self.reconstructions = 0;
+            self.fallbacks = self.fallbacks.saturating_add(1);
+            if self.denoising && self.fallbacks > RR_STOCK_AFTER_FALLBACKS {
+                self.denoising = false;
+            }
+        }
+        self.denoising
+    }
+}
+
+static DENOISE_RUNS: Mutex<DenoiseRuns> = Mutex::new(DenoiseRuns::new());
+
+/// [`DenoiseRuns`]: whether Ray Reconstruction denoises, over runs of evaluations.
+pub(crate) fn denoising_sustained() -> bool {
+    DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()).denoising
+}
+
 pub(crate) fn took(by_rr: bool) {
+    DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()).evaluated(by_rr);
     let want = if by_rr { 2 } else { 1 };
     let before = LAST_TAKEN.swap(want, Relaxed);
     if before != 0 && before != want {
@@ -502,6 +556,7 @@ pub(crate) fn eval_succeeded(hit: bool, camera: bool) {
 }
 
 pub(crate) fn creation_failed() {
+    EVER_FAILED.store(true, Relaxed);
     let _ = fallback("NGX could not create the Ray Reconstruction feature");
 }
 
@@ -554,6 +609,7 @@ pub(crate) fn refused_for_now() {
 }
 
 pub(crate) fn eval_failed(code: u32) {
+    EVER_FAILED.store(true, Relaxed);
     let _ = fallback(&format!("NGX EvaluateFeature refused Ray Reconstruction ({code:#x})"));
     if FAILED_IN_A_ROW.fetch_add(1, Relaxed) + 1 >= GIVE_UP_AFTER && !GIVEN_UP.swap(true, Relaxed) {
         tracing::warn!("Ray Reconstruction: {GIVE_UP_AFTER} consecutive NGX refusals; falling back to DLSS SR for this run");
@@ -569,6 +625,8 @@ pub(crate) struct Guides {
     pub reactive: Option<ID3D12Resource>,
     pub specular_mv: Option<ID3D12Resource>,
     pub packed: bool,
+    /// Made by the conversion pass (`convert`), into textures of the layer's own.
+    pub converted: bool,
     pub view: Option<View>,
     _held: Vec<crate::resource::Held>,
 }
@@ -774,6 +832,7 @@ fn gather_guides(
             reactive,
             specular_mv,
             packed: true,
+            converted: true,
             view,
             _held: held,
         });
@@ -814,6 +873,7 @@ fn gather_guides(
         reactive: None,
         specular_mv,
         packed: map.roughness == Roughness::Packed,
+        converted: false,
         view,
         _held: held,
     })

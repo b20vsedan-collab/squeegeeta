@@ -115,6 +115,10 @@ pub mod rootsize;
 pub mod rr;
 mod rrdecode;
 mod rrhit;
+// Raw reflection rays for Ray Reconstruction (`LARP_RR_RAW_TITLE=beer`, off by default). Kept as
+// larp-more-better and Tequila have it, with the surface guide layers Tequila also leaves unused.
+#[allow(dead_code)]
+pub mod rrraw;
 pub use rrhit::set_full_res_reflections;
 mod rt;
 mod sampler;

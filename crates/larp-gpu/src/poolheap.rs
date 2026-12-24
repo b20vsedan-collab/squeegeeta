@@ -138,12 +138,19 @@ static COUNT: [AtomicU64; COUNTS] = [const { AtomicU64::new(0) }; COUNTS];
 /// heaps' bytes.
 static LAST: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
+/// Whether the pool's resources share a heap this run: not where raw reflections are asked for
+/// (`crate::rrraw`), which read render targets after their own passes, when shared memory may hold
+/// another's. Each then has a host copy of its own, at the cost of card memory.
+pub fn shared() -> bool {
+    !crate::rrraw::requested()
+}
+
 /// The title made `object`, of host description `desc`, at `[address,
 /// end)` (a buffer's: its bytes on 64 KiB): a member, if the address is in
 /// the pool.
 /// `casts`: the formats a texture's host copy is made castable to.
 pub(crate) fn member(object: usize, address: usize, end: usize, desc: D3D12_RESOURCE_DESC, casts: Box<[u32]>) {
-    if crate::regions::pool_range_of(address).is_none() {
+    if !shared() || crate::regions::pool_range_of(address).is_none() {
         return;
     }
     state().get_or_insert_with(State::default).members.insert(address, Member { object, end, desc, casts });
@@ -162,6 +169,9 @@ pub(crate) fn gone(object: usize, address: usize) {
 /// `desc`, is placed: the heap and the offset. `None`: it is made with
 /// memory of its own.
 pub(crate) fn texture(address: usize, desc: &D3D12_RESOURCE_DESC) -> Option<(ID3D12Heap, u64)> {
+    if !shared() {
+        return None;
+    }
     let found = place(address, desc);
     if found.is_some() {
         COUNT[PLACED_TEXTURES].fetch_add(1, Relaxed);
@@ -172,6 +182,9 @@ pub(crate) fn texture(address: usize, desc: &D3D12_RESOURCE_DESC) -> Option<(ID3
 /// As [`texture`], for the host copy of the buffer at `address` of `size`
 /// bytes (on 64 KiB).
 pub(crate) fn buffer(address: usize, size: u64) -> Option<(ID3D12Heap, u64)> {
+    if !shared() {
+        return None;
+    }
     let found = place(address, &buffer_desc(size));
     if found.is_some() {
         COUNT[PLACED_BUFFERS].fetch_add(1, Relaxed);

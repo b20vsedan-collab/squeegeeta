@@ -1294,6 +1294,9 @@ pub(crate) struct HostTexture {
     /// layer records of its own on the texture at a submission brackets
     /// from it (`crate::barriers::bracket`).
     layouts: std::sync::Mutex<Layouts>,
+    /// The last subresource-0 layout a barrier recorded in any list left it in, on an armed raw
+    /// reflection boot (`crate::rrraw`); the made layout otherwise.
+    recorded_layout0: std::sync::atomic::AtomicU32,
     /// Its mips, array slices (one for a volume) and planes.
     shape: [u32; 3],
     /// The bytes the host gives it.
@@ -2127,6 +2130,7 @@ impl HostTexture {
         HOST_TEXTURES[1].fetch_add(bytes, Relaxed);
         HostTexture {
             layouts: std::sync::Mutex::new(Layouts::new(layout)),
+            recorded_layout0: std::sync::atomic::AtomicU32::new(layout),
             shape: shape_of(&texture, &desc),
             texture,
             bytes,
@@ -2178,6 +2182,36 @@ impl HostTexture {
     /// subresources `sub` (a barrier's range) in host layout `layout`.
     pub(crate) fn stated(&self, sub: [u32; 6], layout: u32) {
         self.layouts.lock().unwrap_or_else(|e| e.into_inner()).stated(self.shape, sub, layout);
+    }
+
+    /// The layout of flattened subresource `subresource` after the lists submitted so far.
+    pub(crate) fn layout_of(&self, subresource: u32) -> Option<u32> {
+        let [mips, slices, planes] = self.shape;
+        if subresource >= mips.checked_mul(slices)?.checked_mul(planes)? {
+            return None;
+        }
+        let layouts = self.layouts.lock().unwrap_or_else(|e| e.into_inner());
+        if layouts.each.is_empty() { Some(layouts.all) } else { layouts.each.get(subresource as usize).copied() }
+    }
+
+    /// A barrier recorded in some list leaves subresources `sub` in host layout `layout`: noted
+    /// when that covers subresource 0 ([`HostTexture::recorded_layout0`]).
+    pub(crate) fn note_stated_layout0(&self, sub: [u32; 6], layout: u32) {
+        if layout != crate::barriers::LAYOUT_KEEP && crate::barriers::subresource_in_range(self.shape(), sub, 0) {
+            self.recorded_layout0.store(layout, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    /// The last subresource-0 layout noted by [`HostTexture::note_stated_layout0`].
+    pub(crate) fn recorded_layout0(&self) -> u32 {
+        self.recorded_layout0.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Whether it lies in the alias pool's heap: never where the raw reflection chain asks, which
+    /// runs only on a boot with no shared pool (`crate::poolheap::shared`).
+    #[allow(clippy::unused_self)]
+    pub(crate) fn pooled(&self) -> bool {
+        crate::poolheap::shared()
     }
 
     /// Its mips, array slices and planes.

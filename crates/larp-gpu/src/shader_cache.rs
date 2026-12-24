@@ -109,9 +109,31 @@ pub(crate) fn host_shader_quad_masked(container: &[u8]) -> Result<HostShader, St
     translation(container, "shader-quad-mask.dxil", translate)
 }
 
+/// The raw reflection sibling of one of the raw programs (`larp_shader::emit::translate_rr_raw`),
+/// from the cache when there is one: an entry of its own, and for the cull program one per keep
+/// mask. Made only while the raw rays are asked for (`crate::rrraw`).
+/// Adapted from larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
+pub(crate) fn host_shader_rr_raw(container: &[u8], raw: larp_shader::emit::RrRaw) -> Result<HostShader, String> {
+    let translate = move |c: &[u8]| larp_shader::emit::translate_rr_raw(c, raw).map_err(|e| e.to_string());
+    let rules = larp_shader::emit::rules_for_rr_raw(container, raw);
+    translation_under(container, "shader-rr-raw.dxil", &rules, translate)
+}
+
 fn translation(
     container: &[u8],
     id: &'static str,
+    translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
+) -> Result<HostShader, String> {
+    if CACHE.get().is_none() {
+        return translate(container);
+    }
+    translation_under(container, id, &larp_shader::emit::rules_for(container), translate)
+}
+
+fn translation_under(
+    container: &[u8],
+    id: &'static str,
+    rules: &[u8; 32],
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
     match CACHE.get() {
@@ -121,7 +143,7 @@ fn translation(
             build(),
             larp_shader::emit::host_uses_wave32(),
             larp_shader::emit::differs_by_diagnostics(container),
-            &larp_shader::emit::rules_for(container),
+            rules,
             container,
             translate,
         ),

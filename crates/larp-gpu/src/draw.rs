@@ -356,6 +356,8 @@ fn every_rebound_stride_table_lives_until_the_list_is_released() {
     }
 }
 
+type RawBinding = (crate::rrraw::state::Token, Option<crate::rrraw::state::BootFrame>);
+
 /// What one title list has set, and what its host list was last given.
 #[derive(Default)]
 pub(crate) struct State {
@@ -424,6 +426,9 @@ pub(crate) struct State {
     /// ([`State::note_views`]).
     #[cfg(feature = "diagnostics")]
     views: Views,
+    /// The raw token and frame of the last compute bind (`crate::rrraw`): never made on a boot
+    /// without the raw rays.
+    raw_binding: Option<Box<RawBinding>>,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
     /// Graphics, compute.
@@ -3390,6 +3395,7 @@ impl State {
             quad_unused,
             #[cfg(feature = "diagnostics")]
             views,
+            raw_binding,
             host_pipeline,
             host_roots,
             sent: _,
@@ -3471,6 +3477,7 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         views.reuse();
+        *raw_binding = None;
         *host_pipeline = 0;
         *host_roots = [0; 2];
         *host_heaps = [0; 2];
@@ -4286,7 +4293,13 @@ impl State {
 
     /// The view `dwords` into compute root table `slot`, a placed one as the texture it stands for.
     fn rr_view(&self, (slot, dwords): (usize, u64)) -> Option<View> {
-        let &Root::Table(base) = self.roots_ref(true).get(slot)? else { return None };
+        self.raw_view(true, slot, dwords)
+    }
+
+    /// The view at dword `dwords` of root table `slot`, a placed texture as the resource made for
+    /// its memory.
+    fn raw_view(&self, compute: bool, slot: usize, dwords: u64) -> Option<View> {
+        let &Root::Table(base) = self.roots_ref(compute).get(slot)? else { return None };
         let heap = self.heap_of(base)?;
         let handle = crate::rrhit::checked_descriptor_handle(base, dwords, heap.start, heap.end())?;
         // A placed heap can have memory that cannot be read: asked before the view is taken from it.
@@ -4295,6 +4308,58 @@ impl State {
         }
         let view = crate::descriptor::view(handle)?;
         Some(crate::descriptor::host::placed_texture(&view).unwrap_or(view))
+    }
+
+    /// Raw reflection rays: the raw token a compute bind of `p` runs under; stock on an unarmed boot.
+    fn raw_bind_token(&mut self, p: &HostPipeline, compute: bool) -> crate::rrraw::state::Token {
+        use crate::rrraw::state::{self, Token};
+        if !compute || !crate::rrraw::armed() {
+            return Token::STOCK;
+        }
+        let program = p.raw_program();
+        let boot = program.filter(|program| state::role_of(*program).is_some()).and_then(|_| state::boot_frame());
+        let token = match program.filter(|program| state::program_bit(*program) != 0) {
+            Some(program) => boot.map_or_else(
+                || crate::rrraw::bind_token(program, &|slot, dwords| self.raw_view(true, slot, dwords)),
+                |frame| frame.token,
+            ),
+            None => Token::STOCK,
+        };
+        if let Some(binding) = self.raw_binding.as_deref_mut() {
+            *binding = (token, boot);
+        } else if token != Token::STOCK || boot.is_some() {
+            self.raw_binding = Some(Box::new((token, boot)));
+        }
+        p.prepare_raw_frame();
+        token
+    }
+
+    fn take_raw_binding(&mut self) -> RawBinding {
+        let stock = (crate::rrraw::state::Token::STOCK, None);
+        self.raw_binding.as_deref_mut().map_or(stock, |binding| std::mem::replace(binding, stock))
+    }
+
+    /// Raw reflection rays: notes what a dispatch of `p` ran and lets the raw chain record after it.
+    fn raw_dispatched(&mut self, list: &HostList, p: &HostPipeline) {
+        let Some(program) = p.raw_program() else {
+            return;
+        };
+        let (token, boot) = self.take_raw_binding();
+        if crate::rrraw::state::program_bit(program) != 0 {
+            p.raw_executed(list, program, token, boot, self.host_pipeline);
+        }
+        if crate::rrraw::dispatched(list, program, &|slot, dwords| self.raw_view(true, slot, dwords), boot) {
+            self.after_foreign(list);
+        }
+    }
+
+    /// Raw reflection rays: a full-screen draw of the title's trace pass gives the raw chain its views.
+    fn raw_trace_drawn(&self, list: &HostList, p: &HostPipeline) {
+        if crate::rrraw::trace_stages(p.raw_programs()) {
+            crate::rrraw::trace_drawn(list, self.viewports.first().map(|v| [v.TopLeftX, v.TopLeftY, v.Width, v.Height]), &|slot, dwords| {
+                self.raw_view(false, slot, dwords)
+            });
+        }
     }
 
     /// The camera of the title's resolve, from its constants: 120 words, at table 1's 152nd dword.
@@ -4594,11 +4659,15 @@ impl State {
         }
         // By host object: a title pipeline released and another made at its
         // address is another host pipeline (the list keeps the old one).
-        let pso_raw = p.pso.as_raw() as usize;
+        // (A raw token runs the program's raw sibling, of the same root signature, where one was
+        // made: `crate::rrraw`; one relaxed load per bind on any other boot.)
+        let raw_token = self.raw_bind_token(p, compute);
+        let pso = p.bound_pso(raw_token);
+        let pso_raw = pso.as_raw() as usize;
         let fast_bind = mode.fast_bind;
         if self.host_pipeline != pso_raw {
             // SAFETY: an open list and a live pipeline.
-            unsafe { l.SetPipelineState(&p.pso) };
+            unsafe { l.SetPipelineState(pso) };
             self.host_pipeline = pso_raw;
             if fast_bind {
                 let id = list.id();
@@ -4609,12 +4678,12 @@ impl State {
                 if self.kept_psos.insert(pso_raw) {
                     list.used_pipeline_shared(&p.name);
                     // The title may release the pipeline before it submits the list.
-                    list.keep_pair(&p.pso, &p.root);
+                    list.keep_pair(pso, &p.root);
                 }
             } else {
                 list.used_pipeline_shared(&p.name);
                 // The title may release the pipeline before it submits the list.
-                list.keep(&p.pso);
+                list.keep(pso);
                 list.keep(&p.root);
             }
         }
@@ -5596,6 +5665,9 @@ impl State {
         #[cfg(feature = "diagnostics")]
         self.note_views(list, true, None);
         count_dispatched();
+        if crate::rrraw::armed() && x != 0 && y != 0 && z != 0 {
+            self.raw_dispatched(list, p);
+        }
     }
 
     /// With the pass recorder on (`crate::passrec`), before an execution of
@@ -8363,6 +8435,13 @@ impl State {
             #[cfg(feature = "diagnostics")]
             self.note_views(list, false, None);
             count_drawn();
+            if crate::rrraw::armed()
+                && vertices == 3
+                && instances == 1
+                && let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
+            {
+                self.raw_trace_drawn(list, p);
+            }
         }
         self.queried(list, ran);
         if !ran {
@@ -8924,6 +9003,24 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
+        // With the raw reflection rays, a raw program's counted dispatch runs behind a gate of its
+        // own count.
+        let raw_gate = if kind == DISPATCH && crate::rrraw::armed() {
+            counter.as_ref().zip(p.raw_program()).and_then(|((counter, address), program)| {
+                crate::rrraw::state::role_of(program)?;
+                Some(if crate::rrraw::indirect::supported(program) {
+                    crate::rrraw::indirect::prepare(list, &counter.buffer, counter.offset(*address))
+                } else {
+                    Err("the raw indirect program requires a known dispatch count")
+                })
+            })
+        } else {
+            None
+        };
+        let (count_buffer, count_offset) = match raw_gate.as_ref() {
+            Some(Ok(gate)) => (Some(gate.buffer()), 0),
+            _ => (counter.as_ref().map(|(s, _)| &s.buffer), counter.as_ref().map_or(0, |(s, at)| s.offset(*at))),
+        };
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
         unsafe {
@@ -8941,8 +9038,8 @@ impl State {
                     max,
                     bounded,
                     at,
-                    counter.as_ref().map(|(s, _)| &s.buffer),
-                    counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
+                    count_buffer,
+                    count_offset,
                 )
             }
         };
@@ -8957,6 +9054,18 @@ impl State {
         }
         if kind == DISPATCH {
             count_dispatched();
+            if crate::rrraw::armed() {
+                match raw_gate {
+                    Some(Ok(gate)) => gate.run(list, || self.raw_dispatched(list, p)),
+                    Some(Err(why)) => {
+                        if let (_, Some(frame)) = self.take_raw_binding() {
+                            crate::rrraw::state::boot_refused(frame, why);
+                        }
+                    }
+                    None if counter.is_none() => self.raw_dispatched(list, p),
+                    None => {}
+                }
+            }
         } else {
             count_drawn();
         }

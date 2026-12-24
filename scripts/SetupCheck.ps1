@@ -579,6 +579,11 @@ function Get-SqDlssFrameGen([string[]]$Names) {
     if ($Names -match 'RTX\s*40[5-9]0') { return 2 }
     return 0
 }
+# Whether "Max ray tracing" is offered: a fast RTX card with 16 GB or more (the engine's raw reflection rays take about
+# 2.5 GB more). Laptop cards have less of both.
+function Get-SqMaxRays([string[]]$Names) {
+    return [bool](@($Names) -match 'RTX\s*(3090|4070\s*Ti\s*SUPER|4080|4090|5070\s*Ti|5080|5090)(?!.*Laptop)')
+}
 # The listed part a PC's own name stands for, or 'other'. (Laptop parts are other: slower than the desktop ones.)
 function Find-SqGpu([string]$Name, [int]$VramMB) {
     $n = ($Name -replace '\s*\d+\s*GB$', '').Trim()

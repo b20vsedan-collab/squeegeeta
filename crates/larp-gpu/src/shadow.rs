@@ -4541,6 +4541,32 @@ pub(crate) fn find(address: u64, len: u64) -> Option<Arc<Shadow>> {
     found(address, len).map(Found::shared)
 }
 
+/// Read-only copy lookup for raw reflection taps on taken title memory
+/// (`crate::rrraw`): like [`find`], never fails on an upload that is not ready.
+/// Adapted from larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
+#[track_caller]
+pub(crate) fn find_ahead(address: u64, len: u64) -> Option<Arc<Shadow>> {
+    find(address, len)
+}
+
+/// Observe an existing bound copy without creating or promoting title memory
+/// (`crate::rrraw`). Adapted from larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
+pub(crate) fn peek_existing(address: u64, len: u64) -> Option<Arc<Shadow>> {
+    let end = address.checked_add(len.max(1))?;
+    if crate::pieces::holds(address, len) {
+        return crate::pieces::answer(address);
+    }
+    if let Some(copy) = kept(address, end, |k| Arc::clone(k)) {
+        return Some(copy);
+    }
+    let map = buffers();
+    let entry = map.get(&holding(&map, address, end)?)?;
+    if entry.object.is_some() {
+        return None;
+    }
+    entry.shadow.clone()
+}
+
 /// [`find`], with the copy as the calling thread has it ([`Found`]): for an
 /// ask that uses the copy and lets it go.
 #[track_caller]

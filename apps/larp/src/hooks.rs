@@ -2043,6 +2043,8 @@ extern "system" fn upscaler_mode_picked() -> u32 {
     let caps = unsafe { (UPSCALER_CAPS.load(Ordering::Relaxed) as *const u8).read_volatile() };
     let answered = map_upscaler_mode(picked, caps, larp_hle::dlss::answers());
     larp_hle::dlss::mode_picked(picked, answered);
+    // (A pick other than FidelityFX takes the raw reflection rays off for the run.)
+    larp_hle::rrtitle::route_picked(answered);
     answered
 }
 

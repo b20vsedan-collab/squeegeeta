@@ -235,6 +235,7 @@ function Get-SessionGraphics($s, $prefs, [bool]$Wasteland, $Story) {
         foreach ($k in 'Crowd','Traffic') { $v = & $now $k; if (!$v -or [double]$v -gt 0.7) { $o[$k] = '0.7' } }
         if ((& $now 'GameDetail2') -in 'smart','') { $o.GameDetail2 = 'lighter' }
         if ((& $now 'FullReflections') -eq '1') { $o.FullReflections = '0' }
+        if ((& $now 'RayRecon') -eq 'max') { $o.RayRecon = 'on' }
     }
     if ($Wasteland -and $s.TrainerMode -eq '1') { $o.Crowd = '0'; $o.Traffic = '0' }
     return $o

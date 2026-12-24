@@ -908,6 +908,22 @@ fn alt_enter_switched(borderless: bool) {
     }
 }
 
+/// Whether the title's settings manager is hooked, so that what the layer holds reaches the title
+/// (the raw reflection rays hold one setting: [`held`]).
+pub fn is_hooked() -> bool {
+    state().as_ref().is_some_and(|s| s.manager.is_some())
+}
+
+/// The value the layer holds option `key` at, whatever the file and the menu say: the raw
+/// reflection rays (`crate::rrtitle`) run only at Ultra reflections.
+fn held(key: &str) -> Option<f64> {
+    (key == "reflection_quality" && crate::rrtitle::armed()).then(|| {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| tracing::info!("settings: reflection_quality held at Ultra: the raw reflection rays run only there"));
+        3.0
+    })
+}
+
 /// The title's settings manager is hooked: its apply always, its update's
 /// condition if `live` (else every change waits for the next start).
 pub fn hooked(manager: &'static SettingsManager, live: bool) {
@@ -1508,7 +1524,7 @@ pub unsafe fn applying(block: *mut u8) {
         if first {
             own.push((o.def.key, o.number(was)));
         }
-        match o.written() {
+        match held(o.def.key).or_else(|| o.written()) {
             None => {
                 o.title = Some(was);
                 if title_mip_bias_left_out(o.def.key, was, larp_gpu::dlss::leaves_out_mip_bias) {
@@ -1661,7 +1677,7 @@ unsafe fn hand_over(manager: usize) {
             lod_want(o.written());
         }
         if o.def.target.in_block()
-            && let Some(v) = pick.map(|i| o.def.choices[i].value).or(o.title)
+            && let Some(v) = held(o.def.key).or_else(|| pick.map(|i| o.def.choices[i].value)).or(o.title)
         {
             // SAFETY: our copy, BLOCK_SIZE bytes.
             unsafe { put(block, o.def.target, v) };

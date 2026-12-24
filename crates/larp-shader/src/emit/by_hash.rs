@@ -30,6 +30,11 @@
 //! Containers that differ only around the code share either of the first two keys, so such a
 //! rule holds for each of them; a rule of the third kind is for the one container.
 
+#[path = "by_hash/rr_raw.rs"]
+pub(in crate::emit) mod raw_sites;
+pub(super) use raw_sites::with_rr_raw;
+pub use raw_sites::{RR_RAW, RrRaw, rr_raw};
+
 use crate::dxbc::{Container, FourCC};
 use crate::ir::Reg;
 
@@ -727,6 +732,8 @@ fn rules_digest_with_scoped(
         f.bytes(scoped_counted);
         any = true;
     }
+    // The raw reflection siblings (only inside `translate_rr_raw`; nothing outside it).
+    any |= raw_sites::feed_rr_raw(h, &mut f);
     if any { *f.0.finalize().as_bytes() } else { NO_RULES }
 }
 

@@ -299,7 +299,6 @@ pub fn run(
     crate::hooks::descriptor_tables(&hash, image.base());
     crate::hooks::wcheap_final(&hash, image.base());
     dlss(&hash, &image)?;
-    raw_reflections(&hash, image.base());
     if larp_hle::modules::d3d12x::virtual_hud()
         && let Some(mode) = larp_game::hooks::hooks(&hash).and_then(|hooks| hooks.upscaler_mode)
         && let Some(&output) = larp_core::NATIVE_OUTPUT.get()
@@ -310,7 +309,17 @@ pub fn run(
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
-    crate::full_reflections::install(&hash, image.base());
+    // The raw reflection rays (`LARP_RR_RAW_TITLE=beer`, off by default) write the places the two
+    // after them would too: those are left out where it took them. A refusal changes nothing.
+    if hash.as_str() == RR_BUILD {
+        larp_hle::rrtitle::arm_at_boot(image.base(), larp_hle::dlss::rr_at_start()).map_err(anyhow::Error::msg)?;
+    } else {
+        larp_hle::rrtitle::refuse_at_boot("unknown_build");
+    }
+    if !larp_hle::rrtitle::armed() {
+        raw_reflections(&hash, image.base());
+        crate::full_reflections::install(&hash, image.base());
+    }
     crate::hair::install(image.base(), image.info().size_of_image as usize);
     crate::hooks::lod_scale(&hash, image.base());
     // Squeegeeta, from VODKA: crowd and traffic density, live (`larp_hle::population`).
@@ -631,12 +640,14 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
     Ok(())
 }
 
+/// The build whose reflection places are known.
+const RR_BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
+
 /// With Ray Reconstruction (`larp_gpu::rr`) answering from the start and `LARP_RR_GAME_BLUR=0`: the title's own spatial
 /// filter of its ray traced reflections is left out, and Ray Reconstruction gets the rays as they fell. `history` leaves
 /// their history out too. From Tequila 0.6.0 (GPL-3.0-or-later, `larp-game` `KNOWN_BUILDS`). Without Ray Reconstruction
 /// nothing takes the noise out, so nothing is changed then.
 fn raw_reflections(hash: &str, base: usize) {
-    const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
     type Patch = (&'static str, usize, &'static [u8], &'static [u8]);
     const FILTERS: &[Patch] = &[
         ("spatial filter off", 0x15e_b674, &[0x0f, 0x97, 0x05, 0xdd, 0x28, 0x56, 0x05], &[0xc6, 0x05, 0xdd, 0x28, 0x56, 0x05, 0x00]),
@@ -657,7 +668,7 @@ fn raw_reflections(hash: &str, base: usize) {
         println!("dlss           the game's own reflection blur stays: Ray Reconstruction is not on");
         return;
     }
-    if hash != BUILD {
+    if hash != RR_BUILD {
         println!("dlss           the game's own reflection blur stays: its places are not known in this build");
         return;
     }

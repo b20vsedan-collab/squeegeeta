@@ -33,6 +33,10 @@ mod halves;
 /// `v_perm_b32` and `v_movrels_b32` lowering, a child module likewise.
 #[path = "lower/perm.rs"]
 mod perm;
+/// Beer's raw reflection siblings for DLSS Ray Reconstruction (`translate_rr_raw`), from larp-more-better v0.8.1 by way
+/// of Tequila 0.6.0 (GPL-3.0-or-later).
+#[path = "lower/rr_raw.rs"]
+mod rr_raw;
 
 type Why = &'static str;
 
@@ -495,6 +499,11 @@ pub(super) fn computed_with_readers(p: &Program, readers: &Readers, v: Value, de
 }
 
 struct Lower<'a> {
+    /// The raw reflection sites of this program ([`rr_raw`]); inert outside `translate_rr_raw`.
+    raw: rr_raw::Sites,
+    /// While set, [`Self::write_placed`] collects the dwords an instruction makes instead of
+    /// writing them (the raw reflection constants, read through the program's own loads).
+    capture: Option<Vec<V>>,
     s: Shader,
     x: &'a Parts<'a>,
     bad: &'a HashMap<Value, Why>,
@@ -3163,6 +3172,8 @@ impl<'a> Lower<'a> {
             free_phis: Vec::new(),
             free_bits: HashSet::new(),
             sections: HashMap::new(),
+            raw: rr_raw::Sites::current(),
+            capture: None,
             section_out: HashSet::new(),
             code_table: None,
             counters: HashMap::new(),
@@ -3903,6 +3914,7 @@ impl<'a> Lower<'a> {
         {
             return Err(unsupported(0, "a join made after the joins were filled"));
         }
+        self.raw.verify()?;
         if LANE_PAIRS.get() {
             self.s.pair_lanes(MEETING_MODE).map_err(|w| unsupported(0, w))?;
         }
@@ -6301,6 +6313,10 @@ impl<'a> Lower<'a> {
 
     /// [`Self::write`] of a dword already placed (SDWA applied).
     fn write_placed(&mut self, inst: &Inst, reg: Reg, x: V, guard: Option<V>) {
+        if let Some(values) = &mut self.capture {
+            values.push(x);
+            return;
+        }
         let Some(new) = inst.write(reg) else { return };
         // (the register's old value is the register's, not what the scalars made)
         let free = std::mem::replace(&mut self.free_on, false);
@@ -11085,6 +11101,7 @@ impl<'a> Lower<'a> {
                     Cast::UiToFp
                 };
                 let r = self.s.m.cast(c, op, a, self.s.t.f32);
+                let r = self.raw_ray(inst, r)?;
                 float(self, r)
             }
             "v_fma_mix_f32" | "v_fma_mixlo_f16" | "v_fma_mixhi_f16" => {
@@ -11252,6 +11269,7 @@ impl<'a> Lower<'a> {
                 }
                 let (a, bb) = (s(self, 0)?, s(self, 1)?);
                 let r = self.s.m.select(c, cond, bb, a);
+                let r = self.raw_tag(inst, r)?;
                 int(self, r)
             }
             "v_add_co_u32" | "v_sub_co_u32" | "v_subrev_co_u32" | "v_add_co_ci_u32"
@@ -11457,6 +11475,7 @@ impl<'a> Lower<'a> {
             }
             _ => {
                 let r = self.integer(inst, name)?;
+                let r = self.raw_cycle(inst, r)?;
                 int(self, r)
             }
         }
@@ -12755,6 +12774,7 @@ impl<'a> Lower<'a> {
             }
             _ => return Err(inst.name()),
         };
+        let r = self.raw_compare(inst, r)?;
         self.lane_bits_for(inst, r);
         Ok(())
     }
@@ -15822,7 +15842,7 @@ mod int_image_load_tests {
         0x7E00_0000 | (vdst as u32) << 17 | (op as u32) << 9 | (src0 as u32 & 0x1FF)
     }
 
-    const fn vop2(op: u8, vdst: u8, vsrc1: u8, src0: u16) -> u32 {
+    pub(super) const fn vop2(op: u8, vdst: u8, vsrc1: u8, src0: u16) -> u32 {
         (op as u32) << 25 | (vdst as u32) << 17 | (vsrc1 as u32) << 9 | (src0 as u32 & 0x1FF)
     }
 
@@ -16117,7 +16137,7 @@ mod int_image_load_tests {
         }
     }
 
-    fn emit_image_load_cs(body: &[u32]) -> Vec<u8> {
+    pub(super) fn emit_image_load_cs(body: &[u32]) -> Vec<u8> {
         emit_image_load_cs_with(image_load_2d(5, 1, 16, 1), body)
     }
 

@@ -102,7 +102,7 @@ mod bitcode;
 #[cfg(test)]
 mod buffer_tests;
 pub(crate) mod by_hash;
-pub use by_hash::{code_key, rules_for};
+pub use by_hash::{RR_RAW, RrRaw, code_key, rr_raw, rules_for};
 pub mod sites;
 mod container;
 mod counted;
@@ -356,6 +356,18 @@ pub fn mesh_tail109(source: &[u8], cached: &HostShader, pixel: &[u8]) -> Option<
     (linked == *cached).then_some(code)
 }
 
+
+/// Translates `container` as its raw reflection sibling (for DLSS Ray Reconstruction): the programs in [`RR_RAW`] hand
+/// the denoiser the reflected rays as they fell instead of the title's own filtered ones. Any other program translates
+/// exactly as [`translate`] does. From larp-more-better v0.8.1 by way of Tequila 0.6.0 (GPL-3.0-or-later).
+pub fn translate_rr_raw(container: &[u8], raw: RrRaw) -> Result<HostShader, ShaderError> {
+    by_hash::with_rr_raw(raw, || translate(container))
+}
+
+/// The [`rules_for`] key of `container`'s raw reflection sibling ([`translate_rr_raw`]).
+pub fn rules_for_rr_raw(container: &[u8], raw: RrRaw) -> [u8; 32] {
+    by_hash::with_rr_raw(raw, || rules_for(container))
+}
 
 /// Translates the vertex, pixel, compute or mesh program of a console
 /// shader container.

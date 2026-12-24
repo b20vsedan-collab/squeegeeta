@@ -319,6 +319,11 @@ pub fn set_full_res_reflections(full: bool) {
     FULL_RES_REFL.store(full, Relaxed);
 }
 
+/// What [`set_full_res_reflections`] was last told.
+pub(crate) fn full_res_reflections() -> bool {
+    FULL_RES_REFL.load(Relaxed)
+}
+
 /// `LARP_RR_HIT_DISTANCE=0` turns the guide off (on by default while ray reconstruction runs).
 pub(crate) fn wanted() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -635,4 +640,35 @@ fn record_copy(list: &HostList, copy: Arc<crate::resource::HostTexture>, snap: &
 pub(crate) fn newest() -> Option<Snapshot> {
     let rings = RINGS.lock().unwrap_or_else(|e| e.into_inner());
     rings.newest_for_frame(current_frame()).map(|(texture, size, lease)| Snapshot { texture, size, lease })
+}
+
+/// A camera view converted from GTA VI's right-handed camera basis (`-Z`
+/// forward) into left-handed row-vector view space (`+Z` forward, matching
+/// `dlssfg::View`). Used by the raw reflection guides (`crate::rrraw`).
+/// Adapted from larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GpuCamera {
+    pub(crate) world_to_view_lh: [[f32; 4]; 4],
+    pub(crate) scale: [f32; 2],
+}
+
+impl GpuCamera {
+    pub(crate) fn from_rh_pose(rotation: [[f32; 4]; 4], position: [f32; 3], scale: [f32; 2]) -> Option<Self> {
+        // RH (`-Z` forward, column 2 = back) -> LH (`+Z` forward), then row 3
+        // (`-pos * R_lh`) so `[pos, 1] * WTV_lh == [0, 0, 0, 1]`.
+        let mut world_to_view_lh = rotation;
+        for row in world_to_view_lh.iter_mut().take(3) {
+            row[2] = -row[2];
+        }
+        for j in 0..3 {
+            world_to_view_lh[3][j] = -(0..3)
+                .map(|i| f64::from(position[i]) * f64::from(world_to_view_lh[i][j]))
+                .sum::<f64>() as f32;
+        }
+        world_to_view_lh[3][3] = 1.0;
+        if !world_to_view_lh.iter().flatten().all(|v| v.is_finite()) {
+            return None;
+        }
+        Some(Self { world_to_view_lh, scale })
+    }
 }

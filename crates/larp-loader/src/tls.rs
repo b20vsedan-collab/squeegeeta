@@ -7,6 +7,7 @@
 //! yields `&array[index]` instead, and the image's `_tls_index` (which CRT
 //! code does read, and adds to the array pointer) is set to 0.
 
+use std::ops::Range;
 use std::ffi::c_void;
 
 use anyhow::{Result, bail};
@@ -26,6 +27,75 @@ const THUNK_SIZE: usize = 32;
 
 /// The TLS index the OS gave the title's image (`u32::MAX`: none yet).
 static TITLE_INDEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// One run of title code the TLS redirect changed: the bytes it found at `at` and the bytes it
+/// wrote there. Adapted from larp-more-better v0.8.1 (Beer, GPL-3.0-or-later).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rewrite {
+    pub at: usize,
+    pub original: Box<[u8]>,
+    pub written: Box<[u8]>,
+}
+
+static REWRITES: std::sync::Mutex<Vec<Rewrite>> = std::sync::Mutex::new(Vec::new());
+
+/// Runs closer than one `mov r64, gs:[0x58]` apart are joined into one.
+const REWRITE_JOIN: usize = 9;
+const REWRITE_PAGE: usize = 4096;
+
+/// The runs where `now` differs from `orig` (both mapped at `at`).
+pub fn rewrites_between(at: usize, orig: &[u8], now: &[u8]) -> Vec<Rewrite> {
+    assert_eq!(orig.len(), now.len());
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for (page, (o, n)) in orig.chunks(REWRITE_PAGE).zip(now.chunks(REWRITE_PAGE)).enumerate() {
+        if o == n {
+            continue;
+        }
+        let start = page * REWRITE_PAGE;
+        for i in (0..o.len()).filter(|&i| o[i] != n[i]).map(|i| start + i) {
+            match runs.last_mut() {
+                Some(run) if i - run.end < REWRITE_JOIN => run.end = i + 1,
+                _ => runs.push(i..i + 1),
+            }
+        }
+    }
+    runs.into_iter()
+        .map(|run| Rewrite { at: at + run.start, original: orig[run.clone()].into(), written: now[run].into() })
+        .collect()
+}
+
+/// `live` (mapped at `at`) with every run of the sorted `log` whose written bytes still stand put
+/// back to its original bytes.
+pub fn before_rewrites(at: usize, live: &[u8], log: &[Rewrite]) -> Vec<u8> {
+    let end = at + live.len();
+    let mut view = live.to_vec();
+    let first = log.partition_point(|r| r.at + r.written.len() <= at);
+    for r in log[first..].iter().take_while(|r| r.at < end) {
+        let (lo, hi) = (r.at.max(at), (r.at + r.written.len()).min(end));
+        let (logged, here) = (lo - r.at..hi - r.at, lo - at..hi - at);
+        if live[here.clone()] == r.written[logged.clone()] {
+            view[here].copy_from_slice(&r.original[logged]);
+        }
+    }
+    view
+}
+
+/// The title's code at `at` as its image held it before the TLS redirect rewrote it, read from
+/// the `live` bytes there.
+pub fn title_code_before_tls(at: usize, live: &[u8]) -> Vec<u8> {
+    before_rewrites(at, live, &REWRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
+/// Only a boot asked for the raw reflection rays (`LARP_RR_RAW_TITLE`) keeps the log; any other
+/// boot keeps nothing.
+fn rewrites_wanted() -> bool {
+    std::env::var_os("LARP_RR_RAW_TITLE").is_some_and(|v| !v.is_empty())
+}
+
+fn record_rewrites(mut log: Vec<Rewrite>) {
+    log.sort_unstable_by_key(|r| r.at);
+    *REWRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = log;
+}
 
 /// The slot of the thread's TLS array that holds the title's static TLS
 /// block (`gs:[0x58]` then `[index]`): what the title's `[gs:58h][0]`
@@ -55,6 +125,8 @@ pub(crate) unsafe fn redirect(base: usize, info: &ImageInfo) -> Result<usize> {
         return Ok(0);
     }
     let thunks = thunks(near(base, info.size_of_image as usize)?, index)?;
+    let keep_log = rewrites_wanted();
+    let mut log = Vec::new();
     let mut patched = 0;
     for section in info
         .sections
@@ -73,13 +145,20 @@ pub(crate) unsafe fn redirect(base: usize, info: &ImageInfo) -> Result<usize> {
         }
         // SAFETY: writable now, and no title code runs yet.
         let code = unsafe { std::slice::from_raw_parts_mut(start as *mut u8, len) };
+        let before = keep_log.then(|| code.to_vec());
         let patched_here = patch(code, start, thunks);
+        if let Some(before) = before {
+            log.extend(rewrites_between(start, &before, code));
+        }
         // SAFETY: restoring the protection we changed; flushing our own code.
         unsafe {
             VirtualProtect(start as _, len, old, &mut old);
             FlushInstructionCache(GetCurrentProcess(), start as _, len);
         }
         patched += patched_here?;
+    }
+    if keep_log {
+        record_rewrites(log);
     }
     // SAFETY: see `index_at`; `.data` is writable.
     unsafe { index_at.write(0) };

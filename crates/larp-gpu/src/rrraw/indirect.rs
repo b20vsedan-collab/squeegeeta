@@ -1,0 +1,112 @@
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+use windows::Win32::Graphics::Direct3D12::*;
+
+use crate::barriers::{self, Buffer, ACCESS_COPY_SOURCE, ACCESS_INDIRECT_ARGUMENT, SYNC_COPY, SYNC_EXECUTE_INDIRECT};
+use crate::host::{HostList, host, transition};
+
+use super::{hit, state};
+
+#[derive(Clone)]
+pub(crate) struct Count(ID3D12Resource);
+
+impl Count {
+    // The caller waits for the submission's fence before reading the allocated word.
+    pub(super) fn nonempty(&self) -> Option<bool> {
+        let range = D3D12_RANGE { Begin: 0, End: 4 };
+        let mut mapped = std::ptr::null_mut();
+        unsafe {
+            self.0.Map(0, Some(&range), Some(&mut mapped)).ok()?;
+            let value = (!mapped.is_null()).then(|| mapped.cast::<u32>().read_unaligned() != 0);
+            self.0.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
+            value
+        }
+    }
+}
+
+thread_local! {
+    static CONDITION: RefCell<Option<Count>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn condition() -> Option<Count> {
+    CONDITION.with(|value| value.borrow().clone())
+}
+
+fn role_supported(role: Option<state::Role>, on_wine: bool) -> bool {
+    use state::Role::*;
+    match role {
+        // vkd3d-proton predicates dispatches but can execute a predicated copy.
+        Some(Prepass | Cull) => !on_wine,
+        Some(Resolve | Sibling | Water | Alpha) => true,
+        _ => false,
+    }
+}
+
+pub(crate) fn supported(program: u64) -> bool {
+    state::boot_mode() && role_supported(state::role_of(program), crate::host::on_wine())
+}
+
+pub(crate) struct Gate {
+    predicate: ID3D12Resource,
+    count: Count,
+}
+
+impl Gate {
+    pub(crate) fn buffer(&self) -> &ID3D12Resource {
+        &self.predicate
+    }
+
+    pub(crate) fn run(self, list: &HostList, run: impl FnOnce()) {
+        // D3D12 suppresses dispatches and copies when this comparison is true.
+        unsafe { list.list.SetPredication(&self.predicate, 0, D3D12_PREDICATION_OP_EQUAL_ZERO) };
+        let prior = CONDITION.replace(Some(self.count));
+        run();
+        CONDITION.replace(prior);
+        unsafe { list.list.SetPredication(None::<&ID3D12Resource>, 0, D3D12_PREDICATION_OP_EQUAL_ZERO) };
+    }
+}
+
+pub(crate) fn prepare(list: &HostList, source: &ID3D12Resource, offset: u64) -> Result<Gate, &'static str> {
+    let host = host().ok_or("no device for the raw indirect predicate")?;
+    let desc = unsafe { source.GetDesc() };
+    if !offset.is_multiple_of(4) || offset.checked_add(4).is_none_or(|end| end > desc.Width) {
+        return Err("the raw indirect count range is invalid");
+    }
+    let copy_dest = D3D12_RESOURCE_STATE_COPY_DEST;
+    let predicate = hit::make_buffer(&host.device, 8, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE, copy_dest)?;
+    let readback = hit::make_buffer(&host.device, 4, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, copy_dest)?;
+    static ZERO: OnceLock<Option<ID3D12Resource>> = OnceLock::new();
+    let zero = ZERO.get_or_init(|| {
+        let (buffer, mapped) = host.upload_buffer(crate::hostmem::Pool::Bind, 4)?;
+        if mapped.is_null() {
+            return None;
+        }
+        unsafe { mapped.cast::<u32>().write_unaligned(0) };
+        Some(buffer)
+    }).as_ref().ok_or("no zero word for the raw indirect predicate")?;
+
+    let before = Buffer::whole(
+        [SYNC_EXECUTE_INDIRECT, SYNC_COPY], [ACCESS_INDIRECT_ARGUMENT, ACCESS_COPY_SOURCE], source,
+    );
+    barriers::record_buffers(list, &[before]);
+    // ExecuteIndirect, SetPredication and the fence report all consume one
+    // snapshot. The upper word of the eight-byte predicate is explicitly zero.
+    unsafe {
+        list.list.CopyBufferRegion(&predicate, 0, source, offset, 4);
+        list.list.CopyBufferRegion(&predicate, 4, zero, 0, 4);
+        list.list.ResourceBarrier(&[transition(&predicate, copy_dest, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+        list.list.CopyBufferRegion(&readback, 0, &predicate, 0, 4);
+        list.list.ResourceBarrier(&[transition(&predicate, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PREDICATION)]);
+    }
+    let after = Buffer::whole(
+        [SYNC_COPY, SYNC_EXECUTE_INDIRECT], [ACCESS_COPY_SOURCE, ACCESS_INDIRECT_ARGUMENT], source,
+    );
+    barriers::record_buffers(list, &[after]);
+    list.keep(source);
+    list.keep(&predicate);
+    list.keep(&readback);
+    list.mark_work();
+    Ok(Gate { predicate, count: Count(readback) })
+}
+

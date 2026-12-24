@@ -2186,6 +2186,12 @@ fn title_scratch(dest: u64, at: u64, all: &[u64]) -> Option<(u64, u64)> {
     Some((gpu, range))
 }
 
+/// Whether host ray tracing compacts its copies of the title's structures where the title does
+/// (asked by the raw reflection chain, `crate::rrraw`): always.
+pub(crate) fn own_compaction() -> bool {
+    true
+}
+
 /// The compacted-size asks of the 80-byte build description at `d`: its post-build
 /// descriptions (count at +0x30, pointer at +0x38; each D3D12's 16 bytes, the destination
 /// then the info type). Asks of another type are counted and not answered (the first of each
