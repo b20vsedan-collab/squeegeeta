@@ -124,7 +124,7 @@
   "about": "For the most detailed materials. Higher stays sharp further away."
  },
  "texture_distance_medium_mat": {
-  "label": "Texture distance: normal materials",
+  "label": "Texture distance: mid materials",
   "about": "For medium-detail materials. Higher stays sharp further away."
  },
  "texture_distance_low_mat": {

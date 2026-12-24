@@ -1506,7 +1506,7 @@ function Add-Section([string]$Title, [string]$Note = '') {
         $n.UseMnemonic = $false
         $tall = [System.Windows.Forms.TextRenderer]::MeasureText($Note, $uiFont, (New-Object System.Drawing.Size(($colW - 8), 1000)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 4
         $n.Size = New-Object System.Drawing.Size($colW, $tall)
-        $script:page.Controls.Add($n); $y += $tall + 4
+        $script:page.Controls.Add($n); $y += $tall + 8
     }
     $script:colY[$script:col] = $y
 }
@@ -1593,7 +1593,10 @@ $controlsNow = Read-KeyFile $controlsIni
 $examplePath = Join-Path $here 'docs\controls.example.ini'
 $controlsExample = Read-KeyFile $examplePath
 $menuCatalog = @()
-try { $menuCatalog = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'launcher-menu.json') -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { }
+try { 
+    # (12-24: Windows PowerShell hands a JSON list on as one thing; unrolled here. Every row of it showed all rows' choices.)
+    $menuCatalog = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'launcher-menu.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })
+} catch { }
 
 # Rows bound to the files: [file kind, key, control, value at opening].
 $script:fileRows = @()
@@ -1772,6 +1775,7 @@ if (-not $unt) {
     Add-Section 'About this tab' 'The game''s own quality settings. Game default is the Xbox choice. How much each one changes on PC is not fully tested, so change a few at a time.'
     foreach ($g in $groups.Keys) {
         if (-not $groups[$g]) { continue }
+        Add-Section $g $(if ($g -eq 'Probably do nothing') { 'No part of the game was found that uses these.' } else { '' })
         foreach ($o in $groups[$g]) { Add-GameOption $o }
     }
 }
@@ -1790,13 +1794,20 @@ $bindGroups = [ordered]@{
     'Vehicle keys' = @('handbrake', 'horn', 'radio_wheel', 'headlights')
     'Menu and camera keys' = @('menu', 'pause', 'map', 'confirm', 'cancel', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'right_stick_up', 'right_stick_down', 'right_stick_left', 'right_stick_right', 'right_stick_mouse', 'left_stick_drag', 'right_stick_drag')
 }
+$bindNames = @{
+    move_up = 'Forward'; move_down = 'Back'; move_left = 'Left'; move_right = 'Right'; walk = 'Walk slowly'; cover = 'Take cover'
+    enter_vehicle = 'Enter / leave car'; aim_key = 'Aim'; shoot_key = 'Shoot'; view = 'Change camera (View)'; look_behind = 'Look behind'
+    dpad_up = 'D-pad up'; dpad_down = 'D-pad down'; dpad_left = 'D-pad left'; dpad_right = 'D-pad right'
+    right_stick_mouse = 'Right stick by mouse (hold)'; left_stick_drag = 'Left stick by mouse drag'; right_stick_drag = 'Right stick by mouse drag'
+}
 $firstBind = $true
 foreach ($g in $bindGroups.Keys) {
     Add-Section $g $(if ($firstBind) { 'Mouse buttons are MOUSE1 to MOUSE5.' } else { '' })
     $firstBind = $false
     foreach ($k in $bindGroups[$g]) {
-        $words = ($k -replace '_key$', '' -replace '_', ' ')
-        Add-Binding $k ($words.Substring(0, 1).ToUpper() + $words.Substring(1))
+        $words = $bindNames[$k]
+        if (-not $words) { $words = ($k -replace '_key$', '' -replace '_', ' '); $words = $words.Substring(0, 1).ToUpper() + $words.Substring(1) }
+        Add-Binding $k $words
     }
 }
 
@@ -1814,12 +1825,12 @@ $gameDetail = Add-Choice 'Game detail' @((Item 'Smart (recommended)' 'smart'), (
 $pgoNow = $(if ($settings.Pgo3 -in 'on', 'train') { $settings.Pgo3 } elseif ($settings.Pgo3 -eq '' -and (Test-Path -LiteralPath $pgoData)) { 'on' } else { 'off' })
 $pgoRow = Add-Choice 'Tuned build' @((Item 'On (faster)' 'on'), (Item 'Off (quicker updates)' 'off'), (Item 'Record again next time' 'train')) $pgoNow "A version of Squeegeeta built around how you play. After an update it rebuilds for a few minutes.`nRecord again: the next session runs slower while it takes new notes."
 Add-Section 'Processor' 'The recommended choices were tested in the city. Change them only to track down a problem.'
-$phaseRow = Add-Choice 'Smart job order' @((Item 'On (recommended)' '1'), (Item 'Off' '0')) $settings.PhaseScheduler3 'Starts the longest drawing jobs first and spreads lighting over more cores, so frames finish sooner.'
+$phaseRow = Add-Choice 'Smart job order' @((Item 'On (faster average)' '1'), (Item 'Off (steadier)' '0')) $settings.PhaseScheduler3 "On: starts the longest drawing jobs first and spreads lighting over more cores. Faster on average, but it hitched more when tested.`nOff: the game's own order."
 $splitRow = Add-Choice 'Send frames in two halves' @((Item 'Off (recommended)' '0'), (Item 'On' '1')) $settings.SplitSubmit 'The card starts on the first half while the second is prepared. Felt slightly slower to control when tested.'
 $thinRow = Add-Choice 'Thin draw recording' @((Item 'Off (recommended)' '0'), (Item 'On (textures flickered)' '1')) $settings.ThinRecording2 'Moves drawing work off the game''s own threads. In testing it flickered and ran slower.'
 $recordSide = Add-Choice 'Drawing thread priority' @((Item 'Raised (recommended)' 'priority'), (Item 'Game default' '0'), (Item 'Only count (for logs)' 'report')) $settings.RecordSide 'Lets the threads that prepare the picture go ahead of less urgent work.'
 $recordThreadsRow = Add-Choice 'Drawing threads' @((Item '8 (recommended)' '8'), (Item '7' '7'), (Item '6' '6'), (Item '5 (game default)' '5'), (Item 'Test: 8 and 6 in turn' 'alternate'), (Item 'Test: 7 and 8 in turn' 'alternate78')) $settings.RecordThreads2 'How many threads prepare the picture. Try fewer if other programs need the processor. The tests switch once per session.'
-$joinWake = Add-Choice 'Wake helper threads early' @((Item 'When work waits (recommended)' '1'), (Item 'Off' '0'), (Item 'Wake every helper' 'all'), (Item 'Only count (for logs)' 'report')) $settings.JoinWake 'Wakes sleeping helpers as soon as the main thread needs them.'
+$joinWake = Add-Choice 'Wake helper threads early' @((Item 'As needed (recommended)' '1'), (Item 'Off' '0'), (Item 'Wake every helper' 'all'), (Item 'Only count (for logs)' 'report')) $settings.JoinWake 'Wakes sleeping helpers as soon as the main thread needs them.'
 $userEvents = Add-Choice 'Fast thread signals' @((Item 'On (recommended)' '1'), (Item 'Off (use Windows)' '0')) $settings.UserEvents 'Threads signal each other without going through Windows each time.'
 $quickPolls = Add-Choice 'Fast thread checks' @((Item 'On (recommended)' '1'), (Item 'Off (use Windows)' '0')) $settings.QuickPolls 'Answers simple "is it done yet?" checks directly, where that is safe.'
 $signalSpin = Add-Choice 'Wait before sleeping' @((Item 'None (recommended)' '0'), (Item '20 microseconds' '20'), (Item '50 microseconds' '50')) $settings.SignalSpin2 'How long a thread watches for its signal before it sleeps. Longer keeps the processor busier.'
