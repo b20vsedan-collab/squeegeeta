@@ -1,6 +1,6 @@
 # Squeegeeta
 
-A personal build of [larp](docs/larp-README.md), the GPL-3.0-or-later compatibility layer that runs an Xbox Series
+A GPL-3.0-or-later compatibility layer that runs an Xbox Series
 title on Windows, tuned for one game: the Xbox Series master build of GTA VI (`game_scarlett_master.exe`, BLAKE3
 `b99f876b...`). You need your own copy of the game; nothing from it is downloaded. Tuned and tested on a GeForce RTX
 3080 12 GB, a Ryzen 7 5800X3D and 64 GB of memory, with Resizable BAR on.
