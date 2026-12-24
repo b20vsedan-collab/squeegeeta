@@ -375,6 +375,11 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
+    // Two null objects of the title's that end a mission: it goes on past them (`script_guard`).
+    // SAFETY: both pointers checked above; the context is the faulting thread's, for this exception.
+    if unsafe { crate::script_guard::recover(&*pointers.ExceptionRecord, &mut *pointers.ContextRecord) } {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
     // an instruction of the console's CPU this one lacks: emulated, the title goes on
     // SAFETY: the system passed a non-null exception record above.
     if unsafe { (*pointers.ExceptionRecord).ExceptionCode } == EXCEPTION_ILLEGAL_INSTRUCTION {

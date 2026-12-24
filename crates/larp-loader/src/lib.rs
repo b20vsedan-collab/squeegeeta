@@ -34,6 +34,8 @@ mod replay;
 pub mod resolve;
 mod driver_threads;
 mod profile;
+#[cfg(windows)]
+mod script_guard;
 mod stacks;
 mod threads;
 mod thunks;
@@ -55,6 +57,8 @@ pub use hooks::{watchdog_heartbeat, watchdog_quit_flag};
 pub use resolve::{ImportResolver, Provenance, Resolution};
 pub use driver_threads::{title_thread_wrapped, watch_driver_threads};
 pub use profile::profile_on_schedule;
+#[cfg(windows)]
+pub use script_guard::{enable_script_guard, script_guard_notice};
 pub use stacks::{dump_stacks, dump_stacks_on_schedule};
 pub use threads::disable_thread_calls;
 pub use thunks::UnimplementedPolicy;

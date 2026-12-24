@@ -248,6 +248,21 @@ pub fn run(
     }
     drop(original);
     larp_loader::report_crashes();
+    // Two null objects that end story missions (`larp_loader::script_guard`). The handler only counts; a thread of
+    // our own says it.
+    if std::env::var("LARP_SCRIPT_GUARD").is_ok_and(|v| matches!(v.trim(), "0" | "off")) {
+        tracing::info!("script guard: off (LARP_SCRIPT_GUARD)");
+    } else if larp_loader::enable_script_guard(&hash, image.base()) {
+        tracing::info!("script guard: on");
+        let _ = std::thread::Builder::new().name("script guard".into()).spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            if let Some(said) = larp_loader::script_guard_notice() {
+                tracing::warn!("{said}");
+            }
+        });
+    } else {
+        tracing::info!("script guard: off, not the title code it knows");
+    }
     #[cfg(feature = "pgo-gen")]
     crate::pgo::start();
     // Squeegeeta: `LARP_PROFILE=<from>,<to>,<ms>,<file>` samples where the threads spend their time.

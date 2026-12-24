@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{CStr, c_char, c_void};
 use std::os::windows::fs::FileExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 
 use larp_formats::bcpack::{self, Tables};
@@ -181,7 +181,7 @@ extern "system" fn create_status_array(
     let entries = (0..capacity).map(|_| AtomicI32::new(S_OK)).collect();
     let array = Instance::create(
         Object::new("dstorage status array", &STATUS_VTABLE),
-        StatusArray { entries },
+        StatusArray { entries, polls: (0..capacity).map(|_| AtomicU64::new(0)).collect() },
     );
     put(out, array)
 }
@@ -425,6 +425,15 @@ static FILE_VTABLE: Methods<8> = Methods([
 
 struct StatusArray {
     entries: Box<[AtomicI32]>,
+    /// When the title first asked for each entry while it was pending
+    /// ([`poll_clock`]; zero: not since it was enqueued).
+    polls: Box<[AtomicU64]>,
+}
+
+/// Microseconds since the first poll of the run, never zero.
+fn poll_clock() -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_micros() as u64 + 1
 }
 
 type Array = *mut Instance<StatusArray>;
@@ -442,7 +451,18 @@ extern "system" fn status_result(this: Array, index: u32) -> HRESULT {
 /// The title polls this (entry 0, a `Sleep(1)` loop) and never
 /// reads the result itself.
 extern "system" fn is_complete(this: Array, index: u32) -> bool {
-    status_result(this, index) != E_PENDING
+    if status_result(this, index) != E_PENDING {
+        return true;
+    }
+    // A read the title waits for goes before the streaming ring's
+    // (`Lanes::polled_realtime`), so say that it waits.
+    // SAFETY: an array we created and the title still holds.
+    if let Some(poll) = unsafe { &*this }.state.polls.get(index as usize)
+        && poll.load(Ordering::Relaxed) == 0
+    {
+        let _ = poll.compare_exchange(0, poll_clock(), Ordering::Relaxed, Ordering::Relaxed);
+    }
+    false
 }
 
 static STATUS_VTABLE: Methods<5> = Methods([
@@ -489,6 +509,18 @@ const STAGING: u64 = 32 << 20;
 /// Maximum smaller requests that may bypass a blocked minimum-virtual-time
 /// winner before `Lanes::start` pauses bypasses so in-flight staging drains.
 const MAX_HOL_BYPASS: usize = 4;
+/// The class of the title's real-time queues.
+const REALTIME: usize = 3;
+/// Reads the title polls for that may go before the oldest real-time read in a row.
+const MAX_POLLED_FIRST: u8 = 3;
+
+/// Whether real-time reads run in the order the title submitted them, a read it polls for first
+/// (VODKA e06be48, GPL-3.0-or-later; [`Lanes::start`]). `LARP_DSTORAGE_FIFO=0` gives each real-time queue its
+/// turn by bytes instead, as before.
+fn realtime_fifo() -> bool {
+    !std::env::var("LARP_DSTORAGE_FIFO")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"))
+}
 
 #[derive(Clone, Copy)]
 struct BlockedWinner {
@@ -516,6 +548,9 @@ struct Lanes {
     clock: [u64; PRIORITY_CLASSES],
     now: u64,
     lane_now: [u64; PRIORITY_CLASSES],
+    /// [`realtime_fifo`], and the polled reads started since the oldest real-time read had its turn.
+    fifo: bool,
+    polled_first: u8,
 }
 
 /// A queue's requests in the scheduler.
@@ -627,6 +662,8 @@ fn scheduler() -> Option<&'static Scheduler> {
                     clock: [0; PRIORITY_CLASSES],
                     now: 0,
                     lane_now: [0; PRIORITY_CLASSES],
+                    fifo: realtime_fifo(),
+                    polled_first: 0,
                 }),
                 work: Condvar::new(),
                 finished: Condvar::new(),
@@ -782,6 +819,11 @@ impl Lanes {
     /// smaller front requests from other lanes to bypass, then pauses bypasses
     /// until in-flight staging drains enough for the blocked winner (or
     /// `staged == 0` for oversized requests).
+    ///
+    /// Real-time queues are the exception ([`realtime_fifo`]): the title's streaming ring makes one queue for
+    /// each of its 16 slots and retires the slots strictly in order, so turns by bytes start reads of later
+    /// slots while the slot it waits for stands behind them. The oldest submission goes first there, but for
+    /// a read the title polls for ([`Self::polled_realtime`]).
     fn start(&mut self) -> Option<Job> {
         if let Some(blocked) = self.blocked {
             let still_front = self
@@ -797,7 +839,10 @@ impl Lanes {
         let clock = self.clock;
         let staged = self.staged;
         let staging = self.staging;
-        let key = |l: &Lane, seq: u64| (clock[l.class], l.class, l.clock, seq);
+        let fifo = self.fifo;
+        let key = |l: &Lane, seq: u64| {
+            (clock[l.class], l.class, if fifo && l.class == REALTIME { 0 } else { l.clock }, seq)
+        };
         let fits = |bytes: u64| staged == 0 || staged.saturating_add(bytes) <= staging;
 
         let (_, winner_id, winner_seq, winner_staging) = self
@@ -813,7 +858,16 @@ impl Lanes {
             if self.blocked.is_some_and(|b| b.seq == winner_seq) {
                 self.blocked = None;
             }
-            winner_id
+            let realtime = fifo && self.lanes[&winner_id].class == REALTIME;
+            let polled = if realtime && self.polled_first < MAX_POLLED_FIRST {
+                self.polled_realtime(winner_id, fits)
+            } else {
+                None
+            };
+            if realtime {
+                self.polled_first = if polled.is_some() { self.polled_first + 1 } else { 0 };
+            }
+            polled.unwrap_or(winner_id)
         } else {
             // Preserve accumulated bypasses if another blocked leader takes
             // over while `staged > 0` so alternating leaders cannot starve.
@@ -868,6 +922,27 @@ impl Lanes {
             staging,
             queued,
         })
+    }
+
+    /// The real-time queue other than `winner` whose first status entry the title has polled for the longest,
+    /// with a read before that entry left to start that `fits`. The ring's later slots are not polled while its
+    /// first is waited for, so it is one of the title's own waits for a file.
+    fn polled_realtime(&self, winner: u64, fits: impl Fn(u64) -> bool) -> Option<u64> {
+        self.lanes
+            .iter()
+            .filter_map(|(&id, lane)| {
+                if lane.class != REALTIME || id == winner {
+                    return None;
+                }
+                let (seq, request, ..) = lane.reads.front()?;
+                let (barrier, status) = lane.statuses.front()?;
+                if seq >= barrier || !fits(staging_bytes(request)) {
+                    return None;
+                }
+                Some((status.first_poll()?, *seq, id))
+            })
+            .min()
+            .map(|(_, _, id)| id)
     }
 
     fn release_staging(&mut self, job: &mut Job) {
@@ -1163,6 +1238,13 @@ impl Status {
         // SAFETY: we hold a reference; the index was checked when enqueued.
         &unsafe { &*self.array }.state.entries[self.index as usize]
     }
+
+    /// When the title first polled for it, if it has.
+    fn first_poll(&self) -> Option<u64> {
+        // SAFETY: as for `entry`.
+        let poll = unsafe { &*self.array }.state.polls.get(self.index as usize)?.load(Ordering::Relaxed);
+        (poll != 0).then_some(poll)
+    }
 }
 
 extern "system" fn enqueue_request(this: QueueRef, request: *const Request) {
@@ -1186,6 +1268,10 @@ extern "system" fn enqueue_status(this: QueueRef, array: Array, index: u32) {
         return;
     };
     entry.store(E_PENDING, Ordering::Release);
+    // SAFETY: as above.
+    if let Some(poll) = unsafe { &*array }.state.polls.get(index as usize) {
+        poll.store(0, Ordering::Relaxed);
+    }
     add_ref_instance(array);
     queue(
         this,
@@ -1976,6 +2062,8 @@ mod queue_tests {
             clock: [0; PRIORITY_CLASSES],
             now: 0,
             lane_now: [0; PRIORITY_CLASSES],
+            fifo: false,
+            polled_first: 0,
         }
     }
 
@@ -2104,6 +2192,47 @@ mod queue_tests {
         assert_eq!(classes, [0, 1, 2, 3]);
         assert_eq!(Lane::new(i8::MIN, 8).class, 0);
         assert_eq!(Lane::new(i8::MAX, 8).class, 3);
+    }
+
+    #[test]
+    fn realtime_reads_run_oldest_first_but_for_the_ones_the_title_polls_for() {
+        let mut lanes = test_lanes(1 << 20);
+        lanes.fifo = true;
+        for id in [1, 2, 3] {
+            lanes.lanes.insert(id, Lane::new(2, 128));
+        }
+        let start = |lanes: &mut Lanes| {
+            let job = lanes.start().unwrap();
+            lanes.finish(&job, Ok(()));
+            job.lane
+        };
+        // The ring's older slot goes on ahead of a newer one that has started nothing yet.
+        for _ in 0..12 {
+            push_read(&mut lanes, 1, 64);
+        }
+        assert_eq!(start(&mut lanes), 1);
+        push_read(&mut lanes, 2, 16);
+        assert_eq!(start(&mut lanes), 1);
+        // A read with a status nobody asked for waits its turn; once the title polls, it goes first, three times
+        // in a row at most.
+        for _ in 0..8 {
+            push_read(&mut lanes, 3, 16);
+        }
+        let array = status_array_for_test(1);
+        let lane = lanes.lanes.get_mut(&3).unwrap();
+        lane.unsubmitted.push(test_status(array, 0));
+        lanes.submit(3);
+        assert_eq!(start(&mut lanes), 1);
+        // SAFETY: a live array made above.
+        unsafe { &*array }.state.entries[0].store(E_PENDING, Ordering::Release);
+        assert!(!is_complete(array, 0));
+        let order: Vec<u64> = (0..8).map(|_| start(&mut lanes)).collect();
+        assert_eq!(order, [3, 3, 3, 1, 3, 3, 3, 1]);
+        // Without it, queues take turns by bytes.
+        lanes.fifo = false;
+        assert_eq!(start(&mut lanes), 2);
+        drop(lanes);
+        release(array);
     }
 
     #[test]

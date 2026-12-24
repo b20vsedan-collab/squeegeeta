@@ -340,9 +340,66 @@ fn commit(
     write(staged.join(BLOB_COUNT), &(names.len() as u32).to_le_bytes())?;
     write(staged.join(MANIFEST), &manifest)?;
     step();
-    std::fs::rename(&staged, dir.join(format!("v{number}")))?;
+    rename_patiently(&staged, &dir.join(format!("v{number}")), RENAME_PATIENCE)?;
     step();
     Ok(())
+}
+
+/// How long a refused rename is tried again.
+const RENAME_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The one step that commits a save. Windows refuses to rename a folder while any file in it is
+/// open, and a virus scanner, a backup or a sync client opens a new file as soon as it is there.
+/// Such a refusal passes in a moment; taken as final, the player's save failed.
+fn rename_patiently(from: &Path, to: &Path, patience: std::time::Duration) -> std::io::Result<()> {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+    const PASSING: [i32; 3] = [5, 32, 33];
+    let since = std::time::Instant::now();
+    let mut refused = 0_u32;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => {
+                if refused != 0 {
+                    tracing::info!(refused, waited_ms = since.elapsed().as_millis() as u64,
+                        "game save: another program had the new files open, committed once it let go");
+                }
+                return Ok(());
+            }
+            Err(e) if e.raw_os_error().is_some_and(|code| PASSING.contains(&code)) && since.elapsed() < patience => {
+                refused += 1;
+                std::thread::sleep(std::time::Duration::from_millis(u64::from(refused.min(5)) * 10));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn a_save_waits_for_another_program_to_let_go_of_its_files() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::Duration;
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let root = std::env::temp_dir().join(format!("larp-save-wait-{}-{unique}", std::process::id()));
+    let (staged, committed) = (root.join("v1.new"), root.join("v1"));
+    std::fs::create_dir_all(&staged).unwrap();
+    std::fs::write(staged.join("0"), b"progress").unwrap();
+    // As a scanner opens it: for reading, everything shared.
+    let scanned = std::fs::OpenOptions::new().read(true).share_mode(7).open(staged.join("0")).unwrap();
+    assert!(rename_patiently(&staged, &committed, Duration::ZERO).is_err());
+    assert_eq!(std::fs::read(staged.join("0")).unwrap(), b"progress");
+    let scanner = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        drop(scanned);
+    });
+    rename_patiently(&staged, &committed, Duration::from_secs(20)).unwrap();
+    scanner.join().unwrap();
+    assert_eq!(std::fs::read(committed.join("0")).unwrap(), b"progress");
+    // What does not pass with time is said at once.
+    let since = std::time::Instant::now();
+    assert!(rename_patiently(&staged, &committed, Duration::from_secs(20)).is_err());
+    assert!(since.elapsed() < Duration::from_secs(10));
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[cfg(test)]
@@ -853,7 +910,7 @@ fn delete(root: &Path, name: &str) -> HRESULT {
     let gone = dir.with_extension("gone");
     let _ = std::fs::remove_dir_all(&gone);
     step();
-    if let Err(e) = std::fs::rename(&dir, &gone) {
+    if let Err(e) = rename_patiently(&dir, &gone, RENAME_PATIENCE) {
         return io_error(&dir, &e);
     }
     step();
