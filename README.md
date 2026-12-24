@@ -5,7 +5,7 @@ title on Windows, tuned for one game: the Xbox Series master build of GTA VI (`g
 `b99f876b...`). You need your own copy of the game; nothing from it is downloaded. Tuned and tested on a GeForce RTX
 3080 12 GB, a Ryzen 7 5800X3D and 64 GB of memory, with Resizable BAR on.
 
-RTX 3080 w/ Ryzen 5800X3D Results:
+RTX 3080 w/ Ryzen 5800X3D (No Frame Gen) Results:
 29+ FPS in Downtown
 35+ FPS outside of Downtown
 
