@@ -1504,7 +1504,7 @@ function Add-Section([string]$Title, [string]$Note = '') {
         $n.Text = $Note; $n.ForeColor = $muted; $n.Location = New-Object System.Drawing.Point($x, $y)
         # As tall as its text (it was two lines at most, the rest cut off).
         $n.UseMnemonic = $false
-        $tall = [System.Windows.Forms.TextRenderer]::MeasureText($Note, $uiFont, (New-Object System.Drawing.Size(($colW - 8), 1000)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 4
+        $tall = [System.Windows.Forms.TextRenderer]::MeasureText($Note, $uiFont, (New-Object System.Drawing.Size(($colW - 24), 1000)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 4
         $n.Size = New-Object System.Drawing.Size($colW, $tall)
         $script:page.Controls.Add($n); $y += $tall + 8
     }
