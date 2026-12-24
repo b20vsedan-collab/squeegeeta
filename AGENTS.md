@@ -1640,3 +1640,13 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   **Next for the card, if needed:** one CardTimes2 run, then Darner's five shaders (285f460c; ~0.7 ms of passes in all;
   needs LARP_SHADER_REPLACE at target\shader-replace). VODKA's promoted bindings (13-15 % less card time claimed,
   "preliminary") need its translator: not ported.
+- Batch 123 (Dec 24, user: best build yet; but shadows from strong lamps and headlights look pixelated, worse when
+  moving, and spoil fog). Two causes. (1) The seven local-shadow programs (96ccb14e, 0e64f14f, 002e93a6, 07c93bfb,
+  dbdbf362, b1eb5db3, c0782359) kept the console's atlas byte (class << 6 | value), which the tiled lighting reads as
+  byte / 255: a fully shadowed class 3 pixel came out 75 % lit, in 8x8 blocks. Now value << 2 | class in all of them and
+  in the two translated writers (by_hash/code.rs, larp issue #2806, from VODKA and Darner); the denoisers average their
+  nine samples before packing (VODKA #4057); 8x8 tiles are judged by both 32-lane waves (VODKA 2d97892, #1601). Tests:
+  crates/larp-shader/tests/shadow_atlas.rs. (2) **The launcher pointed LARP_SHADER_REPLACE at larp 1.2.2's packaged
+  shaders, so no change in shaders/replace since Dec 7 had reached the game** (larp's Dec 9-11 ray-tracing speedups too).
+  Get-ShaderPack now uses target\shader-replace; 'Shader set' on Testing (ShaderPack ours | larp) goes back. Look
+  confirmed in game: not yet.

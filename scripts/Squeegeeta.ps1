@@ -407,6 +407,7 @@ $defaults = [ordered]@{
     SleepShort2 = '0'             # 0 | 1 | ab: the game's Sleep(2) polls as Sleep(1) (12-11 A/B: 40.2 vs 39.7 ms at 5k, no gain)
     StreamBudget2 = '6500'        # MB | '': the game's texture streaming pool (Series S's own is ~4 GB: blur at speed, 12-11;
                                   # 12-15: 6.5 GB, the card at ~9 of its 12 GB in play with 5 GB)
+    ShaderPack = 'ours'           # ours | larp: the replacement shaders built with our engine, or larp 1.2.2's package's
     CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
     RecordThreads2 = '8'          # 8 | 6 | 5 | alternate: the game's draw-recording threads (12-12: 8 and 6 the same, 42.1 ms at 5k)
@@ -597,6 +598,18 @@ function Get-LarpRuntime {
     }
     Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $larpRoot 'runtime') -Force
     return Get-ChildItem -LiteralPath (Join-Path $larpRoot 'runtime') -Recurse -Directory -Filter 'shader-replace' | Select-Object -First 1
+}
+
+# The replacement shaders the engine's build compiled (apps/larp/build.rs: target\shader-replace). Until 2026-12-24
+# the launcher used larp 1.2.2's packaged ones, so no shader fix since then reached the game. The package's are used
+# when picked, or when the built folder does not hold every one of them.
+function Get-ShaderPack($s, $bin) {
+    $built = Join-Path $here 'target\shader-replace'
+    if ($s.ShaderPack -eq 'larp' -or -not (Test-Path -LiteralPath $built)) { return $bin.FullName }
+    foreach ($f in Get-ChildItem -LiteralPath $bin.FullName -Filter '*.dxil' -File) {
+        if (-not (Test-Path -LiteralPath (Join-Path $built $f.Name))) { return $bin.FullName }
+    }
+    return $built
 }
 
 # The game's own detail settings that drive its CPU work, in larp's settings file ([untested] page of the F10
@@ -935,8 +948,8 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_AUDIO_DEVICE = $s.AudioDeviceId
         LARP_AUDIO_VOLUME = $s.Volume
     }
-    # Ours: the runtime's replacement shaders. GIMZZY's package finds its own beside its larp.exe.
-    if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = $bin.FullName }
+    # Ours: the replacement shaders built with this engine. GIMZZY's package finds its own beside its larp.exe.
+    if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = Get-ShaderPack $s $bin }
     # VODKA's own replacement shaders (its zip's shader-replace), not the runtime's.
     if ($vodka) { $env_.LARP_SHADER_REPLACE = Join-Path $vodkaRoot 'shader-replace' }
     else {
@@ -1867,6 +1880,7 @@ $paceRow = Add-Choice 'Reflex wait test' @((Item 'Off' 'off'),(Item 'Next start,
 $trialRow = Add-Choice 'Frame generation trial' @((Item 'Off' '0'),(Item 'Next start, once' '1')) $settings.Trial104 'Tries FSR 2x once and logs the real FPS. Needs the upscaler on, the city drive test off and Frame generation off.'
 $cityRow = Add-Choice 'City drive test' @((Item 'Off (your own settings)' 'off'), (Item '1 of 4: 7 threads, read on' '1'), (Item '2 of 4: 7 threads, read off' '2'), (Item '3 of 4: 8 threads, read off' '3'), (Item '4 of 4: 8 threads, read on' '4')) $settings.City102 "Four drives that compare Drawing threads and Read each entry once (Experiments tab), and override both.`nMoves on after 5 minutes of play and a normal exit. Drive the same route each time."
 Add-Section 'Engine'
+$shaderPackRow = Add-Choice 'Shader set' @((Item 'Squeegeeta (recommended)' 'ours'), (Item 'Original larp 1.2.2' 'larp')) $settings.ShaderPack "Which corrected shaders the game uses.`nSqueegeeta: smoother lamp and headlight shadows, faster ray tracing.`nOriginal: the older set, to compare or if the picture breaks."
 $engine = Add-Choice 'Engine' @((Item 'Squeegeeta (this one)' 'squeegeeta'), (Item "VODKA $vodkaVersion" 'vodka'), (Item 'GIMZZY V4' 'gimzzy')) $settings.Engine2 'Runs the game with another project''s engine to compare. The others are downloaded, and their download pages may be gone.'
 
 # (12-24: by what they do, not by the batch they came with; the batch is in each one's text.)
@@ -2035,6 +2049,7 @@ function Get-Chosen {
     $s.ProfileKey = $ProfileKeyRow.SelectedItem.Value
     $s.JoinWake = $joinWake.SelectedItem.Value
     $s.RecordSide = $recordSide.SelectedItem.Value
+    $s.ShaderPack = $shaderPackRow.SelectedItem.Value
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
     $s.StreamBudget2 = $streamRow.SelectedItem.Value
     $s.SleepShort2 = $sleepRow.SelectedItem.Value
