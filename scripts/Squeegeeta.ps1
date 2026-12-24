@@ -1836,11 +1836,12 @@ $bindGroups = [ordered]@{
     'Menu and camera keys' = @('menu', 'pause', 'map', 'confirm', 'cancel', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'right_stick_up', 'right_stick_down', 'right_stick_left', 'right_stick_right', 'right_stick_mouse', 'left_stick_drag', 'right_stick_drag')
 }
 # larp's key names are older than the game's layout: 'sprint' presses A (jump), 'jump' X (melee), 'crouch' L3 (sprint)
-# and 'reload' B (reload and crouch). The labels say what the game does.
+# 'reload' B, 'look_behind' R3 (which crouches, by the user's pad; larp's notes say B). So each label names its pad button.
 $bindNames = @{
-    sprint = 'Jump'; jump = 'Melee'; crouch = 'Sprint'; reload = 'Reload / crouch'; interact = 'D-pad right (extra key)'
-    move_up = 'Forward'; move_down = 'Back'; move_left = 'Left'; move_right = 'Right'; walk = 'Walk slowly'; cover = 'Take cover'
-    enter_vehicle = 'Interact / enter car'; aim_key = 'Aim'; shoot_key = 'Shoot'; view = 'Change camera (View)'; look_behind = 'Look behind'
+    sprint = 'Jump (A / Cross)'; jump = 'Melee (X / Square)'; crouch = 'Sprint (L3)'; reload = 'Reload (B / Circle)'; interact = 'D-pad right (extra key)'
+    weapon_wheel = 'Weapon wheel (LB / L1)'; focus = 'Focus (L3 + R3)'
+    move_up = 'Forward'; move_down = 'Back'; move_left = 'Left'; move_right = 'Right'; walk = 'Walk slowly'; cover = 'Take cover (RB / R1)'
+    enter_vehicle = 'Interact / car (Y / Triangle)'; aim_key = 'Aim (LT / L2)'; shoot_key = 'Shoot (RT / R2)'; view = 'Change camera (View)'; look_behind = 'Crouch / look back (R3)'
     dpad_up = 'D-pad up'; dpad_down = 'D-pad down'; dpad_left = 'D-pad left'; dpad_right = 'D-pad right'
     right_stick_mouse = 'Right stick by mouse (hold)'; left_stick_drag = 'Left stick by mouse drag'; right_stick_drag = 'Right stick by mouse drag'
 }

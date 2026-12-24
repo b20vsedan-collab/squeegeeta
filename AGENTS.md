@@ -1657,6 +1657,6 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   yet measured. If it stays ragged: compare with Shader set = Original at the same spot; then VODKA's road material fixes
   under headlights (1951ae2 rings, 643a8c3 speckles; d4f7cbbbf181e452), not ported.
 - Batch 124 (Dec 24): the Controls tab's labels were larp's key names, which are older than the game's layout (sprint =
-  jump, jump = melee, crouch = sprint, reload = reload and crouch, enter_vehicle = Y: interact and cars). Now they say
-  what the key does. And a controls.ini made by the launcher from larp's example became Custom at the first changed key,
+  jump, jump = melee, crouch = sprint, enter_vehicle = Y: interact and cars). Now they say what the key does, with the
+  pad button. The user's pad: Circle (B) reloads, **R3 crouches** (larp's docs say B crouches; wrong for this user). And a controls.ini made by the launcher from larp's example became Custom at the first changed key,
   without keyboard_driving and the flight keys (W / S no longer drove): Save-GameFiles adds them.
