@@ -1689,3 +1689,10 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   118 in the user's created-pipelines.bin have bias 0, so it does nothing here. Next candidates: Tequila's
   dlss/sanitize.rs (NaN texels cleaned before DLSS), the pause-menu wake (accf510), draw distance (827e112), lamp
   shadow 8x8 fix (have it, batch 123).
+- Batch 128 (Dec 24, user: "Bring those over"). From Tequila: (1) crates/larp-gpu/src/dlss/sanitize.rs (0.4.3 to
+  c877cad): DLSS reads clean copies of colour and motion vectors, a broken colour filled from its neighbours; legacy
+  transitions on our own copies, a ring of 4, no Ray Reconstruction folding. FSR's path is not cleaned. (2) cardawake.rs
+  (accf510) with `lift`/`give_lift` in reflex.rs: clocks held behind menus and black screens. LIGHT is 1,300 draws here,
+  not 500: the user's log has menu-like stretches at 730 to 1,160. Both run on the user's RTX 3080 in a standalone
+  harness (debug layer on): all picture checks passed at 3 sizes, core 2,025 MHz on a mimicked black screen against
+  210 to 375 idle. **Not yet seen in play**; NVIDIA's boost call itself was not in the harness.
