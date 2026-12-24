@@ -1756,3 +1756,7 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   return to what looked good, not a proven cause.** If the grain stays: the texture bias (LARP_TITLE_MIP_BIAS=1) and
   LARP_DLSS_SANITIZE=0 are what is left. apps/larp/build.rs now deletes compiled replacements whose source is gone (they kept loading). Bridge concrete has real grooves; do not compare it with asphalt. Lesson: a
   look change from a fork goes in one at a time, and is seen by day before the next.
+- Batch 135 (Dec 24, user on batch 134: "game is looking better except these shadows", pictures of ragged sun shadow
+  edges). 191ecaed's edge averaging (batch 127) is back: with it the edges in the user's picture of af6e4d05 are smooth,
+  without it they are ragged. So keep it; batch 134's (1) and (2) stay as they are. That the other three cascade
+  programs still have the title's edge is known (batch 127).
