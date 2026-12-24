@@ -1696,3 +1696,12 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   not 500: the user's log has menu-like stretches at 730 to 1,160. Both run on the user's RTX 3080 in a standalone
   harness (debug layer on): all picture checks passed at 3 sizes, core 2,025 MHz on a mimicked black screen against
   210 to 375 idle. **Not yet seen in play**; NVIDIA's boost call itself was not in the harness.
+- Batch 129 (Dec 24, user's picture with Full-size reflections on: columns of coloured dots on car paint and glass).
+  The switch (batch 126) came without what it needs: the title's reflection filters and temporal resolves keep caches
+  and tiles laid out for half size (8 entries a column). From larp-more-better 82a3657: 50 rules in
+  crates/larp-shader/src/emit/by_hash/code.rs for 71883e40620a567a, 34992f2b65a789a5, 63381c3250b287fa,
+  ff6fdf23ce0b9048, 9a33a94e28209a2f, and by_hash/lds_bytes.rs (more thread-group memory for two of them; digest tag 9),
+  with their tests reflection_{cache,filter,water}.rs. At half size they do as the title's code. Checked on the user's
+  own containers: all 50 rules match by code key, all five validate and make pipelines on the RTX 3080. **Not yet seen
+  in play.** by_hash.rs and lower.rs changed: every shader is translated once more at the next start. Lesson: before
+  porting a switch, read what the fork's shader rules (`git grep <feature>` in crates/larp-shader) do for it.
