@@ -24,7 +24,7 @@ Squeegeeta\
     larp\              saves and the game's settings (data\), shader cache (cache\), runtime\
 ```
 
-larp loads the game into its own memory and patches it, which behaviour-based antivirus (such as Bitdefender's
+squeegta loads the game into its own memory and patches it, which behaviour-based antivirus (such as Bitdefender's
 Advanced Threat Defense) can mistake for malware; Check my PC says which exceptions to add.
 
 ## For whoever works on this
