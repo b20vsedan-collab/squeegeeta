@@ -1717,6 +1717,19 @@ function Save-GameFiles {
             New-Item -ItemType Directory -Force $gameDir | Out-Null
             Copy-Item -LiteralPath $examplePath -Destination $controlsIni
         }
+        # One changed key makes the layout Custom in larp, and Custom fills nothing in: without these lines
+        # W / S stop driving and the pilot keys are gone (larp's Classic PC values; the example has them commented out).
+        $have = Read-KeyFile $controlsIni
+        $needs = [ordered]@{
+            keyboard_driving = '1'
+            flight_throttle_up = 'W, NUMADD'; flight_throttle_down = 'S, NUMSUBTRACT'; flight_yaw_left = 'A, NUM7'; flight_yaw_right = 'D, NUM9'
+            flight_pitch_down = 'NUM8, I'; flight_pitch_up = 'NUM5, K'; flight_roll_left = 'NUM4, J'; flight_roll_right = 'NUM6, L'
+            flight_fire = 'SPACE, NUM0'; flight_gear = 'G'
+        }
+        if (-not $have.ContainsKey('profile') -or $have['profile'] -eq 'classic') {
+            $ctl['profile'] = 'custom'
+            foreach ($k in $needs.Keys) { if (-not $have.ContainsKey($k)) { $ctl[$k] = $needs[$k] } }
+        }
         Set-KeyLines $controlsIni '' $ctl
     }
 }
@@ -1822,9 +1835,12 @@ $bindGroups = [ordered]@{
     'Vehicle keys' = @('handbrake', 'horn', 'radio_wheel', 'headlights')
     'Menu and camera keys' = @('menu', 'pause', 'map', 'confirm', 'cancel', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'right_stick_up', 'right_stick_down', 'right_stick_left', 'right_stick_right', 'right_stick_mouse', 'left_stick_drag', 'right_stick_drag')
 }
+# larp's key names are older than the game's layout: 'sprint' presses A (jump), 'jump' X (melee), 'crouch' L3 (sprint)
+# and 'reload' B (reload and crouch). The labels say what the game does.
 $bindNames = @{
+    sprint = 'Jump'; jump = 'Melee'; crouch = 'Sprint'; reload = 'Reload / crouch'; interact = 'D-pad right (extra key)'
     move_up = 'Forward'; move_down = 'Back'; move_left = 'Left'; move_right = 'Right'; walk = 'Walk slowly'; cover = 'Take cover'
-    enter_vehicle = 'Enter / leave car'; aim_key = 'Aim'; shoot_key = 'Shoot'; view = 'Change camera (View)'; look_behind = 'Look behind'
+    enter_vehicle = 'Interact / enter car'; aim_key = 'Aim'; shoot_key = 'Shoot'; view = 'Change camera (View)'; look_behind = 'Look behind'
     dpad_up = 'D-pad up'; dpad_down = 'D-pad down'; dpad_left = 'D-pad left'; dpad_right = 'D-pad right'
     right_stick_mouse = 'Right stick by mouse (hold)'; left_stick_drag = 'Left stick by mouse drag'; right_stick_drag = 'Right stick by mouse drag'
 }
