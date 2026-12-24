@@ -3,8 +3,10 @@ Pictures of every tab of a launcher's window, without starting anything: for che
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\Show-LauncherPages.ps1 -Out <folder> [-Script <file>]
 Run it from a copy of the repository, not the one played from. The launcher runs up to its window with the update check
 off and no data moved or shortcut touched; the window opens off screen and closes again. Nothing is saved.
+-TitleBar: only the window as the screen shows it (its title bar too, which the other pictures draw in an old style): it
+opens on screen for two seconds, once in front and once without the focus.
 #>
-param([Parameter(Mandatory)][string]$Out, [string]$Script, [switch]$PcCheck)
+param([Parameter(Mandatory)][string]$Out, [string]$Script, [switch]$PcCheck, [switch]$TitleBar)
 $ErrorActionPreference = 'Stop'
 if (-not $Script) { $Script = Join-Path $PSScriptRoot '..\Squeegeeta.ps1' }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -17,6 +19,19 @@ function Swap([string]$old, [string]$new) {
 Swap '$moves = @(Get-SqLegacyMoves $here)' '$moves = @()'
 Swap '$trainerLink = Join-Path ([Environment]::GetFolderPath(''Desktop''))' '$trainerLink = Join-Path $env:TEMP'
 $shots = @'
+if ($env:SQ_SHOTS_BAR -eq '1') {
+    $form.TopMost = $true; $form.Show(); $form.Activate()
+    $other = New-Object System.Windows.Forms.Form; $other.Size = New-Object System.Drawing.Size(200, 80); $other.StartPosition = 'Manual'; $other.Location = New-Object System.Drawing.Point(0, 0)
+    foreach ($n in 'front', 'behind') {
+        if ($n -eq 'behind') { $other.Show(); $other.Activate() }
+        for ($i = 0; $i -lt 20; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+        $b = New-Object System.Drawing.Bitmap($form.Width, $form.Height)
+        $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($form.Location, (New-Object System.Drawing.Point(0, 0)), $form.Size); $g.Dispose()
+        "title bar ($n): $($b.GetPixel([int]($b.Width / 2), 14)), focus $($form.ContainsFocus)"
+        $b.Save((Join-Path $env:SQ_SHOTS "window-$n.png")); $b.Dispose()
+    }
+    $other.Close(); $form.Close(); return
+}
 $form.StartPosition = 'Manual'; $form.Location = New-Object System.Drawing.Point(-6000, 0); $form.ShowInTaskbar = $false
 $form.Show(); [System.Windows.Forms.Application]::DoEvents()
 function Save-Shot([string]$Name) {
@@ -63,7 +78,7 @@ $form.Close()
 return
 '@
 Swap '[void]$form.ShowDialog()' $shots
-$env:SQ_SHOTS = (Resolve-Path $Out).Path; $env:SQ_SHOTS_PC = $(if ($PcCheck) { '1' } else { '0' })
+$env:SQ_SHOTS = (Resolve-Path $Out).Path; $env:SQ_SHOTS_PC = $(if ($PcCheck) { '1' } else { '0' }); $env:SQ_SHOTS_BAR = $(if ($TitleBar) { '1' } else { '0' })
 $copy = Join-Path (Split-Path $file) 'pages.shots.ps1'
 [IO.File]::WriteAllText($copy, $src)
 try { & $copy -Updated } finally { Remove-Item -LiteralPath $copy -Force }
