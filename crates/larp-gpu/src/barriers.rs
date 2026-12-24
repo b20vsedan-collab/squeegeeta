@@ -382,6 +382,23 @@ pub(crate) fn read_first(texture: &ID3D12Resource, last: u32, depth: bool) -> Op
     Some(around(texture, [0, 0, 0, 0, 0, 0], layout, ACCESS_COPY_SOURCE))
 }
 
+/// The barriers around a compute pass that writes a texture of the layer's
+/// which rests in SHADER_RESOURCE: to UNORDERED_ACCESS and back.
+pub(crate) fn srv_to_uav_around(texture: &ID3D12Resource) -> [Texture; 2] {
+    use windows::core::Interface;
+    let resource = texture.as_raw();
+    let srv = (SYNC_ALL_SHADING, ACCESS_SHADER_RESOURCE, LAYOUT_SHADER_RESOURCE);
+    let uav = (SYNC_COMPUTE_SHADING, ACCESS_UNORDERED_ACCESS, LAYOUT_UNORDERED_ACCESS);
+    [(srv, uav), (uav, srv)].map(|(from, to)| Texture {
+        sync: [from.0, to.0],
+        access: [from.1, to.1],
+        layout: [from.2, to.2],
+        resource,
+        sub: WHOLE,
+        flags: 0,
+    })
+}
+
 /// One `Barrier` call of the texture barriers `barriers` into `list`, a
 /// list of the layer's own (nothing for none).
 pub(crate) fn record_textures(list: &ID3D12GraphicsCommandList, barriers: &[Texture]) {

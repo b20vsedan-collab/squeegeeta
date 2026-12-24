@@ -299,6 +299,7 @@ pub fn run(
     crate::hooks::descriptor_tables(&hash, image.base());
     crate::hooks::wcheap_final(&hash, image.base());
     dlss(&hash, &image)?;
+    raw_reflections(&hash, image.base());
     if larp_hle::modules::d3d12x::virtual_hud()
         && let Some(mode) = larp_game::hooks::hooks(&hash).and_then(|hooks| hooks.upscaler_mode)
         && let Some(&output) = larp_core::NATIVE_OUTPUT.get()
@@ -628,6 +629,47 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// With Ray Reconstruction (`larp_gpu::rr`) answering from the start and `LARP_RR_GAME_BLUR=0`: the title's own spatial
+/// filter of its ray traced reflections is left out, and Ray Reconstruction gets the rays as they fell. `history` leaves
+/// their history out too. From Tequila 0.6.0 (GPL-3.0-or-later, `larp-game` `KNOWN_BUILDS`). Without Ray Reconstruction
+/// nothing takes the noise out, so nothing is changed then.
+fn raw_reflections(hash: &str, base: usize) {
+    const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
+    type Patch = (&'static str, usize, &'static [u8], &'static [u8]);
+    const FILTERS: &[Patch] = &[
+        ("spatial filter off", 0x15e_b674, &[0x0f, 0x97, 0x05, 0xdd, 0x28, 0x56, 0x05], &[0xc6, 0x05, 0xdd, 0x28, 0x56, 0x05, 0x00]),
+        ("blur count 0", 0x1ee_d726, &[0x8b, 0x8d, 0x38, 0x01, 0x00, 0x00], &[0x31, 0xc9, 0x0f, 0x1f, 0x40, 0x00]),
+    ];
+    const HISTORY: &[Patch] = &[
+        ("history length 1", 0x358_e470, &[0x8b, 0x0d, 0xd6, 0xfa, 0x5b, 0x03], &[0xb9, 0x01, 0x00, 0x00, 0x00, 0x90]),
+        ("history length 1 (second)", 0x358_e486, &[0x8b, 0x35, 0xc4, 0xfa, 0x5b, 0x03], &[0xbe, 0x01, 0x00, 0x00, 0x00, 0x90]),
+        ("camera cut each frame", 0x22_af09, &[0x0f, 0x84, 0x03, 0x01, 0x00, 0x00], &[0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00]),
+    ];
+    let asked = std::env::var("LARP_RR_GAME_BLUR").unwrap_or_default();
+    let lists: &[&[Patch]] = match asked.trim() {
+        "0" => &[FILTERS],
+        "history" => &[FILTERS, HISTORY],
+        _ => return,
+    };
+    if !larp_hle::dlss::rr_at_start() {
+        println!("dlss           the game's own reflection blur stays: Ray Reconstruction is not on");
+        return;
+    }
+    if hash != BUILD {
+        println!("dlss           the game's own reflection blur stays: its places are not known in this build");
+        return;
+    }
+    let mut done = 0;
+    for &(name, rva, expect, write) in lists.iter().copied().flatten() {
+        // SAFETY: checked `expect` bytes inside the mapped title image, before the title's threads start.
+        match unsafe { larp_loader::patch(base + rva, expect, write) } {
+            Ok(()) => done += 1,
+            Err(e) => tracing::warn!(name, rva = format_args!("{rva:#x}"), "raw reflections: a place left as it is: {e}"),
+        }
+    }
+    println!("dlss           raw reflections for Ray Reconstruction: {done} places of the game's own blur switched off");
 }
 
 /// What to say where neither the `fsr` nor the `dlss` folder is in

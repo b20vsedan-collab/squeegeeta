@@ -3891,8 +3891,13 @@ impl State {
         self.targets.clear();
         let mut rtvs = std::mem::take(&mut self.scratch.rtvs);
         rtvs.clear();
+        let collect_rr = crate::rr::gbuffer::active(self.target_views.len(), self.depth_view.is_some());
+        let mut gb_slots: Vec<(usize, u32)> = Vec::new();
         for record in &self.target_views {
             let Some(texture) = crate::resource::host_resource(record.resource) else {
+                if collect_rr {
+                    gb_slots.push((0, 0));
+                }
                 // A typed null view (or a target without a host copy) still
                 // takes its slot: left out, the next live target would move
                 // into it and the pixel shader's outputs reach the wrong
@@ -3907,6 +3912,9 @@ impl State {
                 }
                 continue;
             };
+            if collect_rr {
+                gb_slots.push((record.resource as usize, record.desc().map_or(0, |d| d.Format.0 as u32)));
+            }
             self.targets.push(record.resource as usize);
             #[cfg(feature = "diagnostics")]
             crate::capture::note_target(record.resource);
@@ -3922,6 +3930,10 @@ impl State {
             crate::capture::note_target(record.resource);
             Some(host.dsv(texture, record.depth_desc().as_ref()))
         });
+        if collect_rr {
+            let format = self.depth_view.and_then(|record| record.depth_desc()).map_or(0, |d| d.Format.0 as u32);
+            crate::rr::gbuffer::bound(&gb_slots, self.depth, format, true);
+        }
         self.targets_key = self.targets.iter().fold(self.depth as u64, |key, &t| key.rotate_left(17) ^ t as u64) << 2 | 2;
         // SAFETY: an open list; the views were just made.
         unsafe {
@@ -4243,6 +4255,67 @@ impl State {
     }
 
     /// The bound heap holding `handle`.
+    /// What Ray Reconstruction (`crate::rr`) needs of a compute pass the title has just recorded: at its reflections'
+    /// resolve, how far each reflected ray went and the camera; at the rays' own pass, their texture.
+    fn observe_rr_dispatch(&self, list: &HostList, p: &HostPipeline) {
+        /// The pass that writes the rays' hit distances.
+        const RAYS: &str = "63381c3250b287fa";
+        if !crate::rr::ready() {
+            return;
+        }
+        if p.stages.iter().any(|s| s.shader.hash == crate::rrhit::RESOLVE) {
+            let frame = crate::rrhit::current_frame();
+            match self.rr_view(crate::rrhit::VIEW) {
+                Some(View::Shader(source, _)) => {
+                    let size = match self.rr_view(crate::rrhit::REFL_CBV) {
+                        Some(View::Constant(addr, bytes)) => crate::rrhit::read_cbv_refl_size(addr, bytes),
+                        _ => None,
+                    };
+                    crate::rrhit::snapshot(list, source, size, frame);
+                }
+                _ => crate::rrhit::invalidate_for_frame(frame),
+            }
+            self.rr_camera();
+        }
+        if p.stages.iter().any(|s| s.shader.hash == RAYS)
+            && let Some(View::Shader(r, _) | View::Unordered(r, ..)) = self.rr_view((1, 56))
+        {
+            crate::rr::note_hit_distance(r);
+        }
+    }
+
+    /// The view `dwords` into compute root table `slot`, a placed one as the texture it stands for.
+    fn rr_view(&self, (slot, dwords): (usize, u64)) -> Option<View> {
+        let &Root::Table(base) = self.roots_ref(true).get(slot)? else { return None };
+        let heap = self.heap_of(base)?;
+        let handle = crate::rrhit::checked_descriptor_handle(base, dwords, heap.start, heap.end())?;
+        // A placed heap can have memory that cannot be read: asked before the view is taken from it.
+        if !crate::host::read_title(handle as *const u8, &mut [0; 32]) {
+            return None;
+        }
+        let view = crate::descriptor::view(handle)?;
+        Some(crate::descriptor::host::placed_texture(&view).unwrap_or(view))
+    }
+
+    /// The camera of the title's resolve, from its constants: 120 words, at table 1's 152nd dword.
+    fn rr_camera(&self) {
+        const WORDS: usize = 120;
+        let Some(view) = self.rr_view((1, 152)) else { return };
+        let there = match view {
+            View::Constant(addr, size) => Some((addr, u64::from(size))),
+            _ => crate::descriptor::host::buffer_range(&view),
+        };
+        let Some((addr, _)) = there.filter(|&(addr, size)| addr != 0 && size >= WORDS as u64 * 4) else { return };
+        if crate::regions::touches_taken(addr as usize, WORDS * 4) {
+            return;
+        }
+        let mut bytes = [0u8; WORDS * 4];
+        if crate::host::read_into(addr as *const u8, &mut bytes) {
+            let words: [u32; WORDS] = std::array::from_fn(|i| u32::from_le_bytes([bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]]));
+            crate::rr::note_view(&words);
+        }
+    }
+
     fn heap_of(&self, handle: u64) -> Option<&'static crate::descriptor::Heap> {
         self.heaps
             .iter()
@@ -5513,6 +5586,7 @@ impl State {
             // SAFETY: an open list with everything set.
             _ => unsafe { list.list.Dispatch(x, y, z) },
         }
+        self.observe_rr_dispatch(list, p);
         // RTX 50: the depth of field resolve's writes waited for before its history is read (Clancy dc046a0).
         if native_nvidia_blackwell() && p.stages.first().is_some_and(|s| &*s.shader.hash == BLACKWELL_DOF_RESOLVE_HASH) {
             crate::barriers::wait(list, crate::barriers::Wait::BlackwellDofAfter);
@@ -8878,6 +8952,9 @@ impl State {
         self.cells_after(list, cells);
         #[cfg(feature = "diagnostics")]
         self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
+        if kind == DISPATCH {
+            self.observe_rr_dispatch(list, p);
+        }
         if kind == DISPATCH {
             count_dispatched();
         } else {

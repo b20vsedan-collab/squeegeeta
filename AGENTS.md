@@ -1767,3 +1767,10 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   already automatic on RTX 40/50. Not in the engine: Ray Reconstruction and Tequila's Max Ray Tracing (Beer RR, from
   larp-more-better): rr*.rs and rrraw/ are over 900 KB of source plus raw shaders and hooks; a port of its own, and it
   runs on RTX 20/30 too, so the user's 3080 could test it. Look changes: one at a time, seen by day.
+- Batch 137 (Dec 24, user: "Port ray tracing mod"). First of its two layers: DLSS Ray Reconstruction (`rr.rs`, `rr/`,
+  `rrhit.rs`, `rrdecode.rs` from Tequila 0.6.0, hooked up in `dlss.rs` dispatch and `draw.rs` observe_rr_dispatch /
+  targets_viewed). Launcher: Ray Reconstruction (`RayRecon`: off | on | raw), **off by default and in every profile**.
+  `raw` also sets LARP_RR_GAME_BLUR=0 (run.rs raw_reflections: two places of the title's own blur). Left out: water,
+  cut guides, shared hit reads, title-settings switch. Memory is counted under Sharpen's pool. A log with it on says
+  "Ray Reconstruction: frames so far" with the shares that had ray distances and a camera. With it off nothing of it
+  runs. Second layer, not here: Beer RR's own raw rays (rrraw/, about 15,000 lines, title patches, shader siblings).

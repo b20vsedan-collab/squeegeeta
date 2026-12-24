@@ -1,0 +1,821 @@
+//! DLSS Ray Reconstruction (`NVSDK_NGX_Feature_SuperSamplingDenoising = 13`) in place of
+//! DLSS Super Resolution when `LARP_RR=1` or `settings.ini` enables `ray_reconstruction`.
+//!
+//! Converts the title's G-buffer targets into linear diffuse albedo (`RGBA16F`),
+//! integrated specular albedo (`RGBA16F`, `EnvBRDFApprox2`), and world-space normals + linear
+//! roughness (`RGBA16F`, decoded from 24-bit octahedral normals and `1 - gloss`). Falls back to
+//! DLSS Super Resolution transparently on any frame whose G-buffer or HDR input is absent.
+//!
+//! Ported to Squeegeeta from Tequila 0.6.0 (GPL-3.0-or-later; itself after VODKA, larp-more-better and
+//! rickestrickster/larp), without its experimental switches. Off unless the launcher asks.
+
+mod convert;
+pub(crate) mod gbuffer;
+
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::*};
+use std::sync::{Mutex, OnceLock};
+
+use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
+
+use crate::host::HostList;
+
+pub const BUILT_IN: &str = "pass:29/28/28/28/34/28,albedo:0,specular:2f0sq,normals:1oct24,roughness:1gloss";
+
+const FFX_HDR: u32 = 1 << 0;
+const GIVE_UP_AFTER: u64 = 30;
+
+// Tequila 94e3ef8 lets fades reuse guides for up to 600 frames. These
+// caches hold title addresses, not resource identities. Allow a tighter
+// window but never extend the existing four-frame lifetime.
+const MAX_FRESH_FRAMES: u64 = 4;
+
+fn guide_age_limit(value: &str) -> u64 {
+    value.trim().parse::<u64>().unwrap_or(MAX_FRESH_FRAMES).clamp(1, MAX_FRESH_FRAMES)
+}
+
+fn fresh_frames() -> u64 {
+    static LIMIT: OnceLock<u64> = OnceLock::new();
+    *LIMIT.get_or_init(|| guide_age_limit(&std::env::var("LARP_RR_FRESH_FRAMES").unwrap_or_default()))
+}
+
+/// Override from `settings.rs`: 0 = unset (use env), 1 = off, 2 = on.
+static ASKED_OVERRIDE: AtomicU8 = AtomicU8::new(0);
+static GIVEN_UP: AtomicBool = AtomicBool::new(false);
+static FAILED_IN_A_ROW: AtomicU64 = AtomicU64::new(0);
+static USED: AtomicU64 = AtomicU64::new(0);
+static FELL_BACK: AtomicU64 = AtomicU64::new(0);
+static LAST_TAKEN: AtomicU8 = AtomicU8::new(0);
+static SWITCHES: AtomicU64 = AtomicU64::new(0);
+/// Whether converted guide targets ([`convert::record`]) may be resident.
+static TARGETS_LIVE: AtomicBool = AtomicBool::new(false);
+static HIT: Mutex<Option<(usize, u64)>> = Mutex::new(None);
+static VIEW: Mutex<Option<(View, u64)>> = Mutex::new(None);
+
+fn env_flag(name: &str) -> Option<bool> {
+    let v = std::env::var(name).ok()?;
+    let t = v.trim();
+    if t.eq_ignore_ascii_case("1") || t.eq_ignore_ascii_case("on") || t.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if t.eq_ignore_ascii_case("0") || t.eq_ignore_ascii_case("off") || t.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+pub fn ask(on: Option<bool>) {
+    let code = match on {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    };
+    ASKED_OVERRIDE.store(code, Relaxed);
+    if !asked() {
+        release_guides();
+    }
+}
+
+pub fn asked() -> bool {
+    match ASKED_OVERRIDE.load(Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            static ENV: OnceLock<bool> = OnceLock::new();
+            *ENV.get_or_init(|| env_flag("LARP_RR").or_else(|| env_flag("DARNER_RR")).unwrap_or(false))
+        }
+    }
+}
+
+pub(crate) fn ready() -> bool {
+    asked() && crate::dlss::rr_available() && !GIVEN_UP.load(Relaxed)
+}
+
+pub fn status() -> String {
+    if !crate::dlss::rr_available() {
+        return "Unavailable (NGX SuperSamplingDenoising missing; check bin/dlss/nvngx_dlssd.dll).".to_owned();
+    }
+    if GIVEN_UP.load(Relaxed) {
+        return "Fell back to DLSS SR after driver refusals.".to_owned();
+    }
+    if !asked() {
+        return "Off (DLSS Super Resolution active).".to_owned();
+    }
+    let used = USED.load(Relaxed);
+    let fell = FELL_BACK.load(Relaxed);
+    if used > 0 {
+        format!("Active ({used} upscalings, {fell} SR fallbacks).")
+    } else {
+        "On (waiting for G-buffer pass).".to_owned()
+    }
+}
+
+/// `LARP_RR_PRESET`: unset, `auto` or `default` (0) is E from Balanced up and F
+/// for Performance and Ultra Performance (`crate::dlss`); a letter or number
+/// asks for that preset in every mode.
+pub(crate) fn preset() -> u32 {
+    static PRESET: OnceLock<u32> = OnceLock::new();
+    *PRESET.get_or_init(|| parse_preset(&std::env::var("LARP_RR_PRESET").unwrap_or_default()))
+}
+
+fn parse_preset(raw: &str) -> u32 {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" | "default" | "0" => 0,
+        "a" => 1,
+        "b" => 2,
+        "c" => 3,
+        "d" => 4,
+        "e" => 5,
+        "f" => 6,
+        "g" => 7,
+        "j" => 10,
+        "k" => 11,
+        "l" => 12,
+        "m" => 13,
+        other => other.parse::<u32>().ok().filter(|n| (1..=15).contains(n)).unwrap_or(0),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Roughness {
+    Packed,
+    Slot(usize),
+    Gloss(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Normals {
+    Plain,
+    Oct24,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Specular {
+    Albedo,
+    F0,
+    F0Squared,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Map {
+    pub pass: Vec<u32>,
+    pub albedo: usize,
+    pub specular: usize,
+    pub specular_kind: Specular,
+    pub normals: usize,
+    pub normals_kind: Normals,
+    pub roughness: Roughness,
+    pub specular_motion: Option<usize>,
+}
+
+fn slot_and_suffix(key: &str, value: &str) -> Result<(usize, String), String> {
+    let digits = value.chars().take_while(char::is_ascii_digit).count();
+    let slot = value[..digits].parse::<usize>().map_err(|_| format!("{key}: `{value}` is not a slot number"))?;
+    Ok((slot, value[digits..].trim().to_ascii_lowercase()))
+}
+
+impl Map {
+    pub(crate) fn parse(spec: &str) -> Result<Map, String> {
+        let mut pass = None;
+        let (mut albedo, mut specular, mut normals, mut roughness, mut specular_motion) = (None, None, None, None, None);
+        for part in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let (key, value) = part.split_once(':').ok_or_else(|| format!("`{part}` is not key:value"))?;
+            let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
+            let plain = |v: &str| match slot_and_suffix(&key, v)? {
+                (n, s) if s.is_empty() => Ok(n),
+                (_, s) => Err(format!("{key}: `{s}` after the slot means nothing here")),
+            };
+            match key.as_str() {
+                "pass" => {
+                    let formats = value
+                        .split('/')
+                        .map(|f| match f.trim() {
+                            "_" => Ok(0),
+                            f => f.parse::<u32>().map_err(|_| format!("pass: `{f}` is not a format number")),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    pass = Some(formats);
+                }
+                "albedo" => albedo = Some(plain(value)?),
+                "specular" => {
+                    let (n, s) = slot_and_suffix(&key, value)?;
+                    let kind = match s.as_str() {
+                        "" => Specular::Albedo,
+                        "f0" => Specular::F0,
+                        "f0sq" => Specular::F0Squared,
+                        _ => return Err(format!("specular: `{s}` is not f0 or f0sq")),
+                    };
+                    specular = Some((n, kind));
+                }
+                "normals" => {
+                    let (n, s) = slot_and_suffix(&key, value)?;
+                    let kind = match s.as_str() {
+                        "" => Normals::Plain,
+                        "oct24" => Normals::Oct24,
+                        _ => return Err(format!("normals: `{s}` is not oct24")),
+                    };
+                    normals = Some((n, kind));
+                }
+                "roughness" => {
+                    let (n, s) = slot_and_suffix(&key, value)?;
+                    if !matches!(s.as_str(), "" | "a" | "gloss") {
+                        return Err(format!("roughness: `{s}` is not a or gloss"));
+                    }
+                    roughness = Some((n, s));
+                }
+                "specmv" => specular_motion = Some(plain(value)?),
+                _ => return Err(format!("unknown key `{key}`")),
+            }
+        }
+        let missing = |name: &str| format!("no {name}");
+        let pass = pass.ok_or_else(|| missing("pass"))?;
+        let albedo = albedo.ok_or_else(|| missing("albedo"))?;
+        let (specular, specular_kind) = specular.ok_or_else(|| missing("specular"))?;
+        let (normals, normals_kind) = normals.ok_or_else(|| missing("normals"))?;
+        let (rough_slot, how) = roughness.ok_or_else(|| missing("roughness"))?;
+        let red_free = normals_kind == Normals::Oct24;
+        let roughness = match (how.as_str(), rough_slot == normals) {
+            ("a", true) if red_free => return Err(format!("roughness:{rough_slot}a conflicts with oct24 normals")),
+            ("a", true) => Roughness::Packed,
+            ("a", false) => return Err(format!("roughness:{rough_slot}a must match normals slot ({normals})")),
+            (_, true) if !red_free => return Err(format!("roughness:{rough_slot} collides with plain normals")),
+            ("gloss", _) => Roughness::Gloss(rough_slot),
+            _ => Roughness::Slot(rough_slot),
+        };
+        let map = Map { pass, albedo, specular, specular_kind, normals, normals_kind, roughness, specular_motion };
+        for (name, slot) in map.slots() {
+            match map.pass.get(slot) {
+                None => return Err(format!("{name}:{slot}: slot past pass length {}", map.pass.len())),
+                Some(0) => return Err(format!("{name}:{slot}: null slot")),
+                Some(_) => {}
+            }
+        }
+        Ok(map)
+    }
+
+    fn slots(&self) -> impl Iterator<Item = (&'static str, usize)> {
+        let roughness = match self.roughness {
+            Roughness::Packed => None,
+            Roughness::Slot(s) | Roughness::Gloss(s) => Some(("roughness", s)),
+        };
+        [("albedo", self.albedo), ("specular", self.specular), ("normals", self.normals)]
+            .into_iter()
+            .chain(roughness)
+            .chain(self.specular_motion.map(|s| ("specmv", s)))
+    }
+
+    fn roughness_slot(&self) -> usize {
+        match self.roughness {
+            Roughness::Packed => self.normals,
+            Roughness::Slot(s) | Roughness::Gloss(s) => s,
+        }
+    }
+
+    pub(crate) fn converts(&self) -> bool {
+        self.normals_kind != Normals::Plain
+            || self.specular_kind != Specular::Albedo
+            || matches!(self.roughness, Roughness::Gloss(_))
+            || self.roughness_slot() == self.normals && self.roughness != Roughness::Packed
+            || self.pass.get(self.albedo).is_some_and(|&f| srgb(f))
+    }
+
+    fn plain_normals_refused(&self, format: u32) -> Option<String> {
+        (self.normals_kind == Normals::Plain && !matches!(format, 2 | 6 | 10))
+            .then(|| format!("format {format} is not RGB16F, RGBA16F or RGBA32F"))
+    }
+}
+
+fn map() -> Option<Result<&'static Map, &'static str>> {
+    static MAP: OnceLock<Option<Result<Map, String>>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let raw = std::env::var("LARP_RR_GBUFFER")
+            .or_else(|_| std::env::var("DARNER_RR_GBUFFER"))
+            .ok();
+        let spec = raw.as_deref().unwrap_or(BUILT_IN).trim();
+        if spec.eq_ignore_ascii_case("none") {
+            None
+        } else {
+            Some(Map::parse(spec))
+        }
+    })
+    .as_ref()
+    .map(|r| r.as_ref().map_err(String::as_str))
+}
+
+fn srgb(format: u32) -> bool {
+    matches!(format, 29 | 72 | 75 | 78 | 91 | 93 | 99)
+}
+
+pub(crate) fn typeless(format: u32) -> bool {
+    matches!(format, 1 | 5 | 9 | 15 | 19 | 23 | 27 | 33 | 39 | 48 | 53 | 60 | 70 | 73 | 76 | 79 | 82 | 83 | 90 | 92 | 94 | 97)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct View {
+    pub world_to_view: [[f32; 4]; 4],
+    pub view_to_world: [[f32; 4]; 4],
+    pub position: [f32; 3],
+    pub scale: [f32; 2],
+}
+
+impl View {
+    pub(crate) fn of_constants(words: &[u32]) -> Option<View> {
+        if words.len() < 51 {
+            return None;
+        }
+        let w = |i: usize| f32::from_bits(words[i]);
+        let block = |at: usize| -> [[f32; 4]; 4] { std::array::from_fn(|r| std::array::from_fn(|c| w(at + r * 4 + c))) };
+        let (rotation, inverse) = (block(0), block(32));
+        let dot = |a: &[f32; 4], b: &[f32; 4]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let rotation_rows = (0..3).all(|i| {
+            (0..3).all(|j| (dot(&rotation[i], &rotation[j]) - f32::from(u8::from(i == j))).abs() < 1e-3) && rotation[i][3] == 0.0
+        });
+        let no_translation = rotation[3] == [0.0, 0.0, 0.0, 1.0] && inverse[3] == [0.0, 0.0, 0.0, 1.0];
+        let transposed = (0..3).all(|i| (0..3).all(|j| (rotation[i][j] - inverse[j][i]).abs() < 1e-4));
+        let scale = [w(16), w(21)].map(|s| if s.is_finite() && s > 0.0 { s } else { 0.0 });
+        if !(rotation_rows && no_translation && transposed) {
+            return None;
+        }
+        let position = [w(48), w(49), w(50)];
+        if !position.iter().all(|p| p.is_finite()) {
+            return None;
+        }
+        let mut world_to_view = rotation;
+        // Row-vector convention (`v_row * M`): row 3 holds `-pos * R` so `[pos, 1] * WTV == [0, 0, 0, 1]`.
+        for j in 0..3 {
+            world_to_view[3][j] = -(position[0] * rotation[0][j] + position[1] * rotation[1][j] + position[2] * rotation[2][j]);
+        }
+        world_to_view[3][3] = 1.0;
+        Some(View { world_to_view, view_to_world: inverse, position, scale })
+    }
+}
+
+pub(crate) fn note_view(words: &[u32]) {
+    if let Some(view) = View::of_constants(words) {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Relaxed) {
+            tracing::info!(forward = ?view.view_to_world[2], position = ?view.position, "Ray Reconstruction: captured camera view");
+        }
+        *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some((view, crate::queue::presented() + 1));
+    }
+}
+
+/// The depth the hit distance filter stops at ([`crate::rrdecode`]): the
+/// evaluation's depth host copy with the planes that linearize it.
+#[derive(Clone)]
+pub(crate) struct DepthGuide {
+    texture: Option<ID3D12Resource>,
+    planes: [f32; 2],
+    inverted: bool,
+}
+
+impl DepthGuide {
+    /// `texture` with the title's planes (in its order); none where the
+    /// planes cannot linearize depth or the texture cannot be read.
+    pub(crate) fn of(texture: Option<&ID3D12Resource>, planes: [f32; 2], inverted: bool) -> DepthGuide {
+        let planes = crate::rrdecode::planes(planes);
+        DepthGuide { texture: texture.filter(|_| planes.is_some()).cloned(), planes: planes.unwrap_or([0.0, 0.0]), inverted }
+    }
+
+    /// The pass's depth input, if the texture is a 2D one of a format a
+    /// compute shader reads, covering `render`.
+    fn input(&self, render: [u32; 2]) -> Option<convert::DepthInput<'_>> {
+        use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE};
+        let texture = self.texture.as_ref()?;
+        // SAFETY: a live texture's description.
+        let desc = unsafe { texture.GetDesc() };
+        if desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
+            || desc.DepthOrArraySize != 1
+            || desc.SampleDesc.Count != 1
+            || desc.Flags.contains(D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)
+            || desc.Width < u64::from(render[0])
+            || desc.Height < render[1]
+        {
+            return None;
+        }
+        let format = crate::rrdecode::depth_view_format(desc.Format)?;
+        Some(convert::DepthInput { texture, format, planes: self.planes, inverted: self.inverted })
+    }
+}
+
+/// This frame's hit distance snapshot ([`crate::rrhit`]): one taken at the
+/// reflections' resolve if one was, else one taken now on `list` of the
+/// texture last noted ([`note_hit_distance`]) while fresh.
+fn hit_snapshot(list: &HostList, fresh: &std::ops::RangeInclusive<u64>, held: &mut Vec<crate::resource::Held>) -> Option<crate::rrhit::Snapshot> {
+    if hit_off() || !crate::rrhit::wanted() {
+        return None;
+    }
+    if let Some(snap) = crate::rrhit::newest() {
+        return Some(snap);
+    }
+    let (resource, frame) = (*HIT.lock().unwrap_or_else(|e| e.into_inner()))?;
+    if !fresh.contains(&frame) {
+        return None;
+    }
+    let pinned = crate::resource::held_texture(resource)?;
+    let this = pinned.get();
+    held.push(pinned);
+    crate::rrhit::snapshot(list, this as usize, None, crate::rrhit::current_frame());
+    crate::rrhit::newest()
+}
+
+pub(crate) fn note_hit_distance(resource: usize) {
+    *HIT.lock().unwrap_or_else(|e| e.into_inner()) = Some((resource, crate::queue::presented() + 1));
+}
+
+/// Whether `LARP_RR_<name>` (or `DARNER_RR_<name>`) turns a part of the
+/// guides off: read once, as the environment is the launch's.
+fn turned_off(cell: &OnceLock<bool>, larp: &str, darner: Option<&str>) -> bool {
+    *cell.get_or_init(|| env_flag(larp).or_else(|| darner.and_then(env_flag)) == Some(false))
+}
+
+fn camera_off() -> bool {
+    static OFF: OnceLock<bool> = OnceLock::new();
+    turned_off(&OFF, "LARP_RR_CAMERA", None)
+}
+
+fn translation_off() -> bool {
+    static OFF: OnceLock<bool> = OnceLock::new();
+    turned_off(&OFF, "LARP_RR_TRANSLATION", None)
+}
+
+fn hit_off() -> bool {
+    static OFF: OnceLock<bool> = OnceLock::new();
+    turned_off(&OFF, "LARP_RR_HIT", Some("DARNER_RR_HIT"))
+}
+
+fn view(fresh: &std::ops::RangeInclusive<u64>) -> Option<View> {
+    if camera_off() {
+        return None;
+    }
+    let (mut v, frame) = (*VIEW.lock().unwrap_or_else(|e| e.into_inner()))?;
+    if !fresh.contains(&frame) {
+        return None;
+    }
+    if translation_off() {
+        v.world_to_view[3] = [0.0, 0.0, 0.0, 1.0];
+    }
+    Some(v)
+}
+
+// Both SR and RR call took() on success. This survives the periodic reset
+// of the DLSS diagnostics counters, including during a G-buffer probe.
+fn has_evaluated() -> bool {
+    LAST_TAKEN.load(Relaxed) != 0
+}
+
+pub(crate) fn switching(by_rr: bool) -> bool {
+    let want = if by_rr { 2 } else { 1 };
+    let last = LAST_TAKEN.load(Relaxed);
+    last != 0 && last != want
+}
+
+pub(crate) fn took(by_rr: bool) {
+    let want = if by_rr { 2 } else { 1 };
+    let before = LAST_TAKEN.swap(want, Relaxed);
+    if before != 0 && before != want {
+        let switches = SWITCHES.fetch_add(1, Relaxed) + 1;
+        if switches <= 10 || switches.is_multiple_of(100) {
+            tracing::info!(switches, to = if by_rr { "Ray Reconstruction" } else { "DLSS SR" }, "DLSS: switched denoiser");
+        }
+    }
+}
+
+/// Ray Reconstruction took a frame, with the reflected rays' distances and the camera or without. Said at the first and
+/// once a minute or so: a log then tells how much of a session it really had.
+pub(crate) fn eval_succeeded(hit: bool, camera: bool) {
+    static WITH_HIT: AtomicU64 = AtomicU64::new(0);
+    static WITH_CAMERA: AtomicU64 = AtomicU64::new(0);
+    FAILED_IN_A_ROW.store(0, Relaxed);
+    let hits = WITH_HIT.fetch_add(u64::from(hit), Relaxed) + u64::from(hit);
+    let cameras = WITH_CAMERA.fetch_add(u64::from(camera), Relaxed) + u64::from(camera);
+    let used = USED.fetch_add(1, Relaxed) + 1;
+    if used == 1 || used.is_multiple_of(1800) {
+        tracing::info!(
+            used,
+            with_ray_distances = hits,
+            with_camera = cameras,
+            fell_back = FELL_BACK.load(Relaxed),
+            switches = SWITCHES.load(Relaxed),
+            "Ray Reconstruction: frames so far"
+        );
+    }
+}
+
+pub(crate) fn creation_failed() {
+    let _ = fallback("NGX could not create the Ray Reconstruction feature");
+}
+
+// The dispatch reset arrives after this frame's bindings. Keep them on
+// a camera cut, but discard every address before a target rebuild, and
+// let the guide targets go there: the title is about to make its own
+// targets again, and the card need not hold the old size's guides beside
+// them (lists that recorded a conversion keep their own references).
+pub(crate) fn reset_guides(keep_frame: Option<u64>) {
+    gbuffer::reset(keep_frame);
+    if keep_frame.is_none() {
+        crate::rrhit::invalidate();
+        release_unused_targets();
+    }
+    let _ = HIT.lock().unwrap_or_else(|e| e.into_inner()).take_if(|(_, frame)| Some(*frame) != keep_frame);
+    let _ = VIEW.lock().unwrap_or_else(|e| e.into_inner()).take_if(|(_, frame)| Some(*frame) != keep_frame);
+}
+
+pub(crate) fn release_guides() {
+    reset_guides(None);
+    TARGETS_LIVE.store(false, Relaxed);
+    convert::release_targets();
+    crate::rrhit::release_kept();
+}
+
+/// Lets the converted guide targets go while no Ray Reconstruction feature
+/// reads them (deferred, turned off, or refused for this size), where
+/// [`release_guides`] went with the feature: a feature that was never made
+/// left five render-size targets resident on 8-12 GB cards. Lists that
+/// recorded a conversion keep their own references. A load once released.
+pub(crate) fn release_unused_targets() {
+    if TARGETS_LIVE.load(Relaxed) && TARGETS_LIVE.swap(false, Relaxed) {
+        convert::release_targets();
+    }
+}
+
+/// Whether the guides are bound packed (roughness in the normals' alpha), as
+/// [`gather`] gives them, for the feature request; `None` without a map.
+pub(crate) fn packed() -> Option<bool> {
+    let map = map()?.ok()?;
+    Some(map.converts() || map.roughness == Roughness::Packed)
+}
+
+/// NGX refused the Ray Reconstruction feature for this request, and the
+/// refusal is only retried with another one (a resize): the frame takes DLSS
+/// SR without converting guides no feature reads, and the targets go.
+pub(crate) fn refused_for_now() {
+    let _ = fallback("NGX refused Ray Reconstruction at this size; DLSS SR until the next resize");
+    release_unused_targets();
+}
+
+pub(crate) fn eval_failed(code: u32) {
+    let _ = fallback(&format!("NGX EvaluateFeature refused Ray Reconstruction ({code:#x})"));
+    if FAILED_IN_A_ROW.fetch_add(1, Relaxed) + 1 >= GIVE_UP_AFTER && !GIVEN_UP.swap(true, Relaxed) {
+        tracing::warn!("Ray Reconstruction: {GIVE_UP_AFTER} consecutive NGX refusals; falling back to DLSS SR for this run");
+    }
+}
+
+pub(crate) struct Guides {
+    pub albedo: ID3D12Resource,
+    pub specular: ID3D12Resource,
+    pub normals: ID3D12Resource,
+    pub roughness: Option<ID3D12Resource>,
+    pub hit: Option<ID3D12Resource>,
+    pub reactive: Option<ID3D12Resource>,
+    pub specular_mv: Option<ID3D12Resource>,
+    pub packed: bool,
+    pub view: Option<View>,
+    _held: Vec<crate::resource::Held>,
+}
+
+fn fallback(why: &str) -> Option<Guides> {
+    FELL_BACK.fetch_add(1, Relaxed);
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != why {
+        tracing::warn!(
+            used = USED.load(Relaxed),
+            fell_back = FELL_BACK.load(Relaxed),
+            "Ray Reconstruction: {why}; DLSS SR upscales this frame"
+        );
+        why.clone_into(&mut last);
+    }
+    None
+}
+
+fn prepared_texture(
+    list: &HostList,
+    resource: usize,
+    name: &str,
+    held: &mut Vec<crate::resource::Held>,
+    least: [u32; 2],
+) -> Result<ID3D12Resource, String> {
+    let Some(pinned) = crate::resource::held_texture(resource) else {
+        return Err(format!("{name}: texture released"));
+    };
+    let this = pinned.get();
+    held.push(pinned);
+    let Some(tex) = crate::dlss::input_resource(list, this) else {
+        return Err(format!("{name}: no host copy"));
+    };
+    // SAFETY: live D3D12 resource.
+    let desc = unsafe { tex.GetDesc() };
+    if desc.Width < u64::from(least[0]) || desc.Height < least[1] {
+        return Err(format!("{name} is {}x{}, smaller than render {}x{}", desc.Width, desc.Height, least[0], least[1]));
+    }
+    list.keep(tex);
+    Ok(tex.clone())
+}
+
+/// Consecutive dispatches whose guides fell back to DLSS SR.
+static FALLBACK_RUN: AtomicU64 = AtomicU64::new(0);
+/// Dispatches in a row without guides (a cutscene, a loading or menu
+/// screen, a minigame camera that draws no G-buffer pass) after which the
+/// converted guide targets go, some 1.5 s at 60 fps: on a scene change the
+/// card gets their memory back instead of holding the old scene's guides.
+/// They are made again at the first frame that has guides.
+const IDLE_GUIDES_AFTER: u64 = 90;
+
+/// Whether the fallback run that has just reached `run` dispatches lets the
+/// guide targets go: once a run.
+const fn idle_guides_due(run: u64) -> bool {
+    run == IDLE_GUIDES_AFTER
+}
+
+/// Starts making the pass that converts the title's G-buffer, where Ray
+/// Reconstruction is asked for and needs one: at the title's upscaler
+/// context, some 20 s before its first frame. Asked for first by that frame
+/// (some 0.3 s to make), the frames until it was ready took DLSS SR, whose
+/// feature was made for them (50 ms on a recording thread) and stood in the
+/// card's memory (some 800 MB at 4K) until it counted as idle.
+pub(crate) fn make_ahead() {
+    if asked()
+        && crate::dlss::rr_available()
+        && let Some(Ok(map)) = map()
+        && map.converts()
+    {
+        convert::make_ahead(convert::Kinds::of(map));
+    }
+}
+
+/// The guides for this dispatch, or `None` where it takes DLSS SR; a long
+/// run of the latter releases the guide targets ([`IDLE_GUIDES_AFTER`]).
+pub(crate) fn gather(
+    list: &HostList,
+    render: [u32; 2],
+    flags: u32,
+    color: Option<&ID3D12Resource>,
+    depth: DepthGuide,
+) -> Option<Guides> {
+    let guides = gather_guides(list, render, flags, color, depth);
+    if guides.is_some() {
+        FALLBACK_RUN.store(0, Relaxed);
+    } else if idle_guides_due(FALLBACK_RUN.fetch_add(1, Relaxed) + 1) && TARGETS_LIVE.load(Relaxed) {
+        tracing::info!(dispatches = IDLE_GUIDES_AFTER, "Ray Reconstruction: no guides for a while; guide targets released");
+        release_unused_targets();
+    }
+    guides
+}
+
+fn gather_guides(
+    list: &HostList,
+    render: [u32; 2],
+    flags: u32,
+    color: Option<&ID3D12Resource>,
+    depth: DepthGuide,
+) -> Option<Guides> {
+    if !ready() {
+        return None;
+    }
+    let map = match map() {
+        None => return fallback("LARP_RR_GBUFFER=none disables G-buffer detection"),
+        Some(Err(why)) => return fallback(&format!("LARP_RR_GBUFFER invalid: {why}")),
+        Some(Ok(map)) => map,
+    };
+    if flags & FFX_HDR == 0 {
+        return fallback("colour input is not HDR");
+    }
+    let now = crate::queue::presented() + 1;
+    let bound = if let Some(bound) = gbuffer::latest_for(render) {
+        bound
+    } else if let Some(other) = gbuffer::latest() {
+        return fallback(&format!(
+            "G-buffer size {}x{} != render {}x{}",
+            other.size[0], other.size[1], render[0], render[1]
+        ));
+    } else {
+        return fallback(&format!("G-buffer {} not yet seen", gbuffer::pass_key(&map.pass)));
+    };
+    let limit = fresh_frames();
+    let fresh = now.saturating_sub(limit)..=now;
+    if !fresh.contains(&bound.frame) {
+        return fallback(&format!("G-buffer {} not bound in the last {limit} frames", gbuffer::pass_key(&map.pass)));
+    }
+    let mut held = Vec::new();
+    let hit_snap = hit_snapshot(list, &fresh, &mut held);
+    let mut slot_tex = |slot: usize, name: &str| -> Result<ID3D12Resource, String> {
+        let &addr = bound.slots.get(slot).ok_or_else(|| format!("{name}: slot {slot} missing"))?;
+        prepared_texture(list, addr, name, &mut held, render)
+    };
+    let view = view(&fresh);
+    if map.converts() {
+        let mut cache: Vec<(usize, ID3D12Resource)> = Vec::new();
+        let mut get_slot = |slot: usize, name: &str| -> Result<ID3D12Resource, String> {
+            if let Some((_, t)) = cache.iter().find(|(s, _)| *s == slot) {
+                return Ok(t.clone());
+            }
+            let t = slot_tex(slot, name)?;
+            cache.push((slot, t.clone()));
+            Ok(t)
+        };
+        let albedo_in = match get_slot(map.albedo, "albedo") {
+            Ok(t) => t,
+            Err(why) => return fallback(&why),
+        };
+        let normals_in = match get_slot(map.normals, "normals") {
+            Ok(t) => t,
+            Err(why) => return fallback(&why),
+        };
+        let rough_in = match get_slot(map.roughness_slot(), "roughness") {
+            Ok(t) => t,
+            Err(why) => return fallback(&why),
+        };
+        let specular_in = match get_slot(map.specular, "specular") {
+            Ok(t) => t,
+            Err(why) => return fallback(&why),
+        };
+        let inputs = [
+            convert::Input { texture: &albedo_in, view_format: map.pass[map.albedo] },
+            convert::Input { texture: &normals_in, view_format: map.pass[map.normals] },
+            convert::Input { texture: &rough_in, view_format: map.pass[map.roughness_slot()] },
+            convert::Input { texture: &specular_in, view_format: map.pass[map.specular] },
+        ];
+        if let Some(why) = map.plain_normals_refused(convert::view_format(&inputs[1]).0 as u32) {
+            return fallback(&format!("normals: {why}"));
+        }
+        let specular_mv = map
+            .specular_motion
+            .and_then(|slot| slot_tex(slot, "specular motion vectors").ok())
+            .filter(|t| matches!(unsafe { t.GetDesc() }.Format.0, 16 | 34));
+        let hit_input = hit_snap.as_ref().map(|h| convert::HitInput { texture: &h.texture, size: h.size });
+        let depth_input = depth.input(render);
+        // Set before recording: a failed record may already have made targets.
+        TARGETS_LIVE.store(true, Relaxed);
+        let made = match convert::record(
+            list,
+            render,
+            convert::Kinds::of(map),
+            &inputs,
+            hit_input.as_ref(),
+            color,
+            view,
+            depth_input.as_ref(),
+        ) {
+            Ok(m) => m,
+            Err(why) => return fallback(&why),
+        };
+        // The snapshot's slot stays leased until this list has run.
+        if let Some(snap) = hit_snap {
+            list.hold(Box::new(snap.lease));
+        }
+        // The hit distance and reactive mask are made only where their input is.
+        let convert::Outputs { albedo, specular, normals, hit, reactive } = made;
+        return Some(Guides {
+            albedo,
+            specular,
+            normals,
+            roughness: None,
+            hit,
+            reactive,
+            specular_mv,
+            packed: true,
+            view,
+            _held: held,
+        });
+    }
+    let albedo = match slot_tex(map.albedo, "albedo") {
+        Ok(t) => t,
+        Err(why) => return fallback(&why),
+    };
+    let specular = match slot_tex(map.specular, "specular") {
+        Ok(t) => t,
+        Err(why) => return fallback(&why),
+    };
+    let normals = match slot_tex(map.normals, "normals") {
+        Ok(t) => t,
+        Err(why) => return fallback(&why),
+    };
+    let roughness = match map.roughness {
+        Roughness::Packed => None,
+        Roughness::Slot(s) | Roughness::Gloss(s) => match slot_tex(s, "roughness") {
+            Ok(t) => Some(t),
+            Err(why) => return fallback(&why),
+        },
+    };
+    let specular_mv = map.specular_motion.and_then(|s| slot_tex(s, "specular motion vectors").ok());
+    // Unconverted guides take the snapshot as it is, where it is one channel
+    // of at least the render size (NGX reads it unfiltered).
+    let hit = hit_snap.filter(|h| h.size[0] >= render[0] && h.size[1] >= render[1] && h.format().0 != 10).map(|h| {
+        list.keep(&h.texture);
+        list.hold(Box::new(h.lease));
+        h.texture
+    });
+    Some(Guides {
+        albedo,
+        specular,
+        normals,
+        roughness,
+        hit,
+        reactive: None,
+        specular_mv,
+        packed: map.roughness == Roughness::Packed,
+        view,
+        _held: held,
+    })
+}
+

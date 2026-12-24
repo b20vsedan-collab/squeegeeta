@@ -47,7 +47,10 @@ pub fn install(hash: &str, base: usize) {
     };
     // SAFETY: as above; no thread of the title's runs yet. One level alone may change: each is whole by itself.
     match places.iter().try_for_each(|at| unsafe { larp_loader::patch(start + at, &HALF, &FULL) }) {
-        Ok(()) => tracing::info!("reflections: full detail at every quality level"),
+        Ok(()) => {
+            larp_hle::set_full_res_reflections(true);
+            tracing::info!("reflections: full detail at every quality level");
+        }
         Err(e) => tracing::warn!("reflections: full detail not set at every level: {e}"),
     }
 }
