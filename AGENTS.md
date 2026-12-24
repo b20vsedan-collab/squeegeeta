@@ -1678,3 +1678,14 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   default. That it cures the smears, and its frame cost: not yet seen in game. VODKA's tile-list fix (f00685b) is only
   for leaving Ultra in play, not ported. User on the same day: Reflection quality High looks clean; soft shadow edges
   Ultra looks smooth on the road; ragged sun shadows on her back still open (next try: Sun shadows High).
+- Batch 127 (Dec 24, user: "nothing else other repos have can help? ... with the overall build in general"; dark
+  specks and flicker under headlights, grainy ground). Read VODKA to 0.9.2 and Tequila to 0.6.0 (520ac57). Taken from
+  Tequila: (1) e314476: on Series S the title adds -1.5 levels to every texture beside the upscaler's -1.58; the user's
+  log has texture_level_bias=-1.5 with DLSS 1280x720 -> 1920x1080. Held at 0 under DLSS/FSR (crates/larp-hle settings
+  `applying`), a player's value stays. **The best-founded cause so far of the specks; the road replacement of batch 125
+  takes back only the upscaler's part.** (2) 659c43d hair in the sun's hair tiles at rt_local_shadows low. (3) ba9b126
+  the sun shadow's edge averaged over angles, only 191ecaed66eea3b1 (the other three need promoted-view contracts we
+  have not). **Not taken:** 145ce87 (depth bias x256 for D16_S8, "headlights ripple"): all 1,166 pipelines of format
+  118 in the user's created-pipelines.bin have bias 0, so it does nothing here. Next candidates: Tequila's
+  dlss/sanitize.rs (NaN texels cleaned before DLSS), the pause-menu wake (accf510), draw distance (827e112), lamp
+  shadow 8x8 fix (have it, batch 123).

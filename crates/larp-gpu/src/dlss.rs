@@ -161,6 +161,17 @@ fn asked_upscaler() -> u32 {
     }
 }
 
+/// Whether the sharpness the title gives its textures by hand (`texture_level_bias`, its
+/// `manual_mip_bias`: -1.5 levels on Series S, 0 on Series X), beside what its upscaler asks for, is
+/// left out: under DLSS and FSR. Made for the console's own upscaler, it draws fine patterns too
+/// sharp for ours, as stripes and dots that change with every frame. `LARP_TITLE_MIP_BIAS=1` keeps
+/// the title's. (From Tequila e314476.)
+pub fn leaves_out_mip_bias() -> bool {
+    static KEPT: OnceLock<bool> = OnceLock::new();
+    let kept = *KEPT.get_or_init(|| std::env::var("LARP_TITLE_MIP_BIAS").is_ok_and(|v| v.trim() == "1"));
+    !kept && wanted() && NOT_USED.get().is_none() && asked_upscaler() != OWN
+}
+
 fn asked_for() -> u64 {
     u64::from(ASKED_SCALE.load(Relaxed)) | u64::from(asked_upscaler()) << UPSCALER_SHIFT
 }

@@ -1477,6 +1477,12 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
     }
 }
 
+/// The title's own sharpness of textures by hand is left out where our upscaler works
+/// (`larp_gpu::dlss::leaves_out_mip_bias`). Asked only for an option the player gave no value.
+fn title_mip_bias_left_out(key: &str, title: f64, left_out: impl Fn() -> bool) -> bool {
+    key == "texture_level_bias" && title < 0.0 && left_out()
+}
+
 /// At the entry of `frame_settings_mgr_apply(manager, block, flag)`: our
 /// values into `block`, which the title is about to make current; the
 /// title's own values read from it first where ours are not in it.
@@ -1503,7 +1509,16 @@ pub unsafe fn applying(block: *mut u8) {
             own.push((o.def.key, o.number(was)));
         }
         match o.written() {
-            None => o.title = Some(was),
+            None => {
+                o.title = Some(was);
+                if title_mip_bias_left_out(o.def.key, was, larp_gpu::dlss::leaves_out_mip_bias) {
+                    // SAFETY: as above, and writable (the caller).
+                    unsafe { put(block, o.def.target, 0.0) };
+                    if first {
+                        ours.push(format!("{} 0 (the title's {}; under our upscaler)", o.def.key, o.number(was)));
+                    }
+                }
+            }
             Some(v) => {
                 if first {
                     o.title = Some(was);
@@ -1730,6 +1745,16 @@ mod tests {
         assert_eq!(parsed_dims("2160p"), Some((3840, 2160)));
         assert_eq!(parse(res, "default"), Some(None));
         assert_eq!(parse(res, "800x600"), None);
+    }
+
+    #[test]
+    fn the_titles_sharpness_by_hand_goes_only_under_our_upscaler() {
+        let left_out = |key, title, ours| super::title_mip_bias_left_out(key, title, || ours);
+        assert!(SETTINGS.iter().any(|s| s.key == "texture_level_bias"));
+        assert!(left_out("texture_level_bias", -1.5, true)); // Series S
+        assert!(!left_out("texture_level_bias", -1.5, false)); // the title's own upscaler
+        assert!(!left_out("texture_level_bias", 0.0, true)); // Series X
+        assert!(!left_out("object_detail_distance", -1.5, true));
     }
 
     #[test]
