@@ -377,7 +377,7 @@ $defaults = [ordered]@{
     AudioDeviceId = ''            # '' = Windows' default device
     AudioDeviceName = ''
     Volume = '100'                # the game's volume, percent (as its Volume mixer slider)
-    FrameGen2 = 'off'              # off | fsr-2x | fsr-3x | mvfg-2x (DLSS's needs an RTX 40 or newer)
+    FrameGen2 = 'off'              # off | dlss-2x (RTX 40, 50) | dlss-3x | dlss-4x (RTX 50) | fsr-2x | fsr-3x | mvfg-2x
     Overlay = 'mini'              # off | mini | medium (larp's FPS panel; F9 toggles it in game)
     Reflex = 'on'                 # on | boost | off
     Preuse = 'hold'               # hold | background | off: bind every made pipeline once so the driver compiles it early
@@ -1036,7 +1036,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $trial104 = $s.Trial104 -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and
         $s.City102 -eq 'off' -and $s.Upscaler -ne 'off' -and $s.FrameGen2 -eq 'off'
     $effectiveFG = $(if ($trial104) { 'fsr-2x' } else { $s.FrameGen2 })
-    if ($effectiveFG -match '^(fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
+    if ($effectiveFG -match '^(dlss|fsr|mvfg)-(\d)x$' -and $s.Upscaler -ne 'off') {
         $picture.frame_generator = $Matches[1]
         $picture.frame_generation = "$($Matches[2])x"
     }
@@ -1228,7 +1228,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $rolling = $s.Capture102 -eq 'rolling' -or ($city -and $s.Capture102 -eq 'series')
     $lowProfile = ($rolling -or $s.Capture102 -eq 'low') -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train'
     $profileThisRun = $s.Capture102 -eq 'full' -or $lowProfile
-    if ($trial104 -or $city -or $lowProfile -or ($s.Engine2 -eq 'squeegeeta' -and $s.FrameGen2 -in 'fsr-2x', 'fsr-3x', 'mvfg-2x')) {
+    if ($trial104 -or $city -or $lowProfile -or ($s.Engine2 -eq 'squeegeeta' -and $s.FrameGen2 -match '^(dlss|fsr|mvfg)-\dx$')) {
         $env_.LARP_SQ_BASE_LOG = '1'
     }
     if ($profileThisRun) {
@@ -1776,7 +1776,17 @@ $modelRow = Add-Choice 'DLSS model' @((Item 'Automatic (recommended)' 'auto'), (
 Add-Section 'Smoothness'
 $governorRow = Add-Choice 'Steady frame rate' @((Item 'Hold 30 fps (recommended)' '30'), (Item 'Hold 25 fps' '25'), (Item 'Off (full detail always)' 'off')) $settings.Governor5 "Trims a little detail only while the game runs slower than this, and gives it back after.`nOrder: tiny objects, then far detail, then a few fewer people and cars."
 $fps = Add-Choice 'Frame rate cap' @((Item '30 (most even)' '30'), (Item '40' '40'), (Item '60' '60'), (Item 'Game default (30)' '')) $settings.FrameRate3 "The most frames per second the game may reach.`n30 feels most even. 60 lets quiet places run faster, but the rate moves around more."
-$framegen = Add-Choice 'Frame generation' @((Item 'Off (recommended)' 'off'), (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item 'MVFG 2x (built-in)' 'mvfg-2x')) $settings.FrameGen2 "Adds made-up frames between real ones. Looks smoother, but controls feel slower and edges can ghost.`nBest left off below a steady 30 real FPS."
+# NVIDIA's own frame generation only on the cards it starts on (RTX 40: 2x, RTX 50: up to 4x).
+$fgNames = @()
+try { $fgNames = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { }
+if ($env:SQ_TEST_GPU) { $fgNames = @($env:SQ_TEST_GPU) }   # scripts/tests: the window as another card sees it
+$fgMost = Get-SqDlssFrameGen $fgNames
+$fgItems = @(Item 'Off (recommended)' 'off')
+if ($fgMost -ge 2) { $fgItems += Item 'NVIDIA DLSS 2x' 'dlss-2x' }
+if ($fgMost -ge 4) { $fgItems += (Item 'NVIDIA DLSS 3x' 'dlss-3x'), (Item 'NVIDIA DLSS 4x' 'dlss-4x') }
+$fgItems += (Item 'FSR 2x' 'fsr-2x'), (Item 'FSR 3x' 'fsr-3x'), (Item 'MVFG 2x (built-in)' 'mvfg-2x')
+$fgAbout = $(if ($fgMost -ge 2) { "`nNVIDIA DLSS is the best-looking kind on your card. It needs Hardware-accelerated GPU scheduling on (Check my PC) and suits a 120 Hz or faster screen." } else { '' })
+$framegen = Add-Choice 'Frame generation' $fgItems $settings.FrameGen2 "Adds made-up frames between real ones. Looks smoother, but controls feel slower and edges can ghost.`nBest left off below a steady 30 real FPS.$fgAbout"
 $reflex = Add-Choice 'NVIDIA Reflex' @((Item 'On (recommended)' 'on'), (Item 'On + Boost' 'boost'), (Item 'Off' 'off')) $settings.Reflex "Makes controls respond sooner on NVIDIA cards.`nBoost also keeps the card at full speed, using more power."
 Add-Section 'City and textures'
 $crowdRow = Add-Choice 'Crowds' @((Item '100% (game default)' '1'), (Item '85% (recommended)' '0.85'), (Item '70%' '0.7'), (Item '50%' '0.5')) $settings.Crowd 'How many people are on the streets. Fewer means less work in the city.'

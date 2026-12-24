@@ -572,6 +572,13 @@ $SqCpus = @(
     [pscustomobject]@{ Key = 'u7-265k';    Name = 'Core Ultra 7 265K';             Level = 'high';  Match = 'Ultra 7 (processor )?265K' }
     [pscustomobject]@{ Key = 'u9-285k';    Name = 'Core Ultra 9 285K';             Level = 'high';  Match = 'Ultra 9 (processor )?285K' }
 )
+# The most NVIDIA's own frame generation (DLSS) can show of each real frame: 4 on an RTX 50, 2 on an RTX 40, 0 on the
+# rest, whose cards it does not start on. Laptop cards count too. (The engine does up to 6; more than 4 is not offered.)
+function Get-SqDlssFrameGen([string[]]$Names) {
+    if ($Names -match 'RTX\s*50[5-9]0') { return 4 }
+    if ($Names -match 'RTX\s*40[5-9]0') { return 2 }
+    return 0
+}
 # The listed part a PC's own name stands for, or 'other'. (Laptop parts are other: slower than the desktop ones.)
 function Find-SqGpu([string]$Name, [int]$VramMB) {
     $n = ($Name -replace '\s*\d+\s*GB$', '').Trim()
@@ -589,6 +596,8 @@ function Find-SqCpu([string]$Name) {
     return 'other'
 }
 # What the card decides: how big the game is drawn and shown, and the memory for textures.
+# Frame generation stays off on every card: the picture is picked to hold about 30 real frames in the busiest streets,
+# and made-up frames on top of so few feel slow to steer. It is there to pick for who wants it.
 # From sessions on the RTX 3080 12 GB at 7,000 draws a frame, the card the limit: 32.0 ms with Quality at 1920x1080, 35.5
 # with Ultra quality (1.33 times the pixels), so about 21.5 ms whatever the size and 10.5 ms for Quality's pixels. Each
 # picture below as that card would take it; a card gets the best one its speed brings under 33.3 ms, 30 fps.

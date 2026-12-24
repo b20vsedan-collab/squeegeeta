@@ -1760,3 +1760,10 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   edges). 191ecaed's edge averaging (batch 127) is back: with it the edges in the user's picture of af6e4d05 are smooth,
   without it they are ragged. So keep it; batch 134's (1) and (2) stay as they are. That the other three cascade
   programs still have the title's edge is known (batch 127).
+- Batch 136 (Dec 24, user: batch 135 "back to looking good" = the reference build for looks; options for better cards
+  than theirs, not switched on for them). Frame generation: NVIDIA DLSS 2x on RTX 40, up to 4x on RTX 50
+  (SetupCheck.ps1 Get-SqDlssFrameGen; `dlss-Nx` in FrameGen2, the engine's own NGX path, nvngx_dlssg.dll is in the
+  runtime). Other cards do not see it. Off in every profile. **Never run by us: no such card here.** DLSS model M is
+  already automatic on RTX 40/50. Not in the engine: Ray Reconstruction and Tequila's Max Ray Tracing (Beer RR, from
+  larp-more-better): rr*.rs and rrraw/ are over 900 KB of source plus raw shaders and hooks; a port of its own, and it
+  runs on RTX 20/30 too, so the user's 3080 could test it. Look changes: one at a time, seen by day.
