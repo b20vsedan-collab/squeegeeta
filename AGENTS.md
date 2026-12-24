@@ -1657,7 +1657,7 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   yet measured. If it stays ragged: compare with Shader set = Original at the same spot; then VODKA's road material fixes
   under headlights (1951ae2 rings, 643a8c3 speckles; d4f7cbbbf181e452), not ported.
 - Batch 124 (Dec 24): the user's pad: Cross (A) sprint, Square (X) jump, Circle (B) reload, L3 crouch, R3 look behind
-  (Circle and L3 said by the user, the rest follows from the classic GTA layout: not confirmed). larp's docs and its
+  (**confirmed by the user, more than once: do not ask again**). larp's docs and its
   Classic PC preset assume A jump, L3 sprint, B crouch, so its default keys are wrong for that layout. The Controls tab's
   labels name the pad button each key presses. And a controls.ini made by the launcher from larp's example became Custom
   at the first changed key, without keyboard_driving and the flight keys (W / S no longer drove): Save-GameFiles adds them.
