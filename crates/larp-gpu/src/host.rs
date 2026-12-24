@@ -16606,6 +16606,12 @@ impl Meter {
     /// Counts a frame at `now`, also allowing the meter's interval boundaries
     /// to be tested without depending on how long the test machine takes.
     fn frame_at(&mut self, hwnd: HWND, now: std::time::Instant) {
+        {
+            // What the frame drew, for the card's clocks behind menus.
+            static BEFORE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let drawn = crate::draw::drawn();
+            crate::cardawake::frame(drawn.wrapping_sub(BEFORE.swap(drawn, Ordering::Relaxed)));
+        }
         if let Some(before) = self.presented.replace(now) {
             self.intervals.push((now - before).as_micros().min(u128::from(u32::MAX)) as u32);
         }

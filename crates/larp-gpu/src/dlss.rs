@@ -54,6 +54,8 @@ use windows::core::Interface;
 
 use crate::object::This;
 
+mod sanitize;
+
 /// The title's upscaler is answered by DLSS or FSR where the host has one
 /// (checked when the title loads; with neither, the title keeps its own).
 /// `LARP_UPSCALER=off` (or `0`, its number) leaves the title's own, unhooked.
@@ -1317,6 +1319,7 @@ pub extern "system" fn destroy_context(context: *mut *mut c_void, _alloc: *const
     }
     // SAFETY: made by `create_context`; the title destroys it once.
     drop(unsafe { Box::from_raw(ctx.cast::<Context>()) });
+    sanitize::clear();
     // SAFETY: the title's slot.
     unsafe { context.write(std::ptr::null_mut()) };
     tracing::debug!("upscaler: the title destroyed its FidelityFX context");
@@ -1698,6 +1701,11 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                 }
                 return;
             };
+            // DLSS keeps a NaN of either in its history as a black square: it
+            // reads clean copies. (Frame generation takes the title's vectors.)
+            let vector_area = if ctx.flags & FFX_DISPLAY_RESOLUTION_MV != 0 { upscale } else { render };
+            let (clean_color, clean_vectors) = sanitize::record_pair(list, state, color, render, vectors, vector_area);
+            let (color, vectors) = (clean_color.unwrap_or(color), clean_vectors.unwrap_or(vectors));
             let exposure = input(list, exposure);
             if exposure.is_none() {
                 NO_EXPOSURE.fetch_add(1, Relaxed);

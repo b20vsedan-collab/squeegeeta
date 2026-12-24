@@ -150,6 +150,19 @@ pub fn set(mode: Mode) {
     WANTED.store(mode as u8, Relaxed);
 }
 
+/// Whether the card is to be kept awake whatever the mode
+/// ([`crate::cardawake`]), and whether the driver was last told so.
+static LIFT: AtomicBool = AtomicBool::new(false);
+static GIVEN_LIFT: AtomicBool = AtomicBool::new(false);
+/// One thread at a time gives the driver a mode ([`give`], [`give_lift`]).
+static GIVING: Mutex<()> = Mutex::new(());
+
+/// Asks that the card stay at its highest performance state whatever the
+/// load, or no longer: given at the title's next tick or present.
+pub(crate) fn lift(awake: bool) {
+    LIFT.store(awake, Relaxed);
+}
+
 /// For the settings menu: how the mode stands now.
 pub fn status() -> String {
     let wanted = wanted_now();
@@ -179,13 +192,15 @@ fn api() -> Option<&'static Api> {
     if GIVEN.load(Relaxed) != wanted {
         give(wanted);
     }
+    if LIFT.load(Relaxed) != GIVEN_LIFT.load(Relaxed) && GIVEN.load(Relaxed) != NONE {
+        give_lift();
+    }
     if ACTIVE.load(Relaxed) { API.get()?.as_ref().ok() } else { None }
 }
 
 /// Gives the mode asked for to the driver: one thread at a time.
 #[cold]
 fn give(wanted: u8) {
-    static GIVING: Mutex<()> = Mutex::new(());
     let _one = GIVING.lock().unwrap_or_else(PoisonError::into_inner);
     if GIVEN.load(Relaxed) == wanted {
         return;
@@ -237,6 +252,46 @@ fn give(wanted: u8) {
     };
     ACTIVE.store(active, Relaxed);
     GIVEN.store(wanted, Relaxed);
+    // The mode just given has taken the lift away.
+    GIVEN_LIFT.store(false, Relaxed);
+}
+
+/// Tells the driver of [`lift`]: the boost beside the mode as it was last
+/// given, and nothing else of it. The boost does not need the low latency
+/// mode, except through Streamline, which has no word for it alone.
+#[cold]
+fn give_lift() {
+    let _one = GIVING.lock().unwrap_or_else(PoisonError::into_inner);
+    let lift = LIFT.load(Relaxed);
+    if GIVEN_LIFT.swap(lift, Relaxed) == lift {
+        return;
+    }
+    let on = ACTIVE.load(Relaxed);
+    let boost = lift || (on && GIVEN.load(Relaxed) == Mode::Boost as u8);
+    let Ok(api) = API.get_or_init(load) else { return };
+    let status = if api.streamline {
+        if !on {
+            return;
+        }
+        crate::slfg::reflex_set(u32::from(on) + u32::from(boost))
+    } else {
+        let mut mode = SleepMode {
+            version: version::<SleepMode>(),
+            low_latency: u8::from(on),
+            boost: u8::from(boost),
+            minimum_interval_us: 0,
+            use_markers: 1,
+            use_min_queue_time: 0,
+            reserved: [0; 30],
+        };
+        // SAFETY: as in [`give`].
+        unsafe { (api.set_sleep_mode)(api.device as *mut c_void, &mut mode) }
+    };
+    // (Said for the first few: one line each way at every menu.)
+    static SAID: AtomicU64 = AtomicU64::new(0);
+    if SAID.fetch_add(1, Relaxed) < 6 {
+        tracing::info!(awake = lift, status, "the card's clocks: kept up while the title draws next to nothing (first six said)");
+    }
 }
 
 fn load() -> Result<Api, String> {

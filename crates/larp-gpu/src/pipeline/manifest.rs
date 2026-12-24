@@ -51,7 +51,10 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 33] = [
+const RUNTIME_ONLY: [&str; 36] = [
+    "LARP_CARD_AWAKE",
+    "LARP_DLSS_SANITIZE",
+    "LARP_DLSS_SANITIZE_FILL",
     "LARP_TITLE_MIP_BIAS",
     // Squeegeeta (12-23): the title threads' processor time report (larp-loader driver_threads).
     "LARP_THREAD_REPORT",
