@@ -1705,3 +1705,22 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   own containers: all 50 rules match by code key, all five validate and make pipelines on the RTX 3080. **Not yet seen
   in play.** by_hash.rs and lower.rs changed: every shader is translated once more at the next start. Lesson: before
   porting a switch, read what the fork's shader rules (`git grep <feature>` in crates/larp-shader) do for it.
+- Batch 130 (Dec 24, user: no Ray Reconstruction; "finish up with all the other changes from other repos").
+  (1) shaders/replace: `precise` taken off 95,940 float declarations in our own files, only where VODKA's file has the
+  same name without it (Tequila and Bogdy do the same). Our files stay the base: they are ahead of VODKA's (float16
+  conversions, Load4 reads, wave ballots). NaN guards of c4183d3cbee28e8e and b96880482a17f632 (decals); 4 new:
+  0908c3a85098c08c, a25ed0e3d4d521ba, b1317a69b11072be, eae3498e6553afa8. VODKA writes our NULL_SLOT, HEAP_VIEW_SLOT
+  and TITLE_LIMIT as numbers (999999, 606783, 606782): put the names back when porting.
+  (2) `LARP_DSTORAGE_FIFO` (VODKA e06be48): real-time reads oldest first, polled ones before them. VODKA on an RTX 3070:
+  about 30 % less late texture detail per km downtown; its highway fps was 3.5 % lower in one isolated comparison.
+  (3) `LARP_SCRIPT_GUARD` (VODKA 1d09592): crates/larp-loader/src/script_guard.rs. (4) A save's rename is tried again
+  for 1 s (Tequila a6f7b60). (5) SDL polled every 16 ms while no pad is open (VODKA 6c92d6c).
+  Checks on the user's PC: tests of (2)-(5); all 91 replacements match the title's programs, validate and make
+  pipelines on the RTX 3080, 0 refused. **Not measured or seen in play.** larp-gpu's lib tests do not compile
+  (hardware_test.rs, scratch_words), as before.
+  Left out: the 14 shaders of VODKA's retired_shaders.rs (exploding plants, black objects, red foliage, bright fog
+  blocks; Tequila and Bogdy still carry their files); all with .cbvs/.srvs files (promoted bindings, a rewrite of the
+  translator); 34fb51b8 and f0c91b4d (Tequila found them slower); 9-bit tile columns (d43fc84, over 4096 pixels wide,
+  needs translator rules); 6f225b64 (needs the tile lists of 1aa247ed's revision); 0aa79340 (Linux); AMD, HDR, ultrawide,
+  frame generation, Ray Reconstruction; Tequila's freeze, weather and heap fixes (large, tied to its engine, and
+  nothing in the user's logs asks for them); reader priority (aac6d77: `LARP_DSTORAGE_BOOST` was slower here).
