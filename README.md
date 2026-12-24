@@ -14,7 +14,8 @@ RTX 3080 w/ Ryzen 5800X3D (No Frame Gen) Results:
 - **A new PC:** [docs/setup-new-pc.md](docs/setup-new-pc.md). One script installs what is missing (Git, Rust,
   Microsoft's C++ build tools), gets this repository and opens the launcher.
 - **The launcher:** `scripts\Squeegeeta.ps1` (the desktop shortcut opens it). Play builds `squeegta.exe` when needed and
-  starts the game. **Check my PC** lists what this PC still needs, **Tune for my PC** suits the settings to the hardware.
+  starts the game. **Check my PC** lists what this PC still needs, and **Hardware
+  profile** on the Play tab picks settings for your card and processor (by itself the first time).
 
 ## Folders
 

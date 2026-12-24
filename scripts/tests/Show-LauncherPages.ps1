@@ -62,6 +62,24 @@ Save-Pages $tabs ''
 $read = Get-Chosen
 "settings read: $($read.Count), empty of a value: $((@($read.Keys | Where-Object { $null -eq $read[$_] }) -join ', '))"
 "picks: Quality4 $($quality.SelectedItem.Value), Governor5 $($governorRow.SelectedItem.Value), DlssModel $($modelRow.SelectedItem.Value), FrameRate3 $($fps.SelectedItem.Value)"
+# Every hardware profile, picked as a player does: each value must be one its row offers.
+if ($script:hwRows) {
+    "status: $($status.Text)"; "help: $($helpName.Text): $($helpText.Text)"
+    $bad = 0
+    foreach ($part in 'Gpu', 'Cpu') {
+        $row = $script:hwRows[$part]; $start = $row.SelectedIndex
+        for ($i = $row.Items.Count - 1; $i -ge 1; $i--) {
+            $row.SelectedIndex = $i; $key = $row.Items[$i].Value
+            if ($key -eq 'other') { continue }
+            $want = $(if ($part -eq 'Gpu') { Get-SqGpuValues $key $script:hwScreen } else { Get-SqCpuValues $key })
+            foreach ($k in $want.Keys) { $t = $script:hwTargets[$k]; if ($t -and [string]$t.SelectedItem.Value -ne [string]$want[$k]) { $bad++; "profile $key, ${k}: row has '$($t.SelectedItem.Value)', want '$($want[$k])'" } }
+        }
+        $row.SelectedIndex = 0
+        foreach ($k in $script:hwTargets.Keys) { if ($want.Contains($k) -and [string]$script:hwTargets[$k].SelectedItem.Value -ne $script:hwOwn[$k]) { $bad++; "own setting $k not put back" } }
+        $row.SelectedIndex = $start
+    }
+    "hardware profiles: $bad wrong; screen $($script:hwScreen)"
+}
 if ($env:SQ_SHOTS_PC -eq '1') {
     $shotTimer = New-Object System.Windows.Forms.Timer; $shotTimer.Interval = 1500
     $shotTimer.Add_Tick({

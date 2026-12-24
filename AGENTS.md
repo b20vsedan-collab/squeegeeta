@@ -1736,3 +1736,13 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   turns off full-size reflections and puts local_shadow_quality and reflection_quality at default. Not played yet.
   Figures before: Dec 22 Trainer sessions with mods, before Lighter, about 29-30 fps at 5,000-6,500 draws, story
   about 34 at 5,000; the card 93-96 % busy in both.
+- Batch 133 (Dec 24, user: hardware profiles on the Play tab under Sound, a card and a processor list; nothing slower
+  than the RTX 3080; Check my PC taken as done; "Tune for my PC" done by itself for others, and explained). SetupCheck.ps1
+  $SqGpus, $SqCpus, Get-SqGpuValues, Get-SqCpuValues (Get-SqTuning and its button are gone); Squeegeeta.ps1 "Hardware
+  profile". Card model: 21.5 ms + 10.5 ms per 1280x720 drawn at 7k draws on the 3080 12 GB (measured: Quality 32.0, Ultra
+  quality 35.5; the rest extrapolated), over the card's speed in published reviews, best picture under 33.3 ms, by screen
+  height. Processors in three levels: 5600X (light) and 5800X3D (mid) measured, the rest judged by gaming speed and
+  threads (the title keeps 9-11 busy). First start with no settings.json: Invoke-HardwareDetect, saved. Each button at
+  the foot now says what it does in the help panel. **Defaults for a new PC were not the ones played with**: city
+  comparison, pacing test, recording and ZIP question on, five speed tweaks off, cap 30, phase scheduler on. Now as the
+  user plays. reflection_quality goes low -> high once (ReflectionsHigh1), as lamp shadows did.

@@ -67,7 +67,7 @@ if ($script:runUpdated) {
     if ($Play) { & $PSCommandPath -Updated -Play } else { & $PSCommandPath -Updated }
     exit 0
 }
-# The PC check and tuning (2026-12-23): Check my PC, Tune for my PC, and Setup-Squeegeeta.ps1 for a new PC.
+# The PC check and hardware profiles (2026-12-23): Check my PC, the Play tab's profile, and Setup-Squeegeeta.ps1 for a new PC.
 . (Join-Path $PSScriptRoot 'SetupCheck.ps1')
 # One folder (2026-12-23, user: one antivirus exception): settings, logs, saves, shader cache and the runtime in
 # squeegeeta-data beside this repository (SetupCheck.ps1 Get-SqDataRoot), moved there once from %LOCALAPPDATA%\squeegeeta
@@ -372,7 +372,7 @@ $defaults = [ordered]@{
     Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
     # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
     # as larp's own launch.ps1 and GIMZZY's do.
-    FrameRate3 = '30'             # 30 | 40 | 60 | '' (the title's, 30) (12-15: 30 for even pacing at the user's 30 goal)
+    FrameRate3 = '60'             # 30 | 40 | 60 | '' (the title's, 30) (12-24: 60, as the measured sessions are played)
     Controls = 'auto'             # auto | mnk | pad
     AudioDeviceId = ''            # '' = Windows' default device
     AudioDeviceName = ''
@@ -388,11 +388,11 @@ $defaults = [ordered]@{
     QuickPolls = '1'              # 1 | 0: the game's polls of its objects answered without a system call where safe
     DriverCompile = 'low'         # low | normal: priority of the driver's shader compiler threads in the game
     DistanceFloor = 'off'
-    RetainIndex = '0'
-    CopyMemo = '0'
-    WatchScan = '0'
-    SlotBits = '0'
-    JitterCeil = '0'
+    RetainIndex = '1'
+    CopyMemo = '1'
+    WatchScan = '1'
+    SlotBits = '1'
+    JitterCeil = '1'
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
@@ -424,7 +424,7 @@ $defaults = [ordered]@{
     Engine2 = 'squeegeeta'        # squeegeeta | vodka | gimzzy (12-15: back to ours after the VODKA comparison; user: "road
                                   # textures slow, hitched a lot, input lag horrible")
     VodkaNvProfile1 = ''          # '1' once the NVIDIA shader heap was set for vodka.exe too (12-15: it was larp.exe's only)
-    PhaseScheduler3 = '1'         # 1 | 0: VODKA's render-phase scheduler (12-15 run 132434: 2-4 ms faster a frame by draws
+    PhaseScheduler3 = '0'         # 1 | 0: VODKA's render-phase scheduler (12-15 run 132434: 2-4 ms faster a frame by draws
                                   # but hitchier; 12-16: on again to try with VODKA's split fixes, c2d283e6)
     SplitSubmit = '0'             # 0 | 1: upstream's split of large frame submissions (12-13: a little more input lag felt)
     Pgo3 = ''                     # off | train | on: profile-guided optimisation ("Optimize for my PC"); '' = on when
@@ -432,9 +432,9 @@ $defaults = [ordered]@{
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
     NvProfile1 = '0'              # 1: NVIDIA's shader heap profile for larp.exe (the engine's name until 12-24) was set on this PC
     NvProfile2 = ''               # 1: the same for squeegta.exe; skipped: asked at Play and not set (Check my PC sets it)
-    ZipLogs = '1'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
+    ZipLogs = '0'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
     Profile101 = 'off'
-    City102 = '1'                 # 1..4 city comparisons, off returns to manual settings
+    City102 = 'off'                 # 1..4 city comparisons, off returns to manual settings
     Parallel102 = '1'
     Stage102 = '1'
     Feed102 = '1'
@@ -477,12 +477,17 @@ $defaults = [ordered]@{
     Finish107 = '1'
     Place107 = '1'
     Setup107 = '1'
-    Pace106 = 'once'
+    Pace106 = 'off'
     Texture105 = '1'
     Mip105 = '1'
     Upload105 = '1'
     Clock105 = '1'
-    Capture102 = 'series'         # series | rolling | low | full | off
+    # (12-24: the tests and recordings above and here start off, and the speed tweaks on, as on the PC they were
+    # settled on: a new PC began with a city comparison, a pacing test and a recording armed.)
+    GpuPick = ''                  # the hardware profile's card and processor (SetupCheck.ps1 $SqGpus, $SqCpus), '' = own settings
+    CpuPick = ''
+    ReflectionsHigh1 = ''         # '' until the game's reflection quality was put from low to high, once
+    Capture102 = 'off'         # series | rolling | low | full | off
     Entry101 = '1'                # Batch 101 first comparison: one record read
     Ordered101 = '0'
     MergeWatch = '0'
@@ -660,13 +665,14 @@ function Reset-GameSettings([string]$Data) {
 
 # Once (setting LampShadows1; 12-24, user: headlight shadows with ragged, pixelated edges): the shadow maps of lamps and
 # headlights (local_shadow_quality) from the game's low to high, unless the user picked a value.
-function Set-LampShadows([string]$File, $s) {
-    if ($s.LampShadows1 -eq '1' -or -not (Test-Path -LiteralPath $File)) { return }
+# (12-24: reflection_quality too, setting ReflectionsHigh1: high in the sessions the settings were measured in.)
+function Set-LampShadows([string]$File, $s, [string]$Mark = 'LampShadows1', [string]$Key = 'local_shadow_quality') {
+    if ($s[$Mark] -eq '1' -or -not (Test-Path -LiteralPath $File)) { return }
     $lines = @(Get-Content -LiteralPath $File -Encoding UTF8)
-    if (-not ($lines -match '^\s*local_shadow_quality\s*=')) { return }
-    $new = @($lines | ForEach-Object { $_ -replace '^(\s*local_shadow_quality\s*=\s*)default\b', '${1}high' })
+    if (-not ($lines -match "^\s*$Key\s*=")) { return }
+    $new = @($lines | ForEach-Object { $_ -replace "^(\s*$Key\s*=\s*)default\b", '${1}high' })
     Set-Content -LiteralPath $File -Value $new -Encoding UTF8
-    $s.LampShadows1 = '1'
+    $s[$Mark] = '1'
     Save-Settings $s
 }
 
@@ -1177,7 +1183,10 @@ function Start-Game($s, [scriptblock]$Say) {
         Save-Settings $s
         & $Say "The game's settings were put back to their defaults ($n changed)."
     }
-    if (-not $gimzzy) { Set-LampShadows (Join-Path $data '7952987A\settings.ini') $s }
+    if (-not $gimzzy) {
+        Set-LampShadows (Join-Path $data '7952987A\settings.ini') $s
+        Set-LampShadows (Join-Path $data '7952987A\settings.ini') $s 'ReflectionsHigh1' 'reflection_quality'
+    }
     Set-GameDetail $data $s.GameDetail2
     Set-Picture $data $picture $s
     # With the larger streaming pool, the streamer's upgrades a frame from the Series S's 5 to 20 (12-11: textures
@@ -1471,6 +1480,8 @@ if ($Play) {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
+# (No settings yet: a new PC, set to its own hardware once the window is made.)
+$firstRun = -not (Test-Path -LiteralPath $settingsFile)
 $settings = Read-Settings
 
 $gameDir = Join-Path $larpRoot 'data\7952987A'
@@ -1781,6 +1792,21 @@ Add-Row "Volume: $($volume.Value) %" $volume 'How loud the game is. Used at the 
 $volume.Width = $colW - $labelW - 5
 $volLabel = $script:page.Controls[$script:page.Controls.Count - 2]
 $volume.Add_ValueChanged({ $volLabel.Text = "Volume: $($volume.Value) %" })
+# (12-24, user: profiles by hardware, under Sound.) The Trainer and Wasteland take story mode's settings: only here.
+$script:hwRows = $null
+if ((Split-Path $home_ -Leaf) -eq 'launcher') {
+    Add-Section 'Hardware profile' 'A starting point for your PC. Picking a part changes the settings for you; press Save or Play to keep them. Run Check my PC first: these count on everything there being done, such as Resizable BAR.'
+    $gpuItems = @(Item 'My own settings' '') + @($SqGpus | ForEach-Object { Item $_.Name $_.Key }) + @(Item 'Not listed (lightest)' 'other')
+    $cpuItems = @(Item 'My own settings' '') + @($SqCpus | ForEach-Object { Item $_.Name $_.Key }) + @(Item 'Not listed (lightest)' 'other')
+    $gpuPick = Add-Choice 'Graphics card' $gpuItems $settings.GpuPick "Sets picture size, upscaler quality, texture memory and reflections. Tested on an RTX 3080 12 GB; the others are estimates from it.`
+Cards slower than an RTX 3080, and AMD or Intel cards, are not recommended. My own settings puts back what you had."
+    $cpuPick = Add-Choice 'Processor' $cpuItems $settings.CpuPick "Sets crowds, traffic, game detail and the frame rate cap. Tested on a Ryzen 7 5800X3D and a Ryzen 5 5600X; the others are estimates.`
+My own settings puts back what you had."
+    $detectButton = New-Object System.Windows.Forms.Button
+    $detectButton.Text = 'Detect my hardware'; $detectButton.Width = 210; $detectButton.Height = 29
+    Add-Row 'This PC' $detectButton 'Finds your graphics card and processor and picks both lists for you. Done by itself the first time you open the launcher.'
+    $script:hwRows = @{ Gpu = $gpuPick; Cpu = $cpuPick }
+}
 Add-Section 'Controls and FPS counter'
 $controls = Add-Choice 'Play with' @((Item 'Automatic' 'auto'), (Item 'Keyboard and mouse' 'mnk'), (Item 'Controller' 'pad')) $settings.Controls 'Automatic follows whichever you touched last.'
 $overlay = Add-Choice 'FPS counter' @((Item 'Small' 'mini'), (Item 'Detailed' 'medium'), (Item 'Off' 'off')) $settings.Overlay 'The counter in the corner at the start. F9 changes it in game. Its look is on the HUD tab.'
@@ -2071,6 +2097,8 @@ function Get-Chosen {
     $s.Display = $display.SelectedItem.Value
     $s.Resolution = $resolution.SelectedItem.Value
     $s.Upscaler = $upscaler.SelectedItem.Value
+    if ($script:hwRows) { $s.GpuPick = $script:hwRows.Gpu.SelectedItem.Value; $s.CpuPick = $script:hwRows.Cpu.SelectedItem.Value }
+    if (-not $fullReflRow -and $script:hwReflections) { $s.FullReflections = $script:hwReflections }
     $s.Quality4 = $quality.SelectedItem.Value
     $s.FrameRate3 = $fps.SelectedItem.Value
     $s.Controls = $controls.SelectedItem.Value
@@ -2161,6 +2189,17 @@ function Get-Chosen {
 }
 
 $script:buttonX = 16
+# What each button at the foot does, shown as for the settings (user: a button nobody can place goes unused).
+$buttonAbout = @{
+    'Play' = 'Saves your settings and starts the game. After an update it first builds the new version, which takes a few minutes (10 to 30 the very first time).'
+    'Wasteland' = 'Saves your settings and starts Wasteland, on its own save.'
+    'Save' = 'Keeps the settings you picked without starting the game.'
+    'Check my PC' = 'Looks for anything missing on this PC: drivers, Resizable BAR, the game folder, build tools. It can fix most of it for you. Use it on a new PC, or when the game does not start.'
+    'Update + reload' = 'Gets the newest version and opens this window again. Your settings and saves stay.'
+    'Zip last run' = 'Puts the logs of your last session in one ZIP, for asking for help.'
+    'Trainer files' = 'Opens the folder with the Trainer''s mods, saves and settings.'
+}
+$showButton = { $t = $buttonAbout[[string]$this.Text]; if ($t) { $helpName.Text = $this.Text; $helpText.Text = $t } }
 function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primary) {
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $Text; if ($Primary) { $b.Tag = 'primary' }
@@ -2168,7 +2207,7 @@ function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primar
     $b.Location = New-Object System.Drawing.Point($script:buttonX, 12)
     $script:buttonX += $b.Width + 8
     if ($Primary) { $b.Font = $headFont }
-    $b.Add_Click($Click)
+    $b.Add_Click($Click); $b.Add_MouseEnter($showButton); $b.Add_Enter($showButton)
     $bottom.Controls.Add($b)
 }
 $script:run = $null
@@ -2229,7 +2268,7 @@ Add-Button 'Play' 15 -Primary {
 }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
 
-# ---- Check my PC and Tune for my PC (2026-12-23, for playing Squeegeeta on another PC). scripts/SetupCheck.ps1.
+# ---- Check my PC and the hardware profile (2026-12-23, for playing Squeegeeta on another PC). scripts/SetupCheck.ps1.
 function Set-ComboValue($Combo, [string]$Value) {
     for ($i = 0; $i -lt $Combo.Items.Count; $i++) {
         if ($Combo.Items[$i].Value -eq $Value) { $Combo.SelectedIndex = $i; return $true }
@@ -2307,42 +2346,70 @@ function Show-PcCheck {
     $f.Add_Shown({ & $fit; & $fill; & $fit })
     [void]$f.ShowDialog($form)
 }
-function Invoke-TuneForPc {
-    & $say 'Reading this PC...'
-    $hw = Get-SqHardware
-    $tune = Get-SqTuning $hw $null
-    $rows = @(
-        @{ Key = 'Console'; Combo = $console; Label = 'Console version' },
-        @{ Key = 'Quality4'; Combo = $quality; Label = 'Upscaler quality' },
-        @{ Key = 'StreamBudget2'; Combo = $streamRow; Label = 'Texture memory' },
-        @{ Key = 'Crowd'; Combo = $crowdRow; Label = 'Crowds' },
-        @{ Key = 'Traffic'; Combo = $trafficRow; Label = 'Traffic' },
-        @{ Key = 'Governor5'; Combo = $governorRow; Label = 'Steady frame rate' },
-        @{ Key = 'GameDetail2'; Combo = $gameDetail; Label = 'Game detail' },
-        @{ Key = 'FrameRate3'; Combo = $fps; Label = 'Frame rate cap' }
-    )
-    $changes = @()
-    foreach ($r in $rows) {
-        $want = [string]$tune.Values[$r.Key]
-        if ($null -eq $tune.Values[$r.Key]) { continue }
-        $now = [string]$r.Combo.SelectedItem.Value
-        if ($now -ne $want) {
-            $wantText = ($r.Combo.Items | Where-Object { $_.Value -eq $want } | Select-Object -First 1).Text
-            $why = $(if ($tune.Why.Contains($r.Key)) { $tune.Why[$r.Key] } else { '' })
-            $changes += [pscustomobject]@{ Row = $r; Want = $want; Line = "$($r.Label): $($r.Combo.SelectedItem.Text)  ->  $wantText" + $(if ($why) { "`n      ($why)" } else { '' }) }
-        }
+# The hardware profile (Play tab): the picked part's values into the window's rows; My own settings puts back what the
+# window opened with. Nothing is saved until Save or Play.
+if ($script:hwRows) {
+    $script:hwTargets = @{
+        Console = $console; Resolution = $resolution; Upscaler = $upscaler; Quality4 = $quality; DlssModel = $modelRow
+        FrameGen2 = $framegen; Reflex = $reflex; StreamBudget2 = $streamRow; Crowd = $crowdRow; Traffic = $trafficRow
+        GameDetail2 = $gameDetail; Governor5 = $governorRow; FrameRate3 = $fps
     }
-    $head = "Graphics: $($tune.GpuName) ($([Math]::Round($tune.VramMB / 1024)) GB) - $($tune.Gpu) tier`nProcessor: $($hw.Cpu), $($hw.Threads) threads - $($tune.Cpu) tier`n`n"
-    if (-not $changes) { [void][System.Windows.Forms.MessageBox]::Show($head + 'The settings already suit this PC.', 'Tune for my PC'); & $say 'Settings already suit this PC.'; return }
-    $answer = [System.Windows.Forms.MessageBox]::Show($head + "Change these?`n`n" + (($changes | ForEach-Object { $_.Line }) -join "`n") +
-        "`n`nFrame generation stays off. Check my PC shows anything else this PC needs.", 'Tune for my PC', 'YesNo', 'Question')
-    if ($answer -ne 'Yes') { & $say 'Nothing changed.'; return }
-    foreach ($c in $changes) { [void](Set-ComboValue $c.Row.Combo $c.Want) }
-    Save-Settings (Get-Chosen)
-    & $say "Tuned for this PC: $($changes.Count) setting(s) changed and saved."
+    if ($fullReflRow) { $script:hwTargets.FullReflections = $fullReflRow }
+    $script:hwOwn = @{}
+    foreach ($k in $script:hwTargets.Keys) { $script:hwOwn[$k] = [string]$script:hwTargets[$k].SelectedItem.Value }
+    $script:hwReflections = ''; $script:hwPc = $null; $script:hwScreen = 0
+}
+function Set-HardwareValues([string]$Part, [string]$Key) {
+    if ($Part -eq 'Gpu') {
+        if (-not $script:hwScreen) { $script:hwScreen = Get-SqScreenHeight }
+        $vram = 0; $name = ''
+        if ($Key -eq 'other') {
+            if (-not $script:hwPc) { $script:hwPc = Get-SqHardware }
+            $g = $(if ($script:hwPc.Nvidia.Present) { $script:hwPc.Nvidia } else { $script:hwPc.Gpus | Select-Object -First 1 })
+            if ($g) { $vram = $g.VramMB; $name = $g.Name }
+        }
+        $values = Get-SqGpuValues $Key $script:hwScreen $vram $name
+    } else { $values = Get-SqCpuValues $Key }
+    $own = -not $Key
+    $changed = 0
+    foreach ($k in $values.Keys) {
+        $row = $script:hwTargets[$k]
+        if (-not $row) { if ($k -eq 'FullReflections') { $script:hwReflections = $(if ($own) { '' } else { $values[$k] }) }; continue }
+        $want = $(if ($own) { $script:hwOwn[$k] } else { [string]$values[$k] })
+        if ([string]$row.SelectedItem.Value -ne $want -and (Set-ComboValue $row $want)) { $changed++ }
+    }
+    return $changed
+}
+function Invoke-HardwareDetect {
+    & $say 'Reading this PC...'
+    $script:hwPc = Get-SqHardware
+    $g = $(if ($script:hwPc.Nvidia.Present) { $script:hwPc.Nvidia } else { $script:hwPc.Gpus | Select-Object -First 1 })
+    $gpu = $(if ($g) { Find-SqGpu $g.Name $g.VramMB } else { 'other' })
+    $cpu = Find-SqCpu $script:hwPc.Cpu
+    $script:hwQuiet = $true
+    try {
+        [void](Set-ComboValue $script:hwRows.Gpu $gpu); [void](Set-ComboValue $script:hwRows.Cpu $cpu)
+        $n = (Set-HardwareValues 'Gpu' $gpu) + (Set-HardwareValues 'Cpu' $cpu)
+    } finally { $script:hwQuiet = $false }
+    $helpName.Text = 'Your hardware'
+    $helpText.Text = "Graphics card: $(if ($g) { "$($g.Name), $([Math]::Round($g.VramMB / 1024)) GB" } else { 'none found' }).  Processor: $($script:hwPc.Cpu).`n" +
+        $(if ($gpu -eq 'other') { 'This card is not on the list: slower than an RTX 3080, or not tested. It gets the lightest settings; expect low FPS. ' } else { '' }) +
+        $(if ($cpu -eq 'other') { 'This processor is not on the list, so it gets the lighter city settings. ' } else { '' }) +
+        'These are starting points: change anything you like.'
+    & $say $(if ($n) { "$n setting(s) changed for this PC. Press Save or Play to keep them." } else { 'Your settings already match this PC.' })
+}
+if ($script:hwRows) {
+    $script:hwQuiet = $false
+    $hwChanged = {
+        if ($script:hwQuiet) { return }
+        $part = $(if ([object]::ReferenceEquals($this, $script:hwRows.Gpu)) { 'Gpu' } else { 'Cpu' })
+        $n = Set-HardwareValues $part $this.SelectedItem.Value
+        & $say $(if (-not $n) { 'Nothing to change: the settings already match.' } elseif ($this.SelectedItem.Value) { "$n setting(s) changed for $($this.SelectedItem.Text). Press Save or Play to keep them." } else { "$n setting(s) put back." })
+    }
+    $script:hwRows.Gpu.Add_SelectedIndexChanged($hwChanged); $script:hwRows.Cpu.Add_SelectedIndexChanged($hwChanged)
+    $detectButton.Add_Click({ try { Invoke-HardwareDetect } catch { & $say "This PC could not be read: $($_.Exception.Message)" } })
 }
 Add-Button 'Check my PC' 235 { if ($script:run) { & $say 'The game is running: check after it ends.'; return }; Show-PcCheck }
-Add-Button 'Tune for my PC' 345 { if ($script:run) { & $say 'The game is running: tune after it ends.'; return }; Invoke-TuneForPc }
 Add-Button 'Update + reload' 455 {
     # The latest from GitHub (what `git pull origin rtx3080-baseline` did by hand), the settings kept, then this
     # window opened again from the updated script; the game is not started.
@@ -2367,6 +2434,9 @@ Add-Button 'Zip last run' 565 {
     $note = [Microsoft.VisualBasic.Interaction]::InputBox('In a line: how did it go? (OK with nothing is fine)', 'Squeegeeta', '')
     & $say 'Zipping the logs...'
     try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
+}
+if ($firstRun -and $script:hwRows) {
+    try { Invoke-HardwareDetect; Save-Settings (Get-Chosen); & $say 'Settings picked for this PC (Play tab, Hardware profile).' } catch { & $say "This PC could not be read: $($_.Exception.Message)" }
 }
 Set-SqSkin $form; [void]$form.ShowDialog()
 

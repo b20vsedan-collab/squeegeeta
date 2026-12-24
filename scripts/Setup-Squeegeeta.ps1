@@ -134,7 +134,7 @@ Say ''
 if ($blocking.Count) { Say "$($blocking.Count) thing(s) above still need fixing (FIX). The launcher's Check my PC shows them again." 'Yellow' }
 else { Say 'Ready. The first Play builds squeegta.exe (10-30 minutes), then the game starts.' 'Green' }
 if ($CheckOnly) { Read-Host 'Press Enter to close'; exit 0 }
-Say 'Opening the launcher. In it, Tune for my PC sets the picture for this hardware.' 'Cyan'
+Say 'Opening the launcher. It picks settings for this hardware the first time (Play tab, Hardware profile).' 'Cyan'
 # (No hidden window and no policy bypass where scripts are allowed: the pair is how malware starts PowerShell.)
 $launchArgs = @('-NoProfile') + $(if (Test-SqScriptPolicy) { @() } else { @('-ExecutionPolicy', 'Bypass') }) + @('-File', "`"$(Join-Path $RepoDir 'scripts\Squeegeeta.ps1')`"")
 Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList $launchArgs -WindowStyle Minimized

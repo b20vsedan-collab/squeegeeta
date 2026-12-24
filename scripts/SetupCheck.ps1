@@ -1,12 +1,12 @@
 <#
 Squeegeeta's PC check (2026-12-23): what a PC needs to build and play Squeegeeta, read without changing anything, and
-the fixes for what is missing. Dot-sourced by the launcher (Check my PC, Tune for my PC) and by Setup-Squeegeeta.ps1.
+the fixes for what is missing. Dot-sourced by the launcher (Check my PC, the hardware profile) and by Setup-Squeegeeta.ps1.
 Windows PowerShell 5.1; ASCII only.
 
   Get-SqHardware                 the PC as far as it can be read (OS, CPU, RAM, cards, NVIDIA BAR1)
   Get-SqChecks $repo $s          a list of checks: Name, Status (ok / warn / fail / info), Detail, Fix, Action
   Invoke-SqFix $action $repo     installs or sets what an Action names (git, rust, buildtools, hags, nvprofile, ...)
-  Get-SqTuning $hw $s            settings for this PC's hardware, each with its reason
+  Get-SqGpuValues, Get-SqCpuValues   starting settings for a card and a processor (the Play tab's hardware profile)
 #>
 
 $script:SqGameBlake3 = 'b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93'
@@ -292,7 +292,7 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
         $vram = $(if ($Hw.Nvidia.Present) { $Hw.Nvidia.VramMB } else { $g.VramMB })
         $text = "$($g.Name), $([Math]::Round($vram / 1024)) GB"
         if ($g.Vendor -eq 'nvidia' -and $vram -ge 10000) { $c += New-SqCheck 'Graphics' 'Graphics card' 'ok' $text }
-        elseif ($g.Vendor -eq 'nvidia') { $c += New-SqCheck 'Graphics' 'Graphics card' 'warn' $text 'Less than 10 GB: use 3 GB texture streaming (Tune for my PC does).' }
+        elseif ($g.Vendor -eq 'nvidia') { $c += New-SqCheck 'Graphics' 'Graphics card' 'warn' $text 'Less than 10 GB: use 3 GB texture streaming (the hardware profile does).' }
         else { $c += New-SqCheck 'Graphics' 'Graphics card' 'warn' $text 'Squeegeeta is tuned and tested on NVIDIA RTX; other cards are untested.' }
         if ($Hw.Nvidia.Present) {
             $c += New-SqCheck 'Graphics' 'NVIDIA driver' 'info' $Hw.Nvidia.Driver 'Keep it current (NVIDIA app or nvidia.com/drivers); RTX 50 cards need a recent driver.'
@@ -525,49 +525,104 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
     }
 }
 
-function Get-SqTuning($Hw, $Settings) {
-    # Settings for this PC, from the defaults tuned on an RTX 3080 12 GB and a Ryzen 7 5800X3D. Each with its reason.
-    $vram = $(if ($Hw.Nvidia.Present) { $Hw.Nvidia.VramMB } else { ($Hw.Gpus | Select-Object -First 1).VramMB })
-    $gpuName = $(if ($Hw.Nvidia.Present) { $Hw.Nvidia.Name } else { ($Hw.Gpus | Select-Object -First 1).Name })
-    $gpu = $(if ($gpuName -match 'RTX\s*(5080|5090|4090|4080)' -or $vram -ge 15000) { 'high' } elseif ($vram -ge 11000) { 'mid' } else { 'low' })
-    # 'mid' is the PC the defaults were measured on (Ryzen 7 5800X3D: the city still dips below 25 with them), so only
-    # processors clearly past it count as high: Zen 4 / Zen 5 X3D and 12-16 core desktop parts, Intel's top two tiers.
-    $highCpu = '7800X3D|7900X3D|7950X3D|9800X3D|9850X3D|9900X3D|9950X3D|7900X|7950X|9900X|9950X|13700K|13900K|14700K|14900K|Ultra 7 26|Ultra 9 28'
-    $cpu = $(if ($Hw.Cpu -match $highCpu -or $Hw.Threads -ge 24) { 'high' } elseif ($Hw.Threads -ge 12) { 'mid' } else { 'low' })
-    $t = [ordered]@{}
-    $why = [ordered]@{}
-    if ($gpu -eq 'high') {
-        # Series X adds the game's own work too (more objects, more draws): only with a processor past the defaults' one.
-        if ($cpu -eq 'high') { $t.Console = 'series-x'; $why.Console = "Xbox Series X picture (more detail): $gpuName and $($Hw.Cpu) have the room" }
-        else { $t.Console = 'series-s'; $why.Console = 'Xbox Series S picture: Series X adds processor work this CPU does not have to spare' }
-        $t.Quality4 = $(if ($vram -ge 24000) { 'dlaa' } else { 'ultraquality' })
-        $why.Quality4 = $(if ($vram -ge 24000) { 'Native resolution (DLAA): the card can afford it' } else { 'Ultra quality upscaling' })
+# ---- Hardware profiles (2026-12-24): starting points from the PC the settings were measured on.
+# Speed: the card's against the RTX 3080 12 GB in ordinary games (published reviews, rounded; estimates for this game).
+# Everything in Check my PC is taken as done (Resizable BAR above all): nothing is held back for it (user).
+# Nothing slower than the RTX 3080 is listed (user's choice), and no AMD or Intel cards: this build is untested on them.
+$SqGpus = @(
+    [pscustomobject]@{ Key = '3080-10';  Name = 'GeForce RTX 3080 (10 GB)';     Speed = 0.95; VramGB = 10; Match = 'RTX 3080$' }
+    [pscustomobject]@{ Key = '3080-12';  Name = 'GeForce RTX 3080 (12 GB)';     Speed = 1.00; VramGB = 12; Match = 'RTX 3080$' }
+    [pscustomobject]@{ Key = '3080ti';   Name = 'GeForce RTX 3080 Ti';          Speed = 1.07; VramGB = 12; Match = 'RTX 3080 Ti$' }
+    [pscustomobject]@{ Key = '3090';     Name = 'GeForce RTX 3090';             Speed = 1.08; VramGB = 24; Match = 'RTX 3090$' }
+    [pscustomobject]@{ Key = '3090ti';   Name = 'GeForce RTX 3090 Ti';          Speed = 1.17; VramGB = 24; Match = 'RTX 3090 Ti$' }
+    [pscustomobject]@{ Key = '4070';     Name = 'GeForce RTX 4070';             Speed = 1.00; VramGB = 12; Match = 'RTX 4070$' }
+    [pscustomobject]@{ Key = '4070s';    Name = 'GeForce RTX 4070 SUPER';       Speed = 1.15; VramGB = 12; Match = 'RTX 4070 SUPER$' }
+    [pscustomobject]@{ Key = '4070ti';   Name = 'GeForce RTX 4070 Ti';          Speed = 1.17; VramGB = 12; Match = 'RTX 4070 Ti$' }
+    [pscustomobject]@{ Key = '4070tis';  Name = 'GeForce RTX 4070 Ti SUPER';    Speed = 1.30; VramGB = 16; Match = 'RTX 4070 Ti SUPER$' }
+    [pscustomobject]@{ Key = '4080';     Name = 'GeForce RTX 4080 / SUPER';     Speed = 1.52; VramGB = 16; Match = 'RTX 4080( SUPER)?$' }
+    [pscustomobject]@{ Key = '4090';     Name = 'GeForce RTX 4090';             Speed = 1.75; VramGB = 24; Match = 'RTX 4090$' }
+    [pscustomobject]@{ Key = '5070';     Name = 'GeForce RTX 5070';             Speed = 1.12; VramGB = 12; Match = 'RTX 5070$' }
+    [pscustomobject]@{ Key = '5070ti';   Name = 'GeForce RTX 5070 Ti';          Speed = 1.45; VramGB = 16; Match = 'RTX 5070 Ti$' }
+    [pscustomobject]@{ Key = '5080';     Name = 'GeForce RTX 5080';             Speed = 1.65; VramGB = 16; Match = 'RTX 5080$' }
+    [pscustomobject]@{ Key = '5090';     Name = 'GeForce RTX 5090';             Speed = 2.10; VramGB = 32; Match = 'RTX 5090$' }
+)
+# Level: the game keeps about 9 to 11 threads busy, so cores count as much as gaming speed. 'mid' is the Ryzen 7 5800X3D
+# (measured), 'light' what the Ryzen 5 5600X (measured before it) needed, 'high' is clearly past both.
+$SqCpus = @(
+    [pscustomobject]@{ Key = 'r5-5600';    Name = 'Ryzen 5 5600 / 5600X';          Level = 'light'; Match = 'Ryzen 5 5600X?\b' }
+    [pscustomobject]@{ Key = 'r7-5700x';   Name = 'Ryzen 7 5700X / 5800X';         Level = 'light'; Match = 'Ryzen 7 5(700X|800X)\b' }
+    [pscustomobject]@{ Key = 'r7-5800x3d'; Name = 'Ryzen 7 5700X3D / 5800X3D';     Level = 'mid';   Match = 'Ryzen 7 5(700|800)X3D' }
+    [pscustomobject]@{ Key = 'r9-5900x';   Name = 'Ryzen 9 5900X / 5950X';         Level = 'mid';   Match = 'Ryzen 9 59[05]0X' }
+    [pscustomobject]@{ Key = 'r5-7600';    Name = 'Ryzen 5 7500F / 7600 / 7600X';  Level = 'mid';   Match = 'Ryzen 5 7(500F|600X?)\b' }
+    [pscustomobject]@{ Key = 'r7-7700';    Name = 'Ryzen 7 7700 / 7700X';          Level = 'mid';   Match = 'Ryzen 7 7700X?\b' }
+    [pscustomobject]@{ Key = 'r7-7800x3d'; Name = 'Ryzen 7 7800X3D';               Level = 'high';  Match = 'Ryzen 7 7[78]00X3D' }
+    [pscustomobject]@{ Key = 'r9-7900';    Name = 'Ryzen 9 7900X / 7950X / X3D';   Level = 'high';  Match = 'Ryzen 9 79[05]0' }
+    [pscustomobject]@{ Key = 'r5-9600x';   Name = 'Ryzen 5 9600X';                 Level = 'mid';   Match = 'Ryzen 5 9600' }
+    [pscustomobject]@{ Key = 'r7-9700x';   Name = 'Ryzen 7 9700X';                 Level = 'mid';   Match = 'Ryzen 7 9700' }
+    [pscustomobject]@{ Key = 'r7-9800x3d'; Name = 'Ryzen 7 9800X3D / 9850X3D';     Level = 'high';  Match = 'Ryzen 7 98[05]0X3D' }
+    [pscustomobject]@{ Key = 'r9-9900';    Name = 'Ryzen 9 9900X / 9950X / X3D';   Level = 'high';  Match = 'Ryzen 9 99[05]0' }
+    [pscustomobject]@{ Key = 'i5-12400';   Name = 'Core i5-12400 / 13400 / 14400'; Level = 'light'; Match = 'i5-1[234]400' }
+    [pscustomobject]@{ Key = 'i5-12600k';  Name = 'Core i5-12600K';                Level = 'light'; Match = 'i5-12600K' }
+    [pscustomobject]@{ Key = 'i7-12700k';  Name = 'Core i7-12700 / 12700K';        Level = 'mid';   Match = 'i7-12700' }
+    [pscustomobject]@{ Key = 'i9-12900k';  Name = 'Core i9-12900K';                Level = 'mid';   Match = 'i9-12900' }
+    [pscustomobject]@{ Key = 'i5-13600k';  Name = 'Core i5-13600K / 14600K';       Level = 'mid';   Match = 'i5-1[34]600K' }
+    [pscustomobject]@{ Key = 'i7-13700k';  Name = 'Core i7-13700K / 14700K';       Level = 'high';  Match = 'i7-1[34]700K' }
+    [pscustomobject]@{ Key = 'i9-13900k';  Name = 'Core i9-13900K / 14900K';       Level = 'high';  Match = 'i9-1[34]900K' }
+    [pscustomobject]@{ Key = 'u5-245k';    Name = 'Core Ultra 5 245K';             Level = 'mid';   Match = 'Ultra 5 (processor )?245K' }
+    [pscustomobject]@{ Key = 'u7-265k';    Name = 'Core Ultra 7 265K';             Level = 'high';  Match = 'Ultra 7 (processor )?265K' }
+    [pscustomobject]@{ Key = 'u9-285k';    Name = 'Core Ultra 9 285K';             Level = 'high';  Match = 'Ultra 9 (processor )?285K' }
+)
+# The listed part a PC's own name stands for, or 'other'. (Laptop parts are other: slower than the desktop ones.)
+function Find-SqGpu([string]$Name, [int]$VramMB) {
+    $n = ($Name -replace '\s*\d+\s*GB$', '').Trim()
+    if ($n -match 'Laptop|Max-Q|Mobile') { return 'other' }
+    $g = @($SqGpus | Where-Object { $n -match $_.Match })
+    if (-not $g) { return 'other' }
+    if ($g.Count -gt 1) { $g = @($g | Sort-Object { [Math]::Abs($_.VramGB * 1024 - $VramMB) }) }
+    return $g[0].Key
+}
+function Find-SqCpu([string]$Name) {
+    $n = ($Name -replace '\((R|TM)\)', '') -replace '\s+', ' '
+    if ($n -match '\d(H|HX|HS|U|P)\b|HX3D') { return 'other' }
+    $c = $SqCpus | Where-Object { $n -match $_.Match } | Select-Object -First 1
+    if ($c) { return $c.Key }
+    return 'other'
+}
+# What the card decides: how big the game is drawn and shown, and the memory for textures.
+# From sessions on the RTX 3080 12 GB at 7,000 draws a frame, the card the limit: 32.0 ms with Quality at 1920x1080, 35.5
+# with Ultra quality (1.33 times the pixels), so about 21.5 ms whatever the size and 10.5 ms for Quality's pixels. Each
+# picture below as that card would take it; a card gets the best one its speed brings under 33.3 ms, 30 fps.
+# (Only the first two are measured.) 'other': the lightest that still looks like the game.
+function Get-SqGpuValues([string]$Key, [int]$ScreenHeight, [int]$VramMB = 0, [string]$Name = '') {
+    $v = [ordered]@{ Console = 'series-s'; Resolution = ''; Upscaler = 'dlss'; Quality4 = 'quality'; DlssModel = 'auto'; FullReflections = '1'; FrameGen2 = 'off'; Reflex = 'on' }
+    $g = $SqGpus | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
+    if ($g) {
+        $steps = @(@{ R = ''; Q = 'quality'; Ms = 32.0 }, @{ R = ''; Q = 'ultraquality'; Ms = 35.5 })
+        if ($ScreenHeight -ge 2160) { $steps += @{ R = '1440p'; Q = 'quality'; Ms = 41.7 }, @{ R = '4k'; Q = 'performance'; Ms = 49.0 }, @{ R = '4k'; Q = 'quality'; Ms = 67.0 } }
+        elseif ($ScreenHeight -ge 1440) { $steps += @{ R = '1440p'; Q = 'quality'; Ms = 41.7 }, @{ R = '1440p'; Q = 'ultraquality'; Ms = 47.9 } }
+        else { $steps += @{ R = ''; Q = 'dlaa'; Ms = 45.0 } }
+        foreach ($st in $steps) { if ($st.Ms / $g.Speed -le 33.3) { $v.Resolution = $st.R; $v.Quality4 = $st.Q } }
+        $gb = $g.VramGB
     } else {
-        $t.Console = 'series-s'; $why.Console = 'Xbox Series S picture (lighter, as tuned on the RTX 3080)'
-        $t.Quality4 = 'quality'
-        $why.Quality4 = 'Quality upscaling: the card is the limit in the city'
+        $gb = [Math]::Round($VramMB / 1024)
+        $v.Quality4 = 'balanced'; $v.FullReflections = '0'
+        if ($Name -and $Name -notmatch 'RTX') { $v.Upscaler = 'fsr'; $v.Reflex = $(if ($Name -match 'NVIDIA|GeForce') { 'on' } else { 'off' }) }
     }
-    $t.StreamBudget2 = $(if ($vram -ge 20000) { '10000' } elseif ($vram -ge 15000) { '8000' } elseif ($vram -ge 11000) { '6500' } elseif ($vram -ge 9500) { '5000' } else { '3000' })
-    $why.StreamBudget2 = "Texture streaming $([Math]::Round([int]$t.StreamBudget2 / 1000, 1)) GB for a $([Math]::Round($vram / 1024)) GB card"
-    switch ($cpu) {
-        'high' {
-            $t.Crowd = '1'; $t.Traffic = '1'; $why.Crowd = "Full crowds and traffic: $($Hw.Cpu) has the threads"
-            $t.Governor5 = '25'; $why.Governor5 = 'Steady frame rate lightens only below 25 fps'
-            $t.GameDetail2 = ''; $why.GameDetail2 = "Game detail: the game's own (water simulation and particle shadows back on)"
-        }
-        'mid' {
-            $t.Crowd = '0.85'; $t.Traffic = '0.85'; $why.Crowd = 'Crowds and traffic 85% (as tuned)'
-            $t.Governor5 = '30'; $why.Governor5 = 'Steady frame rate holds 30 fps'
-            $t.GameDetail2 = 'smart'; $why.GameDetail2 = 'Game detail: smart (as tuned)'
-        }
-        default {
-            $t.Crowd = '0.7'; $t.Traffic = '0.7'; $why.Crowd = 'Crowds and traffic 70% for a smaller processor'
-            $t.Governor5 = '30'; $why.Governor5 = 'Steady frame rate holds 30 fps'
-            $t.GameDetail2 = 'smart'; $why.GameDetail2 = 'Game detail: smart'
-        }
+    $v.StreamBudget2 = $(if ($gb -ge 20) { '10000' } elseif ($gb -ge 15) { '8000' } elseif ($gb -ge 11) { '6500' } elseif ($gb -ge 10) { '5000' } else { '3000' })
+    return $v
+}
+# What the processor decides: how much city there is to run, and the frame rate worth asking for.
+function Get-SqCpuValues([string]$Key) {
+    $c = $SqCpus | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
+    switch ($(if ($c) { $c.Level } else { 'light' })) {
+        'high'  { return [ordered]@{ Crowd = '1'; Traffic = '1'; GameDetail2 = ''; Governor5 = '30'; FrameRate3 = '60' } }
+        'mid'   { return [ordered]@{ Crowd = '0.85'; Traffic = '0.85'; GameDetail2 = 'smart'; Governor5 = '30'; FrameRate3 = '60' } }
+        default { return [ordered]@{ Crowd = '0.7'; Traffic = '0.7'; GameDetail2 = 'smart'; Governor5 = '30'; FrameRate3 = '30' } }
     }
-    $t.Traffic = $t.Crowd
-    $t.FrameRate3 = $(if ($gpu -eq 'high' -and $cpu -eq 'high') { '60' } else { '30' })
-    $why.FrameRate3 = $(if ($t.FrameRate3 -eq '60') { 'Frame rate cap 60: this PC can go past 30' } else { 'Frame rate cap 30 for even pacing' })
-    [pscustomobject]@{ Gpu = $gpu; Cpu = $cpu; Values = $t; Why = $why; GpuName = $gpuName; VramMB = $vram }
+}
+# The height of the main screen in real pixels (Windows' display scaling aside).
+function Get-SqScreenHeight {
+    $h = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentVerticalResolution } | Sort-Object -Descending)
+    if ($h -and $h[0] -gt 0) { return $h[0] }
+    return 1080
 }

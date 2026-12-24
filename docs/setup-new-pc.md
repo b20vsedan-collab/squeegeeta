@@ -39,15 +39,17 @@ by itself. Its source was taken down on 2026-12-15, so copy it from a PC that ha
 - on that PC: launcher > **Check my PC** > **Export runtime** (makes `squeegeeta-runtime.zip` on the desktop);
 - on the new PC: launcher > **Check my PC** > **Import runtime**, and pick that ZIP (the setup also offers it).
 
-## 3. Check my PC and Tune for my PC
+## 3. Check my PC and the hardware profile
 
 - **Check my PC** lists what the PC has and what it still needs, each with what to do; **Fix selected** fixes what it
   can (installs, the NVIDIA shader heap setting, the game folder, the shortcut).
 - **Resizable BAR** matters most: without it frames are much slower. It is a BIOS setting (enable Above 4G Decoding and
   Re-Size BAR, CSM off) and a BIOS update can switch it off again.
-- **Tune for my PC** reads the card and processor and offers settings for them (console profile, upscaler quality,
-  texture streaming, crowds and traffic, frame rate cap). The defaults were tuned on an RTX 3080 12 GB and a Ryzen 7
-  5800X3D; nothing changes unless you say yes.
+- **Hardware profile** (Play tab, under Sound) picks starting settings for your card and processor. The launcher does it
+  by itself the first time; after that, choose the parts from the lists or press **Detect my hardware**. The RTX 3080
+  12 GB, the Ryzen 7 5800X3D and the Ryzen 5 5600X were measured, everything else is an estimate from them. It counts on
+  Check my PC being done, Resizable BAR above all. Cards slower than an RTX 3080, and AMD or Intel cards, are not
+  recommended.
 
 ## 4. Play
 
