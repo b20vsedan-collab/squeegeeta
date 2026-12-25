@@ -13,6 +13,13 @@ they are: **F10** settings menu, **F9** FPS counter, **F7** first / third person
 | Simple Camera | F1 | LB + D-pad Right (the Trainer's build; the mod's own is RB, which ViceMenu has) |
 | Leonida Undead (Zombie mode) | F4 | none listed (keyboard) |
 
+## Story mode's own mods (SqueeGTA VI launcher, Mods tab)
+
+Real cars (157 vehicles become real models) and Wheelies (Twelve O'Clock), each off until you switch it on. Off is the
+normal game again. The game's archives are not changed, and your saves are copied to `launcher\save-backups` before each
+session with a mod on (the newest five are kept). Wheelies: left stick back with the gas (Ctrl + W); F12, or D-pad down
+then L1, for its settings; D-pad right then L1 calls the crew. These two are not in the Trainer or Wasteland.
+
 ## ViceMenu (always on with the Trainer)
 
 The trainer menu. **F4** or **RB + D-pad Right** opens it. The D-pad (or arrows) moves and changes options, **A**

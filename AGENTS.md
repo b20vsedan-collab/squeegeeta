@@ -1789,3 +1789,15 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   less grain, the mean light within 0.0002. Narrow edges as before. Not covered: ab5455fc6abb804f (tiles under casters that
   tint the light; Tequila has a replacement on promoted views we lack). The two CB versions are for checkerboarded 4K.
   Cost not measured in play.
+- Batch 140 (Dec 25, user: "i wanna make this cooler", two mods in the story launcher "with toggles"). scripts/StoryMods.ps1:
+  the Mods tab, story launcher only (Runtime.ps1 storyKeepOwn keeps the switches out of the Trainer). Both off: nothing
+  changes, the engine starts from where it was built. On: a copy of its folder in launcher\mods-session\bin, still named
+  squeegta.exe (the NVIDIA heap goes by the name). **Real cars** (Politohh/gta6-real-vehicles-pack v1.0.0-wip, pinned by
+  checksum: its loader is a third party's DLL): OpenSix Lite in bin\mods\opensix_lite.dll, not as xinput1_4.dll (VISE's
+  name; as the proxy it called itself, the pack's issue 7); its files in game\mods, the archives' dates written into the
+  .o6meta at every start. It names larp itself (LARP_GAME_DIR, larp-image-*) and hooks the reads our DirectStorage uses;
+  the decoded store keys by file size, so entries with and without the pack stay apart. **Wheelies** (ywsav/twelve-oclock, all rights
+  reserved) on VISE, with enable_save_blob off (VISE otherwise can write into story saves) and without vise-vfs and
+  vise-menu. Neither mod's files may be in this repository. Test: scripts/tests/Test-StoryMods.ps1.
+  **Never run in the game yet:** the log lines to look for are `Lite: packs active` (opensix-mods.log) and
+  `Twelve O'Clock ... | ready` (vise.log).
