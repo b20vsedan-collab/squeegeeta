@@ -28,6 +28,8 @@ $script:sqCars = @{
     Files = [ordered]@{ 'levels.o6tail' = 3581246160L; 'packs.o6tail' = 131091424L; 'levels.o6meta' = 168L; 'packs.o6meta' = 168L; 'opensix-lite.txt' = 176560L; 'e60.engine' = 9008L }
     # Its list as downloaded: scripts\story-cars.txt counts lines in this one.
     List = '6FDB86F402C2D4ABB4E6EB7438D20C4F7782C7024B1D2C8A0C34589197DEB75A'
+    # The end of levels.o6tail that has to stay its end (the archive's own trailer).
+    Trailer = 119520
     # The archives it was made for (Xbox Series 1.0.2.1).
     Game = @{ 'levels.rpf' = 76155065056L; 'packs.rpf' = 4798213264L }
 }
@@ -42,37 +44,79 @@ function Get-SqCarTable {
         [pscustomobject]@{ Kind = $p[0]; Name = $p[1]; Id = $p[2]; Real = $p[3]; Lines = [int[]]$p[4].Split(' ') }
     }
 }
-# The chosen cars, from the setting's text "id=pack,id=pack".
-function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=pack$' } | ForEach-Object { $_.Split('=')[0] }) }
+# The chosen cars, from the setting's text "id=pack,id=own": the pack's, or the player's own models.
+function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=(pack|own)$' }) }
 function Test-SqCarsOn($s) { $s.RealCars -eq '1' -and @(Get-SqCarPicks $s.CarPicks).Count -gt 0 }
 
+# The player's own models (made on this PC by scripts\car-tools, never part of the download): launcher\own-cars has
+# own-cars.txt (id, name, line of the list, tab between; *archive for an archive's shared table) and own.bin, the data
+# the lines point at.
+function Get-SqOwnFolder([string]$Stage) { Join-Path (Split-Path -Parent $Stage) 'own-cars' }
+function Get-SqOwnCars([string]$Stage) {
+    $dir = Get-SqOwnFolder $Stage
+    if (-not (Test-Path -LiteralPath "$dir\own.bin") -or -not (Test-Path -LiteralPath "$dir\own-cars.txt")) { return }
+    foreach ($l in [IO.File]::ReadAllLines("$dir\own-cars.txt")) {
+        $p = $l.Split("`t")
+        if ($p.Length -eq 3 -and $p[2] -match '^redirect \w+ \w+ \w+ ') { [pscustomobject]@{ Id = $p[0]; Name = $p[1]; Line = $p[2] } }
+    }
+}
+
+# Puts own.bin where levels.o6tail's trailer was (own.bin ends with the same trailer), once for each own.bin. What is
+# there is noted in cars\own-tail.txt: own.bin's checksum, the tail's size and checksum; 'writing' while it is not whole.
+function Set-SqOwnTail([string]$GameDir, [string]$Stage) {
+    $tail = "$GameDir\mods\levels.o6tail"; $note = "$Stage\cars\own-tail.txt"; $own = Join-Path (Get-SqOwnFolder $Stage) 'own.bin'
+    $sum = (Get-FileHash -LiteralPath $own -Algorithm SHA256).Hash
+    $was = $(if (Test-Path -LiteralPath $note) { ([IO.File]::ReadAllText($note)).Split(' ') } else { @('') })
+    if ($was.Length -eq 3 -and $was[0] -eq $sum -and (Get-Item -LiteralPath $tail).Length -eq [long]$was[1]) { return }
+    [IO.File]::WriteAllText($note, 'writing')
+    $out = [IO.File]::Open($tail, 'Open', 'ReadWrite')
+    try {
+        $out.SetLength($script:sqCars.Files['levels.o6tail'] - $script:sqCars.Trailer); [void]$out.Seek(0, 'End')
+        $in = [IO.File]::OpenRead($own); try { $in.CopyTo($out, 4MB) } finally { $in.Dispose() }
+        $size = $out.Length
+    } finally { $out.Dispose() }
+    [IO.File]::WriteAllText($note, "$sum $size $((Get-FileHash -LiteralPath $tail -Algorithm SHA256).Hash)")
+}
+
 # Writes game\mods' list with the chosen cars only: a car whose lines are left out stays the game's own. An archive's
-# shared table (its cars' lights, by the look of it) goes with the pack as soon as one of its cars is chosen, so a car
-# left on default next to it can have its lights' glow slightly off.
-function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Picks) {
+# shared table (its cars' size, wheels and lamp glow) goes with the pack as soon as one of its cars is chosen, so a car
+# left on default next to it can have its lights' glow slightly off. The player's own models bring theirs.
+function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars) {
+    $picks = @($Cars | Where-Object { $_ -like '*=pack' } | ForEach-Object { $_.Split('=')[0] })
+    $ownPicks = @($Cars | Where-Object { $_ -like '*=own' } | ForEach-Object { $_.Split('=')[0] })
     foreach ($n in $script:sqCarsKept) {
         if (-not (Test-Path -LiteralPath "$Stage\cars\$n")) { Copy-Item -LiteralPath "$GameDir\mods\$n" -Destination "$Stage\cars\$n" }
     }
     $kept = "$Stage\cars\opensix-lite.txt"
     if ((Get-FileHash -LiteralPath $kept -Algorithm SHA256).Hash -ne $script:sqCars.List) { throw 'Modded cars: the pack''s list was changed. Uninstall mods, then Install.' }
     $lines = [IO.File]::ReadAllLines($kept)
+    $ownAll = @(Get-SqOwnCars $Stage)
+    $own = @($ownAll | Where-Object { $_.Id -in $ownPicks } | ForEach-Object Line)
+    $tables = @{}
+    if ($own) {
+        Set-SqOwnTail $GameDir $Stage
+        $in = @($own | ForEach-Object { '*' + $_.Split(' ')[1] })
+        foreach ($c in $ownAll) { if ($c.Id -in $in) { $f = $c.Line.Split(' '); $tables["$($f[1]) $($f[2])"] = $c.Line } }
+    }
     $of = @{}; foreach ($c in Get-SqCarTable) { foreach ($i in $c.Lines) { $of[$i] = $c.Id } }
     $archives = @{}
-    for ($i = 0; $i -lt $lines.Length; $i++) { if ($of[$i] -and $of[$i] -in $Picks) { $archives[$lines[$i].Split(' ')[1]] = 1 } }
+    for ($i = 0; $i -lt $lines.Length; $i++) { if ($of[$i] -and $of[$i] -in $picks) { $archives[$lines[$i].Split(' ')[1]] = 1 } }
     $out = New-Object Text.StringBuilder
     $hasCars = @{}; foreach ($i in $of.Keys) { $hasCars[$lines[$i].Split(' ')[1]] = 1 }
     for ($i = 0; $i -lt $lines.Length; $i++) {
-        if ($of[$i]) { if ($of[$i] -notin $Picks) { continue } }
+        if ($of[$i]) { if ($of[$i] -notin $picks) { continue } }
         elseif ($lines[$i].StartsWith('redirect ')) {
             # (packs.rpf's own shared files name every car, bikes too: always there.)
-            $a = $lines[$i].Split(' ')[1]
+            $f = $lines[$i].Split(' '); $a = $f[1]
+            if ($tables["$a $($f[2])"]) { continue }
             if ($a -ne 'A9B657435D1E6DE1' -and $hasCars[$a] -and -not $archives[$a]) { continue }
         }
         [void]$out.Append($lines[$i]).Append("`r`n")
     }
+    foreach ($l in @($own) + @($tables.Values)) { if ($l) { [void]$out.Append($l).Append("`r`n") } }
     [IO.File]::WriteAllText("$GameDir\mods\opensix-lite.txt", $out.ToString(), [Text.Encoding]::ASCII)
     # The Schafter V12's engine sound comes with its car.
-    if ('schafter3' -in $Picks) { Copy-Item -LiteralPath "$Stage\cars\e60.engine" -Destination "$GameDir\mods\e60.engine" -Force }
+    if ('schafter3' -in $picks) { Copy-Item -LiteralPath "$Stage\cars\e60.engine" -Destination "$GameDir\mods\e60.engine" -Force }
     elseif (Test-Path -LiteralPath "$GameDir\mods\e60.engine") { Remove-Item -LiteralPath "$GameDir\mods\e60.engine" -Force }
 }
 
@@ -86,6 +130,8 @@ function Test-SqCars([string]$GameDir, [string]$Stage) {
         # (These two change with the Cars tab's choices: the originals are kept with the loader.)
         if ($n -in $script:sqCarsKept -and (Test-Path -LiteralPath "$Stage\cars\$n")) { $at = "$Stage\cars\$n" }
         $f = Get-Item -LiteralPath $at -ErrorAction SilentlyContinue
+        # (With the player's own models in it the tail has another size: Set-SqOwnTail sees to it.)
+        if ($f -and $n -eq 'levels.o6tail' -and (Test-Path -LiteralPath "$Stage\cars\own-tail.txt") -and $f.Length -ge $script:sqCars.Files[$n] - $script:sqCars.Trailer) { continue }
         if (-not $f -or $f.Length -ne $script:sqCars.Files[$n]) { return $false }
     }
     return $true
@@ -262,13 +308,19 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         # The pack asks for the archives' own dates, which differ from one copy of the game to the next, and for its
         # list's checksum.
         $sum = (Get-FileHash -LiteralPath "$GameDir\mods\opensix-lite.txt" -Algorithm SHA256).Hash
-        $list = New-Object byte[] 32; for ($i = 0; $i -lt 32; $i++) { $list[$i] = [Convert]::ToByte($sum.Substring(2 * $i, 2), 16) }
+        $raw = { param($hex) $b = New-Object byte[] 32; for ($i = 0; $i -lt 32; $i++) { $b[$i] = [Convert]::ToByte($hex.Substring(2 * $i, 2), 16) }; , $b }
+        $list = & $raw $sum
+        $tail = $(if (Test-Path -LiteralPath "$stage\cars\own-tail.txt") { ([IO.File]::ReadAllText("$stage\cars\own-tail.txt")).Split(' ') })
+        if ($tail -and $tail.Length -ne 3) { Set-SqOwnTail $GameDir $stage; $tail = ([IO.File]::ReadAllText("$stage\cars\own-tail.txt")).Split(' ') }
         foreach ($n in 'levels', 'packs') {
             $meta = Join-Path $GameDir "mods\$n.o6meta"
             $date = [BitConverter]::GetBytes((Get-Item -LiteralPath (Join-Path $GameDir "$n.rpf")).LastWriteTimeUtc.ToFileTimeUtc())
             $bytes = [IO.File]::ReadAllBytes($meta)
             if ($bytes.Length -ne 168 -or [Text.Encoding]::ASCII.GetString($bytes, 0, 7) -ne 'O6LITE1') { throw 'Modded cars: its files are damaged. Uninstall mods, then Install.' }
-            [Array]::Copy($date, 0, $bytes, 16, 8); [Array]::Copy($list, 0, $bytes, 72, 32); [IO.File]::WriteAllBytes($meta, $bytes)
+            [Array]::Copy($date, 0, $bytes, 16, 8); [Array]::Copy($list, 0, $bytes, 72, 32)
+            # (The tail's size and checksum, when the player's own models are in it.)
+            if ($n -eq 'levels' -and $tail) { [Array]::Copy([BitConverter]::GetBytes([long]$tail[1]), 0, $bytes, 32, 8); [Array]::Copy((& $raw $tail[2]), 0, $bytes, 40, 32) }
+            [IO.File]::WriteAllBytes($meta, $bytes)
         }
         if ((Get-FileHash -LiteralPath "$stage\cars\opensix_lite.dll" -Algorithm SHA256).Hash -ne $script:sqCars.Loader) { throw 'Modded cars: its loader was changed. Uninstall mods, then Install.' }
         Copy-SqNewer "$stage\cars\opensix_lite.dll" $dll
@@ -285,8 +337,8 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
             if ($rel -match '^(xinput1_4\.dll|vise_core\.dll|profiles\\.*|plugins\\vise-(luau|textures)\.asi|scripts\\(lib|stdlib)\\.*)$') { Copy-SqNewer $f.FullName (Join-Path $bin $rel) }
         }
         foreach ($f in Get-ChildItem -LiteralPath $script_ -Recurse -File -Filter *.luau) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\$($f.FullName.Substring($script_.Length + 1))") }
-        # enable_save_blob: VISE can keep scripts' data inside the story's saves. Not here.
-        [IO.File]::WriteAllText((Join-Path $bin 'vise.ini'), "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = false`r`nenable_luau_watch = false`r`nupdate_reminder = false`r`n", [Text.Encoding]::ASCII)
+        # enable_luau_watch: without it VISE loads no script at all (12-25: Wheelies never ran). enable_save_blob: VISE can keep scripts' data inside the story's saves. Not here.
+        [IO.File]::WriteAllText((Join-Path $bin 'vise.ini'), "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = false`r`nenable_luau_watch = true`r`nupdate_reminder = false`r`n", [Text.Encoding]::ASCII)
     } else {
         foreach ($n in 'xinput1_4.dll', 'vise_core.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
     }
@@ -405,7 +457,7 @@ function Add-SqModsPage($Settings) {
 function Add-SqCarsPage($Settings) {
     $outer = $script:page; $outer.AutoScroll = $false
     $labelW = 150   # (Add-Row's, narrower here: the real cars' names are long.)
-    $table = @(Get-SqCarTable); $picks = @(Get-SqCarPicks $Settings.CarPicks)
+    $table = @(Get-SqCarTable); $picks = @(Get-SqCarPicks $Settings.CarPicks); $own = @{}; foreach ($c in Get-SqOwnCars (Get-SqStage $home_)) { $own[$c.Id] = $c.Name }
     $kinds = New-Object SqTabs; $kinds.Dock = 'Fill'
     $bar = New-Object System.Windows.Forms.Panel; $bar.Dock = 'Top'; $bar.Height = 48; $bar.BackColor = $pageBack
     $outer.Controls.Add($kinds); $outer.Controls.Add($bar)
@@ -431,7 +483,11 @@ function Add-SqCarsPage($Settings) {
         $cars = @($table | Where-Object Kind -eq $kind); $half = [Math]::Ceiling($cars.Count / 2)
         for ($i = 0; $i -lt $cars.Count; $i++) {
             $c = $cars[$i]; $script:col = [int]($i -ge $half)
-            $script:modCarPicks[$c.Id] = Add-Choice $c.Name @((Item 'Default' ''), (Item $c.Real 'pack')) $(if ($c.Id -in $picks) { 'pack' } else { '' }) "Default is the game's own $($c.Name). The other choice makes every one of them in the city the $($c.Real), from Politohh's pack. Takes effect at the next Play."
+            $items = @((Item 'Default' ''), (Item $c.Real 'pack')); $more = ''
+            if ($own[$c.Id]) { $items += Item "$($own[$c.Id]) (yours)" 'own'; $more = " $($own[$c.Id]) is your own model, added on this PC." }
+            $now = @($picks | Where-Object { $_ -like "$($c.Id)=*" }) -replace '^\w+='
+            if ($now -eq 'own' -and -not $own[$c.Id]) { $now = '' }
+            $script:modCarPicks[$c.Id] = Add-Choice $c.Name $items "$now" "Default is the game's own $($c.Name). $($c.Real) is from Politohh's pack.$more The choice changes every one of them in the city, from the next Play."
         }
     }
     $script:page = $outer

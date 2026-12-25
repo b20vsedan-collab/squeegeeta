@@ -37,7 +37,7 @@
  },
  "taa": {
   "label": "Built-in edge smoothing",
-  "about": "The game's own anti-aliasing: 0 is off, 1 and 2 are on.\nLeave it on default with DLSS or FSR: 0 made wires, branches and fences look dotted, so it is ignored then."
+  "about": "The game's own anti-aliasing: 0 is off, 1 and 2 are on.\nLeave it on default with DLSS or FSR: 0 stops the small camera shift they use for thin things, so wires and fences can look dotted, though some like its picture better."
  },
  "motion_blur": {
   "label": "Motion blur",

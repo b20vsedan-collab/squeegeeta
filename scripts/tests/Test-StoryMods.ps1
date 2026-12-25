@@ -27,7 +27,7 @@ try {
     $x = "`r`n`$script:sqCars.Url = 'file:///$($src.Replace('\', '/'))'"
     0, 1 | ForEach-Object { $f = "$src\levels.o6tail.part$($_ + 1)"; $x += "`r`n`$script:sqCars.Parts[$_].Size = $(& $size $f); `$script:sqCars.Parts[$_].Sha = '$(& $sha $f)'" }
     $x += "`r`n`$script:sqCars.Extras.Size = $(& $size "$src\pack-extras.zip"); `$script:sqCars.Extras.Sha = '$(& $sha "$src\pack-extras.zip")'; `$script:sqCars.Loader = '$(& $sha "$t\pack\vodka\xinput1_4.dll")'"
-    $x += "`r`n`$script:sqCars.Files['levels.o6tail'] = 22"
+    $x += "`r`n`$script:sqCars.Files['levels.o6tail'] = 22; `$script:sqCars.Trailer = 5"
     foreach ($n in 'packs.o6tail', 'opensix-lite.txt', 'e60.engine') { $x += "`r`n`$script:sqCars.Files['$n'] = $(& $size "$t\pack\mods\$n")" }
     $x += "`r`n`$script:sqCars.List = '$(& $sha "$t\pack\mods\opensix-lite.txt")'"
     foreach ($n in 'levels.rpf', 'packs.rpf') { $x += "`r`n`$script:sqCars.Game['$n'] = $(& $size "$game\$n")" }
@@ -55,7 +55,7 @@ try {
     $miss = @($want | Where-Object { -not (Test-Path "$bin\$_") })
     Check "VISE and the script there $miss" (-not $miss)
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))
-    Check 'nothing goes into the saves' ([IO.File]::ReadAllText("$bin\vise.ini") -match 'enable_save_blob = false')
+    Check 'nothing goes into the saves' ([IO.File]::ReadAllText("$bin\vise.ini") -match '(?s)enable_save_blob = false.*enable_luau_watch = true')
     Check 'the saves backed up' (@(Get-ChildItem "$home_\save-backups" -Recurse -File).Count -eq 1)
     Check "one car: only it and its archive's shared line ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
     $m = [IO.File]::ReadAllBytes("$game\mods\packs.o6meta"); $h = ([BitConverter]::ToString($m, 72, 32)).Replace('-', '')
@@ -64,6 +64,16 @@ try {
     Check 'still installed' (Test-SqCars $game "$home_\mods-session")
     $s.CarPicks = 'two=pack,schafter3=pack,gone=pack,odd=other'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check "other picks ($(& $list))" ((& $list) -eq 'AA two; AA shared; BB three; BB shared; A9B657435D1E6DE1 all; CC new' -and (Test-Path "$game\mods\e60.engine"))
+    # A model of the player's own: in place of the tail's last 5 bytes, its lines and its archive's table in the list.
+    [void][IO.Directory]::CreateDirectory("$home_\own-cars"); [IO.File]::WriteAllText("$home_\own-cars\own.bin", 'MY BIKE half')
+    Set-Content "$home_\own-cars\own-cars.txt" "one`tMine`tredirect AA 11 22 mine 02 aa", "two`tOther`tredirect AA 12 22 other 02 aa", "*AA`t`tredirect AA shared 33 table 03 aa"
+    $s.CarPicks = 'one=own,schafter3=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check "own model ($(& $list))" ((& $list) -eq 'BB three; BB shared; A9B657435D1E6DE1 all; CC new; AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
+    $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta"); $h = ([BitConverter]::ToString($m, 40, 32)).Replace('-', '')
+    Check 'own model''s data in the tail' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq 'first half,secondMY BIKE half' -and [BitConverter]::ToInt64($m, 32) -eq 29 -and $h -eq (& $sha "$game\mods\levels.o6tail"))
+    Check 'still installed with it' (Test-SqCars $game "$home_\mods-session")
+    $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check "back to the pack's ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
     $s.RealCars = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'cars off, wheelies on' (-not (Test-Path "$bin\mods\opensix_lite.dll") -and (Test-Path "$bin\vise_core.dll"))
     $s.RealCars = '1'; $s.Wheelies = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)

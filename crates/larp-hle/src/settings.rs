@@ -1499,18 +1499,6 @@ fn title_mip_bias_left_out(key: &str, title: f64, left_out: impl Fn() -> bool) -
     key == "texture_level_bias" && title < 0.0 && left_out()
 }
 
-/// `taa` 0 also stops the title's camera shift from frame to frame, and DLSS and FSR then draw thin
-/// wires, branches and fences as dots (12-25; larp-more-better and Tequila refuse it too). Under them
-/// a 0 becomes the title's own value, or 1 when that is not known or 0 itself.
-fn with_camera_shift(key: &str, value: f64, title: f64, needed: impl Fn() -> bool) -> f64 {
-    if key != "taa" || value > 0.0 || !needed() {
-        return value;
-    }
-    static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| println!("settings       taa = 0 is not used under DLSS or FSR: it stops the camera's shift they need"));
-    if title > 0.0 { title } else { 1.0 }
-}
-
 /// At the entry of `frame_settings_mgr_apply(manager, block, flag)`: our
 /// values into `block`, which the title is about to make current; the
 /// title's own values read from it first where ours are not in it.
@@ -1551,7 +1539,6 @@ pub unsafe fn applying(block: *mut u8) {
                 if first {
                     o.title = Some(was);
                 }
-                let v = with_camera_shift(o.def.key, v, was, larp_gpu::dlss::needs_camera_shift);
                 // SAFETY: as above, and writable (the caller).
                 unsafe { put(block, o.def.target, v) };
                 if first {
@@ -1692,7 +1679,6 @@ unsafe fn hand_over(manager: usize) {
         if o.def.target.in_block()
             && let Some(v) = held(o.def.key).or_else(|| pick.map(|i| o.def.choices[i].value)).or(o.title)
         {
-            let v = with_camera_shift(o.def.key, v, o.title.unwrap_or(0.0), larp_gpu::dlss::needs_camera_shift);
             // SAFETY: our copy, BLOCK_SIZE bytes.
             unsafe { put(block, o.def.target, v) };
             given.push(format!("{}={}", o.def.key, o.number(v)));
@@ -2073,15 +2059,6 @@ mod tests {
         for (i, c) in taa.choices.iter().enumerate() {
             assert_eq!(apply(Some(i)), (Some(c.value), Some(TITLE)), "taa {}", c.text);
         }
-    }
-
-    #[test]
-    fn taa_off_is_not_used_under_an_upscaler() {
-        assert_eq!(with_camera_shift("taa", 0.0, 2.0, || true), 2.0);
-        assert_eq!(with_camera_shift("taa", 0.0, 0.0, || true), 1.0);
-        assert_eq!(with_camera_shift("taa", 1.0, 2.0, || true), 1.0);
-        assert_eq!(with_camera_shift("taa", 0.0, 2.0, || false), 0.0);
-        assert_eq!(with_camera_shift("motion_blur", 0.0, 1.0, || true), 0.0);
     }
 
     /// `upscaler_mode` read from a variable of its own, so no other test

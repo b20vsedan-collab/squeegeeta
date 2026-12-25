@@ -174,12 +174,6 @@ pub fn leaves_out_mip_bias() -> bool {
     !kept && wanted() && NOT_USED.get().is_none() && asked_upscaler() != OWN
 }
 
-/// Whether DLSS, FSR or DittoSR is asked for in place of the title's own upscaler: they build thin
-/// detail from the camera's shift from frame to frame, which the title only makes with `taa` above 0.
-pub fn needs_camera_shift() -> bool {
-    wanted() && NOT_USED.get().is_none() && asked_upscaler() != OWN
-}
-
 fn asked_for() -> u64 {
     u64::from(ASKED_SCALE.load(Relaxed)) | u64::from(asked_upscaler()) << UPSCALER_SHIFT
 }
@@ -1913,6 +1907,16 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         // build thin wires, branches and fences from (Squeegeeta 12-25).
         static FRAMES: AtomicU64 = AtomicU64::new(0);
         let frames = FRAMES.fetch_add(1, Relaxed) + 1;
+        // The order they come in tells how many different places the title draws from.
+        static ORDER: Mutex<Vec<[f32; 2]>> = Mutex::new(Vec::new());
+        if (600..640).contains(&frames) {
+            let mut order = ORDER.lock().unwrap_or_else(|e| e.into_inner());
+            order.push(jitter);
+            if frames == 639 {
+                let order: Vec<String> = order.iter().map(|j| format!("{:.3},{:.3}", j[0], j[1])).collect();
+                tracing::info!(order = order.join(" "), motion_scale = format_args!("{} {}", scale[0], scale[1]), "upscaler: 40 camera shifts in a row");
+            }
+        }
         if matches!(frames, 600 | 6000) {
             tracing::info!(
                 frames,
