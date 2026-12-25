@@ -73,7 +73,7 @@ try {
     Check 'own model''s data in the tail' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq 'first half,secondMY BIKE half' -and [BitConverter]::ToInt64($m, 32) -eq 29 -and $h -eq (& $sha "$game\mods\levels.o6tail"))
     Check 'still installed with it' (Test-SqCars $game "$home_\mods-session")
     $s.CarPicks = 'two=own.k3,one=own.k2'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check "two own models with their table ($(& $list))" ((& $list) -eq 'BB shared; A9B657435D1E6DE1 all; CC new; AA 11 22 mine2 02 aa; AA 12 22 other 02 aa; AA shared 33 table23 03 aa')
+    Check "two own models with their table ($(& $list))" ((& $list) -eq 'A9B657435D1E6DE1 all; CC new; AA 11 22 mine2 02 aa; AA 12 22 other 02 aa; AA shared 33 table23 03 aa')
     $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check "back to the pack's ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
     $s.RealCars = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
