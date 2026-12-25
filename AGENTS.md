@@ -1903,3 +1903,11 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   the PC: all 1,310 pieces equal to the originals, and the loader itself says "active" with it. **Not seen in game yet.**
   Lesson: a changed car file is to be loaded by the loader before publishing (a small LoadLibrary host with LARP_GAME_DIR
   on a folder of hard links does it without the game).
+
+- Batch 146 (Dec 25). The CRX SiR in the game: no rims, driver through the roof, black trim red, corner lens the wrong way
+  round, hatch glass clear, a light bump opened everything. `docs/vehicle-modding.md` has each fault, its cause and how sure
+  we are (the user wants a skill of it, with mod shop parts, wraps and GTA V tuning files: keep it up). Rims were the
+  launcher's fault and not the CRX's alone (Set-SqCarList: the pack's shared files name the pack's rims for 134 cars).
+  Converter: `scripts/car-tools/opensix-fit.patch`, after the other three. The new CRX is on the user's PC, loaded by the
+  loader; **not seen in the game yet**. The README night's graphics settings are back (Game detail smart, whole fades off,
+  taa 0, reflection_quality high).

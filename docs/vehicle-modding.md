@@ -1,0 +1,70 @@
+# Putting a GTA V model in place of a GTA VI vehicle: what we know
+
+Working notes, to become a skill ("here is a model, put it on this car"). Each line says how sure it is: **seen** in the
+game, **built** (in the files and renders, not looked at in the game yet), **open** (not looked into).
+
+## The way through
+
+1. The model as XML (`scripts/car-tools/gtav2xml`) with its `handling.meta`, `vehicles.meta`, `carvariations.meta`,
+   `carcols.meta` beside it. Ask for two photos of the real car, front and rear three-quarter.
+2. The donor: the game's vehicle it replaces. Same class, near in wheelbase and seat height.
+3. OpenSix with our patches (`opensix-materials`, `-xml`, `-cars`, `-fit`, in that order), `vehicle-port ... --pack-only`.
+   What only a person can tell goes in `squee-fix.json` beside the model (below).
+4. Render the *converted* body from front, rear, side, front lamp and tail lamp with stand-in wheels, against the photos.
+5. `squeecars build`, then load the result with the car loader on a folder of hard links before installing it.
+6. In the game: the list at the end.
+
+## What goes wrong, and why
+
+| What is seen | Cause | What is done |
+|---|---|---|
+| Tyre without a rim (seen) | GTA VI draws the wheel itself: the car's config names a rim model. The car pack's shared file names its own rims for 134 cars; a car whose own parts file isn't the pack's knows none of them | Nothing of the pack without a pack car chosen; with one, every car's parts file (StoryMods.ps1). Built |
+| Looks like a monster truck (seen) | No rims and trim in body colour: tyre size and arch gaps matched the photos to 1 cm. Measure before lowering a car | Nothing at the ride height |
+| Driver's head through the roof (seen) | The driver sits where the donor's animation says from the vehicle's *origin*, not at the seat bone | The body is moved about the origin until its seat is there: along and up. Built |
+| Black trim in the car's colour, dark only in the paint shop (seen) | The part is GTA V's second *paint*, and GTA VI's second paint follows the first on most cars. Every colour set in `carvariations.meta` with a black second colour says it is plastic | `squee-fix.json`: that material becomes one of the model's plain blacks. Built |
+| Clear lens drawn amber (seen) | A clear cover over an indicator took the donor's amber glass | A cover's own colour wins. Built |
+| Clear corner lens on a car sold with an amber one | The model is another market's version | `squee-fix.json`. Built |
+| Rear glass stays when the hatch opens | `misc_a` to `misc_z` have no bone in GTA VI and went to the body | They go with the panel they hang from. Built |
+| Glass too clear | Tint goes by the window's group: 00 windscreen, 01 front sides, 02 rear screen, 03 rear sides | `"dark"` in `squee-fix.json` gives group 03. Built; it may break with the rear side window |
+| A light bump opens bonnet, hatch and door (seen) | Probably: the hull's collision, laid on the whole shell, sat 15 cm inside the bonnet and 19 in the bumper (donor 5 and 10) | The hull keeps the donor's distance behind its panels. Built, the cause **not proven** |
+| Pale, blotched paint (seen) | Vertex slot 24 is wear and material; the port took a panel edge's worn value | Wear 0 |
+| Car too long, wheels out of the arches (seen) | The model was stretched to the donor's axles | The donor is made the model's length |
+| Chrome tail lamps (seen) | GTA VI's lamp is a bare reflector, the colour is the lens over it | Covers become lenses |
+| No modded car at all (seen) | The loader refuses `levels.o6tail` past 4 GB whole | `squeegta car-files`; `opensix-mods.log` says so |
+
+`squee-fix.json`: `material` is a list of `object` (optional), `material` (both patterns for the whole name), `to` (another
+material of the same model) and `box` (optional, low and high corner in the *source* model's metres); `dark` lists glass.
+
+## Numbers
+
+- A wheel's row in the vehicle record, 28 bytes: bone, width, radius, width, rim radius, rim x 0.127, rim x 0.64.
+- Lens colours (slot 25, first byte): 0E and 10 red, 0A and 12 amber, 00 and 02 clear.
+- Close, a car is `_hi`, on the street `_mid`, far off the plain name. Check a change in all three.
+- Windows (slot 24, first byte): 5D/5E windscreen, 61/62 rear screen, 65/69 front sides, 67/6B rear sides.
+
+## Mod shop parts (open, first facts)
+
+- A vehicle's metadata has *slots* (bumper, bonnet, rims, cargo ...), each a list of parts with the model to draw and the
+  bone it hangs from; *configs* and *presets* that say which it spawns with; and a *spec* listing what the shop offers.
+- The donor's own parts were made for the donor's body: on another body they float or poke through. The converter can
+  empty those slots; OpenSix Lite, as we use it, replaces bodies only and leaves the slots as the game has them.
+- A part of our own needs a model of its own, an entry in a slot, and a place in the spec. Never tried.
+- Shared parts (rims, tyres, calipers) are models one unit across, sized by the vehicle's wheel row: these suit any car.
+
+## Wraps and liveries (open, first facts)
+
+- A livery is a slot item naming textures laid out for the *donor's* texture coordinates, so the game's own wraps land
+  wrong on another body. A wrap for our model has to be drawn on that model's layout.
+- GTA V models bring theirs as `<name>_sign_1`, `_2` ...; the converter can bake one in. Choosing one in the shop: never tried.
+
+## Tuning files (open, first facts)
+
+- GTA V: `handling.meta`. GTA VI: `data.rpf/data/vehiclehandling`, one entry per vehicle found by name, in sections (mass,
+  flight, floating ...), missing ones taken from a parent. Only the centre of mass and the floating box are known by name.
+- OpenSix Lite does not reach `data.rpf`, so a car of ours drives like its donor. A converter needs that way in and the
+  members' names first. The CRX's file (986 kg, front drive, suspension +-10 cm, steering 39 degrees) is the test case.
+
+## To look at in the game
+
+Rims and tyre size; driver's head and hands on the wheel, first person too; every lamp by day and lit; trim after leaving the
+paint shop and from across the street; glass from both sides; bonnet, hatch and doors open; one light bump, one hard one.

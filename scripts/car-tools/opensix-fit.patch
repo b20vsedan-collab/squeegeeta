@@ -1,0 +1,222 @@
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+index 8dd879e..a79de6b 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -107,6 +107,7 @@ public sealed record Gta6VehiclePart(string Bone, string Object, string Material
+                 positions, normals, uvs, triangles, category)
+             {
+                 Livery = part.TryGetProperty("livery", out var livery) ? livery.GetString() : null,
++                Tint = part.TryGetProperty("tint", out var tint) && tint.GetString() == "dark" ? Gta6VehicleLampLenses.Look.Dark : Gta6VehicleLampLenses.Look.Clear,
+                 Cover = part.TryGetProperty("cover", out var cover) && cover.EnumerateArray().Select(c => c.GetSingle()).ToArray() is [var red, var green, var blue] ? new Vector3(red, green, blue) : null,
+             });
+         }
+@@ -797,7 +798,7 @@ public static partial class Gta6VehicleBody
+                 if (Triangles(part, t => !over.Contains(pieceOf[part.Indices[t * 3]])) is { Indices.Length: > 0 } solid)
+                     result.Add(solid);
+                 if (Triangles(part, t => over.Contains(pieceOf[part.Indices[t * 3]])) is { Indices.Length: > 0 } lens)
+-                    result.Add(lens with { Kind = Gta6VehiclePart.Lens, Tint = Gta6VehicleLampLenses.LookOf(colour) });
++                    result.Add(lens with { Kind = Gta6VehiclePart.Lens, Tint = Gta6VehicleLampLenses.LookOf(colour) is var look && look == Gta6VehicleLampLenses.Look.Clear ? Gta6VehicleLampLenses.Look.Plain : look });
+                 continue;
+             }
+             if (part.Category != Gta6VehiclePart.Glass || IsWindowBone(part.Bone.Split('.')[0].ToLowerInvariant()))
+@@ -7113,12 +7114,20 @@ public static partial class Gta6VehicleBody
+                 // took a quarter of its vertices from those, 2026-12-24).
+                 if (raw.TryGetValue(MaterialSlot, out var lensIds) && slot.Layout.Find(MaterialSlot)?.Stride == 4)
+                     for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
+-                        if (pieces[p] is { Role: Gta6VehiclePart.Lens, Source: null } lens && lens.Bone >= 0 && lens.Bone < skeleton.Bones.Count
++                        if (pieces[p] is { Role: Gta6VehiclePart.Lens, Source: null, Tint: not Gta6VehicleLampLenses.Look.Plain } lens && lens.Bone >= 0 && lens.Bone < skeleton.Bones.Count
+                             && Gta6VehicleLampLenses.IsColoured(skeleton.Bones[lens.Bone].Name))
+                             Gta6VehicleLampLenses.ColourAll(lensIds.AsSpan(first * 4, lens.Positions.Length * 4));
+                 if (raw.TryGetValue(FaceSlot, out var tints) && slot.Layout.Find(FaceSlot)?.Stride == 4)
+                     for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
+                         Gta6VehicleLampLenses.TintAll(tints.AsSpan(first * 4, pieces[p].Positions.Length * 4), pieces[p].Tint);
++                // A pane as dark as the rear side windows: their ID and group (see TransferGlass).
++                if (raw.TryGetValue(MaterialSlot, out var windowIds) && raw.TryGetValue(26, out var windowGroups) && slot.Layout.Find(MaterialSlot)?.Stride == 4 && slot.Layout.Find(26)?.Stride == 4)
++                    for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
++                        for (int v = first; pieces[p].Tint == Gta6VehicleLampLenses.Look.Dark && v < first + pieces[p].Positions.Length; v++)
++                        {
++                            windowIds[v * 4] = 0x67;
++                            (windowGroups[v * 4 + 1], windowGroups[v * 4 + 2], windowGroups[v * 4 + 3]) = (0, 0, 3);
++                        }
+                 // PRIMARY paint: the donor's shell's material ID (see primaryMaterial).
+                 if (primaryMaterial != null && raw.TryGetValue(MaterialSlot, out var ids) && slot.Layout.Find(MaterialSlot)?.Stride == primaryMaterial.Length)
+                     for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
+index 30143b8..6cdd163 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
+@@ -927,7 +927,10 @@ public static class Gta6VehicleCollision
+         var panels = children.Where(c => c.Type == GeometryType && port.ContainsKey(c) && !kept.Contains(c) && !elsewhere.Contains(c) && !info[c.Index].Slab
+             && RoleOf(info[c.Index]) == Role.Panel).ToList();
+         var lines = new List<string>();
+-        foreach (var piece in children.Where(c => c.Type == GeometryType && kept.Contains(c) && !info[c.Index].Slab && RoleOf(info[c.Index]) == Role.Inside).ToList())
++        // (The hull too, 2026-12-25: laid on the model's whole shell, bonnet and all, the CRX's reached 15 cm into its bonnet
++        // and 19 into its bumper, the donor's 5 and 10, and a light bump threw bonnet, hatch and door open.)
++        foreach (var piece in children.Where(c => c.Type == GeometryType && !info[c.Index].Slab && port.ContainsKey(c)
++            && (kept.Contains(c) && RoleOf(info[c.Index]) == Role.Inside || !kept.Contains(c) && RoleOf(info[c.Index]) == Role.Hull)).OrderByDescending(kept.Contains).ToList())
+         {
+             var before = donor[piece];
+             var now = port[piece].Moved;
+@@ -970,7 +973,7 @@ public static class Gta6VehicleCollision
+             Matrix4x4.Invert(piece.New, out var toLocal);
+             // The rest copy's points inside the piece move as the vertices nearest them did.
+             Vector3[] inside = piece.Rest is { } rest
+-                ? [.. rest.Points.Skip(now.Length).Select(local => Vector3.Transform(local, piece.New)).Select(at =>
++                ? [.. (kept.Contains(piece) ? rest.Points.Skip(now.Length) : port[piece].Inside).Select(local => Vector3.Transform(local, piece.New)).Select(at =>
+                 {
+                     Vector3 change = Vector3.Zero;
+                     float w = 0;
+@@ -988,7 +991,7 @@ public static class Gta6VehicleCollision
+             lines.Add(FormattableString.Invariant($"{info[piece.Index].Group} (child {piece.Index}) with {string.Join(" and ", worse.Select(q => info[q.Index].Group).Distinct())}, up to {furthest * 100:0} cm"));
+         }
+         if (lines.Count > 0)
+-            notes.Add($"Collision: pieces inside the body moved with the panels the port laid deeper in them than the donor's (a jolt would be an impact between them): {string.Join("; ", lines)}.");
++            notes.Add($"Collision: pieces moved with the panels the port laid deeper in them than the donor's (a jolt would be an impact between them): {string.Join("; ", lines)}.");
+     }
+ 
+     static Piece[] PieceInfo(Gta6Resource resource, int count)
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleLampLenses.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleLampLenses.cs
+index 80bd628..6b0ccc4 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleLampLenses.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleLampLenses.cs
+@@ -11,7 +11,14 @@ namespace OpenSix.Core.Formats.Gta6.Port;
+ internal static class Gta6VehicleLampLenses
+ {
+     /// <summary>What a lamp's picture shows: red, amber, or neither (a clear lamp).</summary>
+-    internal enum Look { Clear, Red, Amber }
++    internal enum Look
++    {
++        Clear, Red, Amber,
++        /// <summary>Clear for certain (a cover's own colour says so): the donor's amber or red goes.</summary>
++        Plain,
++        /// <summary>Window glass as dark as the donor's rear side windows.</summary>
++        Dark,
++    }
+ 
+     // How far before a lamp the glass over it lies at most (a pane; the lamp's own lens, over a deep reflector), and the
+     // share of a lamp that must be covered for it to need none.
+@@ -78,8 +85,14 @@ internal static class Gta6VehicleLampLenses
+     /// </summary>
+     internal static void TintAll(Span<byte> values, Look look)
+     {
+-        if (look == Look.Clear)
++        if (look is Look.Clear or Look.Dark)
+             return;
++        if (look == Look.Plain)
++        {
++            for (int at = 0; at < values.Length; at += 4)
++                values[at] = 0;
++            return;
++        }
+         var (colour, other) = look == Look.Red ? (RedGlass, DarkRedGlass) : (AmberGlass, OrangeGlass);
+         for (int at = 0; at < values.Length; at += 4)
+             if (values[at] != colour && values[at] != other)
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
+index b8be4c7..a6dcd73 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
+@@ -379,7 +379,9 @@ public static partial class Gta6VehiclePort
+             (shift, seatMove) = Gta6VehicleSeats.Reach(fitted, clipSeat, aircraft);
+             // (A car of its own length has room to go: along, until its seat is where the donor's clips sit the driver.)
+             if (along != 1 && MathF.Abs(clipSeat.Y - fitted.Y) < 0.5f)
+-                shift = new System.Numerics.Vector3(0, clipSeat.Y - fitted.Y, 0);
++                // (And up or down: a low car's seat is lower over its wheels than the donor's. Along alone left the CRX's driver
++                // 9 cm over his seat, his head through the roof.)
++                shift = new System.Numerics.Vector3(0, clipSeat.Y - fitted.Y, MathF.Abs(clipSeat.Z - fitted.Z) < 0.25f ? clipSeat.Z - fitted.Z : 0);
+             driverSeats = (clipSeat, fitted + shift);
+             seatAt = seatMove == System.Numerics.Vector3.Zero ? null : clipSeat;
+             string seat = FormattableString.Invariant($"Driver's seat: the model's at {fitted.Y:F2} m forward and {fitted.Z:F2} m up, {donor.Name}'s clips' at {clipSeat.Y:F2} and {clipSeat.Z:F2}; ")
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
+index f14bd6d..035231b 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
+@@ -254,7 +254,9 @@ public static class Gta6VehicleRegistry
+                 BinaryPrimitives.WriteSingleLittleEndian(row[8..], wheel.Radius);
+                 BinaryPrimitives.WriteSingleLittleEndian(row[12..], wheel.Width);
+                 if (radius > 0)
+-                    BinaryPrimitives.WriteSingleLittleEndian(row[16..], rim * wheel.Radius / radius);
++                    // (+14 and +18 go with the rim: 0.127 and 0.64 of it on every one of the game's cars looked at.)
++                    foreach (int part in new[] { 16, 20, 24 })
++                        BinaryPrimitives.WriteSingleLittleEndian(row[part..], BinaryPrimitives.ReadSingleLittleEndian(row[part..]) * wheel.Radius / radius);
+                 sized++;
+             }
+             if (sized > 0)
+diff --git a/src/OpenSix.Core/Tools/Blender/export_vehicle.py b/src/OpenSix.Core/Tools/Blender/export_vehicle.py
+index 8457e04..3a88177 100644
+--- a/src/OpenSix.Core/Tools/Blender/export_vehicle.py
++++ b/src/OpenSix.Core/Tools/Blender/export_vehicle.py
+@@ -122,7 +122,57 @@ def is_collision(obj):
+     return "BOUND" in kind.upper() or obj.name.endswith(".col") or ".col." in obj.name or (obj.parent and is_collision(obj.parent))
+ 
+ 
++# What the model's part of a car is to be, said by hand beside the model: squee-fix.json,
++# {"material": [{"object": name or "", "material": name, "to": another of the model's materials, "box": [[low], [high]]}],
++#  "dark": [materials of window glass as dark as the rear side windows]}. A box takes the faces with their middle in it.
++fix_path = os.path.join(folder, "squee-fix.json")
++fixes = json.load(open(fix_path, encoding="utf-8")) if os.path.exists(fix_path) else {}
++
++
++def apply_fixes(mesh, name):
++    for fix in fixes.get("material", []):
++        if fix.get("object") and not re.fullmatch(fix["object"], name):
++            continue
++        targets = [i for i, m in enumerate(mesh.materials) if m is not None and re.fullmatch(fix["material"], m.name)]
++        to = bpy.data.materials.get(fix["to"])
++        if to is None:
++            print("FIX: no material", repr(fix["to"]))
++        if not targets or to is None:
++            continue
++        slot = next((i for i, m in enumerate(mesh.materials) if m == to), None)
++        if slot is None:
++            mesh.materials.append(to)
++            slot = len(mesh.materials) - 1
++        done = 0
++        for polygon in mesh.polygons:
++            if polygon.material_index not in targets:
++                continue
++            if "box" in fix and not all(low <= c <= high for c, low, high in zip(polygon.center, *fix["box"])):
++                continue
++            polygon.material_index = slot
++            done += 1
++        print("FIX", name, fix["material"], "->", fix["to"], done, "faces")
++
++
++# A numbered extra (misc_a ... misc_z) hung from a panel that opens goes with it: GTA VI's bodies have no such bone, and
++# the CRX's lower rear window stayed behind when its hatch opened.
++def on_panel(name):
++    bone = name
++    for _ in range(8):
++        if not re.fullmatch(r"(misc_[a-z]|extra_\d+)", bone):
++            return bone if bone in ("boot", "bonnet") or bone.startswith("door_") else name
++        parent = next((p.name for a in bpy.data.objects if a.type == "ARMATURE" and bone in a.data.bones for p in [a.data.bones[bone].parent] if p), None)
++        if parent is None:
++            return name
++        bone = parent
++    return name
++
++
+ def bone_of(obj):
++    return on_panel(own_bone(obj))
++
++
++def own_bone(obj):
+     if obj.parent_type == "BONE" and obj.parent_bone:
+         return obj.parent_bone
+     groups = [g.name for g in obj.vertex_groups]
+@@ -597,6 +647,8 @@ def write_part(mesh, triangles, bone, name, material, category, uv_layer, livery
+                   "layer": layer_of(material), "category": category, "vertices": len(keys), "indices": len(indices), "at": at})
+     if livery is not None:
+         parts[-1]["livery"] = livery
++    if category == "glass" and material is not None and any(re.fullmatch(d, material.name) for d in fixes.get("dark", [])):
++        parts[-1]["tint"] = "dark"
+     if cover_of(material) is not None:
+         parts[-1]["cover"] = cover_of(material)
+ 
+@@ -609,6 +661,7 @@ for index, obj in enumerate(meshes):
+     mesh.transform(obj.matrix_world)
+     if obj.matrix_world.is_negative:
+         mesh.flip_normals()
++    apply_fixes(mesh, obj.name)
+     copy = bpy.data.objects.new(obj.name + ".export", mesh)
+     bpy.context.scene.collection.objects.link(copy)
+     copies.append(copy)
