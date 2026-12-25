@@ -102,6 +102,12 @@ function Get-TkClashes($Binds) {
     }
 }
 
+# Its own keys share two (Greet and Quick throw; Boost and Ping): only what the player's changes add is told.
+function Get-TkNewClashes([string[]]$Lines) {
+    $own = @(Get-TkClashes @(Get-TkBinds ([IO.File]::ReadAllLines((Join-Path $script:sqScripts 'truekeys.ini')))))
+    Get-TkClashes @(Get-TkBinds $Lines) | Where-Object { $_ -notin $own }
+}
+
 # ---- The window. Both halves are panels under the picker; only the chosen one shows.
 function Add-ControlsPicker($Settings) {
     if (-not $script:modSwitch) { $script:modSwitch = @{} }
@@ -197,7 +203,7 @@ function Save-TrueKeys {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
         [IO.File]::WriteAllText($file, ((($lines -join "`r`n") + "`r`n") -replace '(?m)^log = off', 'log = on'), (New-Object Text.UTF8Encoding $false))
         Update-TkRows
-        $odd += @(Get-TkClashes @(Get-TkBinds $lines))
+        $odd += @(Get-TkNewClashes $lines)
     }
     if ($odd) { [void][System.Windows.Forms.MessageBox]::Show("Truekeys: $($odd -join ".`n").", 'Keys to look at', 'OK', 'Information') }
 }

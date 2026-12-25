@@ -1851,3 +1851,18 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   are cut out of its release program by offset (a new version needs new ones: build its icon library, find it in the exe).
   With it LARP_CONTROLS=auto (never pad: the mouse comes through our raw input) and LARP_PROMPTS=xbox; controls.ini is not
   used. DLSS still answers the four FidelityFX imports. Neither has been seen in the game yet.
+  (h) Cross hatching on distant things (trunks, poles, wires; "lots of things at a distance"): the title's object fades.
+  It enables 0..4 pixels of each 2 x 2 quad from a table at 0x6500dc0 (four versions, 32 levels), the version by the
+  frame number, only with `taa` above 0; at 0 it is version 0 for good, so (c) above is wrong as a cure: 0 makes the dots
+  stand. The upscaler's camera shift goes by the same count, so the two come round together. Simulated: a quarter of the
+  pattern is left with K's long memory, half with a short one; a reordered version sequence is only a little better. So
+  `LARP_WHOLE_FADES=1` (whole_fades.rs, setting WholeFades, Play tab, Distant objects, on by default) replaces the two
+  functions that give a draw its pixels (0x4e58060, 0x557cd00): all from level 128, none below, near and far version never
+  both nor neither. Shaders with dithers of their own are not touched. Not seen in the game yet: watch for popping.
+  (i) Custom radio (kunaiss 2.0.4, a VISE plugin: links, own songs, Spotify) replaces (d). Dashboard: Valenza.dev's
+  Painel do Carro 1.0.0 (MIT), its text put in English, in scripts/dashboard. Emotes: VI Emotes 2.0.1 (0.6 GB, fetched),
+  party of 40 at first. All on VISE ($script:sqViseMods). (j) truekeys is an engine choice at the top of Controls
+  (TrueKeysTab.ps1): each half has its own keys; a row rewrites its lines in truekeys.ini, read live by the running game.
+  (k) Harley (Street Glide Special) on the Sovereign, which the pack has no model for (a story-cars.txt row without a real
+  one shows only with a model of the player's own). The converter turns reflectivePower / 0.45 x gloss above 0.65 into
+  chrome: seat and inner fairing came out silver until lowered in the .yft.xml. (l) VISF (explicit scenes) was declined.
