@@ -74,6 +74,9 @@ pub enum Target {
     /// The title's lens flares (`larp_hle::screenfx`): 0 left out, 1 as
     /// the title draws them.
     LensFlares,
+    /// The title's colour tint (`larp_hle::screenfx`): 0 left out, 1 as
+    /// the title draws it.
+    ColorTint,
     /// The gameplay camera's horizontal field of view at 16:9 in one view,
     /// degrees (`larp_hle::fov`).
     Fov(FovView),
@@ -112,7 +115,7 @@ impl Target {
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
-            Target::Vignette | Target::FilmGrain | Target::LensFlares => Some("on"),
+            Target::Vignette | Target::FilmGrain | Target::LensFlares | Target::ColorTint => Some("on"),
             Target::Fov(_) => Some("the title's own"),
             Target::WeatherFix => Some("off"),
         }
@@ -142,6 +145,7 @@ impl Target {
             | Target::Vignette
             | Target::FilmGrain
             | Target::LensFlares
+            | Target::ColorTint
             | Target::Fov(_)
             | Target::Language => false,
         }
@@ -627,6 +631,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "color_tint",
+        page: Page::Picture,
+        label: "Color tint",
+        about: "Experimental: the tint the title lays over the whole picture, a little yellow-green. Off makes it neutral at the same brightness. Not yet confirmed in game. Game build 1.0.2.1 only.",
+        target: Target::ColorTint,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "weather_fix",
         page: Page::Picture,
         label: "Weather fix",
@@ -832,7 +846,7 @@ mod picture_effect_tests {
     #[test]
     fn the_screen_effects_are_switches_of_the_menu_and_the_file_with_no_variable() {
         for (key, target) in
-            [("vignette", Target::Vignette), ("film_grain", Target::FilmGrain), ("lens_flares", Target::LensFlares)]
+            [("vignette", Target::Vignette), ("film_grain", Target::FilmGrain), ("lens_flares", Target::LensFlares), ("color_tint", Target::ColorTint)]
         {
             let s = option(key);
             assert_eq!(s.target, target);

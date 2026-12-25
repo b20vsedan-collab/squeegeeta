@@ -302,6 +302,8 @@
     "setting.async_compute_enabled.label": "Асинхронные вычисления",
     "setting.bvh_quality.about": "Качество и детализация BVH-структур трассировки лучей.",
     "setting.bvh_quality.label": "Качество структур RT (BVH)",
+    "setting.color_tint.about": "Экспериментально: лёгкий жёлто-зелёный оттенок всей картинки. Выкл. делает его нейтральным при той же яркости. В игре ещё не подтверждено. Только версия 1.0.2.1.",
+    "setting.color_tint.label": "Цветовой оттенок",
     "setting.damage_models_enabled.about": "Модели повреждений транспорта и объектов.",
     "setting.damage_models_enabled.label": "Модели повреждений",
     "setting.decal_quality.about": "Качество декалей (следы, граффити, выбоины).",

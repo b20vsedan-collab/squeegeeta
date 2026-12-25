@@ -1,5 +1,6 @@
 //! The title's screen effects that can be turned off, build 1.0.2.1 only:
-//! the settings' `vignette`, `film_grain` and `lens_flares` rows.
+//! the settings' `vignette`, `film_grain`, `lens_flares` and
+//! `color_tint` rows.
 //!
 //! Once a frame the title builds its post-processing settings from the
 //! frame's time-of-day values (one `f32` a variable) and the vignettes asked
@@ -16,7 +17,10 @@
 //!   bottom and sides) white, which is its default;
 //! - the film grain: `postfx_noise` 0, which is its default (what the title
 //!   itself has where no time of day gives it one);
-//! - the lens flares: `postfx_lens_flares_intensity` 0.
+//! - the lens flares: `postfx_lens_flares_intensity` 0;
+//! - the colour tint: `postfx_correct_col_*` (0.451, 0.478, 0.443 where no
+//!   time of day gives them: a little green and yellow) each their own mean,
+//!   so the brightness stays, and `postfx_shift_col_*` 0, its default.
 //!
 //! How a variable's index is known: the title's table of them (0x1465d9a20,
 //! 24 bytes a variable: its index, its name's hash, its default) has the
@@ -60,16 +64,22 @@ const FILM_GRAIN: &[Neutral] = &[(0x28f, 1, 0.0)];
 /// `postfx_lens_flares_intensity`.
 const LENS_FLARES: &[Neutral] = &[(0x33c, 1, 0.0)];
 
+/// `postfx_shift_col_r`, `_g`, `_b`.
+const COLOR_TINT: &[Neutral] = &[(0x2ab, 3, 0.0)];
+/// `postfx_correct_col_r`, `_g`, `_b`: made their own mean ([`grey`]).
+const CORRECT_COL: usize = 0x2a7;
+
 /// A screen effect of the title's with a row of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
     Vignette,
     FilmGrain,
     LensFlares,
+    ColorTint,
 }
 
 impl Effect {
-    pub const ALL: [Effect; 3] = [Effect::Vignette, Effect::FilmGrain, Effect::LensFlares];
+    pub const ALL: [Effect; 4] = [Effect::Vignette, Effect::FilmGrain, Effect::LensFlares, Effect::ColorTint];
 
     /// The variables that leave it out, and their values.
     const fn neutral(self) -> &'static [Neutral] {
@@ -77,12 +87,13 @@ impl Effect {
             Effect::Vignette => VIGNETTE,
             Effect::FilmGrain => FILM_GRAIN,
             Effect::LensFlares => LENS_FLARES,
+            Effect::ColorTint => COLOR_TINT,
         }
     }
 }
 
 /// Whether each effect is left out, by its place in [`Effect::ALL`].
-static OFF: [AtomicBool; 3] = [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
+static OFF: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static RETURN_STUB: AtomicUsize = AtomicUsize::new(0);
 
@@ -117,7 +128,7 @@ pub fn is_off(effect: Effect) -> bool {
 
 /// The effects of `off` (by their place in [`Effect::ALL`]) that are left
 /// out.
-fn left_out(off: [bool; 3]) -> impl Iterator<Item = Effect> {
+fn left_out(off: [bool; 4]) -> impl Iterator<Item = Effect> {
     Effect::ALL.into_iter().filter(move |&e| off[e as usize])
 }
 
@@ -134,6 +145,18 @@ unsafe fn neutralise(values: *mut f32, neutral: &[Neutral], saved: &mut Vec<(usi
                 values.add(index).write(to);
             }
         }
+    }
+}
+
+/// The colour correction without its tint: each channel the three's mean.
+///
+/// # Safety
+/// As [`neutralise`].
+unsafe fn grey(values: *mut f32, saved: &mut Vec<(usize, f32)>) {
+    // SAFETY: the caller's array.
+    unsafe {
+        let mean = (0..3).map(|n| values.add(CORRECT_COL + n).read()).sum::<f32>() / 3.0;
+        neutralise(values, &[(CORRECT_COL, 3, mean)], saved);
     }
 }
 
@@ -186,7 +209,7 @@ unsafe extern "C" fn building(regs: *mut Regs) {
     let base = BASE.load(Ordering::Acquire);
     let values = (base + VALUES) as *mut f32;
     let stub = RETURN_STUB.load(Ordering::Acquire);
-    if off == [false; 3] || stub == 0 {
+    if off == [false; 4] || stub == 0 {
         return;
     }
     UNDER_WAY.with_borrow_mut(|under_way| {
@@ -196,6 +219,9 @@ unsafe extern "C" fn building(regs: *mut Regs) {
         unsafe {
             for effect in left_out(off) {
                 neutralise(values, effect.neutral(), &mut under_way.values);
+            }
+            if off[Effect::ColorTint as usize] {
+                grey(values, &mut under_way.values);
             }
             if off[Effect::Vignette as usize] {
                 under_way.vignettes = Some(VIGNETTE_TABLES.map(|table| drop_vignettes((base + table) as *mut u8)));
@@ -245,7 +271,7 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
     RETURN_STUB.store(stub, Ordering::Release);
     // SAFETY: the caller's promise; the bytes are checked to be that call first.
     match unsafe { callhook::redirect_call(base + BUILD_CALL_SITE, base + BUILDER, building) } {
-        Ok(()) => tracing::info!("screen effects: hook installed (F10: vignette, film grain, lens flares)"),
+        Ok(()) => tracing::info!("screen effects: hook installed (F10: vignette, film grain, lens flares, color tint)"),
         Err(e) => tracing::warn!(error = %e, "screen effects: not hooked, the vignette, film grain and lens flares options do nothing"),
     }
 }
@@ -302,11 +328,26 @@ mod tests {
     }
 
     #[test]
+    fn the_tint_is_made_grey_at_its_own_brightness_and_comes_back() {
+        let mut now = values();
+        (now[0x2a7], now[0x2a8], now[0x2a9]) = (0.451, 0.478, 0.443);
+        let before = now.clone();
+        let mut saved = Vec::new();
+        // SAFETY: an array holding every index named.
+        unsafe { grey(now.as_mut_ptr(), &mut saved) };
+        assert!((now[0x2a7] - 0.457_33).abs() < 1e-4);
+        assert_eq!((now[0x2a7], now[0x2a7]), (now[0x2a8], now[0x2a9]));
+        // SAFETY: as above.
+        unsafe { put_back(now.as_mut_ptr(), &mut saved) };
+        assert_eq!(now, before);
+    }
+
+    #[test]
     fn several_effects_off_together_all_come_back() {
         let before = values();
         let mut now = before.clone();
         let mut saved = Vec::new();
-        let off = [true, false, true];
+        let off = [true, false, true, false];
         assert_eq!(left_out(off).collect::<Vec<_>>(), [Effect::Vignette, Effect::LensFlares]);
         for effect in left_out(off) {
             // SAFETY: an array holding every index named.
@@ -317,7 +358,7 @@ mod tests {
         // SAFETY: as above.
         unsafe { put_back(now.as_mut_ptr(), &mut saved) };
         assert_eq!(now, before);
-        assert_eq!(left_out([false; 3]).count(), 0, "nothing is left out by default");
+        assert_eq!(left_out([false; 4]).count(), 0, "nothing is left out by default");
     }
 
     #[test]

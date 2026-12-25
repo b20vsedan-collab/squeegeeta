@@ -382,6 +382,7 @@ fn env_with(
         | Target::Vignette
         | Target::FilmGrain
         | Target::LensFlares
+        | Target::ColorTint
         | Target::WeatherFix => switch_value(&text),
         // Nits, any number of the variable's range (`larp_gpu::hdr`).
         Target::HdrPaperWhite => nits_value(&text, 80.0, 500.0),
@@ -458,6 +459,7 @@ fn env_values(s: &Setting) -> String {
         | Target::Vignette
         | Target::FilmGrain
         | Target::LensFlares
+        | Target::ColorTint
         | Target::WeatherFix => "on, off, 1, 0, true, false, yes, no".to_owned(),
         Target::HdrPaperWhite => format!("{}, or a number of nits from 80 to 500", names()),
         Target::HdrPeakNits => format!("{}, or a number of nits from 200 to 10000", names()),
@@ -494,6 +496,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::Vignette => crate::screenfx::set(crate::screenfx::Effect::Vignette, value == Some(0.0)),
         Target::FilmGrain => crate::screenfx::set(crate::screenfx::Effect::FilmGrain, value == Some(0.0)),
         Target::LensFlares => crate::screenfx::set(crate::screenfx::Effect::LensFlares, value == Some(0.0)),
+        Target::ColorTint => crate::screenfx::set(crate::screenfx::Effect::ColorTint, value == Some(0.0)),
         Target::Fov(view) => crate::fov::set(view, value.map(|v| v as f32)),
         Target::WeatherFix => crate::weather::set(value.map(|v| v >= 0.5)),
         Target::Language => {
@@ -559,6 +562,7 @@ fn ours_status(target: Target) -> String {
         | Target::Vignette
         | Target::FilmGrain
         | Target::LensFlares
+        | Target::ColorTint
         | Target::HdrOutput
         | Target::HdrPaperWhite
         | Target::HdrPeakNits
@@ -1430,6 +1434,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::Vignette
             | Target::FilmGrain
             | Target::LensFlares
+            | Target::ColorTint
             | Target::HdrOutput
             | Target::HdrPaperWhite
             | Target::HdrPeakNits
@@ -1484,6 +1489,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::Vignette
             | Target::FilmGrain
             | Target::LensFlares
+            | Target::ColorTint
             | Target::HdrOutput
             | Target::HdrPaperWhite
             | Target::HdrPeakNits

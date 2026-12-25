@@ -399,6 +399,8 @@ $defaults = [ordered]@{
     RealCars = '0'                # 1: Politohh's real vehicles pack, the cars in CarPicks
     CarPicks = ''                 # the Cars tab: id=pack or id=own.key, by commas; not there is the game's own
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
+    Vignette = 'default'          # default | off: the game's dark edges (Mods tab)
+    ColorTint = 'default'         # default | off: the game's yellow-green tint (Mods tab)
     SpotifyRadio = '0'            # 1: c4k3ss's Spotify station on the radio wheel
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
@@ -1043,6 +1045,10 @@ function Start-Game($s, [scriptblock]$Say) {
         frame_generation = 'off'
         frame_generator = 'default'
         reflex = $s.Reflex
+    }
+    # The Mods tab's screen filters: written only when one is off, or was, so F10's own choice is left alone otherwise.
+    foreach ($f in @('vignette', $s.Vignette), @('color_tint', $s.ColorTint)) {
+        if ($f[1] -eq 'off' -or $s.PictureWritten -match "`"$($f[0])`":`"off`"") { $picture[$f[0]] = $f[1] }
     }
     $trial104 = $s.Trial104 -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and
         $s.City102 -eq 'off' -and $s.Upscaler -ne 'off' -and $s.FrameGen2 -eq 'off'
@@ -1780,6 +1786,7 @@ $audioItems = @(Item "Windows' default device" '')
 try { foreach ($d in [SqAudio]::RenderDevices()) { $audioItems += Item $d[1] $d[0] } } catch { }
 # Keys the Play tab sets (by the launcher's own rows): not shown again on the other tabs.
 $managedKeys = @('upscaler', 'upscaler_mode', 'frame_rate', 'frame_generation', 'frame_generator', 'reflex', 'resolution')
+if ($storyMods) { $managedKeys += 'vignette', 'color_tint' }
 
 # ---- Play
 New-Page 'Play'
@@ -2150,7 +2157,7 @@ function Get-Chosen {
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.DlssModel = $modelRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
-    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.Wheelies = $script:modWheelies.SelectedItem.Value; $s.SpotifyRadio = $script:modRadio.SelectedItem.Value }
+    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.Wheelies = $script:modWheelies.SelectedItem.Value; $s.SpotifyRadio = $script:modRadio.SelectedItem.Value; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value
     $s.Ordered101 = $ordered101Row.SelectedItem.Value
     $s.MergeWatch = $mergeRow.SelectedItem.Value

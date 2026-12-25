@@ -305,6 +305,8 @@
         "setting.async_compute_enabled.label": "Eşzamansız hesaplama",
         "setting.bvh_quality.about": "Işın izleme yapılarının kalitesi.",
         "setting.bvh_quality.label": "Işın izleme yapısı",
+        "setting.color_tint.about": "Deneysel: tüm görüntüdeki hafif sarı-yeşil ton. Kapalı, aynı parlaklıkta nötr yapar. Oyunda henüz doğrulanmadı. Yalnızca 1.0.2.1 sürümü.",
+        "setting.color_tint.label": "Renk tonu",
         "setting.damage_models_enabled.about": "Araç ve nesnelerin hasar modelleri.",
         "setting.damage_models_enabled.label": "Hasar modelleri",
         "setting.decal_quality.about": "Çıkartma (decal) kalitesi.",

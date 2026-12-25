@@ -308,6 +308,8 @@
         "setting.async_compute_enabled.label": "异步计算",
         "setting.bvh_quality.about": "光线追踪加速结构的品质。",
         "setting.bvh_quality.label": "光追结构品质",
+        "setting.color_tint.about": "实验性：覆盖整个画面的轻微黄绿色调。关闭后在相同亮度下变为中性。尚未在游戏中确认。仅限 1.0.2.1 版本。",
+        "setting.color_tint.label": "色调",
         "setting.damage_models_enabled.about": "载具和物体的损毁模型。",
         "setting.damage_models_enabled.label": "损毁模型",
         "setting.decal_quality.about": "贴花品质。",

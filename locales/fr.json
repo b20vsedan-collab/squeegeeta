@@ -308,6 +308,8 @@
         "setting.async_compute_enabled.label": "Calcul asynchrone",
         "setting.bvh_quality.about": "Qualité des structures de ray tracing.",
         "setting.bvh_quality.label": "Structure ray tracing",
+        "setting.color_tint.about": "Expérimental : la teinte un peu jaune-vert de toute l'image. Désactivé la rend neutre, à luminosité égale. Pas encore confirmé en jeu. Version 1.0.2.1 uniquement.",
+        "setting.color_tint.label": "Teinte de couleur",
         "setting.damage_models_enabled.about": "Modèles de dégâts des véhicules et objets.",
         "setting.damage_models_enabled.label": "Modèles de dégâts",
         "setting.decal_quality.about": "Qualité des décalcomanies.",

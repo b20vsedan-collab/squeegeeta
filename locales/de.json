@@ -308,6 +308,8 @@
         "setting.async_compute_enabled.label": "Asynchrones Compute",
         "setting.bvh_quality.about": "Qualität der Raytracing-Strukturen.",
         "setting.bvh_quality.label": "Raytracing-Struktur",
+        "setting.color_tint.about": "Experimentell: der leicht gelbgrüne Farbstich über dem ganzen Bild. Aus macht ihn neutral, bei gleicher Helligkeit. Im Spiel noch nicht bestätigt. Nur Spielversion 1.0.2.1.",
+        "setting.color_tint.label": "Farbstich",
         "setting.damage_models_enabled.about": "Schadensmodelle von Fahrzeugen und Objekten.",
         "setting.damage_models_enabled.label": "Schadensmodelle",
         "setting.decal_quality.about": "Qualität von Decals.",

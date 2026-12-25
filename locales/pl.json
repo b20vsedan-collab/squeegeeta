@@ -304,6 +304,8 @@
         "setting.async_compute_enabled.label": "Obliczenia asynchroniczne",
         "setting.bvh_quality.about": "Jakość struktur ray tracingu.",
         "setting.bvh_quality.label": "Struktury ray tracingu",
+        "setting.color_tint.about": "Eksperymentalne: lekko żółtozielone zabarwienie całego obrazu. Wyłączenie daje neutralne kolory przy tej samej jasności. Jeszcze niepotwierdzone w grze. Tylko wersja 1.0.2.1.",
+        "setting.color_tint.label": "Zabarwienie obrazu",
         "setting.damage_models_enabled.about": "Modele zniszczeń pojazdów i obiektów.",
         "setting.damage_models_enabled.label": "Modele zniszczeń",
         "setting.decal_quality.about": "Jakość decali (naklejek na powierzchniach).",

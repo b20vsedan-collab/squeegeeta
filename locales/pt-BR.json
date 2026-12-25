@@ -304,6 +304,8 @@
         "setting.async_compute_enabled.label": "Computação assíncrona",
         "setting.bvh_quality.about": "Qualidade das estruturas de ray tracing.",
         "setting.bvh_quality.label": "Qualidade de estruturas RT",
+        "setting.color_tint.about": "Experimental: o tom levemente amarelo-esverdeado da imagem toda. Desligado o deixa neutro, com o mesmo brilho. Ainda não confirmado no jogo. Somente versão 1.0.2.1.",
+        "setting.color_tint.label": "Tom de cor",
         "setting.damage_models_enabled.about": "Modelos de dano de veículos e objetos.",
         "setting.damage_models_enabled.label": "Modelos de dano",
         "setting.decal_quality.about": "Qualidade dos decalques.",

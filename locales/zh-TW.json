@@ -307,6 +307,8 @@
         "setting.async_compute_enabled.label": "非同步運算",
         "setting.bvh_quality.about": "光線追蹤加速結構的品質。",
         "setting.bvh_quality.label": "光追結構品質",
+        "setting.color_tint.about": "實驗性：覆蓋整個畫面的輕微黃綠色調。關閉後在相同亮度下變為中性。尚未在遊戲中確認。僅限 1.0.2.1 版本。",
+        "setting.color_tint.label": "色調",
         "setting.damage_models_enabled.about": "載具與物件的損毀模型。",
         "setting.damage_models_enabled.label": "損毀模型",
         "setting.decal_quality.about": "貼花品質。",

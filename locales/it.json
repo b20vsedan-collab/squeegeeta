@@ -305,6 +305,8 @@
         "setting.async_compute_enabled.label": "Calcolo asincrono",
         "setting.bvh_quality.about": "Qualità delle strutture di ray tracing.",
         "setting.bvh_quality.label": "Qualità delle strutture di ray tracing",
+        "setting.color_tint.about": "Sperimentale: la tinta un po' giallo-verde di tutta l'immagine. Disattivato la rende neutra, a pari luminosità. Non ancora confermato in gioco. Solo versione 1.0.2.1.",
+        "setting.color_tint.label": "Tinta di colore",
         "setting.damage_models_enabled.about": "Modelli di danno di veicoli e oggetti.",
         "setting.damage_models_enabled.label": "Modelli di danno",
         "setting.decal_quality.about": "Qualità dei decal.",

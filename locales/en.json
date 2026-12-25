@@ -305,6 +305,8 @@
         "setting.async_compute_enabled.label": "Asynchronous compute",
         "setting.bvh_quality.about": "Quality of the ray-tracing structures.",
         "setting.bvh_quality.label": "Ray-tracing structure quality",
+        "setting.color_tint.about": "Experimental: the tint the title lays over the whole picture, a little yellow-green. Off makes it neutral at the same brightness. Not yet confirmed in game. Game build 1.0.2.1 only.",
+        "setting.color_tint.label": "Color tint",
         "setting.damage_models_enabled.about": "Damage models of vehicles and objects.",
         "setting.damage_models_enabled.label": "Damage models",
         "setting.decal_quality.about": "Quality of decals.",

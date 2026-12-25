@@ -464,6 +464,10 @@ function Add-SqModsPage($Settings) {
     $skip.Text = "Next song   D-pad left + Circle`nLast song   D-pad left + Square"
     $skip.ForeColor = $muted; $skip.AutoSize = $false; $skip.Size = New-Object System.Drawing.Size(230, 38)
     Add-Row 'In game' $skip
+    $filter = @((Item 'On (game default)' 'default'), (Item 'Off' 'off'))
+    Add-Section 'Screen filters' 'What the game lays over its picture. Built in: nothing to download, no cost in FPS.'
+    $script:modEdges = Add-Choice 'Dark edges' $filter $Settings.Vignette 'The darkened corners, top and sides of the screen (vignette). Off removes them. F10 in game changes it live.'
+    $script:modTint = Add-Choice 'Color tint' $filter $Settings.ColorTint 'The slight yellow-green tint over the whole picture. Off makes it neutral at the same brightness. New: not seen in game yet. F10 in game changes it live.'
     Add-Section 'Install' 'Play installs what is on by itself. Do it here to download first and play later.'
     $script:modState = New-Object System.Windows.Forms.Label
     $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 56)
