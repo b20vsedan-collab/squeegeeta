@@ -1,0 +1,48 @@
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+index 8d9bd30..06056e5 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -7775,25 +7775,30 @@ public static partial class Gta6VehicleBody
+             foreign.Slice(from, 0x40).CopyTo(patch.AsSpan((int)into));
+         else
+             patch.AsSpan((int)from, 0x40).CopyTo(patch.AsSpan((int)into));
+-        var valueCopy = source.Slice(values, pointers - values).ToArray();
+-        appended.Add((valueCopy, at =>
++        // The values and the texture pointers after them are one block, its size at +3A: the game copies a vehicle's
++        // materials by that size and looks for the pointers at their old distance in the copy. Apart, it read other
++        // memory as textures and crashed (Squeegeeta, 2026-12-25).
++        int span = checked((int)(pointers - values)), size = Math.Max(source.U16(from + 0x3A), span + count * 8);
++        BinaryPrimitives.WriteUInt16LittleEndian(patch.AsSpan((int)into + 0x3A), checked((ushort)size));
++        var valueCopy = source.Slice(values, size).ToArray();
++        late.Add((valueCopy, at =>
+         {
+             // Pointers into the block itself (the first) move with it.
+-            for (int o = 0; o + 8 <= valueCopy.Length; o += 8)
++            for (int o = 0; o + 8 <= span; o += 8)
+                 if (BinaryPrimitives.ReadUInt64LittleEndian(valueCopy.AsSpan(o)) is var q && q >> 28 == 5 && source.Offset(q) is var target
+                     && target >= values && target < pointers)
+                     BinaryPrimitives.WriteUInt64LittleEndian(valueCopy.AsSpan(o), System(at + (target - values)) | (q & 7));
+             BinaryPrimitives.WriteUInt64LittleEndian(patch.AsSpan((int)into + 0x08), System(at));
++            BinaryPrimitives.WriteUInt64LittleEndian(patch.AsSpan((int)into + 0x10), System(at + span));
+         }));
+         var layoutCopy = source.Slice(layout, 8 + entries * 8).ToArray();
+         appended.Add((layoutCopy, at => BinaryPrimitives.WriteUInt64LittleEndian(patch.AsSpan((int)into + 0x20), System(at))));
+-        var pointerCopy = new byte[count * 8];
+         var slots = new List<TextureSlot>();
+         for (int i = 0; i < count; i++)
+         {
+             int index = i;
+             long old = source.PointerAt(pointers + i * 8);
+-            slots.Add(new TextureSlot(source.U32(layout + 8 + i * 8), foreign == null ? old : -1, value => BinaryPrimitives.WriteUInt64LittleEndian(pointerCopy.AsSpan(index * 8), value))
++            slots.Add(new TextureSlot(source.U32(layout + 8 + i * 8), foreign == null ? old : -1, value => BinaryPrimitives.WriteUInt64LittleEndian(valueCopy.AsSpan(span + index * 8), value))
+             {
+                 Reference = old < 0 ? null : source.Slice(old, 0x50).ToArray(),
+                 Hash = ReferenceHash(source, old),
+@@ -7821,7 +7826,6 @@ public static partial class Gta6VehicleBody
+             else
+                 appended.Add((reference, at => slots[index].Point(System(at))));
+         }
+-        late.Add((pointerCopy, at => BinaryPrimitives.WriteUInt64LittleEndian(patch.AsSpan((int)into + 0x10), System(at))));
+         return slots;
+     }
+ 

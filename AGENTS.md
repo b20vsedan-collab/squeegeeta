@@ -1822,12 +1822,16 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   the pack's Double-T has red and grey patches on forks and engine). scripts/car-tools, run by hand on the PC, everything in
   squeegeeta-data\car-tools (data folder, Blender user folder and Sollumz 2.9.1 + szio of its own; never PyMateria, whose
   licence is an agreement with Take-Two): `gtav2xml` (CodeWalker.Core, built from its source there, not redistributed) turns
-  a folder or dlc.rpf into .yft.xml + .dds; mybugga/OpenSix (b93455ff, GPL-3.0) with `opensix-xml.patch` reads that,
+  a folder or dlc.rpf into .yft.xml + .dds; mybugga/OpenSix (b93455ff, GPL-3.0) with `opensix-xml.patch` (and `opensix-materials.patch`, below) reads that,
   `vehicle-port <folder> --donor <game id> --pack-only`; `squeecars keys <game>` once, then `squeecars build` writes
   launcher\own-cars\{own.bin,own-cars.txt}. CarPicks takes `id=own.key`, listed first as "YOURS: ...", the pack's as "Pack: ..." where both exist (several models per vehicle, a shared table per mix); Set-SqOwnTail puts own.bin where levels.o6tail's
   119,520 byte trailer was, and size and SHA-256 go into levels.o6meta at 32 and 40. No model may be in this repository.
   Made: double (CBR600RR), sfb1000 (CBR1000RR-R SP HRC and [JGM], both), blista2 (CRX SiR, 20 percent longer: the Blista's wheelbase).
-  **Not seen in the game yet.** Shop parts and liveries stay the donor's. (b) Wheelies never loaded: vise.ini had
+  **Not seen in the game yet.** Shop parts and liveries stay the donor's. First seen Dec 25
+  00:11, and the game crashed 70 s in at title +0xe9c0c: `CloneShader` put a copied material's texture pointers apart from
+  its values, but they are one block (size at +3A of the record) that the title copies whole at 0x4f96570 for a vehicle
+  up close, so it took other memory for textures. In all five models, in none of the pack's bikes.
+  `opensix-materials.patch` keeps them together; all rebuilt and every slot checked. **The fix not seen in the game yet.** (b) Wheelies never loaded: vise.ini had
   enable_luau_watch = false, without which VISE runs no script. Its page is F12. (c) The player prefers `taa = 0` under
   DLSS ("looked better before"): batch 142's override is out, 0 is used as set. The shift's sign was checked against the
   camera matrix (rrraw/hit.rs): right, do not negate. With taa on, wires looked like rope at 720p + K; the sessions that
