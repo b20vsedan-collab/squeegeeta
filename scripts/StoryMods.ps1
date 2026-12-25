@@ -208,7 +208,8 @@ function Get-SqLogoLines([string]$Stage, [string[]]$Picked, $Taken) {
 
 # Writes game\mods' list with the chosen cars only: a car whose lines are left out stays the game's own. An archive's
 # shared table (its cars' size, wheels and lamp glow) goes with the pack as soon as one of its cars is chosen, so a car
-# left on default next to it can have its lights' glow slightly off. The player's own models bring theirs.
+# left on default next to it can have its lights' glow slightly off, and has the pack's rims. The player's own models bring
+# theirs, and need nothing of the pack.
 function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]$Logos, [string]$Engine) {
     $picks = @($Cars | Where-Object { $_ -like '*=pack' } | ForEach-Object { $_.Split('=')[0] })
     $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
@@ -237,8 +238,12 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
     $hasCars = @{}; foreach ($i in $of.Keys) { $hasCars[$lines[$i].Split(' ')[1]] = 1 }
     for ($i = 0; $i -lt $lines.Length; $i++) {
         # (With the logos alone, none of the pack.)
-        if (-not $Cars -and $lines[$i] -match '^(redirect|add) ') { continue }
-        if ($of[$i]) { if ($of[$i] -notin $picks) { continue } }
+        # Nor with the player's own models alone: the shared files name the pack's rims for all its cars, and a car whose own
+        # parts file isn't the pack's knows no such rim and gets none (134 cars without rims, the own CRX with them).
+        if (-not $picks -and $lines[$i] -match '^(redirect|add) ') { continue }
+        # For the same reason every car's parts file comes with the first car chosen: one left on default keeps the
+        # game's body, on the rims the shared files name.
+        if ($of[$i]) { if ($of[$i] -notin $picks -and -not $lines[$i].StartsWith('redirect A9B657435D1E6DE1 ')) { continue } }
         elseif ($lines[$i].StartsWith('redirect ')) {
             # (packs.rpf's own shared files name every car, bikes too: always there.)
             $f = $lines[$i].Split(' '); $a = $f[1]
