@@ -201,6 +201,33 @@ enum Command {
         #[arg(long)]
         at: u64,
     },
+    /// Squeegeeta: put the data a session's car list needs in one file, small enough for the car loader (the launcher
+    /// does this when the real logos are on).
+    CarFiles {
+        /// The game's folder.
+        #[arg(long)]
+        game: PathBuf,
+        /// The car pack's data, without the archive's trailer.
+        #[arg(long)]
+        pack: PathBuf,
+        /// The player's own models (own.bin), with it.
+        #[arg(long)]
+        own: Option<PathBuf>,
+        /// The real logos' models.
+        #[arg(long)]
+        logos: PathBuf,
+        /// How long the trailer is.
+        #[arg(long)]
+        trailer: u64,
+        /// The list to read, and where to write it with the new places.
+        #[arg(long)]
+        list: PathBuf,
+        #[arg(long)]
+        lines: PathBuf,
+        /// The file to make.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Bundle the latest logs and settings into a ZIP. Review it for personal information before sharing.
     ZipLogs,
     /// Report startup timings from the latest play.log without starting the game.
@@ -359,6 +386,11 @@ fn main() -> Result<()> {
             let (models, _) = build::models(&game, &pak, &out, at)?;
             anyhow::ensure!(build::check(&game, &pak, &out, at)? == models, "a model did not read back");
             println!("{models} models, {} sticker files", build::stickers(&game, &pak, &out)?);
+            Ok(())
+        }
+        Command::CarFiles { game, pack, own, logos, trailer, list, lines, out } => {
+            let done = larp_logos::tail::run(&game, &pack, own.as_deref(), &logos, trailer, &list, &lines, &out)?;
+            println!("fitted {} {} {} {}", done.size, done.sha, done.kept, done.dropped);
             Ok(())
         }
         Command::ZipLogs => ziplogs::run(),

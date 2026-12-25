@@ -127,14 +127,17 @@ function Get-SqOwnCars([string]$Stage) {
     }
 }
 
-# Puts what this PC made where levels.o6tail's trailer was, and the trailer behind it again: own.bin (it ends with the
-# same trailer), then the real logos' models, each when it is there. Done again only when one of them changed. What is
-# there is noted in cars\own-tail.txt: their checksums, the tail's size and checksum; 'writing' while it is not whole.
+# Puts own.bin where levels.o6tail's trailer was, and the trailer behind it again (own.bin ends with the same one).
+# Done again only when it changed. What is there is noted in cars\own-tail.txt: own.bin's checksum, the tail's size and
+# checksum; 'writing' while it is not whole. (With the real logos on: Set-SqFitTail instead.)
 function Set-SqOwnTail([string]$GameDir, [string]$Stage) {
-    $tail = "$GameDir\mods\levels.o6tail"; $note = "$Stage\cars\own-tail.txt"; $own = Join-Path (Get-SqOwnFolder $Stage) 'own.bin'; $logos = "$Stage\logos"
+    $tail = "$GameDir\mods\levels.o6tail"; $note = "$Stage\cars\own-tail.txt"; $own = Join-Path (Get-SqOwnFolder $Stage) 'own.bin'; $pack = "$GameDir\mods\levels.pack"
+    if (Test-Path -LiteralPath $pack) {
+        [IO.File]::WriteAllText($note, 'writing')
+        if (Test-Path -LiteralPath $tail) { Remove-Item -LiteralPath $tail -Force }
+        [IO.File]::Move($pack, $tail)
+    }
     $sum = $(if (Test-Path -LiteralPath $own) { (Get-FileHash -LiteralPath $own -Algorithm SHA256).Hash } else { '-' })
-    $made = Test-Path -LiteralPath "$logos\made.txt"
-    if ($made) { $sum += "+$((Get-FileHash -LiteralPath "$logos\models.txt" -Algorithm SHA256).Hash)" }
     $was = $(if (Test-Path -LiteralPath $note) { ([IO.File]::ReadAllText($note)).Split(' ') } else { @('') })
     if ($was.Length -eq 3 -and $was[0] -eq $sum -and (Get-Item -LiteralPath $tail).Length -eq [long]$was[1]) { return }
     [IO.File]::WriteAllText($note, 'writing')
@@ -145,12 +148,45 @@ function Set-SqOwnTail([string]$GameDir, [string]$Stage) {
             $in = [IO.File]::OpenRead($own); try { $in.CopyTo($out, 4MB) } finally { $in.Dispose() }
             $out.SetLength($out.Length - $script:sqCars.Trailer); [void]$out.Seek(0, 'End')
         }
-        if ($made) { $in = [IO.File]::OpenRead("$logos\models.bin"); try { $in.CopyTo($out, 4MB) } finally { $in.Dispose() } }
         # (The trailer is the game's archive's own end.)
         $in = [IO.File]::OpenRead("$GameDir\levels.rpf"); try { [void]$in.Seek(-$script:sqCars.Trailer, 'End'); $in.CopyTo($out) } finally { $in.Dispose() }
         $size = $out.Length
     } finally { $out.Dispose() }
     [IO.File]::WriteAllText($note, "$sum $size $((Get-FileHash -LiteralPath $tail -Algorithm SHA256).Hash)")
+}
+
+# With the real logos on: a levels.o6tail with only the data the list needs, made by the engine (squeegta car-files,
+# crates/larp-logos tail.rs), which writes the list with the new places. The loader refuses the whole file past 4 GB, and
+# the pack, own.bin and the logos are 5.1 GB together. The pack's data waits beside it as levels.pack, without its
+# trailer; Set-SqOwnTail puts it back when the logos are off.
+function Set-SqFitTail([string]$GameDir, [string]$Stage, [string]$Engine, [string]$List) {
+    $mods = "$GameDir\mods"; $tail = "$mods\levels.o6tail"; $pack = "$mods\levels.pack"; $note = "$Stage\cars\own-tail.txt"; $own = Join-Path (Get-SqOwnFolder $Stage) 'own.bin'
+    $all = "$Stage\cars\list-all.txt"; $fit = "$Stage\cars\list-fit.txt"
+    [IO.File]::WriteAllText($all, $List, [Text.Encoding]::ASCII)
+    $sum = @($all, $own, "$Stage\logos\models.txt" | ForEach-Object { if (Test-Path -LiteralPath $_) { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash } else { '-' } }) -join '+'
+    $was = $(if (Test-Path -LiteralPath $note) { ([IO.File]::ReadAllText($note)).Split(' ') } else { @('') })
+    if (-not ($was.Length -eq 3 -and $was[0] -eq $sum -and (Test-Path -LiteralPath $pack) -and (Test-Path -LiteralPath $fit) -and (Test-Path -LiteralPath $tail) -and (Get-Item -LiteralPath $tail).Length -eq [long]$was[1])) {
+        [IO.File]::WriteAllText($note, 'writing')
+        if (-not (Test-Path -LiteralPath $pack)) {
+            $f = [IO.File]::Open($tail, 'Open', 'ReadWrite'); try { $f.SetLength($script:sqCars.Files['levels.o6tail'] - $script:sqCars.Trailer) } finally { $f.Dispose() }
+            [IO.File]::Move($tail, $pack)
+        }
+        $done = Invoke-SqCarFiles $Engine @('car-files', '--game', $GameDir, '--pack', $pack, '--logos', "$Stage\logos\models.bin", '--trailer', $script:sqCars.Trailer, '--list', $all, '--lines', $fit, '--out', $tail, $(if (Test-Path -LiteralPath $own) { '--own', $own }))
+        if ($done -notmatch '(?m)^fitted (\d+) ([0-9A-F]{64}) \d+ (\d+)') { throw 'Real logos: the car files could not be put together.' }
+        [IO.File]::WriteAllText($note, "$sum $($Matches[1]) $($Matches[2])")
+    }
+    Copy-Item -LiteralPath $fit -Destination "$mods\opensix-lite.txt" -Force
+}
+function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $Engine; $psi.Arguments = @($Say | ForEach-Object { $_ } | Where-Object { $null -ne $_ } | ForEach-Object { "`"$_`"" }) -join ' '
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    try {
+        $why = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+        if ($p.ExitCode -ne 0) { throw "Real logos: the car files could not be put together. $("$($why.Result)".Trim())" }
+        return $out
+    } finally { $p.Dispose() }
 }
 
 # The real logos' lines (logos\models.txt: entry, tab, line) for every vehicle left on its default. Their places are
@@ -173,7 +209,7 @@ function Get-SqLogoLines([string]$Stage, [string[]]$Picked, $Taken) {
 # Writes game\mods' list with the chosen cars only: a car whose lines are left out stays the game's own. An archive's
 # shared table (its cars' size, wheels and lamp glow) goes with the pack as soon as one of its cars is chosen, so a car
 # left on default next to it can have its lights' glow slightly off. The player's own models bring theirs.
-function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]$Logos) {
+function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]$Logos, [string]$Engine) {
     $picks = @($Cars | Where-Object { $_ -like '*=pack' } | ForEach-Object { $_.Split('=')[0] })
     $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
     foreach ($n in $script:sqCarsKept) {
@@ -185,7 +221,7 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
     $ownAll = @(Get-SqOwnCars $Stage)
     $mine = @($ownAll | Where-Object { "$($_.Id)=own.$($_.Key)" -in $ownPicks }); $own = @($mine | ForEach-Object Line)
     $tables = @{}
-    if ($own -or $Logos) { Set-SqOwnTail $GameDir $Stage }
+    if (-not $Logos -and ($own -or (Test-Path -LiteralPath "$GameDir\mods\levels.pack"))) { Set-SqOwnTail $GameDir $Stage }
     if ($own) {
         foreach ($a in $mine | Group-Object { $_.Line.Split(' ')[1] }) {
             $mix = @($a.Group | ForEach-Object Key | Sort-Object -Unique) -join '+'
@@ -217,7 +253,8 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
         $taken = @{}; foreach ($l in $out.ToString() -split "`r`n") { $f = $l.Split(' '); if ($f[0] -eq 'redirect') { $taken["$($f[1]) $($f[2])"] = 1 } }
         foreach ($l in Get-SqLogoLines $Stage @($Cars | Where-Object { $_ } | ForEach-Object { $_.Split('=')[0] }) $taken) { [void]$out.Append($l).Append("`r`n") }
     }
-    [IO.File]::WriteAllText("$GameDir\mods\opensix-lite.txt", $out.ToString(), [Text.Encoding]::ASCII)
+    if ($Logos) { Set-SqFitTail $GameDir $Stage $Engine $out.ToString() }
+    else { [IO.File]::WriteAllText("$GameDir\mods\opensix-lite.txt", $out.ToString(), [Text.Encoding]::ASCII) }
     # The Schafter V12's engine sound comes with its car.
     if ('schafter3' -in $picks) { Copy-Item -LiteralPath "$Stage\cars\e60.engine" -Destination "$GameDir\mods\e60.engine" -Force }
     elseif (Test-Path -LiteralPath "$GameDir\mods\e60.engine") { Remove-Item -LiteralPath "$GameDir\mods\e60.engine" -Force }
@@ -230,6 +267,9 @@ function Test-SqCars([string]$GameDir, [string]$Stage) {
     if (-not (Test-Path -LiteralPath (Join-Path $Stage 'cars\opensix_lite.dll'))) { return $false }
     foreach ($n in $script:sqCars.Files.Keys) {
         $at = Join-Path $GameDir "mods\$n"
+        # (With the real logos in use the pack's data is beside it: Set-SqFitTail.)
+        $pack = Get-Item -LiteralPath (Join-Path $GameDir 'mods\levels.pack') -ErrorAction SilentlyContinue
+        if ($n -eq 'levels.o6tail' -and $pack -and $pack.Length -eq $script:sqCars.Files[$n] - $script:sqCars.Trailer) { continue }
         # (These two change with the Cars tab's choices: the originals are kept with the loader.)
         if ($n -in $script:sqCarsKept -and (Test-Path -LiteralPath "$Stage\cars\$n")) { $at = "$Stage\cars\$n" }
         $f = Get-Item -LiteralPath $at -ErrorAction SilentlyContinue
@@ -315,6 +355,7 @@ function Install-SqCars([string]$GameDir, [string]$Stage, $Shared) {
         $from = if ($n -eq 'levels.o6tail') { $parts[0] } else { Join-Path $open "mods\$n" }
         Move-SqFile $from (Join-Path $mods $n)
     }
+    foreach ($n in "$mods\levels.pack", "$Stage\cars\own-tail.txt") { if (Test-Path -LiteralPath $n) { Remove-Item -LiteralPath $n -Force } }
     [void][IO.Directory]::CreateDirectory((Join-Path $Stage 'cars'))
     foreach ($n in $script:sqCarsKept) { Copy-Item -LiteralPath "$mods\$n" -Destination "$Stage\cars\$n" -Force }
     Move-SqFile $dll (Join-Path $Stage 'cars\opensix_lite.dll')
@@ -504,8 +545,6 @@ function Install-SqLogos([string]$GameDir, [string]$Stage, [string]$Engine, $Sha
     } finally { $p.Dispose() }
     [IO.File]::WriteAllText("$dir\made.txt", $script:sqLogos.Sha)
     Remove-Item -LiteralPath $pak -Force
-    $Shared.message = 'Real logos: putting them with the modded cars'' files'
-    Set-SqOwnTail $GameDir $Stage
 }
 # What the engine is told with the logos on: where its copies of the sticker files are (crates/larp-hle files.rs).
 function Get-SqLogosEnv([string]$LauncherHome) { @{ LARP_REAL_LOGOS = Join-Path (Get-SqStage $LauncherHome) 'logos' } }
@@ -576,7 +615,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     }
     $dll = Join-Path $bin 'mods\opensix_lite.dll'
     if ($Cars -or $Logos) {
-        Set-SqCarList $GameDir $stage $Cars $Logos
+        Set-SqCarList $GameDir $stage $Cars $Logos $Engine
         # The pack asks for the archives' own dates, which differ from one copy of the game to the next, and for its
         # list's checksum.
         $sum = (Get-FileHash -LiteralPath "$GameDir\mods\opensix-lite.txt" -Algorithm SHA256).Hash
@@ -716,7 +755,7 @@ function Remove-SqMods([string]$LauncherHome, [string]$GameDir) {
     $mods = Join-Path $GameDir 'mods'; $stage = Get-SqStage $LauncherHome
     # (Only a pack this launcher put there: its loader's copy says so.)
     if (Test-Path -LiteralPath "$stage\cars") {
-        foreach ($n in $script:sqCars.Files.Keys) { if (Test-Path -LiteralPath "$mods\$n") { Remove-Item -LiteralPath "$mods\$n" -Force } }
+        foreach ($n in @($script:sqCars.Files.Keys) + 'levels.pack') { if (Test-Path -LiteralPath "$mods\$n") { Remove-Item -LiteralPath "$mods\$n" -Force } }
         if ((Test-Path -LiteralPath $mods) -and -not (Get-ChildItem -LiteralPath $mods -Force)) { Remove-Item -LiteralPath $mods -Force }
     }
     $keys = "$stage\truekeys\truekeys.ini"

@@ -31,6 +31,17 @@ try {
     foreach ($n in 'packs.o6tail', 'opensix-lite.txt', 'e60.engine') { $x += "`r`n`$script:sqCars.Files['$n'] = $(& $size "$t\pack\mods\$n")" }
     $x += "`r`n`$script:sqCars.List = '$(& $sha "$t\pack\mods\opensix-lite.txt")'"
     foreach ($n in 'levels.rpf', 'packs.rpf') { $x += "`r`n`$script:sqCars.Game['$n'] = $(& $size "$game\$n")" }
+    # (The engine here is not one: what it would make of a list that needs everything. crates/larp-logos tests the rest.)
+    $x += @'
+
+function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
+    $a = @{}; $Say = @($Say | ForEach-Object { $_ }); for ($i = 1; $i -lt $Say.Length - 1; $i += 2) { $a[[string]$Say[$i]] = $Say[$i + 1] }
+    $own = $(if ($a['--own']) { $o = [IO.File]::ReadAllText($a['--own']); $o.Substring(0, $o.Length - 5) })
+    [IO.File]::WriteAllText($a['--out'], [IO.File]::ReadAllText($a['--pack']) + $own + [IO.File]::ReadAllText($a['--logos']) + ' half')
+    [IO.File]::Copy($a['--list'], $a['--lines'], $true); $script:sqFitted++
+    "fitted $((Get-Item -LiteralPath $a['--out']).Length) $((Get-FileHash -LiteralPath $a['--out']).Hash) 1 0"
+}
+'@
     $repo = $here; $here = "$t\repo"
     [void][IO.Directory]::CreateDirectory("$here\scripts"); Copy-Item "$repo\trainer" "$here\trainer" -Recurse; Copy-Item "$repo\scripts\dashboard" "$here\scripts\dashboard" -Recurse; Copy-Item "$repo\scripts\truekeys.ini", "$repo\scripts\TrueKeysTab.ps1" "$here\scripts"
     [IO.File]::WriteAllText("$here\scripts\StoryMods.ps1", [IO.File]::ReadAllText("$repo\scripts\StoryMods.ps1") + $x)
@@ -88,6 +99,13 @@ try {
     Check "logos: not on the picked car or a line already there ($(& $list))" ((& $list) -eq "AA one; AA shared; A9B657435D1E6DE1 all; CC new; $two; $three")
     $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta"); $h = ([BitConverter]::ToString($m, 40, 32)).Replace('-', '')
     Check 'logos: in the tail behind the own models, the trailer last' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq "first half,second$('MY BIKE ' * 4)LOGOS half" -and $h -eq (& $sha "$game\mods\levels.o6tail"))
+    $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta")
+    Check 'logos: the pack kept beside it, the list''s checksum and the size with it' ((Test-SqCars $game "$home_\mods-session") -and [IO.File]::ReadAllText("$game\mods\levels.pack") -eq 'first half,second' -and ([BitConverter]::ToString($m, 72, 32)).Replace('-', '') -eq (& $sha "$game\mods\opensix-lite.txt") -and [BitConverter]::ToInt64($m, 32) -eq (& $size "$game\mods\levels.o6tail"))
+    [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'logos: not made again for the same cars' ($script:sqFitted -eq 1)
+    $s.RealLogos = '0'; $s.CarPicks = 'one=own.k1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'logos off, own model on: the tail as without them' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq "first half,second$('MY BIKE ' * 4) half" -and -not (Test-Path "$game\mods\levels.pack") -and (& $list) -eq 'A9B657435D1E6DE1 all; CC new; AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
+    $s.RealLogos = '1'; $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     $s.RealCars = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check "logos with modded cars off: on every car, nothing of the pack ($(& $list))" ((& $list) -eq "DD 1 9 $(& $rec '01010000') 02 aa; $two; AA shared 9 $(& $rec '02000000') 02 aa; $three" -and (Test-Path "$bin\mods\opensix_lite.dll"))
     $s.RealLogos = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
