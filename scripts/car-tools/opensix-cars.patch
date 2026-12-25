@@ -1,5 +1,5 @@
 diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
-index 06056e5..9589a65 100644
+index 06056e5..02961b7 100644
 --- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
 +++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
 @@ -62,6 +62,12 @@ public sealed record Gta6VehiclePart(string Bone, string Object, string Material
@@ -114,18 +114,28 @@ index 06056e5..9589a65 100644
          if (windowPieces + lensPieces + solidPieces > 0)
              notes.Add($"Glass off the window bones: {windowPieces} pieces kept as window glass, {lensPieces} drawn as lamp lenses, {solidPieces} (mirror glass) as solid trim.");
          return result;
-@@ -3358,6 +3395,10 @@ public static partial class Gta6VehicleBody
+@@ -3184,7 +3221,8 @@ public static partial class Gta6VehicleBody
+     // reflectors and the mirrors still flickered (2026-12-13). A see-through decal is always the upper layer, whatever its
+     // size (a decal sheet larger than the trim piece under it would otherwise go below it, and its drawn pixels with it;
+     // 2026-12-15).
+-    const float Lift = 0.002f, VertexReach = 0.002f, Reach = 0.003f, Margin = 0.0005f, Back = 0.001f, BackReach = 0.001f;
++    // (0.7 mm a layer: at 2 mm the CRX's tail lamps, layers a millimetre or two apart, pushed wavy edges through their glass.)
++    const float Lift = 0.0007f, VertexReach = 0.002f, Reach = 0.003f, Margin = 0.0005f, Back = 0.0004f, BackReach = 0.001f;
+     const int MaxLayers = 6;
+     // Two corners at one place whose normals' cosine is below this belong to two sheets back to back.
+     const float FacingAway = -0.5f;
+@@ -3358,6 +3396,10 @@ public static partial class Gta6VehicleBody
                  below[s] = set = [];
              set.Add(o);
          }
-+        // A surface behind paint isn't on it: the CRX's black plates 1 mm behind the gaps of its fuel door and panels were
-+        // lifted through the paint, as a black patch.
-+        const float BehindPaint = -0.0003f;
-+        bool Behind(int s, int o, float height) => height < BehindPaint && Rank(o) == 2 && Rank(s) == 0;
++        // A surface behind another isn't on it: the CRX's black plates 1 mm behind the gaps of its fuel door and panels were
++        // lifted through the paint, as a black patch, and its lamps and their frames through their glass.
++        const float BehindIt = -0.0003f;
++        bool Behind(int s, int o, float height) => height < BehindIt && Rank(s) >= 0;
          // Face centres on another surface's face.
          foreach (var (s, _, _, _, n, centre) in faces)
          {
-@@ -3367,7 +3408,7 @@ public static partial class Gta6VehicleBody
+@@ -3367,7 +3409,7 @@ public static partial class Gta6VehicleBody
                  if (o == s || Known(s, o) || !Above(s, o) || Vector3.Dot(n, n2) < 0.97f)
                      continue;
                  float height = Vector3.Dot(centre - a2, n2);
@@ -134,7 +144,7 @@ index 06056e5..9589a65 100644
                      Lies(s, o);
              }
          }
-@@ -3386,7 +3427,7 @@ public static partial class Gta6VehicleBody
+@@ -3386,7 +3428,7 @@ public static partial class Gta6VehicleBody
                      if (o == s || Known(s, o) || !Above(s, o) || Vector3.Dot(part.Normals[v], n2) < 0.9f)
                          continue;
                      float height = Vector3.Dot(position - a2, n2);
@@ -143,7 +153,19 @@ index 06056e5..9589a65 100644
                          Lies(s, o);
                  }
              }
-@@ -6287,6 +6328,8 @@ public static partial class Gta6VehicleBody
+@@ -3507,9 +3549,9 @@ public static partial class Gta6VehicleBody
+             moved.Add($"{part.Bone}/{part.Material} {count}");
+         }
+         if (backFaces > 0)
+-            notes.Add($"Back-to-back faces moved apart ({Back * 2000:0} mm): {backFaces:N0}.");
++            notes.Add($"Back-to-back faces moved apart ({Back * 2000:0.0} mm): {backFaces:N0}.");
+         if (moved.Count > 0)
+-            notes.Add($"Layered surfaces lifted {Lift * 1000:0} mm per layer (surfaces per layer: {string.Join(" ", Enumerable.Range(1, MaxLayers).Select(l => layer.Count(x => x == l)))}) off the surfaces they lie on (they flickered): {string.Join(", ", moved)}.");
++            notes.Add($"Layered surfaces lifted {Lift * 1000:0.0} mm per layer (surfaces per layer: {string.Join(" ", Enumerable.Range(1, MaxLayers).Select(l => layer.Count(x => x == l)))}) off the surfaces they lie on (they flickered): {string.Join(", ", moved)}.");
+         return result;
+     }
+ 
+@@ -6287,6 +6329,8 @@ public static partial class Gta6VehicleBody
                  secondaryMaterial = donorValues.Where(d => !materialTable.Cabin[Id(d.Value)] && materialTable.Paint[Id(d.Value)] && materialTable.Materials[Id(d.Value)] != primaryPaint)
                      .GroupBy(d => materialTable.Materials[Id(d.Value)]).OrderByDescending(g => g.Count())
                      .Select(g => g.GroupBy(d => Convert.ToHexString(d.Value)).OrderByDescending(v => v.Count()).First().First().Value).FirstOrDefault() ?? primaryMaterial;

@@ -1890,6 +1890,6 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   whole car was as worn as a chipped edge. Now 000000 + ID (the bikes' donors had that already). (2) The model was
   stretched 1.20 along to the donor's axles; now the donor is made as long as the model (`Gta6VehicleResize.Lengthen`,
   manifest `along`, and the light table in squeecars), moved so the seats agree, with the model's wheel sizes on all four
-  corners. OPENSIX_LENGTH=donor is the old way. Far body: the donor's far rig keeps its own wheel places. (3) Black plates
-  behind the paint were lifted through it. (4) Evenly see-through lamp covers are lenses of their own colour, not opaque
+  corners. OPENSIX_LENGTH=donor is the old way. Far body: the donor's far rig keeps its own wheel places. (3) Pieces
+  behind a surface (over 0.3 mm) were lifted through it, and 2 mm a layer bent the tail lamps' edges: 0.7 mm now. (4) Evenly see-through lamp covers are lenses of their own colour, not opaque
   trim. (5) A big pane is a lens only within 5 cm of a lamp. Renders match the source; **not seen in the game yet**.
