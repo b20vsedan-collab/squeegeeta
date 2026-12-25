@@ -1,0 +1,44 @@
+--- a/src/OpenSix.Core/Tools/Blender/export_vehicle.py
++++ b/src/OpenSix.Core/Tools/Blender/export_vehicle.py
+@@ -95,6 +95,12 @@
+ ao_distance = float(args[args.index("--ao-distance") + 1]) if "--ao-distance" in args else 0.6
+ ao_samples = int(args[args.index("--ao-samples") + 1]) if "--ao-samples" in args else 16
+ folder = os.path.dirname(source)
++
++
++def as_xml(name):
++    return name + ".xml" if os.path.exists(os.path.join(folder, name + ".xml")) else name
++
++
+ for obj in list(bpy.data.objects):
+     bpy.data.objects.remove(obj)
+ # A skeleton bone with no name (the Peterbilt 379's, a replacement for GTA V's phantom, 2026-12-17) stops Sollumz's import:
+@@ -108,7 +114,7 @@
+                     bone.name = f"bone_unnamed_{index}"
+             return original(armature_obj, skeleton)
+         module.create_drawable_skel = named_skeleton
+-bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": os.path.basename(source)}])
++bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": as_xml(os.path.basename(source))}])
+ 
+ 
+ def is_collision(obj):
+@@ -265,7 +271,7 @@
+ for ytd in sorted(f for f in os.listdir(folder) if f.lower().endswith(".ytd")):
+     before = set(bpy.data.images)
+     try:
+-        bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": ytd}])
++        bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": as_xml(ytd)}])
+     except Exception as error:
+         print("YTD_FAILED", ytd, error)
+     for image in set(bpy.data.images) - before:
+--- a/src/OpenSix.Core/Tools/Blender/export_collision.py
++++ b/src/OpenSix.Core/Tools/Blender/export_collision.py
+@@ -32,7 +32,7 @@
+                     bone.name = f"bone_unnamed_{index}"
+             return original(armature_obj, skeleton)
+         module.create_drawable_skel = named_skeleton
+-bpy.ops.sollumz.import_assets(directory=os.path.dirname(source) + os.sep, files=[{"name": os.path.basename(source)}])
++bpy.ops.sollumz.import_assets(directory=os.path.dirname(source) + os.sep, files=[{"name": os.path.basename(source) + (".xml" if os.path.exists(source + ".xml") else "")}])
+ 
+ bounds = []
+ for obj in bpy.data.objects:
