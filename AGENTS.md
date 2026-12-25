@@ -1882,3 +1882,14 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   (the loader cannot change that archive) with packs.rpf's 132 descriptions that point at them, and
   vehicles_cars_sport.psin, which only registers one more vehicle that is not in the download. 1.4 GB of models twice
   (models.bin and the tail) and 1.9 GB of sheets. **Not seen in the game yet.**
+
+- Batch 144 (Dec 25). The CRX SiR on blista2 ("the whole model just seems off", pale blotched paint, chrome tail lamps,
+  rear wheel sticking out). The session in the pictures had the pack's CR-X Si (CarPicks changed after it), but the same
+  faults were in ours: `scripts/car-tools/opensix-cars.patch` (after the other two). (1) Vertex slot 24 is RGB wear + the
+  material ID; the port gave every painted vertex the shell's commonest value, blista2's edge wear FEFEFE00, so the
+  whole car was as worn as a chipped edge. Now 000000 + ID (the bikes' donors had that already). (2) The model was
+  stretched 1.20 along to the donor's axles; now the donor is made as long as the model (`Gta6VehicleResize.Lengthen`,
+  manifest `along`, and the light table in squeecars), moved so the seats agree, with the model's wheel sizes on all four
+  corners. OPENSIX_LENGTH=donor is the old way. Far body: the donor's far rig keeps its own wheel places. (3) Black plates
+  behind the paint were lifted through it. (4) Evenly see-through lamp covers are lenses of their own colour, not opaque
+  trim. (5) A big pane is a lens only within 5 cm of a lamp. Renders match the source; **not seen in the game yet**.

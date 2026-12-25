@@ -1,0 +1,532 @@
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+index 06056e5..9589a65 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -62,6 +62,12 @@ public sealed record Gta6VehiclePart(string Bone, string Object, string Material
+     /// <summary>The colour of the glass of a lens the port made for a lamp (see <see cref="Gta6VehicleLampLenses"/>); clear for the model's own, which take the donor's.</summary>
+     internal Gta6VehicleLampLenses.Look Tint { get; init; }
+ 
++    /// <summary>
++    /// The mean colour (0 to 255) of a see-through cover that GTA V blends over what lies behind it, evenly all over (the
++    /// CRX's red, amber and ribbed clear lamp covers, vehicle_badges at two thirds): over a lamp it is the lamp's lens.
++    /// </summary>
++    public Vector3? Cover { get; init; }
++
+     /// <summary>Whether a part of an emissive shader is a lamp that never lights here (see <see cref="Gta6VehicleBody.UnlitMirrorLamps"/>).</summary>
+     public bool Unlit { get; init; }
+ 
+@@ -101,6 +107,7 @@ public sealed record Gta6VehiclePart(string Bone, string Object, string Material
+                 positions, normals, uvs, triangles, category)
+             {
+                 Livery = part.TryGetProperty("livery", out var livery) ? livery.GetString() : null,
++                Cover = part.TryGetProperty("cover", out var cover) && cover.EnumerateArray().Select(c => c.GetSingle()).ToArray() is [var red, var green, var blue] ? new Vector3(red, green, blue) : null,
+             });
+         }
+         return parts;
+@@ -587,6 +594,11 @@ public static partial class Gta6VehicleBody
+     /// </remarks>
+     public static byte[]? PrimaryPaintMaterial(byte[] data, ulong flags, uint kind)
+     {
++        static byte[] Unworn(byte[] value)
++        {
++            value.AsSpan(0, value.Length - 1).Clear();
++            return value;
++        }
+         var resource = new Gta6Resource(data, flags);
+         long drawable = kind == Gta6DrawableFile.FragmentKind ? resource.PointerAt(0x18) : 0;
+         var template = Gta6DrawableFile.Load(data, flags, kind).Drawables[0];
+@@ -615,7 +627,10 @@ public static partial class Gta6VehicleBody
+             for (int v = 0; v < bones.Length; v++)
+                 if (bones[v] == shell)
+                 {
+-                    var value = stream.AsSpan(element.Offset + v * element.Stride, element.Stride).ToArray();
++                    // The ID alone, the last byte: the three before it say how worn the paint is there (blista2: FE all three on
++                    // its panels' edges, 0 to CC 00 00 on their faces), and the commonest value of its shell was an edge's.
++                    // With it the whole CRX was drawn as worn as an edge, pale and blotched; no wear at all is new paint.
++                    var value = Unworn(stream.AsSpan(element.Offset + v * element.Stride, element.Stride).ToArray());
+                     string key = Convert.ToHexString(value);
+                     counts[key] = (counts.GetValueOrDefault(key).Count + 1, value);
+                 }
+@@ -745,14 +760,21 @@ public static partial class Gta6VehicleBody
+         }
+         var windows = parts.Where(p => p.Category == Gta6VehiclePart.Glass && IsWindowBone(p.Bone.Split('.')[0].ToLowerInvariant()) && p.Positions.Length > 0)
+             .Select(p => (Low: p.Positions.Aggregate(Vector3.Min) - new Vector3(0.05f), High: p.Positions.Aggregate(Vector3.Max) + new Vector3(0.05f))).ToList();
+-        const float Near = 0.15f, PaneSize = 0.4f;
++        // (A big pane is a lens only close over lamps: the CRX's lower rear window, 1.2 m wide just above its tail lamps, was
++        // drawn as one.)
++        const float Near = 0.15f, Close = 0.05f, PaneSize = 0.4f;
+         var lamps = new HashSet<(int, int, int)>();
++        var closeLamps = new HashSet<(int, int, int)>();
+         foreach (var part in parts.Where(IsLamp))
+             foreach (var v in part.Positions)
++            {
+                 lamps.Add(((int)MathF.Floor(v.X / Near), (int)MathF.Floor(v.Y / Near), (int)MathF.Floor(v.Z / Near)));
+-        bool NearLamp(Vector3 v)
++                closeLamps.Add(((int)MathF.Floor(v.X / Close), (int)MathF.Floor(v.Y / Close), (int)MathF.Floor(v.Z / Close)));
++            }
++        bool NearLamp(Vector3 v) => Within(v, lamps, Near);
++        static bool Within(Vector3 v, HashSet<(int, int, int)> lamps, float cell)
+         {
+-            var (x, y, z) = ((int)MathF.Floor(v.X / Near), (int)MathF.Floor(v.Y / Near), (int)MathF.Floor(v.Z / Near));
++            var (x, y, z) = ((int)MathF.Floor(v.X / cell), (int)MathF.Floor(v.Y / cell), (int)MathF.Floor(v.Z / cell));
+             for (int dx = -1; dx <= 1; dx++)
+                 for (int dy = -1; dy <= 1; dy++)
+                     for (int dz = -1; dz <= 1; dz++)
+@@ -762,9 +784,22 @@ public static partial class Gta6VehicleBody
+         }
+ 
+         var result = new List<Gta6VehiclePart>();
+-        int windowPieces = 0, lensPieces = 0, solidPieces = 0;
++        int windowPieces = 0, lensPieces = 0, solidPieces = 0, coverPieces = 0;
+         foreach (var part in parts)
+         {
++            // A see-through cover's pieces over a lamp are its lens, of the cover's own colour; the rest stay as they look.
++            if (part.Cover is { } colour && part.Category == Gta6VehiclePart.Textured && part.Indices.Length > 0 && !IsLamp(part))
++            {
++                var pieceOf = GlassPieces(part);
++                var over = Enumerable.Range(0, part.Positions.Length).GroupBy(v => pieceOf[v])
++                    .Where(g => g.Count(v => Within(part.Positions[v], closeLamps, Close)) * 2 > g.Count()).Select(g => g.Key).ToHashSet();
++                coverPieces += over.Count;
++                if (Triangles(part, t => !over.Contains(pieceOf[part.Indices[t * 3]])) is { Indices.Length: > 0 } solid)
++                    result.Add(solid);
++                if (Triangles(part, t => over.Contains(pieceOf[part.Indices[t * 3]])) is { Indices.Length: > 0 } lens)
++                    result.Add(lens with { Kind = Gta6VehiclePart.Lens, Tint = Gta6VehicleLampLenses.LookOf(colour) });
++                continue;
++            }
+             if (part.Category != Gta6VehiclePart.Glass || IsWindowBone(part.Bone.Split('.')[0].ToLowerInvariant()))
+             {
+                 result.Add(part);
+@@ -781,7 +816,7 @@ public static partial class Gta6VehicleBody
+                 // A lens lies mostly over its lamp; a pane longer than PaneSize that doesn't is a window of its own (the
+                 // V-Class's quarter windows, 1.3 m long, touched its tail lamps at one end and were drawn as red lenses,
+                 // 2026-12-16).
+-                bool overLamp = group.Count(v => NearLamp(part.Positions[v])) * 2 > group.Count();
++                bool overLamp = group.Count(v => Within(part.Positions[v], closeLamps, Close)) * 2 > group.Count();
+                 // (Solid only a mirror's glass: the 747's cabin windows, small panes on its fuselage far from any window bone
+                 // and lamp, were drawn as solid trim, 2026-12-17.)
+                 kinds[group.Key] = windows.Any(w => centre.X >= w.Low.X && centre.X <= w.High.X && centre.Y >= w.Low.Y && centre.Y <= w.High.Y && centre.Z >= w.Low.Z && centre.Z <= w.High.Z)
+@@ -796,6 +831,8 @@ public static partial class Gta6VehicleBody
+                 if (Triangles(part, t => kinds[Find(part.Indices[t * 3])] == kind) is { Indices.Length: > 0 } kept)
+                     result.Add(kept with { Kind = kind });
+         }
++        if (coverPieces > 0)
++            notes.Add($"See-through covers over lamps: {coverPieces} pieces drawn as the lamps' lenses, of their own colour.");
+         if (windowPieces + lensPieces + solidPieces > 0)
+             notes.Add($"Glass off the window bones: {windowPieces} pieces kept as window glass, {lensPieces} drawn as lamp lenses, {solidPieces} (mirror glass) as solid trim.");
+         return result;
+@@ -3358,6 +3395,10 @@ public static partial class Gta6VehicleBody
+                 below[s] = set = [];
+             set.Add(o);
+         }
++        // A surface behind paint isn't on it: the CRX's black plates 1 mm behind the gaps of its fuel door and panels were
++        // lifted through the paint, as a black patch.
++        const float BehindPaint = -0.0003f;
++        bool Behind(int s, int o, float height) => height < BehindPaint && Rank(o) == 2 && Rank(s) == 0;
+         // Face centres on another surface's face.
+         foreach (var (s, _, _, _, n, centre) in faces)
+         {
+@@ -3367,7 +3408,7 @@ public static partial class Gta6VehicleBody
+                 if (o == s || Known(s, o) || !Above(s, o) || Vector3.Dot(n, n2) < 0.97f)
+                     continue;
+                 float height = Vector3.Dot(centre - a2, n2);
+-                if (MathF.Abs(height) <= Reach && Inside(centre - n2 * height, a2, b2, c2, n2))
++                if (MathF.Abs(height) <= Reach && !Behind(s, o, height) && Inside(centre - n2 * height, a2, b2, c2, n2))
+                     Lies(s, o);
+             }
+         }
+@@ -3386,7 +3427,7 @@ public static partial class Gta6VehicleBody
+                     if (o == s || Known(s, o) || !Above(s, o) || Vector3.Dot(part.Normals[v], n2) < 0.9f)
+                         continue;
+                     float height = Vector3.Dot(position - a2, n2);
+-                    if (height >= -0.001f && height <= VertexReach && WellInside(position - n2 * height, a2, b2, c2, n2))
++                    if (height >= -0.001f && height <= VertexReach && !Behind(s, o, height) && WellInside(position - n2 * height, a2, b2, c2, n2))
+                         Lies(s, o);
+                 }
+             }
+@@ -6287,6 +6328,8 @@ public static partial class Gta6VehicleBody
+                 secondaryMaterial = donorValues.Where(d => !materialTable.Cabin[Id(d.Value)] && materialTable.Paint[Id(d.Value)] && materialTable.Materials[Id(d.Value)] != primaryPaint)
+                     .GroupBy(d => materialTable.Materials[Id(d.Value)]).OrderByDescending(g => g.Count())
+                     .Select(g => g.GroupBy(d => Convert.ToHexString(d.Value)).OrderByDescending(v => v.Count()).First().First().Value).FirstOrDefault() ?? primaryMaterial;
++                // (As unworn as the first paint: see PrimaryPaintMaterial.)
++                secondaryMaterial = [.. new byte[secondaryMaterial.Length - 1], secondaryMaterial[^1]];
+             }
+             notes.Add($"SECONDARY parts: cabin trim on the donor's cabin materials ({cabin.Count:N0} donor vertices), second paint material ID " +
+                 $"{(secondaryMaterial != null ? Convert.ToHexString(secondaryMaterial) : "-")}{(secondaryMaterial == primaryMaterial ? " (the shell's: the donor has one paint colour)" : "")}.");
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
+index d8dc935..b8be4c7 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
+@@ -52,6 +52,8 @@ public sealed class Gta6VehiclePackManifest
+     /// grow as much before they move.
+     /// </summary>
+     public float Size { get; set; } = 1;
++    /// <summary>How many times as long the donor was made for the model (see <see cref="Gta6VehicleResize.Lengthen"/>); its light table's points as well.</summary>
++    public float Along { get; set; } = 1;
+     /// <summary>
+     /// How far the vehicle was moved about its origin (x, y, z in metres) for its driver's seat (see
+     /// <see cref="Gta6VehicleResize.Shift"/>); its light table's points move as far.
+@@ -355,6 +357,14 @@ public static partial class Gta6VehiclePort
+             fit = new Gta6VehicleFit(System.Numerics.Vector3.One, fit.Offset * size);
+             log(FormattableString.Invariant($"The model keeps its own size: {donor.Name} is made {size:F2} times as big for it."));
+         }
++        // A car keeps its own length, the donor's axles brought as far apart instead (OPENSIX_LENGTH=donor stretches the model).
++        float along = 1;
++        if (!boat && !aircraft && fit.Scale.X != fit.Scale.Y && MathF.Abs(fit.Scale.Y - 1) > 0.02f && Environment.GetEnvironmentVariable("OPENSIX_LENGTH") != "donor")
++        {
++            along = 1 / fit.Scale.Y;
++            fit = new Gta6VehicleFit(fit.Scale with { Y = 1 }, fit.Offset with { Y = fit.Offset.Y * along });
++            log(FormattableString.Invariant($"The model keeps its own length: {donor.Name} is made {along:F3} times as long for it."));
++        }
+         // And the whole vehicle about its origin, to have the model's driver's seat where the donor's clips sit the driver
+         // (see Gta6VehicleResize.Shift). Not a boat, which floats by its origin (2026-12-22, measured: calder's at 0.92 m above
+         // the water, the Tecnomar's moved 1.86 m up for its seat at 0.88 m, its hull out of the water and its propellers turning
+@@ -367,6 +377,9 @@ public static partial class Gta6VehiclePort
+         {
+             var fitted = fit.Apply(ownSeat);
+             (shift, seatMove) = Gta6VehicleSeats.Reach(fitted, clipSeat, aircraft);
++            // (A car of its own length has room to go: along, until its seat is where the donor's clips sit the driver.)
++            if (along != 1 && MathF.Abs(clipSeat.Y - fitted.Y) < 0.5f)
++                shift = new System.Numerics.Vector3(0, clipSeat.Y - fitted.Y, 0);
+             driverSeats = (clipSeat, fitted + shift);
+             seatAt = seatMove == System.Numerics.Vector3.Zero ? null : clipSeat;
+             string seat = FormattableString.Invariant($"Driver's seat: the model's at {fitted.Y:F2} m forward and {fitted.Z:F2} m up, {donor.Name}'s clips' at {clipSeat.Y:F2} and {clipSeat.Z:F2}; ")
+@@ -454,7 +467,7 @@ public static partial class Gta6VehiclePort
+             && archive.Entries.FirstOrDefault(e => e.IsResource && !e.IsEncrypted && e.NameHash == Rpf9Names.Hash(donor.Name)) is { } doorBody)
+         {
+             var donorDoors = Gta6VehicleBody.DonorDoors(archive.Extract(doorBody), doorBody.ResourceFlags!.Value, doorBody.Flags & 0xFF)
+-                .ToDictionary(d => d.Key, d => d.Value with { At = d.Value.At + shift }, StringComparer.OrdinalIgnoreCase);
++                .ToDictionary(d => d.Key, d => d.Value with { At = d.Value.At with { Y = d.Value.At.Y * along } + shift }, StringComparer.OrdinalIgnoreCase);
+             doorNames = Gta6VehicleDoors.Pair(bones.ToDictionary(b => b.Key, b => fit.Apply(b.Value), StringComparer.OrdinalIgnoreCase), hinges, donorDoors);
+             if (doorNames.Count > 0)
+             {
+@@ -515,17 +528,19 @@ public static partial class Gta6VehiclePort
+             byte[] data = archive.Extract(entry);
+             if (Gta6DrawableFile.Load(data, entry.ResourceFlags!.Value, kind).Drawables[0].Skeleton is { } shipped)
+                 seatPlaces[entryName] = shipped.Bones.Where(b => Gta6VehicleBody.IsSeatMover(b.Name)).DistinctBy(b => b.Name).ToDictionary(b => b.Name, b => b.Translation);
+-            if (size != 1)
++            if (size != 1 || along != 1)
+             {
+                 var skeleton = Gta6DrawableFile.Load(data, entry.ResourceFlags!.Value, kind).Drawables[0].Skeleton
+                     ?? throw new InvalidDataException($"{entryName} has no skeleton.");
+                 var wheels = Gta6VehicleResize.WheelSizes(parts, bones, skeleton.Bones.Select(b => b.Name));
+-                data = Gta6VehicleResize.Scale(data, entry.ResourceFlags!.Value, kind, size, wheels);
++                data = along != 1 ? Gta6VehicleResize.Lengthen(data, entry.ResourceFlags!.Value, kind, along, wheels)
++                    : Gta6VehicleResize.Scale(data, entry.ResourceFlags!.Value, kind, size, wheels);
+                 if (suffix == "_hi")
+                 {
+                     manifest.Size = size;
++                    manifest.Along = along;
+                     manifest.WheelSizes = wheels.ToDictionary(w => w.Key, w => new[] { w.Value.Radius, w.Value.Width });
+-                    string note = FormattableString.Invariant($"Size: the model's own; {donor.Name} made {size:F2} times as big for it") + (wheels.Count == 0 ? "."
++                    string note = FormattableString.Invariant($"Size: the model's own; {donor.Name} made {(along != 1 ? along : size):F2} times as {(along != 1 ? "long" : "big")} for it") + (wheels.Count == 0 ? "."
+                         : $", its wheels the model's ({string.Join(", ", wheels.Select(w => FormattableString.Invariant($"{w.Key} {w.Value.Radius * 100:0} cm radius, {w.Value.Width * 100:0} cm wide")))}).");
+                     log(note);
+                     manifest.Notes.Add(note);
+@@ -919,10 +934,10 @@ public static class Gta6VehicleInstaller
+             // The lamps' glow points where the pack moved its lamp bones: the donor's own rows while the donor's body is the
+             // addon's too (the addon's archetype shares them), else a copy of the addon's own.
+             foreach (var vehicle in vehicles)
+-                if (packs[vehicle.Name].Manifest is { LampMoves: var lampMoves, Size: var size, Shift: [var x, var y, var z] }
+-                    && new System.Numerics.Vector3(x, y, z) is var shift && (lampMoves.Count > 0 || size != 1 || shift != System.Numerics.Vector3.Zero))
++                if (packs[vehicle.Name].Manifest is { LampMoves: var lampMoves, Size: var size, Along: var along, Shift: [var x, var y, var z] }
++                    && new System.Numerics.Vector3(x, y, z) is var shift && (lampMoves.Count > 0 || size != 1 || along != 1 || shift != System.Numerics.Vector3.Zero))
+                     edited = Gta6VehicleRegistry.MoveLights(edited, state.DonorRedirect ? vehicle.Donor : vehicle.Name,
+-                        lampMoves.ToDictionary(m => m.Key, m => new System.Numerics.Vector3(m.Value[0], m.Value[1], m.Value[2])), ownCopy: !state.DonorRedirect, registryLog, size, shift);
++                        lampMoves.ToDictionary(m => m.Key, m => new System.Numerics.Vector3(m.Value[0], m.Value[1], m.Value[2])), ownCopy: !state.DonorRedirect, registryLog, size, shift, along);
+             // The model's box and wheels in place of the donor's (its body's too while it is redirected to the addon's).
+             foreach (var vehicle in vehicles)
+             {
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
+index 0f97f63..f14bd6d 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
+@@ -140,7 +140,7 @@ public static class Gta6VehicleRegistry
+     /// its body is the addon's), or with <paramref name="ownCopy"/> on a copy of the archetype's own. On a donor made
+     /// <paramref name="grown"/> times as big and moved by <paramref name="shift"/>, every point first grows and moves as much.
+     /// </summary>
+-    public static byte[] MoveLights(byte[] original, string archetypeName, IReadOnlyDictionary<string, Vector3> moves, bool ownCopy, List<string>? log = null, float grown = 1, Vector3 shift = default)
++    public static byte[] MoveLights(byte[] original, string archetypeName, IReadOnlyDictionary<string, Vector3> moves, bool ownCopy, List<string>? log = null, float grown = 1, Vector3 shift = default, float along = 1)
+     {
+         var pso = Gta6Pso.Load(original);
+         int archetypeBlock = BlockOf(pso, ArchetypeType);
+@@ -165,13 +165,15 @@ public static class Gta6VehicleRegistry
+         for (int i = 0; grown != 1 && i < rows.Length; i++)
+             if (i % 4 != 3)
+                 rows[i] *= grown;
++        for (int i = 1; along != 1 && i < rows.Length; i += 4)
++            rows[i] *= along;
+         // (Rows at the origin are unused ones.)
+         var moved = (float[])rows.Clone();
+         for (int r = 0; r < rowNodes.Count; r++)
+             for (int k = 0; k < 3 && shift != Vector3.Zero && (rows[r * 4] != 0 || rows[r * 4 + 1] != 0 || rows[r * 4 + 2] != 0); k++)
+                 moved[r * 4 + k] = rows[r * 4 + k] + shift[k];
+         var shifted = ShiftLightRows(moved, map, moves, out var lamps);
+-        if (lamps.Count == 0 && grown == 1 && shift == Vector3.Zero)
++        if (lamps.Count == 0 && grown == 1 && along == 1 && shift == Vector3.Zero)
+         {
+             log?.Add($"{archetypeName}: no lamp of its light table moved.");
+             return original;
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs
+index db5af62..bd25f5d 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs
+@@ -108,6 +108,209 @@ public static class Gta6VehicleResize
+         return result;
+     }
+ 
++    /// <summary>
++    /// The body (<paramref name="data"/>, left as it is) <paramref name="along"/> times as long, as wide and as high as
++    /// before, the collision's wheel discs of the sizes given: for a car whose wheels stand closer or further apart than the
++    /// donor's (the CRX's wheelbase is 2.31 m, blista2's 2.76; stretched to it the car came out a fifth too long).
++    /// </summary>
++    /// <remarks>Places and boxes as <see cref="Scale"/> has them, y alone; what is turned (bones, boxes of their own axes, panes) worked out again.</remarks>
++    public static byte[] Lengthen(byte[] data, ulong flags, uint kind, float along, IReadOnlyDictionary<string, Gta6VehicleWheel>? wheels = null)
++    {
++        if (!(along > 0) || !float.IsFinite(along))
++            throw new ArgumentOutOfRangeException(nameof(along));
++        var result = (byte[])data.Clone();
++        var resource = new Gta6Resource(data, flags);
++        long drawable = kind == Gta6DrawableFile.FragmentKind ? resource.PointerAt(0x18) : 0;
++        if (drawable < 0)
++            throw new InvalidDataException("The donor body has no drawable.");
++        var done = new HashSet<long>();
++        void Set(long at, float value)
++        {
++            if (at >= 0 && done.Add(at))
++                BinaryPrimitives.WriteSingleLittleEndian(result.AsSpan((int)at), value);
++        }
++        void Times(long at, float by) => Set(at, resource.F32(at) * by);
++        void Y(long at) => Times(at + 4, along);
++        Vector3 At(long at) => Gta6Resource.ReadVector3(resource.Slice(at, 12));
++        void Put(long at, Vector3 value)
++        {
++            for (int k = 0; k < 3; k++)
++                Set(at + k * 4, value[k]);
++        }
++        // (A sphere about what was made shorter still holds it.)
++        float longer = MathF.Max(1, along);
++        // Angular inertia about x, y, z from the mass's spread along each: along y it goes with the square of the length.
++        Vector3 Inertia(Vector3 i)
++        {
++            float x = (i.Y + i.Z - i.X) / 2, y = (i.X + i.Z - i.Y) / 2 * along * along, z = (i.X + i.Y - i.Z) / 2;
++            return new Vector3(y + z, x + z, x + y);
++        }
++
++        foreach (long each in Drawables(resource, drawable, kind))
++        {
++            var buffers = new HashSet<long>();
++            foreach (long model in Models(resource, each))
++            {
++                var geometries = resource.PointerArray(model + 0x08);
++                if (resource.PointerAt(model + 0x18) is var bounds and >= 0)
++                    for (int i = 0; i < (geometries.Length > 1 ? geometries.Length + 1 : 1) * 2; i++)
++                        Y(bounds + i * 16L);
++                foreach (long geometry in geometries)
++                {
++                    long buffer = resource.PointerAt(geometry + 0x08);
++                    if (!buffers.Add(buffer))
++                        continue;
++                    var (elements, count) = Gta6DrawableGeometry.ReadDeclaration(resource, buffer);
++                    long stream = resource.PointerAt(buffer + 0x18);
++                    var positions = elements.First(e => e.Slot == 0);
++                    if (positions.Stride < 12)
++                    {
++                        Y(stream + 0x60);
++                        Y(stream + 0x70);
++                    }
++                    else
++                        for (int v = 0; v < count; v++)
++                            Y(stream + positions.Offset + v * (long)positions.Stride);
++                }
++            }
++            Y(each + 0x20);
++            Times(each + 0x2C, longer);
++            Y(each + 0x30);
++            Y(each + 0x40);
++        }
++        foreach (var (box, axes) in TurnedBoxes(resource, drawable))
++        {
++            Vector3 low = At(box), high = At(box + 0x10), centre = (low + high) / 2, half = (high - low) / 2, middle = default, reach = default;
++            for (int i = 0; i < 3; i++)
++                for (int j = 0; j < 3; j++)
++                {
++                    float turn = axes[i].X * axes[j].X + axes[i].Y * axes[j].Y * along + axes[i].Z * axes[j].Z;
++                    middle[i] += turn * centre[j];
++                    reach[i] += MathF.Abs(turn) * half[j];
++                }
++            Put(box, middle - reach);
++            Put(box + 0x10, middle + reach);
++        }
++        if (kind == Gta6DrawableFile.FragmentKind)
++        {
++            foreach (var (disc, wheel) in Discs(resource, drawable, wheels))
++                Disc(resource, result, disc, wheel, done);
++            Physics();
++            Y(CentreAt);
++            Y(SphereAt);
++            Times(SphereAt + 12, longer);
++            foreach (var (at, what) in DamageModel(resource))
++                if (what == Damage.Volume)
++                    Times(at, along);
++                else if (what != Damage.Height)
++                    Y(at);
++            foreach (long pane in Panes(resource))
++            {
++                Times(pane + 16, 1 / along);
++                Times(pane + 16 + 4, 1 / along);
++                // (The third column is a distance: its direction stays of length one.)
++                var off = new Vector3(resource.F32(pane + 8), resource.F32(pane + 16 + 8) / along, resource.F32(pane + 32 + 8));
++                float length = off.Length() / MathF.Max(1e-6f, new Vector3(resource.F32(pane + 8), resource.F32(pane + 16 + 8), resource.F32(pane + 32 + 8)).Length());
++                Set(pane + 8, off.X / length);
++                Set(pane + 16 + 8, off.Y / length);
++                Set(pane + 32 + 8, off.Z / length);
++                Times(pane + 48 + 8, 1 / length);
++            }
++            foreach (long place in InsideBounds(resource))
++                Y(place + 0x10);
++        }
++
++        long header = resource.PointerAt(drawable + 0x18);
++        if (header >= 0 && resource.PointerAt(header + 0x28) is var bones and >= 0 && resource.PointerAt(header + 0x30) is var inverse and >= 0
++            && resource.PointerAt(header + 0x38) is var locals and >= 0)
++        {
++            var skeleton = Gta6Skeleton.Read(resource, header);
++            var global = skeleton.ToSkeleton();
++            Matrix4x4 Moved(int bone)
++            {
++                var pose = global.Bones[bone].Global;
++                pose.M42 *= along;
++                return pose;
++            }
++            foreach (var bone in skeleton.Bones)
++            {
++                var pose = Moved(bone.Index);
++                var local = bone.Parent < 0 ? pose.Translation : Matrix4x4.Invert(Moved(bone.Parent), out var parent) ? Vector3.Transform(pose.Translation, parent) : bone.Translation;
++                Put(bones + bone.Index * 0x50L + 0x10, local);
++                Put(locals + bone.Index * 64L + 48, local);
++                if (Matrix4x4.Invert(pose, out var inverted))
++                    Put(inverse + bone.Index * 64L + 48, inverted.Translation);
++            }
++            foreach (long at in PlaceCopies(resource, skeleton, global, bones, inverse, locals, done))
++                Y(at);
++        }
++        return result;
++
++        void Shape(long at)
++        {
++            Times(at + 0x14, longer);
++            foreach (int field in new[] { 0x20, 0x30, 0x40, 0x50 })
++                Y(at + field);
++            Put(at + 0x60, Inertia(At(at + 0x60)));
++            Times(at + 0x6C, along);
++        }
++        void Boxes(long shape)
++        {
++            if (Tree(resource, shape) is not (var tree and >= 0))
++                return;
++            foreach (int field in new[] { 0x00, 0x10, 0x20, 0x40 })
++                Y(tree + field);
++            Times(tree + 0x30 + 4, 1 / along);
++        }
++        void Physics()
++        {
++            long physics = resource.PointerAt(0x10), composite = physics < 0 ? -1 : resource.PointerAt(physics + 0x20);
++            if (composite < 0 || resource.U8(composite + 0x10) != CompositeType)
++                return;
++            Shape(composite);
++            var whole = At(physics + 0x40);
++            var made = Inertia(whole);
++            Put(physics + 0x40, made);
++            Put(physics + 0x50, At(physics + 0x50) * whole / made);
++            long children = resource.PointerAt(composite + 0x70), first = resource.PointerAt(composite + 0x78);
++            int count = resource.U16(composite + 0x98);
++            foreach (long matrices in new[] { first, resource.PointerAt(composite + 0x80) }.Where(m => m >= 0).Distinct())
++                for (int i = 0; i < count; i++)
++                    Y(matrices + i * 64L + 48);
++            var turned = new HashSet<long>();
++            var shapes = new List<long>();
++            for (int i = 0; children >= 0 && i < count; i++)
++            {
++                long at = resource.PointerAt(children + i * 8L);
++                shapes.Add(at);
++                if (first >= 0 && MathF.Abs(resource.F32(first + i * 64L + 20)) < 0.999f)
++                    turned.Add(at);
++            }
++            foreach (var record in Records(resource))
++            {
++                Y(record.At + 0x10);
++                if (record.Shape >= 0 && IsGeometry(resource, record.Shape) && !turned.Contains(record.Shape))
++                    Put(record.At + 0x20, Inertia(At(record.At + 0x20)));
++                if (record.Child < 0)
++                    shapes.Add(record.Shape);
++            }
++            // (What is no hull, a wheel's disc, stays round; a hull turned from the vehicle's axes stays as long as it was.)
++            foreach (long at in shapes.Where(at => at >= 0 && IsGeometry(resource, at) && !turned.Contains(at)))
++            {
++                Shape(at);
++                Y(at + 0x90);
++                Y(at + 0xA0);
++                foreach (long box in ShapeBoxes(resource, at))
++                {
++                    Y(box);
++                    Y(box + 0x10);
++                }
++                Boxes(at);
++            }
++            Boxes(composite);
++        }
++    }
++
+     /// <summary>
+     /// The sizes of the model's wheels for a donor's wheel bones: each bone's from the model's wheel of its corner, else of
+     /// its axle's other side; none for a bone the model has no wheel for.
+@@ -133,7 +336,8 @@ public static class Gta6VehicleResize
+             // (jet2's wheel_lm1_inr, the inner of a pair, as its outer.)
+             string corner = bone.EndsWith("_inr", StringComparison.Ordinal) ? bone[..^4] : bone;
+             string other = corner[..6] + (corner[6] == 'l' ? 'r' : 'l') + corner[7..];
+-            if ((own.GetValueOrDefault(corner) ?? own.GetValueOrDefault(other)) is { } wheel)
++            // (GTA V draws the front left wheel on every corner that has none of its own.)
++            if ((own.GetValueOrDefault(corner) ?? own.GetValueOrDefault(other) ?? own.GetValueOrDefault("wheel_lf")) is { } wheel)
+                 result[bone] = wheel;
+         }
+         return result;
+diff --git a/src/OpenSix.Core/Tools/Blender/export_vehicle.py b/src/OpenSix.Core/Tools/Blender/export_vehicle.py
+index bcdc614..8457e04 100644
+--- a/src/OpenSix.Core/Tools/Blender/export_vehicle.py
++++ b/src/OpenSix.Core/Tools/Blender/export_vehicle.py
+@@ -551,6 +551,26 @@ parts = []
+ blob = bytearray()
+ 
+ 
++cover_cache = {}
++
++
++def cover_of(material):
++    """The mean colour (0 to 255) of a see-through cover: a blending shader whose colour map is evenly see-through."""
++    if material is None or not material.use_nodes:
++        return None
++    if material.name not in cover_cache:
++        diffuse = material.node_tree.nodes.get("DiffuseSampler")
++        image = diffuse.image if diffuse is not None else None
++        found = None
++        if image is not None and image.size[0] > 0 and any(word in shader_of(material).lower() for word in ("decal", "badge", "_alpha")):
++            pixels = sample(image)
++            if pixels[:, 3].min() > 0.3 and pixels[:, 3].max() < 0.95 and pixels[:, 3].max() - pixels[:, 3].min() < 0.1:
++                found = [round(float(c) * 255, 1) for c in pixels[:, :3].mean(axis=0)]
++                print("COVER", repr(material.name), found)
++        cover_cache[material.name] = found
++    return cover_cache[material.name]
++
++
+ def write_part(mesh, triangles, bone, name, material, category, uv_layer, livery=None):
+     uv = uv_layer.data if uv_layer else None
+     normals = mesh.corner_normals
+@@ -577,6 +597,8 @@ def write_part(mesh, triangles, bone, name, material, category, uv_layer, livery
+                   "layer": layer_of(material), "category": category, "vertices": len(keys), "indices": len(indices), "at": at})
+     if livery is not None:
+         parts[-1]["livery"] = livery
++    if cover_of(material) is not None:
++        parts[-1]["cover"] = cover_of(material)
+ 
+ 
+ # World-space copies of the meshes (modifiers applied).

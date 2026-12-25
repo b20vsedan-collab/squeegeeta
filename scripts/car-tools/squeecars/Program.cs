@@ -96,8 +96,8 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
         {
             var boxes = manifest.Entries.Select(e => Gta6VehicleResize.Box(files[e.File], e.Flags, e.Kind)).ToList();
             var shift = manifest.Shift is [var x, var y, var z] ? new Vector3(x, y, z) : Vector3.Zero;
-            if (manifest.LampMoves.Count > 0 || manifest.Size != 1 || shift != Vector3.Zero)
-                table = Gta6VehicleRegistry.MoveLights(table, id, manifest.LampMoves.ToDictionary(m => m.Key, m => new Vector3(m.Value[0], m.Value[1], m.Value[2])), false, said, manifest.Size, shift);
+            if (manifest.LampMoves.Count > 0 || manifest.Size != 1 || manifest.Along != 1 || shift != Vector3.Zero)
+                table = Gta6VehicleRegistry.MoveLights(table, id, manifest.LampMoves.ToDictionary(m => m.Key, m => new Vector3(m.Value[0], m.Value[1], m.Value[2])), false, said, manifest.Size, shift, manifest.Along);
             table = Gta6VehicleRegistry.SetSize(table, id, boxes.Select(b => b.Low).Aggregate(Vector3.Min), boxes.Select(b => b.High).Aggregate(Vector3.Max),
                 manifest.WheelSizes.ToDictionary(w => w.Key, w => new Gta6VehicleWheel(w.Value[0], w.Value[1])), said);
         }
