@@ -399,6 +399,7 @@ $defaults = [ordered]@{
     RealCars = '0'                # 1: Politohh's real vehicles pack, the cars in CarPicks
     CarPicks = ''                 # the Cars tab: id=pack or id=own.key, by commas; not there is the game's own
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
+    SpotifyRadio = '0'            # 1: c4k3ss's Spotify station on the radio wheel
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
@@ -2149,7 +2150,7 @@ function Get-Chosen {
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.DlssModel = $modelRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
-    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.Wheelies = $script:modWheelies.SelectedItem.Value }
+    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.Wheelies = $script:modWheelies.SelectedItem.Value; $s.SpotifyRadio = $script:modRadio.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value
     $s.Ordered101 = $ordered101Row.SelectedItem.Value
     $s.MergeWatch = $mergeRow.SelectedItem.Value

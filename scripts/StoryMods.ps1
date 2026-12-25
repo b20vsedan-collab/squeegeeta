@@ -13,6 +13,10 @@
 # copied into this repository). VISE runs with enable_save_blob off, so it puts nothing in the story's saves; the script
 # itself has no call that changes saves, money, wanted level or morality.
 #
+# GTA VI Spotify Radio (c4k3ss, MIT): a Spotify station on the radio wheel, through the game's own audio. A program file,
+# so one release is pinned with its checksum and its own updating is off; a mod of the engine's (mods\vi_radio.dll, a
+# name it knows), so it needs no VISE. It touches the running game and Spotify's volume, no file of the game's or saves.
+#
 # Mods.ps1 (the Trainer's) does the GitHub releases: digest checked, scripts and programs never unpacked.
 
 $script:sqCars = @{
@@ -34,6 +38,11 @@ $script:sqCars = @{
     Game = @{ 'levels.rpf' = 76155065056L; 'packs.rpf' = 4798213264L }
 }
 
+$script:sqRadio = @{
+    Url = 'https://github.com/c4k3ss/GTA-VI-Spotify-Radio/releases/download/v0.3.4/vi_radio.zip'
+    Size = 538770L; Sha = 'D7E897B31049E2C1DED6D006260303969B81340A73226F81D107F3B99E980CAA'
+    Dll = 'EFE1AA0E460137C7BE0A3CCAAA2D448DD6E4F369F030F5B992BA6F3C6AAF4685'
+}
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
 # The Cars tab's table: each car of the game that can be modded, its kinds, and its lines of the pack's list.
@@ -249,22 +258,38 @@ function Install-SqWheelies([string]$Stage, [bool]$Refresh, $Shared) {
     }
 }
 
+function Test-SqRadio([string]$Stage) {
+    $f = "$Stage\radio\vi_radio.dll"
+    (Test-Path -LiteralPath $f) -and (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq $script:sqRadio.Dll
+}
+function Install-SqRadio([string]$Stage, $Shared) {
+    if (Test-SqRadio $Stage) { return }
+    $dir = "$Stage\radio"; $zip = "$dir\vi_radio.zip"; [void][IO.Directory]::CreateDirectory($dir)
+    Get-SqFile $script:sqRadio.Url $zip $script:sqRadio.Size $script:sqRadio.Sha 'Spotify radio' $Shared
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $z = [IO.Compression.ZipFile]::OpenRead($zip)
+    try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('vi_radio.asi'), "$dir\vi_radio.dll", $true) } finally { $z.Dispose() }
+    Remove-Item -LiteralPath $zip -Force
+    if (-not (Test-SqRadio $Stage)) { throw 'Spotify radio did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
+}
+
 # Installs what is asked for, beside the window (which stays alive). $Shared.cancel stops it.
-function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars, [bool]$Wheelies, [bool]$Refresh, [scriptblock]$Say) {
+function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars, [bool]$Wheelies, [bool]$Radio, [bool]$Refresh, [scriptblock]$Say) {
     if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before changing mods.' }
     $script:sqSetup = [hashtable]::Synchronized(@{ message = 'Checking the mods...'; cancel = $false })
     $worker = [PowerShell]::Create()
     try {
         [void]$worker.AddScript({
-            param($Scripts, $Stage, $GameDir, $Cars, $Wheelies, $Refresh, $Shared)
+            param($Scripts, $Stage, $GameDir, $Cars, $Wheelies, $Radio, $Refresh, $Shared)
             $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             . "$Scripts\..\trainer\Profiles.ps1"
             . "$Scripts\..\trainer\Mods.ps1"
             . "$Scripts\StoryMods.ps1"
             if ($Wheelies) { Install-SqWheelies $Stage $Refresh $Shared }
+            if ($Radio) { Install-SqRadio $Stage $Shared }
             if ($Cars) { Install-SqCars $GameDir $Stage $Shared }
-        }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Wheelies).AddArgument($Refresh).AddArgument($script:sqSetup)
+        }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Wheelies).AddArgument($Radio).AddArgument($Refresh).AddArgument($script:sqSetup)
         $task = $worker.BeginInvoke(); $last = ''
         while (-not $task.IsCompleted) {
             if ($script:sqSetup.message -ne $last) { $last = $script:sqSetup.message; & $Say $last } else { & $Say $last }
@@ -295,7 +320,7 @@ function Backup-SqSaves([string]$Data, [string]$LauncherHome) {
 }
 
 # The engine's folder for a session with mods, holding only what is switched on; returns the program to start.
-function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [bool]$Wheelies) {
+function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [bool]$Wheelies, [bool]$Radio) {
     $stage = Get-SqStage $LauncherHome; $bin = Join-Path $stage 'bin'; $source = Split-Path -Parent $Engine
     [void][IO.Directory]::CreateDirectory($bin)
     # (The same program name: NVIDIA's shader heap setting goes by it.)
@@ -329,6 +354,14 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         if ((Get-FileHash -LiteralPath "$stage\cars\opensix_lite.dll" -Algorithm SHA256).Hash -ne $script:sqCars.Loader) { throw 'Modded cars: its loader was changed. Uninstall mods, then Install.' }
         Copy-SqNewer "$stage\cars\opensix_lite.dll" $dll
     } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
+    $dll = Join-Path $bin 'mods\vi_radio.dll'
+    if ($Radio) {
+        if (-not (Test-SqRadio $stage)) { throw 'Spotify radio is not complete. Press Install / update on the Mods tab.' }
+        Copy-SqNewer "$stage\radio\vi_radio.dll" $dll
+        # Its settings, once (the player's changes stay). No updating by itself: the launcher has the version it was checked with.
+        $toml = Join-Path $bin 'mods\vi_radio.toml'
+        if (-not (Test-Path -LiteralPath $toml)) { [IO.File]::WriteAllText($toml, "auto_update = off`r`nalbum_art = true`r`n", [Text.Encoding]::ASCII) }
+    } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
     if ($Wheelies) {
         $folder = { param($id) $r = Get-Content -LiteralPath "$stage\packages\$id\installed.json" -Raw | ConvertFrom-Json; "$stage\packages\$id\$($r.folder)\payload" }
         $vise = (Get-ChildItem -LiteralPath (& $folder 'VISE') -Recurse -File -Filter 'vise_core.dll' | Select-Object -First 1).DirectoryName
@@ -351,15 +384,16 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
 
 # For Start-Game: the engine to start. Unchanged with no mod on.
 function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [string]$Data, [scriptblock]$Say) {
-    $cars = Test-SqCarsOn $s; $wheelies = $s.Wheelies -eq '1'
-    if (-not $cars -and -not $wheelies) { return $Engine }
+    $cars = Test-SqCarsOn $s; $wheelies = $s.Wheelies -eq '1'; $radio = $s.SpotifyRadio -eq '1'
+    if (-not $cars -and -not $wheelies -and -not $radio) { return $Engine }
     $gameDir = Split-Path -Parent $Game; $stage = Get-SqStage $LauncherHome
     try {
         $needCars = $cars -and -not (Test-SqCars $gameDir $stage)
         $needWheelies = $wheelies -and -not (Test-SqWheelies $stage)
-        if ($needCars -or $needWheelies) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $needWheelies $false $Say }
+        $needRadio = $radio -and -not (Test-SqRadio $stage)
+        if ($needCars -or $needWheelies -or $needRadio) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $needWheelies $needRadio $false $Say }
         & $Say 'Setting up the mods for this session...'
-        $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $wheelies
+        $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $wheelies $radio
         Backup-SqSaves $Data $LauncherHome
         return $exe
     } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods or Cars tab to play without.)" }
@@ -367,7 +401,7 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
 
 # After a session with mods: one line on how they did, or '' when none was on.
 function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
-    $on = @(); if (Test-SqCarsOn $Run.Settings) { $on += 'Modded cars' }; if ($Run.Settings.Wheelies -eq '1') { $on += 'Wheelies' }
+    $on = @(); if (Test-SqCarsOn $Run.Settings) { $on += 'Modded cars' }; if ($Run.Settings.Wheelies -eq '1') { $on += 'Wheelies' }; if ($Run.Settings.SpotifyRadio -eq '1') { $on += 'Spotify radio' }
     if (-not $on -or $Run.Engine -ne 'squeegeeta') { return '' }
     $bin = Join-Path (Get-SqStage $LauncherHome) 'bin'; $say = @()
     if (Test-SqCarsOn $Run.Settings) {
@@ -381,6 +415,12 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
         $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
         $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
         if ($text -match 'Twelve O''Clock [\d.]+ \| ready') { $say += 'Wheelies worked.' } else { $say += 'Wheelies did not start.' }
+    }
+    if ($Run.Settings.SpotifyRadio -eq '1') {
+        $log = Get-Item -LiteralPath (Join-Path $bin 'mods\vi_radio.log') -ErrorAction SilentlyContinue
+        # (It appends: only what follows its last start counts.)
+        $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { (Get-Content -LiteralPath $log.FullName -Raw) -replace '(?s)^.*vi_radio loaded from ' })
+        if ($text -match 'step 2 done') { $say += 'Spotify radio worked.' } else { $say += 'Spotify radio did not start.' }
     }
     $exit = 0; try { $exit = $Run.Larp.ExitCode } catch { }
     if ($exit) { $say = @("The game stopped with an error, with $($on -join ' and ') on: try it with them off (Mods tab).") + $say }
@@ -408,7 +448,7 @@ function Remove-SqMods([string]$LauncherHome, [string]$GameDir) {
 
 # ---- The Mods tab (on the page New-Page made)
 function Add-SqModsPage($Settings) {
-    $script:modWheelies = $null
+    $script:modWheelies = $null; $script:modRadio = $null
     Add-Section 'About this tab' 'Extras for story mode, each with its own switch. Turn one off and the next Play is the normal game again. Your game files are never changed, nothing here is a cheat, and your saves are backed up before every session with a mod on.' -Left
     $offOn = @((Item 'Off' '0'), (Item 'On' '1'))
     Add-Section 'Modded cars and bikes' 'Picked one by one on the Cars tab. The models are a 3.6 GB download, by Politohh and the modders credited on the pack''s page.'
@@ -418,36 +458,42 @@ function Add-SqModsPage($Settings) {
     $how.Text = "Lift   stick back + gas`nSwerve   hold horn, flick stick`nCrew   hold D-pad right, tap L1`nSettings   F12, or D-pad down + L1"
     $how.ForeColor = $muted; $how.AutoSize = $false; $how.Size = New-Object System.Drawing.Size(230, 72)
     Add-Row 'In game' $how
+    Add-Section 'Spotify radio' 'Your Spotify as a station on the radio wheel, with song names and covers. By c4k3ss. Needs the Spotify desktop app, Free or Premium; no login here.'
+    $script:modRadio = Add-Choice 'Spotify radio' $offOn $Settings.SpotifyRadio "Open Spotify, get in a car and pick Spotify on the radio wheel. Pick the playlist in the Spotify app.`nIn Spotify: volume slider at 100%, and Settings > Display > desktop overlay for media keys on. If Spotify is quiet after a crash, raise it in Windows' volume mixer."
+    $skip = New-Object System.Windows.Forms.Label
+    $skip.Text = "Next song   D-pad left + Circle`nLast song   D-pad left + Square"
+    $skip.ForeColor = $muted; $skip.AutoSize = $false; $skip.Size = New-Object System.Drawing.Size(230, 38)
+    Add-Row 'In game' $skip
     Add-Section 'Install' 'Play installs what is on by itself. Do it here to download first and play later.'
     $script:modState = New-Object System.Windows.Forms.Label
-    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 40)
+    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 56)
     Add-Row 'Installed' $script:modState
     $script:modInstall = New-Object System.Windows.Forms.Button
     $script:modInstall.Text = 'Install / update'; $script:modInstall.Width = 190; $script:modInstall.Height = 29
     Add-Row 'Mods that are on' $script:modInstall 'Downloads the mods switched on above. While it runs this button stops it; the next try goes on from there.'
     $remove = New-Object System.Windows.Forms.Button
     $remove.Text = 'Uninstall mods'; $remove.Width = 190; $remove.Height = 29
-    Add-Row 'Start over' $remove 'Deletes both mods and everything they downloaded, and switches them off. Your saves, their backups, your picks on the Cars tab and the game stay.'
+    Add-Row 'Start over' $remove 'Deletes these mods and everything they downloaded, and switches them off. Your saves, their backups, your picks on the Cars tab and the game stay.'
     Show-SqModState
     $script:modInstall.Add_Click({
         if ($script:sqSetup) { $script:sqSetup.cancel = $true; return }
         if ($script:run) { & $say 'Close the game before changing mods.'; return }
         $s = Get-Chosen; Save-Settings $s
-        if (-not (Test-SqCarsOn $s) -and $s.Wheelies -ne '1') { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
+        if (-not (Test-SqCarsOn $s) -and $s.Wheelies -ne '1' -and $s.SpotifyRadio -ne '1') { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
         $script:modInstall.Text = 'Stop'
         try {
-            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) ($s.Wheelies -eq '1') $true $say
+            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) ($s.Wheelies -eq '1') ($s.SpotifyRadio -eq '1') $true $say
             & $say 'The mods are installed. Press Play.'
         } catch { & $say "Mods: $($_.Exception.Message)" }
         finally { $script:modInstall.Text = 'Install / update'; Show-SqModState }
     })
     $remove.Add_Click({
         if ($script:sqSetup -or $script:run) { & $say 'Close the game, or stop the download, first.'; return }
-        $answer = [System.Windows.Forms.MessageBox]::Show("Delete the modded cars and Wheelies with all their downloads?`n`nYour saves and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
+        $answer = [System.Windows.Forms.MessageBox]::Show("Delete the modded cars, Wheelies and Spotify radio with their downloads?`n`nYour saves and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
         if ($answer -ne 'Yes') { return }
         try {
             Remove-SqMods $home_ (Split-Path -Parent (Get-GameExe))
-            $script:modCars.SelectedIndex = 0; $script:modWheelies.SelectedIndex = 0
+            $script:modCars.SelectedIndex = 0; $script:modWheelies.SelectedIndex = 0; $script:modRadio.SelectedIndex = 0
             Save-Settings (Get-Chosen)
             & $say 'The mods are gone. Play is the normal game.'
         } catch { & $say "Mods: $($_.Exception.Message)" }
@@ -519,6 +565,7 @@ function Show-SqModState {
         Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     $cars = $false; try { if ($game) { $cars = Test-SqCars (Split-Path -Parent $game) (Get-SqStage $home_) } } catch { }
     $wheelies = $false; try { $wheelies = Test-SqWheelies (Get-SqStage $home_) } catch { }
+    $radio = $false; try { $radio = Test-SqRadio (Get-SqStage $home_) } catch { }
     $word = { param($b) if ($b) { 'installed' } else { 'not installed' } }
-    $script:modState.Text = "Modded cars: $(& $word $cars)`nWheelies: $(& $word $wheelies)"
+    $script:modState.Text = "Modded cars: $(& $word $cars)`nWheelies: $(& $word $wheelies)`nSpotify radio: $(& $word $radio)"
 }

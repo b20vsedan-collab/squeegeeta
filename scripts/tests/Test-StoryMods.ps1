@@ -80,11 +80,20 @@ try {
     Check 'cars off, wheelies on' (-not (Test-Path "$bin\mods\opensix_lite.dll") -and (Test-Path "$bin\vise_core.dll"))
     $s.RealCars = '1'; $s.Wheelies = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'cars on, wheelies off' ((Test-Path "$bin\mods\opensix_lite.dll") -and -not (Test-Path "$bin\vise_core.dll") -and -not (Test-Path "$bin\xinput1_4.dll"))
+    $s.RealCars = '0'; $s.SpotifyRadio = '1'; $exe = Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say
+    Check 'Spotify radio alone, its updating off' ($exe -eq "$bin\squeegta.exe" -and (Get-FileHash "$bin\mods\vi_radio.dll").Hash -eq $script:sqRadio.Dll -and [IO.File]::ReadAllText("$bin\mods\vi_radio.toml") -match 'auto_update = off' -and -not (Test-Path "$bin\mods\opensix_lite.dll"))
+    [IO.File]::WriteAllText("$bin\mods\vi_radio.log", "vi_radio loaded from x`nstep 2 done: a`nvi_radio loaded from x`nready")
+    $run = @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) }
+    Check 'its last start only is judged' ((Get-SqModResult $run $home_ $game) -match 'did not start')
+    [IO.File]::AppendAllText("$bin\mods\vi_radio.log", "`nstep 2 done: b")
+    Check 'its result' ((Get-SqModResult $run $home_ $game) -match 'radio worked')
+    $s.SpotifyRadio = '0'; $s.RealCars = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'and off again' (-not (Test-Path "$bin\mods\vi_radio.dll"))
     Set-Content "$game\mods\mine.txt" 'not the pack''s'
     Remove-SqMods $home_ $game
     Check 'uninstalled, a file of the player''s kept' (-not (Test-Path "$home_\mods-session") -and @(Get-ChildItem "$game\mods").Name -eq 'mine.txt' -and (Test-Path "$home_\save-backups"))
     [IO.File]::WriteAllText("$src\levels.o6tail.part2", 'second hALF')
-    $message = ''; try { Invoke-SqModSetup $home_ $game $true $false $false $say } catch { $message = "$_" }
+    $message = ''; try { Invoke-SqModSetup $home_ $game $true $false $false $false $say } catch { $message = "$_" }
     Check "a changed download refused ($message)" ($message -match 'damaged or changed' -and -not (Test-Path "$game\mods\levels.o6tail"))
 } finally { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
 if ($failed) { "$failed WRONG"; exit 1 } else { 'Story mods: all passed.' }

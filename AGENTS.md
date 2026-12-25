@@ -1832,3 +1832,8 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   DLSS ("looked better before"): batch 142's override is out, 0 is used as set. The shift's sign was checked against the
   camera matrix (rrraw/hit.rs): right, do not negate. With taa on, wires looked like rope at 720p + K; the sessions that
   looked good were 1472x832 + M (Dec 23's 30 fps change took both down). The log now has 40 shifts in a row.
+  (d) Spotify radio (Mods tab, SpotifyRadio): c4k3ss/GTA-VI-Spotify-Radio v0.3.4 (MIT, tested on larp 1.3.0), pinned by
+  checksum, as bin\mods\vi_radio.dll (not .asi: apps/larp/src/mods.rs may leave an .asi to a host beside it), its
+  updating off in vi_radio.toml. Read before: network only for its updates, records only Spotify's process. Compared:
+  AuxVI (whole library in the wheel, AGPL, needs VISE and a Spotify developer login), dazacode's (Keystone + ScriptHook
+  VI, VODKA only). truekeys (keyboard and mouse) is not used: the player plays on a DualSense and it swaps a game file.
