@@ -42,3 +42,8 @@
  
  bounds = []
  for obj in bpy.data.objects:
+--- a/src/OpenSix.Core/OpenSix.Core.csproj
++++ b/src/OpenSix.Core/OpenSix.Core.csproj
+@@ -18,1 +18,2 @@
+     <InternalsVisibleTo Include="OpenSix.Core.Tests" />
++    <InternalsVisibleTo Include="squeecars" />
