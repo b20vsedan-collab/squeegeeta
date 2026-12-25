@@ -1893,3 +1893,13 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   corners. OPENSIX_LENGTH=donor is the old way. Far body: the donor's far rig keeps its own wheel places. (3) Pieces
   behind a surface (over 0.3 mm) were lifted through it, and 2 mm a layer bent the tail lamps' edges: 0.7 mm now. (4) Evenly see-through lamp covers are lenses of their own colour, not opaque
   trim. (5) A big pane is a lens only within 5 cm of a lamp. Renders match the source; **not seen in the game yet**.
+
+- Batch 145 (Dec 25). Real logos on: no modded car at all, and off again did not help. OpenSix Lite refuses levels.o6tail
+  past 0xFFFFFFFF bytes as a whole ("levels validation failed, leaving stock data in use" in
+  `mods-session/bin/opensix-mods.log`: look there first when cars are missing); pack + own.bin + logos were 5.1 GB. Now
+  `squeegta car-files` (crates/larp-logos `tail.rs`) copies only what the session's list points at (redirect and add
+  lines) into levels.o6tail and rewrites the places: 1.56 GB with the user's picks, 3 s. The pack waits as
+  `mods/levels.pack`; logos off puts it back (Set-SqOwnTail). Lines past the limit are left out, logos last. Checked on
+  the PC: all 1,310 pieces equal to the originals, and the loader itself says "active" with it. **Not seen in game yet.**
+  Lesson: a changed car file is to be loaded by the loader before publishing (a small LoadLibrary host with LARP_GAME_DIR
+  on a folder of hard links does it without the game).
