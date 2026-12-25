@@ -54,11 +54,15 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Check 'both off: the engine as built' ((Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say) -eq $engine -and -not (Test-Path "$home_\mods-session"))
     $s.RealCars = '1'
     Check 'on with nothing picked: the engine as built' ((Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say) -eq $engine)
-    $s.CarPicks = 'one=pack'; $s.Wheelies = '1'
+    # A model of the player's own: in place of the tail's last 5 bytes, its line and its archive's table are the whole list
+    # (nothing of the pack's own cars since batch 147).
+    [void][IO.Directory]::CreateDirectory("$home_\own-cars"); [IO.File]::WriteAllText("$home_\own-cars\own.bin", 'MY BIKE half')
+    Set-Content "$home_\own-cars\own-cars.txt" "one`tk1`tMine`tredirect AA 11 22 mine 02 aa", "one`tk2`tMine 2`tredirect AA 11 22 mine2 02 aa", "two`tk3`tOther`tredirect AA 12 22 other 02 aa", "*AA`tk1`t`tredirect AA shared 33 table 03 aa", "*AA`tk2`t`tredirect AA shared 33 table2 03 aa", "*AA`tk2+k3`t`tredirect AA shared 33 table23 03 aa"
+    $s.CarPicks = 'one=own.k1'; $s.Wheelies = '1'
     $exe = Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say
     $bin = "$home_\mods-session\bin"
     Check 'the session''s own engine' ($exe -eq "$bin\squeegta.exe" -and (Test-Path $exe) -and (Test-Path "$bin\D3D12\D3D12Core.dll") -and (Test-Path "$bin\SDL3.dll"))
-    Check 'the parts joined in order' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq 'first half,second half')
+    Check 'the parts joined in order' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq 'first half,secondMY BIKE half')
     Check 'the archive''s date written' ([BitConverter]::ToInt64([IO.File]::ReadAllBytes("$game\mods\levels.o6meta"), 16) -eq (Get-Item "$game\levels.rpf").LastWriteTimeUtc.ToFileTimeUtc())
     Check 'the archive itself as it was' ((Get-FileHash "$game\levels.rpf").Hash -eq $before)
     Check 'the pack''s loader as a mod' ((Test-Path "$bin\mods\opensix_lite.dll") -and -not (Test-Path "$home_\mods-session\packages\RealCars"))
@@ -68,35 +72,30 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))
     Check 'nothing goes into the saves' ([IO.File]::ReadAllText("$bin\vise.ini") -match '(?s)enable_save_blob = false.*enable_luau_watch = true')
     Check 'the saves backed up' (@(Get-ChildItem "$home_\save-backups" -Recurse -File).Count -eq 1)
-    Check "one car: only it and its archive's shared line ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
+    Check "one car: only it and its archive's shared line ($(& $list))" ((& $list) -eq 'AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
     $m = [IO.File]::ReadAllBytes("$game\mods\packs.o6meta"); $h = ([BitConverter]::ToString($m, 72, 32)).Replace('-', '')
     Check 'the list''s checksum with it' ($h -eq (& $sha "$game\mods\opensix-lite.txt"))
     Check 'no engine sound without its car' (-not (Test-Path "$game\mods\e60.engine"))
     Check 'still installed' (Test-SqCars $game "$home_\mods-session")
-    $s.CarPicks = 'two=pack,schafter3=pack,gone=pack,odd=other'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check "other picks ($(& $list))" ((& $list) -eq 'AA two; AA shared; BB three; BB shared; A9B657435D1E6DE1 all; CC new' -and (Test-Path "$game\mods\e60.engine"))
-    # A model of the player's own: in place of the tail's last 5 bytes, its lines and its archive's table in the list.
-    [void][IO.Directory]::CreateDirectory("$home_\own-cars"); [IO.File]::WriteAllText("$home_\own-cars\own.bin", 'MY BIKE half')
-    Set-Content "$home_\own-cars\own-cars.txt" "one`tk1`tMine`tredirect AA 11 22 mine 02 aa", "one`tk2`tMine 2`tredirect AA 11 22 mine2 02 aa", "two`tk3`tOther`tredirect AA 12 22 other 02 aa", "*AA`tk1`t`tredirect AA shared 33 table 03 aa", "*AA`tk2`t`tredirect AA shared 33 table2 03 aa", "*AA`tk2+k3`t`tredirect AA shared 33 table23 03 aa"
+    $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'a pick of the pack''s counts for nothing' (-not (Test-Path "$bin\mods\opensix_lite.dll"))
     $s.CarPicks = 'one=own.k1,schafter3=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check "own model ($(& $list))" ((& $list) -eq 'BB three; BB shared; A9B657435D1E6DE1 all; CC new; AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
+    Check "own model ($(& $list))" ((& $list) -eq 'AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
     $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta"); $h = ([BitConverter]::ToString($m, 40, 32)).Replace('-', '')
     Check 'own model''s data in the tail' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq 'first half,secondMY BIKE half' -and [BitConverter]::ToInt64($m, 32) -eq 29 -and $h -eq (& $sha "$game\mods\levels.o6tail"))
     Check 'still installed with it' (Test-SqCars $game "$home_\mods-session")
     $s.CarPicks = 'two=own.k3,one=own.k2'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check "two own models with their table ($(& $list))" ((& $list) -eq 'A9B657435D1E6DE1 all; CC new; AA 11 22 mine2 02 aa; AA 12 22 other 02 aa; AA shared 33 table23 03 aa')
-    $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check "back to the pack's ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
+    Check "two own models with their table ($(& $list))" ((& $list) -eq 'AA 11 22 mine2 02 aa; AA 12 22 other 02 aa; AA shared 33 table23 03 aa')
     # The real logos, as making them leaves them: on what is left on default, behind own.bin's 32 bytes (2 places of 16).
     $lg = "$home_\mods-session\logos"; [void][IO.Directory]::CreateDirectory("$lg\data\ttdb\vehicles")
     foreach ($n in 'ttdb_vehicles', 'ttdb_vehicles_loose_0_1', 'ttdb_vehicles_loose_1_1') { Set-Content "$lg\data\ttdb\vehicles\$n.ttpf" $n }
     [IO.File]::WriteAllText("$home_\own-cars\own.bin", ('MY BIKE ' * 4) + ' half'); [IO.File]::WriteAllText("$lg\models.bin", 'LOGOS')
     $rec = { param($at) ('0' * 24) + $at + '0A000000' }
     Set-Content "$lg\models.txt" "one_hi.zft`tredirect DD 1 9 $(& $rec 'FF000000') 02 aa", "onexl_hi.zft`tredirect DD 2 9 $(& $rec '00010000') 02 aa", "gone_mid.zft`tredirect AA shared 9 $(& $rec '00000000') 02 aa", "five.zft`tredirect DD 3 9 $(& $rec 'FFFFFF00') 02 aa"
-    [IO.File]::WriteAllText("$lg\made.txt", $script:sqLogos.Sha); $s.RealLogos = '1'
+    [IO.File]::WriteAllText("$lg\made.txt", $script:sqLogos.Sha); $s.RealLogos = '1'; $s.CarPicks = 'one=own.k1'
     [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     $two = "DD 2 9 $(& $rec '02010000') 02 aa"; $three = "DD 3 9 $(& $rec '01000001') 02 aa"
-    Check "logos: not on the picked car or a line already there ($(& $list))" ((& $list) -eq "AA one; AA shared; A9B657435D1E6DE1 all; CC new; $two; $three")
+    Check "logos: not on the picked car or a line already there ($(& $list))" ((& $list) -eq "AA 11 22 mine 02 aa; AA shared 33 table 03 aa; $two; $three")
     $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta"); $h = ([BitConverter]::ToString($m, 40, 32)).Replace('-', '')
     Check 'logos: in the tail behind the own models, the trailer last' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq "first half,second$('MY BIKE ' * 4)LOGOS half" -and $h -eq (& $sha "$game\mods\levels.o6tail"))
     $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta")
@@ -104,8 +103,8 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'logos: not made again for the same cars' ($script:sqFitted -eq 1)
     $s.RealLogos = '0'; $s.CarPicks = 'one=own.k1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check 'logos off, own model on: the tail as without them' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq "first half,second$('MY BIKE ' * 4) half" -and -not (Test-Path "$game\mods\levels.pack") -and (& $list) -eq 'A9B657435D1E6DE1 all; CC new; AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
-    $s.RealLogos = '1'; $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'logos off, own model on: the tail as without them' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq "first half,second$('MY BIKE ' * 4) half" -and -not (Test-Path "$game\mods\levels.pack") -and (& $list) -eq 'AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
+    $s.RealLogos = '1'; $s.CarPicks = 'one=own.k1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     $s.RealCars = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check "logos with modded cars off: on every car, nothing of the pack ($(& $list))" ((& $list) -eq "DD 1 9 $(& $rec '01010000') 02 aa; $two; AA shared 9 $(& $rec '02000000') 02 aa; $three" -and (Test-Path "$bin\mods\opensix_lite.dll"))
     $s.RealLogos = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
