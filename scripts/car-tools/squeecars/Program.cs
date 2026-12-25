@@ -1,5 +1,5 @@
 // Vehicles of the player's own for the Cars tab, made from OpenSix vehicle packs (.o6veh, vehicle-port --pack-only).
-//   squeecars keys <game folder>
+//   squeecars keys <game folder>     the game's keys and its files' names, once
 //   squeecars build <game folder> <the pack's own list> <out folder> <id>=<name>=<file.o6veh> ...
 // build writes own.bin (what goes into levels.o6tail in place of its last TrailerSize bytes, the trailer again at its
 // end) and own-cars.txt (id, name, line of the list, tab between; an archive's shared table has * and the archive's id).
@@ -17,6 +17,10 @@ if (args is ["keys", var folder])
     var found = Rpf9Keys.FindInExecutable(Path.Combine(folder, Rpf9Keys.ExecutableName)) ?? throw new Exception("The game's keys were not found: another build of the game.");
     found.Save(Rpf9Keys.DefaultFile);
     Console.WriteLine($"Keys ready (file data readable: {found.HasPayloadKeys}).");
+    var names = Rpf9NameBuilder.Build(folder, found, Rpf9Names.TryLoad(Rpf9Names.DefaultFile), null, default);
+    names.IsPartial = false;
+    names.Save(Rpf9Names.DefaultFile);
+    Console.WriteLine($"{names.Count:N0} names.");
     return;
 }
 if (args is not ["build", var game, var packList, var outFolder, .. var cars] || cars.Length == 0) throw new Exception("See the top of Program.cs.");
