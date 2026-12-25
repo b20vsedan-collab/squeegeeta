@@ -90,6 +90,10 @@ pub struct Entry {
     /// Resources: bytes of the virtual block, which the physical block (pixels, vertices) follows in
     /// the decoded entry. 0 for other entries.
     pub virt: u64,
+    /// Squeegeeta: where the resource location's row and the chunk column's row are in the decrypted TOC
+    /// (0: the entry has none).
+    pub rsc_at: usize,
+    pub row_at: usize,
 }
 
 pub struct Header {
@@ -516,6 +520,7 @@ pub(crate) fn parse_toc(h: &Header, buf: &[u8], keep_raw: bool) -> Result<(Vec<E
             }
             None => None,
         };
+        let row_at = get(chunks).unwrap_or(0);
         let (chunks, chunk_fmt) = match get(chunks) {
             Some(o) => {
                 let (rel, n, fmt) = (rd32(buf, o) as usize, rd16(buf, o + 4) as usize, buf[o + 7]);
@@ -537,6 +542,8 @@ pub(crate) fn parse_toc(h: &Header, buf: &[u8], keep_raw: bool) -> Result<(Vec<E
             chunk_fmt,
             digest: get(digest).map(|o| rd64(buf, o)),
             virt,
+            rsc_at: get(rsc).unwrap_or(0),
+            row_at,
         });
     }
     Ok((entries, cols.iter().map(|c| (c.0, c.1, c.3)).collect(), raws))
