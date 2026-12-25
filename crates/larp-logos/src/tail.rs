@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 /// The loader keeps the size in 32 bits.
 pub const MOST: u64 = u32::MAX as u64;
 
+/// The columns that say where an entry is: a resource's (20 bytes) and any other file's (24).
+const LOCATIONS: [&str; 2] = ["BA180AFB232D1B4B=", "33F70DFAF2C50989="];
+
 /// A file and how many of its bytes count (without a trailer it ends with).
 pub type Part = (PathBuf, u64);
 
@@ -83,8 +86,18 @@ pub fn fit(bases: &HashMap<u64, u64>, start: u64, parts: &[Part], trailer: &[u8]
             lines += "\r\n";
             continue;
         };
-        ensure!(f[0] == "redirect" && f.len() == 7 && f[4].len() % 2 == 0 && f[4].is_ascii(), "a line of another kind: {line:.60}");
-        let mut record = (0..f[4].len() / 2).map(|i| u8::from_str_radix(&f[4][i * 2..i * 2 + 2], 16)).collect::<Result<Vec<u8>, _>>()?;
+        // A changed entry's record is its fifth word; a new one's (the pack's new pictures) is a column's value.
+        let (which, before) = if f[0] == "redirect" {
+            ensure!(f.len() == 7, "a line of another kind: {line:.60}");
+            (4, "")
+        } else {
+            let found: Vec<_> = f.iter().enumerate().filter_map(|(i, w)| Some((i, LOCATIONS.iter().copied().find(|c| w.starts_with(c))?))).collect();
+            ensure!(found.len() == 1, "a new entry with {} places: {line:.60}", found.len());
+            found[0]
+        };
+        let hex = &f[which][before.len()..];
+        ensure!(hex.len() % 2 == 0 && hex.is_ascii(), "a line of another kind: {line:.60}");
+        let mut record = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)).collect::<Result<Vec<u8>, _>>()?;
         let (at, len) = place(&record)?;
         if base + at >= start {
             let from = base + at - start;
@@ -119,8 +132,10 @@ pub fn fit(bases: &HashMap<u64, u64>, start: u64, parts: &[Part], trailer: &[u8]
             moved(&mut record, start + new - base)?;
         }
         kept += 1;
-        let hex: String = record.iter().map(|b| format!("{b:02X}")).collect();
-        lines += &format!("{} {} {} {} {hex} {} {}\r\n", f[0], f[1], f[2], f[3], f[5], f[6]);
+        let new = record.iter().fold(before.to_string(), |s, b| s + &format!("{b:02X}"));
+        let words: Vec<&str> = f.iter().enumerate().map(|(i, w)| if i == which { &new } else { *w }).collect();
+        lines += &words.join(" ");
+        lines += "\r\n";
     }
     to.write_all(trailer)?;
     sum.update(trailer);
@@ -175,23 +190,22 @@ mod tests {
         // (the 40-bit kind, its upper bytes kept: archive AA's 0xC10 is "b")
         let table = "C100000000AB01020100000000000000AABBCCDDEEFF0011";
         let list = format!(
-            "# kept\r\nredirect AA 1 2 {} 02 aa\r\nredirect AA 3 4 {table} 03 bb\r\nredirect BB 5 6 {} 02 cc\r\nredirect BB 5 7 {} 02 cc\r\nredirect CC 7 8 xx 02 dd\r\nadd CC 02 ee\r\nredirect BB 9 A {} 02 ff\r\n",
-            resource(0xC20, 16), resource(0x830, 16), resource(0x850, 16), resource(0x10, 16)
+            "# kept\r\nredirect AA 1 2 {} 02 aa\r\nredirect AA 3 4 {table} 03 bb\r\nredirect BB 5 6 {} 02 cc\r\nredirect BB 5 7 {} 02 cc\r\nredirect CC 7 8 xx 02 dd\r\nadd CC 02 ee\r\nredirect BB 9 A {} 02 ff\r\nadd BB 02 ee 73=01 BA180AFB232D1B4B={} D0=02\r\n",
+            resource(0xC20, 16), resource(0x830, 16), resource(0x850, 16), resource(0x10, 16), resource(0x800, 16)
         );
         let out = dir.join("out");
         let (lines, done) = fit(&bases, 0x1000, &parts, b"end", &list, &out, MOST).unwrap();
-        assert_eq!(std::fs::read(&out).unwrap(), [&block(b'c')[..], &block(b'b'), &block(b'd'), &block(b'f'), b"end"].concat());
-        let table = table.replacen("C100", "C100", 1);
+        assert_eq!(std::fs::read(&out).unwrap(), [&block(b'c')[..], &block(b'b'), &block(b'd'), &block(b'f'), &block(b'a'), b"end"].concat());
         let want = format!(
-            "# kept\r\nredirect AA 1 2 {} 02 aa\r\nredirect AA 3 4 {table} 03 bb\r\nredirect BB 5 6 {} 02 cc\r\nredirect BB 5 7 {} 02 cc\r\nredirect CC 7 8 xx 02 dd\r\nadd CC 02 ee\r\nredirect BB 9 A {} 02 ff\r\n",
-            resource(0xC00, 16), resource(0x820, 16), resource(0x830, 16), resource(0x10, 16)
+            "# kept\r\nredirect AA 1 2 {} 02 aa\r\nredirect AA 3 4 {table} 03 bb\r\nredirect BB 5 6 {} 02 cc\r\nredirect BB 5 7 {} 02 cc\r\nredirect CC 7 8 xx 02 dd\r\nadd CC 02 ee\r\nredirect BB 9 A {} 02 ff\r\nadd BB 02 ee 73=01 BA180AFB232D1B4B={} D0=02\r\n",
+            resource(0xC00, 16), resource(0x820, 16), resource(0x830, 16), resource(0x10, 16), resource(0x840, 16)
         );
         assert_eq!(lines, want);
-        assert_eq!((done.size, done.kept, done.dropped), (67, 5, 0));
+        assert_eq!((done.size, done.kept, done.dropped), (83, 6, 0));
         assert_eq!(done.sha, Sha256::digest(std::fs::read(&out).unwrap()).iter().map(|b| format!("{b:02X}")).collect::<String>());
         // Room for three: the last that points there is left out.
         let (lines, done) = fit(&bases, 0x1000, &parts, b"end", &list, &out, 60).unwrap();
-        assert_eq!((done.size, done.kept, done.dropped), (51, 4, 1));
+        assert_eq!((done.size, done.kept, done.dropped), (51, 4, 2));
         assert!(!lines.contains("redirect BB 5 7"));
         // Data outside the files is an error, not a wrong car.
         let past = format!("redirect BB 5 6 {} 02 cc", resource(0x900, 16));
