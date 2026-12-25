@@ -17,7 +17,8 @@
 //   (0x3f88 and 0x7610) remain isolated in wave_flags[0..3] vs wave_flags[4..7] across one top-level
 //   threadgroup-uniform GroupMemoryBarrierWithGroupSync().
 // - 12-tap PCSS blocker search + penumbra rings (0x1d80..0x2558) re-rolled with [loop].
-// - The shadow map's edge is averaged over two or four angles a frame, not one (edge_pair), against flicker.
+// - The shadow map's edge is averaged over two or four angles a frame, not one (edge_pair), against flicker;
+//   a wide edge over eight.
 // - Contact-shadow depth march (0x3100..0x4688: Mode 0 12-step and Mode 1 4-step + wave exchange + 8-step)
 //   unified into two [loop] marches (steps 0..3 pre-barrier, steps 4..11 post-barrier).
 // - Interface: user data b0 space0 (8 dwords), t252/t253 space1, immediate samplers s0..s4 space0,
@@ -1268,21 +1269,37 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
                     edge.z_step = b_lo;
                     edge.wide = !skip_pcss;
                     edge.away = lit_side_m8;
+                    // Squeegeeta: a wide edge (the soft shadow of a tree, a low sun) found mixed at both angles takes the two
+                    // angles between them as well: four samples of its ring are still a grain that DLSS leaves in the picture,
+                    // most of all on something white. They count only if both of them are mixed too, on the same terms again.
                     float sm_vis = 0.0f;
+                    float vis_between = 0.0f;
                     [loop]
-                    for (uint q = 0u; q < 2u; ++q)
+                    for (uint q = 0u; q < 4u; ++q)
                     {
-                        // The angle and the dither of the depth bias are one number: turn both.
-                        float2 bias_q = float2(fract_(fadd(jitter, 0.25f * q)), fract_(fadd(jitter, 0.25f * q + 0.5f)));
+                        // The angle and the dither of the depth bias are one number: turn both. (A quarter, then an eighth and
+                        // three eighths of a turn.)
+                        float turn_q = fadd(0.25f * float(q & 1u), 0.125f * float(q >> 1u));
+                        float s_q = q < 2u ? j_sin : fmul(0.707106769f, fadd(j_sin, j_cos));
+                        float c_q = q < 2u ? j_cos : fmul(0.707106769f, fsub(j_cos, j_sin));
+                        bool quarter = (q & 1u) != 0u;
+                        float2 bias_q = float2(fract_(fadd(jitter, turn_q)), fract_(fadd(jitter, turn_q + 0.5f)));
                         float2 z_q = fmad2(-slope_bias, fadd2(k_ang, bias_q), sm_z0);
                         float2 light_q;
-                        bool mixed = edge_pair(edge, q == 0u ? j_sin : j_cos, q == 0u ? j_cos : fneg(j_sin), z_q, light_q);
+                        bool mixed = edge_pair(edge, quarter ? c_q : s_q, quarter ? fneg(s_q) : c_q, z_q, light_q);
                         float mean_q = fmul(0.5f, fadd(light_q.x, light_q.y));
                         if (q == 0u)
                             sm_vis = mean_q;
                         else if (mixed)
-                            sm_vis = fmul(0.5f, fadd(sm_vis, mean_q));
-                        if (!mixed)
+                        {
+                            if (q == 1u)
+                                sm_vis = fmul(0.5f, fadd(sm_vis, mean_q));
+                            else if (q == 2u)
+                                vis_between = mean_q;
+                            else
+                                sm_vis = fmul(0.5f, fadd(sm_vis, fmul(0.5f, fadd(vis_between, mean_q))));
+                        }
+                        if (!mixed || (q == 1u && !edge.wide))
                             break;
                     }
 

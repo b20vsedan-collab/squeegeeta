@@ -1782,3 +1782,10 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   of the title written (`arm_at_boot`), and run.rs then skips `raw_reflections` and `full_reflections`, which write the
   same places. A refusal leaves the title stock; the log's lines start LARP_RR_RAW. With it off the engine asks `armed()`
   only. Left out: raw_shadows, Tequila's camera hook (the title's view of the frame stands in). **Never run in the game.**
+- Batch 139 (Dec 24, user: "sup with these shadows", then "Smooth the shadows"; picture: grain in a tree's soft shadow on a
+  white car door and trousers). Not a regression: the same grain is in batch 135. 191ecaed takes few samples at an angle
+  that turns by pixel and frame, and DLSS does not average a wide edge clean. Wide edges found mixed at both angles now
+  take the two between them too (eight samples of the ring in place of four). Simulated on leaf clumps: 28 to 40 percent
+  less grain, the mean light within 0.0002. Narrow edges as before. Not covered: ab5455fc6abb804f (tiles under casters that
+  tint the light; Tequila has a replacement on promoted views we lack). The two CB versions are for checkerboarded 4K.
+  Cost not measured in play.
