@@ -741,8 +741,10 @@ function Add-SqCarsPage($Settings) {
         for ($i = 0; $i -lt $cars.Count; $i++) {
             $c = $cars[$i]; $script:col = [int]($i -ge $half)
             # (A vehicle the pack has nothing for: only the player's own models.)
-            $items = @(Item 'Default' ''); if ($c.Real) { $items += Item $c.Real 'pack' }; $more = ''
-            foreach ($o in $own | Where-Object Id -eq $c.Id | Sort-Object Key -Unique) { $items += Item "$($o.Name) (yours)" "own.$($o.Key)"; $more += " $($o.Name) is your own model, added on this PC." }
+            # (The player's own first and named as such: both can be the same real vehicle. 12-25: the pack's CBR600RR was picked for theirs.)
+            $items = @(Item 'Default' ''); $more = ''
+            foreach ($o in $own | Where-Object Id -eq $c.Id | Sort-Object Key -Unique) { $items += Item "YOURS: $($o.Name)" "own.$($o.Key)"; $more += " YOURS: $($o.Name) is your own model, added on this PC." }
+            if ($c.Real) { $items += Item "$(if ($items.Count -gt 1) { 'Pack: ' })$($c.Real)" 'pack' }
             $now = "$(@($picks | Where-Object { $_ -like "$($c.Id)=*" }) -replace '^\w+=')"
             if ($now -like 'own.*' -and $now -notin @($items | ForEach-Object Value)) { $now = '' }
             $script:modCarPicks[$c.Id] = Add-Choice $c.Name $items "$now" "Default is the game's own $($c.Name).$(if ($c.Real) { " $($c.Real) is from Politohh's pack." })$more The choice changes every one of them in the city, from the next Play."

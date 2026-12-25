@@ -1824,7 +1824,7 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   licence is an agreement with Take-Two): `gtav2xml` (CodeWalker.Core, built from its source there, not redistributed) turns
   a folder or dlc.rpf into .yft.xml + .dds; mybugga/OpenSix (b93455ff, GPL-3.0) with `opensix-xml.patch` reads that,
   `vehicle-port <folder> --donor <game id> --pack-only`; `squeecars keys <game>` once, then `squeecars build` writes
-  launcher\own-cars\{own.bin,own-cars.txt}. CarPicks takes `id=own.key` (several models per vehicle, a shared table per mix); Set-SqOwnTail puts own.bin where levels.o6tail's
+  launcher\own-cars\{own.bin,own-cars.txt}. CarPicks takes `id=own.key`, listed first as "YOURS: ...", the pack's as "Pack: ..." where both exist (several models per vehicle, a shared table per mix); Set-SqOwnTail puts own.bin where levels.o6tail's
   119,520 byte trailer was, and size and SHA-256 go into levels.o6meta at 32 and 40. No model may be in this repository.
   Made: double (CBR600RR), sfb1000 (CBR1000RR-R SP HRC and [JGM], both), blista2 (CRX SiR, 20 percent longer: the Blista's wheelbase).
   **Not seen in the game yet.** Shop parts and liveries stay the donor's. (b) Wheelies never loaded: vise.ini had
