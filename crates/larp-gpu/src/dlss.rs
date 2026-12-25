@@ -1903,6 +1903,18 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         let mut j = JITTER.lock().unwrap_or_else(|e| e.into_inner());
         let j = j.get_or_insert([f32::MAX, f32::MIN, f32::MAX, f32::MIN]);
         *j = [j[0].min(jitter[0]), j[1].max(jitter[0]), j[2].min(jitter[1]), j[3].max(jitter[1])];
+        // Said twice, early and in play: with no shift from frame to frame an upscaler has nothing to
+        // build thin wires, branches and fences from (Squeegeeta 12-25).
+        static FRAMES: AtomicU64 = AtomicU64::new(0);
+        let frames = FRAMES.fetch_add(1, Relaxed) + 1;
+        if matches!(frames, 600 | 6000) {
+            tracing::info!(
+                frames,
+                x = format_args!("{:.3}..{:.3}", j[0], j[1]),
+                y = format_args!("{:.3}..{:.3}", j[2], j[3]),
+                "upscaler: the camera's shift from frame to frame, in rendered pixels (about -0.5..0.5 is right)"
+            );
+        }
     }
     {
         static SAID: AtomicBool = AtomicBool::new(false);
