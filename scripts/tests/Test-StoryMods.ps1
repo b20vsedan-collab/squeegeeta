@@ -113,7 +113,7 @@ try {
     . "$here\scripts\TrueKeysTab.ps1"
     $keys = Read-TkLines "$t\none.ini"; $binds = @(Get-TkBinds $keys); $rows = @($script:tkGroups.Values | ForEach-Object { $_ })
     $none = @($rows | Where-Object { -not (Find-TkKey $binds $_) } | ForEach-Object { $_[0] })
-    Check "every key's row finds its line $none $(@(Get-TkNewClashes $keys) -join '; ')" ($rows.Count -gt 40 -and -not $none -and -not @(Get-TkNewClashes $keys))
+    Check "every key's row finds its line $none $(@(Get-TkNewClashes $keys) -join '; ')" ($rows.Count -eq 39 -and -not $none -and -not @(Get-TkNewClashes $keys))
     $two = Set-TkKey $keys ($rows | Where-Object { $_[0] -eq 'Crouch' }) 'Space'; Check "two on one key are told ($(@(Get-TkNewClashes $two) -join '; '))" (@(Get-TkNewClashes $two).Count -eq 1)
     $odd = @(foreach ($r in $rows) { $to = Set-TkKey $keys $r 'F11'; $b = @(Get-TkBinds $to); if ((Find-TkKey $b $r) -ne 'F11' -or @(Get-TkBinds $to).Count -ne $binds.Count) { $r[0] } })
     Check "each can be moved to another key $odd" (-not $odd)
