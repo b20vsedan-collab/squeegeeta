@@ -202,7 +202,7 @@ function Set-WastelandSession($Root,[bool]$On) {
 # Left out: what is each launcher's own (FPS counter, sound, engine and build choices, one-time marks, test recordings).
 $script:storyKeepOwn = 'TrainerMode','Overlay','AudioDeviceId','AudioDeviceName','Volume','Engine2','Pgo3','Profile',
     'ProfileKey','Profile101','Capture102','City102','Trial104','AbTest13','ZipLogs','SettingsReset1','LampShadows1',
-    'VodkaNvProfile1','NvProfile1','NvProfile2','RecordThreadsLast'
+    'VodkaNvProfile1','NvProfile1','NvProfile2','RecordThreadsLast','RealCars','Wheelies'
 function Get-StorySettings($File, $s, $Defaults) {
     if (!(Test-Path -LiteralPath $File)) { return $null }
     try { $saved = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }

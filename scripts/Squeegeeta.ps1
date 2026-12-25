@@ -395,6 +395,9 @@ $defaults = [ordered]@{
     JitterCeil = '1'
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
+    # (12-25, user: mods for story mode, with switches.) scripts/StoryMods.ps1; off is the launcher as without them.
+    RealCars = '0'                # 1: Politohh's real vehicles pack
+    Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
@@ -797,6 +800,10 @@ function Get-Vodka([scriptblock]$Say) {
     Remove-Item -LiteralPath $zip
 }
 
+# The Mods tab's (story mode's launcher only: the Trainer and Wasteland have their own mods).
+$storyMods = (Split-Path $home_ -Leaf) -eq 'launcher'
+. (Join-Path $here 'scripts\StoryMods.ps1')
+
 function Start-Game($s, [scriptblock]$Say) {
     $vodka = $s.Engine2 -eq 'vodka'
     # (`$gimzzy` below means "another project's larp": none of this build's own switches are set for it.)
@@ -968,6 +975,7 @@ function Start-Game($s, [scriptblock]$Say) {
         $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $larpRoot 'data'
     }
     New-Item -ItemType Directory -Force $cache, $data | Out-Null
+    if ($storyMods -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $engineExe = Use-SqMods $s $home_ $engineExe $game $data $Say }
 
     $env_ = @{
         LARP_GAME_DIR = Split-Path -Parent $game
@@ -1841,6 +1849,7 @@ $keysNote.ForeColor = $muted; $keysNote.AutoSize = $false; $keysNote.Size = New-
 Add-Row 'Keys in game' $keysNote
 
 # ---- Picture: the game's [picture] options
+if ($storyMods) { New-Page 'Mods'; Add-SqModsPage $settings }
 New-Page 'Picture'
 $pic = @($gameOpts.Values | Where-Object { $_.Section -eq 'picture' -and $managedKeys -notcontains $_.Key })
 if (-not $pic) {
@@ -2139,6 +2148,7 @@ function Get-Chosen {
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.DlssModel = $modelRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
+    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.Wheelies = $script:modWheelies.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value
     $s.Ordered101 = $ordered101Row.SelectedItem.Value
     $s.MergeWatch = $mergeRow.SelectedItem.Value
@@ -2270,6 +2280,11 @@ $watch.Add_Tick({
     if (-not $zipBox.Checked -and $r.Env.ContainsKey('LARP_SQ_PACE_COMPARE')) {
         try { & $say (Get-PaceResult $r.Log); return } catch { Write-Warning "Pacing summary unavailable: $_" }
     }
+    if ($storyMods) {
+        Show-SqModState
+        $modsWent = ''; try { $modsWent = Get-SqModResult $r $home_ $r.Env.LARP_GAME_DIR } catch { }
+        if ($modsWent -and -not $zipBox.Checked) { & $say $modsWent; return }
+    }
     if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped ('Zip last run' makes the ZIP). Log: $($r.Log)"; return }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(
@@ -2280,6 +2295,7 @@ $watch.Add_Tick({
 })
 Add-Button 'Play' 15 -Primary {
     if ($script:run) { & $say 'The game is already running.'; return }
+    if ($script:sqSetup) { & $say 'The mods are still downloading. Play when they are done, or press Stop on the Mods tab.'; return }
     $s = Get-Chosen; Save-Settings $s
     try {
         $script:run = Start-Game $s $say

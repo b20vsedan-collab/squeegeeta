@@ -1,0 +1,358 @@
+# Mods for the story-mode launcher (2026-12-25, user: "i want these 2 mods ... in story mode launcher with toggles"): the
+# Mods tab, dot-sourced by Squeegeeta.ps1. Everything is off until switched on, and off is exactly the launcher as
+# without mods: the mods live in their own copy of the engine's folder (squeegeeta-data\launcher\mods-session), and with
+# both off Play starts the engine from where it was built, which loads none of it.
+#
+# Real cars (Politohh/gta6-real-vehicles-pack): the game's archives are never written. OpenSix Lite, the pack's own
+# loader, answers the game's reads of levels.rpf and packs.rpf from game\mods\*.o6tail while the game runs. It is
+# a program file from a third party, so one release is pinned here with its checksums. Loaded as a mod
+# (mods\opensix_lite.dll), not as xinput1_4.dll: that name is VISE's, and as the proxy it called itself (the pack's
+# issue 7). No licence is given, so nothing of it is in this repository: the player's PC fetches it from its own page.
+#
+# Twelve O'Clock (ywsav/twelve-oclock): wheelies, a VISE script (all rights reserved: fetched from its own page, never
+# copied into this repository). VISE runs with enable_save_blob off, so it puts nothing in the story's saves; the script
+# itself has no call that changes saves, money, wanted level or morality.
+#
+# Mods.ps1 (the Trainer's) does the GitHub releases: digest checked, scripts and programs never unpacked.
+
+$script:sqCars = @{
+    Version = 'v1.0.0-wip'
+    Url = 'https://github.com/Politohh/gta6-real-vehicles-pack/releases/download/v1.0.0-wip'
+    Parts = @(
+        @{ Name = 'levels.o6tail.part1'; Size = 1790623080L; Sha = '852E4857CC4B3E60CC366B01DDA606D5C17666E8ED3079C587AF1BEF0970653A' },
+        @{ Name = 'levels.o6tail.part2'; Size = 1790623080L; Sha = 'EDCF6A5B56037D62E33D402005CA5572BA1C914ED86ACA123B5851C8966619A8' }
+    )
+    Extras = @{ Name = 'pack-extras.zip'; Size = 128973936L; Sha = 'EDC24D148E3FE94E4DED4D342AB831C5E22DE7DC30016B6B9E344034C1A59424' }
+    Loader = '7ED142F22DA804AE002C920D65F41547CD62F184FB153A77F12948701F5E8FB3'
+    # What goes into game\mods, with its size.
+    Files = [ordered]@{ 'levels.o6tail' = 3581246160L; 'packs.o6tail' = 131091424L; 'levels.o6meta' = 168L; 'packs.o6meta' = 168L; 'opensix-lite.txt' = 176560L; 'e60.engine' = 9008L }
+    # The archives it was made for (Xbox Series 1.0.2.1).
+    Game = @{ 'levels.rpf' = 76155065056L; 'packs.rpf' = 4798213264L }
+}
+
+function Get-SqStage([string]$LauncherHome) { Join-Path $LauncherHome 'mods-session' }
+
+# Every file of the pack there, at its size.
+function Test-SqCars([string]$GameDir, [string]$Stage) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Stage 'cars\opensix_lite.dll'))) { return $false }
+    foreach ($n in $script:sqCars.Files.Keys) {
+        $f = Get-Item -LiteralPath (Join-Path $GameDir "mods\$n") -ErrorAction SilentlyContinue
+        if (-not $f -or $f.Length -ne $script:sqCars.Files[$n]) { return $false }
+    }
+    return $true
+}
+function Test-SqWheelies([string]$Stage) {
+    foreach ($id in 'VISE', 'Wheelies') {
+        $rec = Join-Path $Stage "packages\$id\installed.json"
+        if (-not (Test-Path -LiteralPath $rec)) { return $false }
+        $r = Get-Content -LiteralPath $rec -Raw | ConvertFrom-Json
+        if (-not (Test-Path -LiteralPath (Join-Path $Stage "packages\$id\$($r.folder)\payload"))) { return $false }
+    }
+    return $true
+}
+
+# One file, resumed where an earlier try stopped, its size and checksum checked.
+function Get-SqFile([string]$Url, [string]$To, [long]$Size, [string]$Sha, [string]$What, $Shared) {
+    $have = { $f = Get-Item -LiteralPath $To -ErrorAction SilentlyContinue; if ($f) { $f.Length } else { 0L } }
+    if ((& $have) -gt $Size) { Remove-Item -LiteralPath $To -Force }
+    if ((& $have) -lt $Size) {
+        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        if (-not (Test-Path -LiteralPath $curl)) { throw 'Windows'' curl.exe is missing (it comes with Windows 10 and 11).' }
+        $psi = New-Object Diagnostics.ProcessStartInfo
+        $psi.FileName = $curl
+        $psi.Arguments = "--fail --location --silent --retry 8 --retry-delay 3 --continue-at - --output `"$To`" `"$Url`""
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $p = [Diagnostics.Process]::Start($psi)
+        try {
+            while (-not $p.WaitForExit(500)) {
+                if ($Shared.cancel) { $p.Kill(); $p.WaitForExit(); throw 'Stopped. It goes on from here next time.' }
+                $Shared.message = '{0}: {1:N1} of {2:N1} GB' -f $What, ((& $have) / 1GB), ($Size / 1GB)
+            }
+            if ($p.ExitCode -ne 0) { throw "$What did not download (curl error $($p.ExitCode)). Try again: it goes on from where it stopped." }
+        } finally { $p.Dispose() }
+    }
+    $Shared.message = "${What}: checking"
+    if ((& $have) -ne $Size -or (Get-FileHash -LiteralPath $To -Algorithm SHA256).Hash -ne $Sha) {
+        Remove-Item -LiteralPath $To -Force
+        throw "$What came damaged or changed, and was deleted. Try again."
+    }
+}
+
+function Install-SqCars([string]$GameDir, [string]$Stage, $Shared) {
+    if (Test-SqCars $GameDir $Stage) { return }
+    foreach ($n in $script:sqCars.Game.Keys) {
+        $f = Get-Item -LiteralPath (Join-Path $GameDir $n) -ErrorAction SilentlyContinue
+        if (-not $f -or $f.Length -ne $script:sqCars.Game[$n]) { throw "Real cars is made for game version 1.0.2.1, and your $n is not that version's." }
+    }
+    $mods = Join-Path $GameDir 'mods'
+    foreach ($n in 'opensix-redirects.txt', 'levels.rpf', 'packs.rpf') {
+        if (Test-Path -LiteralPath (Join-Path $mods $n)) { throw "Another mod is already in $mods ($n). Move it away first." }
+    }
+    $load = Join-Path $Stage 'packages\RealCars'
+    [void][IO.Directory]::CreateDirectory($load)
+    # (Both parts, and the first grown by the second.)
+    $needs = @(@($load, 4GB), @($GameDir, 4GB))
+    if ([IO.Path]::GetPathRoot($load) -eq [IO.Path]::GetPathRoot($GameDir)) { $needs = @(, @($GameDir, 6GB)) }
+    foreach ($need in $needs) {
+        $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($need[0]))
+        if ($drive.AvailableFreeSpace -lt $need[1]) { throw "Real cars needs $($need[1] / 1GB) GB free on $($drive.Name) to install (3.7 GB after)." }
+    }
+    $i = 0
+    $parts = foreach ($p in $script:sqCars.Parts) {
+        $i++; $to = Join-Path $load $p.Name
+        Get-SqFile "$($script:sqCars.Url)/$($p.Name)" $to $p.Size $p.Sha "Real cars, part $i of 3" $Shared
+        $to
+    }
+    $x = $script:sqCars.Extras; $zip = Join-Path $load $x.Name
+    Get-SqFile "$($script:sqCars.Url)/$($x.Name)" $zip $x.Size $x.Sha 'Real cars, part 3 of 3' $Shared
+    $Shared.message = 'Real cars: putting the files together'
+    $open = Join-Path $load 'open'
+    if (Test-Path -LiteralPath $open) { Remove-Item -LiteralPath $open -Recurse -Force }
+    Expand-ModZip $zip $open
+    $dll = Join-Path $open 'vodka\xinput1_4.dll'
+    if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne $script:sqCars.Loader) { throw 'Real cars: its loader is not the one checked for this launcher.' }
+    # The second part is written behind the first; stopped in the middle, the first is too long and is fetched again.
+    $a = [IO.File]::Open($parts[0], 'Append', 'Write')
+    try { $b = [IO.File]::OpenRead($parts[1]); try { $b.CopyTo($a, 4MB) } finally { $b.Dispose() } } finally { $a.Dispose() }
+    [void][IO.Directory]::CreateDirectory($mods)
+    foreach ($n in $script:sqCars.Files.Keys) {
+        $from = if ($n -eq 'levels.o6tail') { $parts[0] } else { Join-Path $open "mods\$n" }
+        Move-SqFile $from (Join-Path $mods $n)
+    }
+    [void][IO.Directory]::CreateDirectory((Join-Path $Stage 'cars'))
+    Move-SqFile $dll (Join-Path $Stage 'cars\opensix_lite.dll')
+    Remove-Item -LiteralPath $load -Recurse -Force
+    if (-not (Test-SqCars $GameDir $Stage)) { throw 'Real cars did not install completely. An antivirus may have removed a file: add the exceptions (Check my PC), then try again.' }
+}
+function Move-SqFile([string]$From, [string]$To) {
+    if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Force }
+    Move-Item -LiteralPath $From -Destination $To
+}
+
+function Install-SqWheelies([string]$Stage, [bool]$Refresh, $Shared) {
+    $script:packages['Wheelies'] = @('ywsav/twelve-oclock', '^Twelve-OClock-[\d.]+\.zip$', 'TwelveOClock')
+    foreach ($id in 'VISE', 'Wheelies') {
+        if ($Shared.cancel) { throw 'Stopped.' }
+        $Shared.message = $(if ($id -eq 'VISE') { 'Wheelies: getting VISE, which runs it' } else { 'Wheelies: getting Twelve O''Clock' })
+        $record = Get-ModPackage $Stage $id $Refresh
+        $file = "$Stage\packages\$id\installed.json"
+        $old = Read-ObjectFile $file
+        if ($old.folder -ne $record.folder) {
+            $payload = "$Stage\packages\$id\$($record.folder)\payload"
+            $want = $(if ($id -eq 'VISE') { 'vise_core.dll', 'xinput1_4.dll', 'vise-luau.asi' } else { , 'TwelveOClock.luau' })
+            foreach ($w in $want) {
+                if (@(Get-ChildItem -LiteralPath $payload -Recurse -File -Filter $w).Count -ne 1) { throw "Wheelies: $w is not in the download as expected (antivirus, or a changed release)." }
+            }
+            Write-ProfileText $file ($record | ConvertTo-Json)
+            if ($old.folder -match '^[0-9a-f-]{36}$') { Remove-Item -LiteralPath "$Stage\packages\$id\$($old.folder)" -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+}
+
+# Installs what is asked for, beside the window (which stays alive). $Shared.cancel stops it.
+function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars, [bool]$Wheelies, [bool]$Refresh, [scriptblock]$Say) {
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before changing mods.' }
+    $script:sqSetup = [hashtable]::Synchronized(@{ message = 'Checking the mods...'; cancel = $false })
+    $worker = [PowerShell]::Create()
+    try {
+        [void]$worker.AddScript({
+            param($Scripts, $Stage, $GameDir, $Cars, $Wheelies, $Refresh, $Shared)
+            $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            . "$Scripts\..\trainer\Profiles.ps1"
+            . "$Scripts\..\trainer\Mods.ps1"
+            . "$Scripts\StoryMods.ps1"
+            if ($Wheelies) { Install-SqWheelies $Stage $Refresh $Shared }
+            if ($Cars) { Install-SqCars $GameDir $Stage $Shared }
+        }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Wheelies).AddArgument($Refresh).AddArgument($script:sqSetup)
+        $task = $worker.BeginInvoke(); $last = ''
+        while (-not $task.IsCompleted) {
+            if ($script:sqSetup.message -ne $last) { $last = $script:sqSetup.message; & $Say $last } else { & $Say $last }
+            Start-Sleep -Milliseconds 100
+        }
+        try { [void]$worker.EndInvoke($task) } catch { throw $_.Exception.GetBaseException().Message }
+        if ($worker.HadErrors -and $worker.Streams.Error.Count) { throw [string]$worker.Streams.Error[0] }
+    } finally { $worker.Dispose(); $script:sqSetup = $null }
+}
+
+function Copy-SqNewer([string]$From, [string]$To) {
+    $a = Get-Item -LiteralPath $From; $b = Get-Item -LiteralPath $To -ErrorAction SilentlyContinue
+    if ($b -and $a.Length -eq $b.Length -and $a.LastWriteTimeUtc -eq $b.LastWriteTimeUtc) { return }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($To))
+    Copy-Item -LiteralPath $From -Destination $To -Force
+}
+
+# The saves as they are before a session with mods, the newest five kept.
+function Backup-SqSaves([string]$Data, [string]$LauncherHome) {
+    $saves = Join-Path $Data '7952987A\saves'
+    if (-not (Test-Path -LiteralPath $saves)) { return }
+    $all = Join-Path $LauncherHome 'save-backups'
+    $to = Join-Path $all ('mods-{0:yyyyMMdd-HHmmss}' -f (Get-Date))
+    [void][IO.Directory]::CreateDirectory($to)
+    Copy-Item -LiteralPath $saves -Destination $to -Recurse -Force
+    Get-ChildItem -LiteralPath $all -Directory | Where-Object Name -Match '^mods-\d{8}-\d{6}$' | Sort-Object Name -Descending |
+        Select-Object -Skip 5 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# The engine's folder for a session with mods, holding only what is switched on; returns the program to start.
+function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [bool]$Cars, [bool]$Wheelies) {
+    $stage = Get-SqStage $LauncherHome; $bin = Join-Path $stage 'bin'; $source = Split-Path -Parent $Engine
+    [void][IO.Directory]::CreateDirectory($bin)
+    # (The same program name: NVIDIA's shader heap setting goes by it.)
+    $exe = Join-Path $bin 'squeegta.exe'
+    Copy-SqNewer $Engine $exe
+    Get-ChildItem -LiteralPath $source -File -Filter *.dll | Where-Object Name -Match '^(msvcp140|vcruntime140(_1)?|SDL3|dxil|dxcompiler)\.dll$' |
+        ForEach-Object { Copy-SqNewer $_.FullName (Join-Path $bin $_.Name) }
+    if (Test-Path -LiteralPath "$source\D3D12") {
+        Get-ChildItem -LiteralPath "$source\D3D12" -File | ForEach-Object { Copy-SqNewer $_.FullName (Join-Path $bin "D3D12\$($_.Name)") }
+    }
+    $dll = Join-Path $bin 'mods\opensix_lite.dll'
+    if ($Cars) {
+        # The pack asks for the archives' own dates, which differ from one copy of the game to the next.
+        foreach ($n in 'levels', 'packs') {
+            $meta = Join-Path $GameDir "mods\$n.o6meta"
+            $date = [BitConverter]::GetBytes((Get-Item -LiteralPath (Join-Path $GameDir "$n.rpf")).LastWriteTimeUtc.ToFileTimeUtc())
+            $bytes = [IO.File]::ReadAllBytes($meta)
+            if ($bytes.Length -ne 168 -or [Text.Encoding]::ASCII.GetString($bytes, 0, 7) -ne 'O6LITE1') { throw 'Real cars: its files are damaged. Uninstall mods, then Install.' }
+            if ([BitConverter]::ToInt64($bytes, 16) -ne [BitConverter]::ToInt64($date, 0)) { [Array]::Copy($date, 0, $bytes, 16, 8); [IO.File]::WriteAllBytes($meta, $bytes) }
+        }
+        if ((Get-FileHash -LiteralPath "$stage\cars\opensix_lite.dll" -Algorithm SHA256).Hash -ne $script:sqCars.Loader) { throw 'Real cars: its loader was changed. Uninstall mods, then Install.' }
+        Copy-SqNewer "$stage\cars\opensix_lite.dll" $dll
+    } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
+    if ($Wheelies) {
+        $folder = { param($id) $r = Get-Content -LiteralPath "$stage\packages\$id\installed.json" -Raw | ConvertFrom-Json; "$stage\packages\$id\$($r.folder)\payload" }
+        $vise = (Get-ChildItem -LiteralPath (& $folder 'VISE') -Recurse -File -Filter 'vise_core.dll' | Select-Object -First 1).DirectoryName
+        $script_ = (Get-ChildItem -LiteralPath (& $folder 'Wheelies') -Recurse -File -Filter 'TwelveOClock.luau' | Select-Object -First 1).DirectoryName
+        if (-not $vise -or -not $script_) { throw 'Wheelies is not complete. Press Install / update on the Mods tab.' }
+        # VISE without its file-override plugin (nothing here uses it, and it hooks the same reads as Real cars) and
+        # without its own trainer menu.
+        foreach ($f in Get-ChildItem -LiteralPath $vise -Recurse -File) {
+            $rel = $f.FullName.Substring($vise.Length + 1)
+            if ($rel -match '^(xinput1_4\.dll|vise_core\.dll|profiles\\.*|plugins\\vise-(luau|textures)\.asi|scripts\\(lib|stdlib)\\.*)$') { Copy-SqNewer $f.FullName (Join-Path $bin $rel) }
+        }
+        foreach ($f in Get-ChildItem -LiteralPath $script_ -Recurse -File -Filter *.luau) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\$($f.FullName.Substring($script_.Length + 1))") }
+        # enable_save_blob: VISE can keep scripts' data inside the story's saves. Not here.
+        [IO.File]::WriteAllText((Join-Path $bin 'vise.ini'), "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = false`r`nenable_luau_watch = false`r`nupdate_reminder = false`r`n", [Text.Encoding]::ASCII)
+    } else {
+        foreach ($n in 'xinput1_4.dll', 'vise_core.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
+    }
+    return $exe
+}
+
+# For Start-Game: the engine to start. Unchanged with no mod on.
+function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [string]$Data, [scriptblock]$Say) {
+    $cars = $s.RealCars -eq '1'; $wheelies = $s.Wheelies -eq '1'
+    if (-not $cars -and -not $wheelies) { return $Engine }
+    $gameDir = Split-Path -Parent $Game; $stage = Get-SqStage $LauncherHome
+    try {
+        $needCars = $cars -and -not (Test-SqCars $gameDir $stage)
+        $needWheelies = $wheelies -and -not (Test-SqWheelies $stage)
+        if ($needCars -or $needWheelies) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $needWheelies $false $Say }
+        & $Say 'Setting up the mods for this session...'
+        $exe = Set-SqModSession $LauncherHome $Engine $gameDir $cars $wheelies
+        Backup-SqSaves $Data $LauncherHome
+        return $exe
+    } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods tab to play without.)" }
+}
+
+# After a session with mods: one line on how they did, or '' when none was on.
+function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
+    $on = @(); if ($Run.Settings.RealCars -eq '1') { $on += 'Real cars' }; if ($Run.Settings.Wheelies -eq '1') { $on += 'Wheelies' }
+    if (-not $on -or $Run.Engine -ne 'squeegeeta') { return '' }
+    $bin = Join-Path (Get-SqStage $LauncherHome) 'bin'; $say = @()
+    if ($Run.Settings.RealCars -eq '1') {
+        $log = Get-SqCarsLog $LauncherHome $GameDir $Run.Started
+        $text = $(if ($log) { Get-Content -LiteralPath $log -Raw } else { '' })
+        if ($text -match 'Lite: packs active') { $say += 'Real cars worked.' }
+        elseif ($text -match 'leaving [a-z ]*stock') { $say += 'Real cars did not start: the game used its own cars.' }
+        elseif (-not $text) { $say += 'Real cars left no log.' }
+    }
+    if ($Run.Settings.Wheelies -eq '1') {
+        $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
+        $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
+        if ($text -match 'Twelve O''Clock [\d.]+ \| ready') { $say += 'Wheelies worked.' } else { $say += 'Wheelies did not start.' }
+    }
+    $exit = 0; try { $exit = $Run.Larp.ExitCode } catch { }
+    if ($exit) { $say = @("The game stopped with an error, with $($on -join ' and ') on: try it with them off (Mods tab).") + $say }
+    return ($say -join ' ')
+}
+function Get-SqCarsLog([string]$LauncherHome, [string]$GameDir, $Since) {
+    $stage = Get-SqStage $LauncherHome
+    foreach ($d in "$stage\logs", "$stage\bin\logs", "$stage\bin\mods\logs", "$stage\bin", "$stage\bin\mods", $stage, "$GameDir\logs", $GameDir) {
+        $f = Get-Item -LiteralPath (Join-Path $d 'opensix-mods.log') -ErrorAction SilentlyContinue
+        if ($f -and $f.LastWriteTime -ge $Since) { return $f.FullName }
+    }
+}
+
+# Everything the Mods tab installed, taken out: the pack's six files in game\mods (nothing else there) and the session's folder.
+function Remove-SqMods([string]$LauncherHome, [string]$GameDir) {
+    if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before removing mods.' }
+    $mods = Join-Path $GameDir 'mods'; $stage = Get-SqStage $LauncherHome
+    # (Only a pack this launcher put there: its loader's copy says so.)
+    if (Test-Path -LiteralPath "$stage\cars") {
+        foreach ($n in $script:sqCars.Files.Keys) { if (Test-Path -LiteralPath "$mods\$n") { Remove-Item -LiteralPath "$mods\$n" -Force } }
+        if ((Test-Path -LiteralPath $mods) -and -not (Get-ChildItem -LiteralPath $mods -Force)) { Remove-Item -LiteralPath $mods -Force }
+    }
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+}
+
+# ---- The Mods tab (on the page New-Page made)
+function Add-SqModsPage($Settings) {
+    $script:modCars = $null; $script:modWheelies = $null
+    Add-Section 'About this tab' 'Extras for story mode, each with its own switch. Turn one off and the next Play is the normal game again. Your game files are never changed, nothing here is a cheat, and your saves are backed up before every session with a mod on.' -Left
+    $offOn = @((Item 'Off' '0'), (Item 'On' '1'))
+    Add-Section 'Real cars' '157 cars, trucks and bikes become real models, by Politohh and the modders credited on the pack''s page. Early version: expect a few odd wheels, doors or distant cars. A 3.6 GB download.'
+    $script:modCars = Add-Choice 'Real cars' $offOn $Settings.RealCars "Replaces the look of 157 vehicles all over the city, badges, rims and interiors included. Needs game version 1.0.2.1.`nMore cars sharp at once: Quality tab, Cars in full detail (8 or more). That uses more video memory."
+    Add-Section 'Wheelies (Twelve O''Clock)' 'Controlled wheelies on dirt bikes, motorcycles, quads and bicycles, and a crew to ride with. By ywsav; runs on VISE, which comes with it.'
+    $script:modWheelies = Add-Choice 'Wheelies' $offOn $Settings.Wheelies "Lift: left stick back with the gas (Ctrl + W on keyboard). Steer with the stick; let go to come down.`nDon't add another wheelie mod."
+    $how = New-Object System.Windows.Forms.Label
+    $how.Text = "Lift   stick back + gas`nSwerve   hold horn, flick stick`nCrew   hold D-pad right, tap L1`nSettings   F12, or D-pad down + L1"
+    $how.ForeColor = $muted; $how.AutoSize = $false; $how.Size = New-Object System.Drawing.Size(230, 72)
+    Add-Row 'In game' $how
+    Add-Section 'Install' 'Play installs what is on by itself. Do it here to download first and play later.'
+    $script:modState = New-Object System.Windows.Forms.Label
+    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 40)
+    Add-Row 'Installed' $script:modState
+    $script:modInstall = New-Object System.Windows.Forms.Button
+    $script:modInstall.Text = 'Install / update'; $script:modInstall.Width = 190; $script:modInstall.Height = 29
+    Add-Row 'Mods that are on' $script:modInstall 'Downloads the mods switched on above. While it runs this button stops it; the next try goes on from there.'
+    $remove = New-Object System.Windows.Forms.Button
+    $remove.Text = 'Uninstall mods'; $remove.Width = 190; $remove.Height = 29
+    Add-Row 'Start over' $remove 'Deletes both mods and everything they downloaded, and switches them off. Your saves, their backups and the game stay.'
+    Show-SqModState
+    $script:modInstall.Add_Click({
+        if ($script:sqSetup) { $script:sqSetup.cancel = $true; return }
+        if ($script:run) { & $say 'Close the game before changing mods.'; return }
+        $s = Get-Chosen; Save-Settings $s
+        if ($s.RealCars -ne '1' -and $s.Wheelies -ne '1') { & $say 'Turn a mod on first.'; return }
+        $script:modInstall.Text = 'Stop'
+        try {
+            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) ($s.RealCars -eq '1') ($s.Wheelies -eq '1') $true $say
+            & $say 'The mods are installed. Press Play.'
+        } catch { & $say "Mods: $($_.Exception.Message)" }
+        finally { $script:modInstall.Text = 'Install / update'; Show-SqModState }
+    })
+    $remove.Add_Click({
+        if ($script:sqSetup -or $script:run) { & $say 'Close the game, or stop the download, first.'; return }
+        $answer = [System.Windows.Forms.MessageBox]::Show("Delete Real cars and Wheelies with all their downloads?`n`nYour saves and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
+        if ($answer -ne 'Yes') { return }
+        try {
+            Remove-SqMods $home_ (Split-Path -Parent (Get-GameExe))
+            $script:modCars.SelectedIndex = 0; $script:modWheelies.SelectedIndex = 0
+            Save-Settings (Get-Chosen)
+            & $say 'The mods are gone. Play is the normal game.'
+        } catch { & $say "Mods: $($_.Exception.Message)" }
+        Show-SqModState
+    })
+    # Closing the window ends a download (it goes on from there next time).
+    $form.Add_FormClosing({ if ($script:sqSetup) { $script:sqSetup.cancel = $true } })
+}
+function Show-SqModState {
+    # (Without Get-GameExe's file picker: this runs as the window opens.)
+    $game = @((Get-Content -LiteralPath (Join-Path $here 'game-path.txt') -ErrorAction SilentlyContinue | Select-Object -First 1), 'D:\GTA6\game_scarlett_master.exe') |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    $cars = $false; try { if ($game) { $cars = Test-SqCars (Split-Path -Parent $game) (Get-SqStage $home_) } } catch { }
+    $wheelies = $false; try { $wheelies = Test-SqWheelies (Get-SqStage $home_) } catch { }
+    $word = { param($b) if ($b) { 'installed' } else { 'not installed' } }
+    $script:modState.Text = "Real cars: $(& $word $cars)`nWheelies: $(& $word $wheelies)"
+}
