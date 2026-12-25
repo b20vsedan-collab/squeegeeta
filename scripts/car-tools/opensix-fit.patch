@@ -1,5 +1,5 @@
 diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
-index 8dd879e..a79de6b 100644
+index 8dd879e..640d049 100644
 --- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
 +++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
 @@ -107,6 +107,7 @@ public sealed record Gta6VehiclePart(string Bone, string Object, string Material
@@ -19,7 +19,44 @@ index 8dd879e..a79de6b 100644
                  continue;
              }
              if (part.Category != Gta6VehiclePart.Glass || IsWindowBone(part.Bone.Split('.')[0].ToLowerInvariant()))
-@@ -7113,12 +7114,20 @@ public static partial class Gta6VehicleBody
+@@ -1816,13 +1817,35 @@ public static partial class Gta6VehicleBody
+         // hood in front of the windscreen. Each moves from its highest bone that carries no other seat.
+         if (plane == null && aircraft == null && !boat)
+         {
++            // A car's wheels as far apart as the model's (across and along; the donor's stood out of the CRX's narrower body),
++            // each with all of its corner.
++            bool car = modelBones.ContainsKey("wheel_rf") && modelBones.ContainsKey("steeringwheel");
++            foreach (string corner in car ? new[] { "lf", "rf", "lr", "rr" } : [])
++            {
++                if (skeleton.Bones.FirstOrDefault(b => string.Equals(b.Name, "wheel_" + corner, StringComparison.OrdinalIgnoreCase)) is not { } wheel
++                    || !modelBones.TryGetValue("wheel_" + corner, out var axle))
++                    continue;
++                var delta = ((fit?.Apply(axle) ?? axle) - global.Bones[wheel.Index].Global.Translation) with { Z = 0 };
++                if (delta.Length() is < 0.01f or > 0.2f)
++                    continue;
++                bool Corner(string name) => name.ToLowerInvariant() is var n && (n.EndsWith("_" + corner, StringComparison.Ordinal) || n.Contains("_" + corner + "_", StringComparison.Ordinal))
++                    && new[] { "wheel", "hub", "susp", "brake", "caliper", "steer_male", "axle", "arm", "spring", "damper", "tyre", "rim" }.Any(w => n.StartsWith(w, StringComparison.Ordinal));
++                var roots = skeleton.Bones.Where(b => Corner(b.Name) && b.Parent >= 0 && global.Bones[b.Parent].Global.GetRotationIdentityError() <= 1e-4f).ToList();
++                roots = [.. roots.Where(b => !roots.Any(up => up.Index != b.Index && IsUnder(skeleton, b.Index, up.Index)))];
++                if (!roots.Any(r => IsUnder(skeleton, wheel.Index, r.Index)))
++                    continue;
++                int copies = MoveBones(resource, patch, bones, inverse, locals, skeleton, global, roots, delta);
++                result.Add((roots, delta));
++                moved.Add(FormattableString.Invariant($"wheel_{corner} {delta.Length() * 100:0.0} cm (x {delta.X * 100:+0.0;-0.0} y {delta.Y * 100:+0.0;-0.0}; {string.Join("+", roots.Select(r => r.Name))}, {copies} copies)"));
++            }
+             foreach (string place in new[] { "seat_dside_f", "steeringwheel" })
+             {
+                 var bone = skeleton.Bones.FirstOrDefault(b => string.Equals(b.Name, place, StringComparison.OrdinalIgnoreCase));
+                 if (bone == null || !modelBones.TryGetValue(place, out var wanted))
+                     continue;
+                 var delta = (fit?.Apply(wanted) ?? wanted) - global.Bones[bone.Index].Global.Translation;
+-                if (delta.Length() < DriverReach || delta.Length() > CabinReach)
++                // (A car's however near: 10 cm put the CRX's driver through its roof.)
++                if (delta.Length() < (car ? 0.01f : DriverReach) || delta.Length() > CabinReach)
+                     continue;
+                 var root = bone;
+                 while (root.Parent > 0 && skeleton.Bones[root.Parent] is var up
+@@ -7113,12 +7136,20 @@ public static partial class Gta6VehicleBody
                  // took a quarter of its vertices from those, 2026-12-24).
                  if (raw.TryGetValue(MaterialSlot, out var lensIds) && slot.Layout.Find(MaterialSlot)?.Stride == 4)
                      for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
@@ -112,20 +149,32 @@ index 80bd628..6b0ccc4 100644
          for (int at = 0; at < values.Length; at += 4)
              if (values[at] != colour && values[at] != other)
 diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
-index b8be4c7..a6dcd73 100644
+index b8be4c7..91f0650 100644
 --- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
 +++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePort.cs
-@@ -379,7 +379,9 @@ public static partial class Gta6VehiclePort
+@@ -377,9 +377,8 @@ public static partial class Gta6VehiclePort
+         {
+             var fitted = fit.Apply(ownSeat);
              (shift, seatMove) = Gta6VehicleSeats.Reach(fitted, clipSeat, aircraft);
-             // (A car of its own length has room to go: along, until its seat is where the donor's clips sit the driver.)
-             if (along != 1 && MathF.Abs(clipSeat.Y - fitted.Y) < 0.5f)
+-            // (A car of its own length has room to go: along, until its seat is where the donor's clips sit the driver.)
+-            if (along != 1 && MathF.Abs(clipSeat.Y - fitted.Y) < 0.5f)
 -                shift = new System.Numerics.Vector3(0, clipSeat.Y - fitted.Y, 0);
-+                // (And up or down: a low car's seat is lower over its wheels than the donor's. Along alone left the CRX's driver
-+                // 9 cm over his seat, his head through the roof.)
-+                shift = new System.Numerics.Vector3(0, clipSeat.Y - fitted.Y, MathF.Abs(clipSeat.Z - fitted.Z) < 0.25f ? clipSeat.Z - fitted.Z : 0);
++            // (Not a car, 2026-12-25: the driver goes with the seat's bone. The CRX moved 9 cm up with its bones, and its driver
++            // stayed as far over his seat as before, his head through the roof. The bone goes to the model's seat instead: MoveHinges.)
              driverSeats = (clipSeat, fitted + shift);
              seatAt = seatMove == System.Numerics.Vector3.Zero ? null : clipSeat;
              string seat = FormattableString.Invariant($"Driver's seat: the model's at {fitted.Y:F2} m forward and {fitted.Z:F2} m up, {donor.Name}'s clips' at {clipSeat.Y:F2} and {clipSeat.Z:F2}; ")
+@@ -532,7 +531,9 @@ public static partial class Gta6VehiclePort
+             {
+                 var skeleton = Gta6DrawableFile.Load(data, entry.ResourceFlags!.Value, kind).Drawables[0].Skeleton
+                     ?? throw new InvalidDataException($"{entryName} has no skeleton.");
+-                var wheels = Gta6VehicleResize.WheelSizes(parts, bones, skeleton.Bones.Select(b => b.Name));
++                // (A car keeps the donor's wheels, 2026-12-25: with sizes of its own the CRX was drawn on fat tyres without rims,
++                // with the donor's it had both.)
++                var wheels = along != 1 ? [] : Gta6VehicleResize.WheelSizes(parts, bones, skeleton.Bones.Select(b => b.Name));
+                 data = along != 1 ? Gta6VehicleResize.Lengthen(data, entry.ResourceFlags!.Value, kind, along, wheels)
+                     : Gta6VehicleResize.Scale(data, entry.ResourceFlags!.Value, kind, size, wheels);
+                 if (suffix == "_hi")
 diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
 index f14bd6d..035231b 100644
 --- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleRegistry.cs
