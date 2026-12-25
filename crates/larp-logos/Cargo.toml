@@ -1,0 +1,15 @@
+[package]
+name = "larp-logos"
+description = "Real car logos: the makers' names and badges over the title's own, as its archives are read."
+version.workspace = true
+edition = "2021"
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+flate2 = "1"
+serde_json = "1"
+sha2 = "0.10.9"
+tracing.workspace = true
