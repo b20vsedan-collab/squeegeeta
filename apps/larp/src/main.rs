@@ -185,6 +185,22 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// Squeegeeta: make the real car logos from the player's own game and the mod's `logos.pak` (the launcher's Cars
+    /// tab does this). The game's files are only read.
+    RealLogos {
+        /// The game's folder.
+        #[arg(long)]
+        game: PathBuf,
+        /// The mod's `logos.pak`.
+        #[arg(long)]
+        pak: PathBuf,
+        /// Where to put what is made.
+        #[arg(long)]
+        out: PathBuf,
+        /// Where in `levels.rpf`, as the car loader extends it, the models will begin.
+        #[arg(long)]
+        at: u64,
+    },
     /// Bundle the latest logs and settings into a ZIP. Review it for personal information before sharing.
     ZipLogs,
     /// Report startup timings from the latest play.log without starting the game.
@@ -338,6 +354,13 @@ fn main() -> Result<()> {
             recommend::run(exe.as_deref(), apply, heap)
         }
         Command::Config => show_config(),
+        Command::RealLogos { game, pak, out, at } => {
+            use larp_logos::build;
+            let (models, _) = build::models(&game, &pak, &out, at)?;
+            anyhow::ensure!(build::check(&game, &pak, &out, at)? == models, "a model did not read back");
+            println!("{models} models, {} sticker files", build::stickers(&game, &pak, &out)?);
+            Ok(())
+        }
         Command::ZipLogs => ziplogs::run(),
         Command::StartupReport { log } => startup_report::run(log),
         #[cfg(windows)]

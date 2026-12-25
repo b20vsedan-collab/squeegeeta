@@ -241,9 +241,36 @@ fn wide(path: *const u16) -> Wide {
         let len = (0..).take_while(|&i| *path.add(i) != 0).count();
         std::slice::from_raw_parts(path, len)
     };
-    let host = translate(path_slice);
+    let host = logos(path_slice).or_else(|| translate(path_slice));
     trace(path_slice, host.as_deref());
     Wide(path, host)
+}
+
+/// Squeegeeta: the real logos' own copy of a vehicle sticker file, in the folder `LARP_REAL_LOGOS` names (made by
+/// `real-logos`, the same size as the title's), in the title's own one's place. `None` for every other path, and
+/// without that folder.
+fn logos(path: &[u16]) -> Option<Vec<u16>> {
+    static FOLDER: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let folder = FOLDER.get_or_init(|| std::env::var_os("LARP_REAL_LOGOS").filter(|v| !v.is_empty()).map(Into::into)).as_ref()?;
+    let name = sticker_file(path)?;
+    let at = folder.join(r"data\ttdb\vehicles").join(&name);
+    if !at.is_file() {
+        return None;
+    }
+    tracing::info!(name, "real logos: the changed sticker file is opened");
+    Some(std::os::windows::ffi::OsStrExt::encode_wide(at.as_os_str()).chain([0]).collect())
+}
+
+/// The file's name when `path` is one of the vehicles' sticker files.
+fn sticker_file(path: &[u16]) -> Option<String> {
+    let end: Vec<u16> = ".ttpf".encode_utf16().collect();
+    let lower = |c: &u16| if (0x41..=0x5a).contains(c) { c | 0x20 } else { *c };
+    if path.len() < end.len() || !path[path.len() - end.len()..].iter().map(lower).eq(end) {
+        return None;
+    }
+    let whole = String::from_utf16(path).ok()?.to_ascii_lowercase().replace('/', "\\");
+    let (folder, name) = whole.rsplit_once('\\')?;
+    folder.ends_with(r"data\ttdb\vehicles").then(|| name.to_owned())
 }
 
 /// Every title path at trace level, with the host path if rewritten.
@@ -267,6 +294,7 @@ fn narrow(path: *const c_char) -> Option<Vec<u16>> {
     // allocation unless the drive letter is actually mounted.
     match bytes.strip_prefix(br"\\?\").unwrap_or(bytes) {
         [letter, b':', ..] if drive_index(*letter).is_some_and(is_mounted) => {}
+        [.., b'.', a, b, c, d] if [*a, *b, *c, *d].eq_ignore_ascii_case(b"ttpf") => {}
         _ => {
             tracing::trace!(path = %String::from_utf8_lossy(bytes), "title path: passed to the host");
             return None;
@@ -280,7 +308,7 @@ fn narrow(path: *const c_char) -> Option<Vec<u16>> {
         MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), n);
         wide
     };
-    let host = translate(&wide);
+    let host = logos(&wide).or_else(|| translate(&wide));
     trace(&wide, host.as_deref());
     host
 }
@@ -885,6 +913,15 @@ mod tests {
 
     fn w(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
+    }
+
+    #[test]
+    fn only_the_vehicles_sticker_files_have_a_copy() {
+        let name = |s: &str| sticker_file(&w(s));
+        assert_eq!(name(r"G:\data\ttdb\vehicles\ttdb_vehicles.ttpf").as_deref(), Some("ttdb_vehicles.ttpf"));
+        assert_eq!(name(r"\\?\D:\GTA6\data/ttdb/Vehicles/TTDB_vehicles_loose_0_1.TTPF").as_deref(), Some("ttdb_vehicles_loose_0_1.ttpf"));
+        assert_eq!(name(r"G:\data\ttdb\peds\ttdb_vehicles.ttpf"), None);
+        assert_eq!(name(r"G:\data\ttdb\vehicles\ttdb_vehicles.rpf"), None);
     }
 
     #[test]

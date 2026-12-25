@@ -142,7 +142,7 @@ pub fn models(game: &Path, pak: &Path, out: &Path, at: u64) -> Result<(usize, us
         file.write_all(&m.data)?;
         to += m.data.len() as u64;
         lines += &format!(
-            "{}\tredirect {:016X} {:X} {:X} {} 2 {}\n",
+            "{}\tredirect {:016X} {:X} {:X} {} 02 {}\n",
             m.name, a.header.id(), m.record_at - TABLE_AT, m.row_at - TABLE_AT, hex(&m.record), hex(&m.table)
         );
     }
@@ -277,7 +277,7 @@ pub fn check(game: &Path, pak: &Path, out: &Path, at: u64) -> Result<usize> {
     for line in std::fs::read_to_string(out.join(LINES))?.lines() {
         let (name, line) = line.split_once('\t').context("a line without its name")?;
         let f: Vec<&str> = line.split(' ').collect();
-        ensure!(f.len() == 7 && f[0] == "redirect" && f[5] == "2", "{name}: a bad line");
+        ensure!(f.len() == 7 && f[0] == "redirect" && f[5] == "02", "{name}: a bad line");
         let bytes = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16)).collect::<Result<Vec<u8>, _>>();
         let (record, table) = (bytes(f[4])?, bytes(f[6])?);
         let word = |at: usize| u64::from(u32::from_le_bytes(record[at..at + 4].try_into().unwrap()));

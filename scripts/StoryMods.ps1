@@ -76,6 +76,16 @@ $script:sqTrueKeys = @{
     Icons = 4942786, 577001
     IconsSha = '8FD8E6CAD027601CECC071FE74316EC555707FA398A717AE36FC4516F5391F88'
 }
+# Real logos (robin00795/gta6-real-car-logos, user 12-25: "just have it toggleable ... dont apply this mod to any car
+# that is not using default car models"): the makers' names and badges on the game's own cars. The download holds only
+# differences to the player's files; the engine (squeegta real-logos, crates/larp-logos) makes the models and the three
+# sticker files from them, and the cars' loader shows them. Its own loader and installer are not used. No licence is
+# given: fetched from its own page, nothing of it is here. The vehicles' names in menus stay the game's.
+$script:sqLogos = @{
+    Url = 'https://github.com/robin00795/gta6-real-car-logos/releases/download/v1.9/Vrais-Logos-Voitures-1.9.zip'
+    Size = 328522826L; Sha = 'C7DB05D9AD3D111928397B310DE7B6101FFD0BBA53E35DA6434EEB014BAFCE2B'
+    Pak = 'Vrais-Logos-Voitures-1.9/logos.pak'; PakSize = 327973254L
+}
 # The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
 $script:sqMods = [ordered]@{
     Wheelies = @{ Name = 'Wheelies'; Test = { param($Stage) Test-SqWheelies $Stage } }
@@ -102,6 +112,8 @@ function Get-SqCarTable {
 function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=(pack|own\.\w+)$' }) }
 function Test-SqCarsOn($s) { $s.RealCars -eq '1' -and @(Get-SqCarPicks $s.CarPicks).Count -gt 0 }
 
+function Test-SqLogosOn($s) { $s.RealLogos -eq '1' }
+
 # The player's own models (made on this PC by scripts\car-tools, never part of the download): launcher\own-cars has
 # own-cars.txt (id, key, name, line of the list, tab between; an archive's shared table is there for every mix of its
 # models, as *archive and the mix's keys with + between) and own.bin, the data the lines point at.
@@ -115,27 +127,53 @@ function Get-SqOwnCars([string]$Stage) {
     }
 }
 
-# Puts own.bin where levels.o6tail's trailer was (own.bin ends with the same trailer), once for each own.bin. What is
-# there is noted in cars\own-tail.txt: own.bin's checksum, the tail's size and checksum; 'writing' while it is not whole.
+# Puts what this PC made where levels.o6tail's trailer was, and the trailer behind it again: own.bin (it ends with the
+# same trailer), then the real logos' models, each when it is there. Done again only when one of them changed. What is
+# there is noted in cars\own-tail.txt: their checksums, the tail's size and checksum; 'writing' while it is not whole.
 function Set-SqOwnTail([string]$GameDir, [string]$Stage) {
-    $tail = "$GameDir\mods\levels.o6tail"; $note = "$Stage\cars\own-tail.txt"; $own = Join-Path (Get-SqOwnFolder $Stage) 'own.bin'
-    $sum = (Get-FileHash -LiteralPath $own -Algorithm SHA256).Hash
+    $tail = "$GameDir\mods\levels.o6tail"; $note = "$Stage\cars\own-tail.txt"; $own = Join-Path (Get-SqOwnFolder $Stage) 'own.bin'; $logos = "$Stage\logos"
+    $sum = $(if (Test-Path -LiteralPath $own) { (Get-FileHash -LiteralPath $own -Algorithm SHA256).Hash } else { '-' })
+    $made = Test-Path -LiteralPath "$logos\made.txt"
+    if ($made) { $sum += "+$((Get-FileHash -LiteralPath "$logos\models.txt" -Algorithm SHA256).Hash)" }
     $was = $(if (Test-Path -LiteralPath $note) { ([IO.File]::ReadAllText($note)).Split(' ') } else { @('') })
     if ($was.Length -eq 3 -and $was[0] -eq $sum -and (Get-Item -LiteralPath $tail).Length -eq [long]$was[1]) { return }
     [IO.File]::WriteAllText($note, 'writing')
     $out = [IO.File]::Open($tail, 'Open', 'ReadWrite')
     try {
         $out.SetLength($script:sqCars.Files['levels.o6tail'] - $script:sqCars.Trailer); [void]$out.Seek(0, 'End')
-        $in = [IO.File]::OpenRead($own); try { $in.CopyTo($out, 4MB) } finally { $in.Dispose() }
+        if (Test-Path -LiteralPath $own) {
+            $in = [IO.File]::OpenRead($own); try { $in.CopyTo($out, 4MB) } finally { $in.Dispose() }
+            $out.SetLength($out.Length - $script:sqCars.Trailer); [void]$out.Seek(0, 'End')
+        }
+        if ($made) { $in = [IO.File]::OpenRead("$logos\models.bin"); try { $in.CopyTo($out, 4MB) } finally { $in.Dispose() } }
+        # (The trailer is the game's archive's own end.)
+        $in = [IO.File]::OpenRead("$GameDir\levels.rpf"); try { [void]$in.Seek(-$script:sqCars.Trailer, 'End'); $in.CopyTo($out) } finally { $in.Dispose() }
         $size = $out.Length
     } finally { $out.Dispose() }
     [IO.File]::WriteAllText($note, "$sum $size $((Get-FileHash -LiteralPath $tail -Algorithm SHA256).Hash)")
 }
 
+# The real logos' lines (logos\models.txt: entry, tab, line) for every vehicle left on its default. Their places are
+# counted as if the models stood right behind the pack; own.bin is before them when there is one.
+function Get-SqLogoLines([string]$Stage, [string[]]$Picked, $Taken) {
+    $own = Join-Path (Get-SqOwnFolder $Stage) 'own.bin'; $shift = 0L
+    if (Test-Path -LiteralPath $own) { $shift = ((Get-Item -LiteralPath $own).Length - $script:sqCars.Trailer) / 16 }
+    # An entry is a vehicle's by its name: growler_hi.zft, growler_bonnet_01_mid.zft. (sandkingxt is not sandking.)
+    $not = $(if ($Picked) { '^(' + (@($Picked | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')[_.]' })
+    foreach ($l in [IO.File]::ReadAllLines("$Stage\logos\models.txt")) {
+        $name, $line = $l.Split("`t"); $f = $line.Split(' ')
+        if (($not -and $name -match $not) -or $Taken["$($f[1]) $($f[2])"]) { continue }
+        # The record's place: 4 bytes at 12, low byte first, in 16s.
+        $h = $f[4]; $at = [Convert]::ToInt64($h.Substring(30, 2) + $h.Substring(28, 2) + $h.Substring(26, 2) + $h.Substring(24, 2), 16) + $shift
+        $f[4] = $h.Substring(0, 24) + [BitConverter]::ToString([BitConverter]::GetBytes([uint32]$at)).Replace('-', '') + $h.Substring(32)
+        $f -join ' '
+    }
+}
+
 # Writes game\mods' list with the chosen cars only: a car whose lines are left out stays the game's own. An archive's
 # shared table (its cars' size, wheels and lamp glow) goes with the pack as soon as one of its cars is chosen, so a car
 # left on default next to it can have its lights' glow slightly off. The player's own models bring theirs.
-function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars) {
+function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]$Logos) {
     $picks = @($Cars | Where-Object { $_ -like '*=pack' } | ForEach-Object { $_.Split('=')[0] })
     $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
     foreach ($n in $script:sqCarsKept) {
@@ -147,8 +185,8 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars) {
     $ownAll = @(Get-SqOwnCars $Stage)
     $mine = @($ownAll | Where-Object { "$($_.Id)=own.$($_.Key)" -in $ownPicks }); $own = @($mine | ForEach-Object Line)
     $tables = @{}
+    if ($own -or $Logos) { Set-SqOwnTail $GameDir $Stage }
     if ($own) {
-        Set-SqOwnTail $GameDir $Stage
         foreach ($a in $mine | Group-Object { $_.Line.Split(' ')[1] }) {
             $mix = @($a.Group | ForEach-Object Key | Sort-Object -Unique) -join '+'
             $c = @($ownAll | Where-Object { $_.Id -eq "*$($a.Name)" -and (@($_.Key.Split('+') | Sort-Object) -join '+') -eq $mix })
@@ -162,6 +200,8 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars) {
     $out = New-Object Text.StringBuilder
     $hasCars = @{}; foreach ($i in $of.Keys) { $hasCars[$lines[$i].Split(' ')[1]] = 1 }
     for ($i = 0; $i -lt $lines.Length; $i++) {
+        # (With the logos alone, none of the pack.)
+        if (-not $Cars -and $lines[$i] -match '^(redirect|add) ') { continue }
         if ($of[$i]) { if ($of[$i] -notin $picks) { continue } }
         elseif ($lines[$i].StartsWith('redirect ')) {
             # (packs.rpf's own shared files name every car, bikes too: always there.)
@@ -172,6 +212,11 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars) {
         [void]$out.Append($lines[$i]).Append("`r`n")
     }
     foreach ($l in @($own) + @($tables.Values)) { if ($l) { [void]$out.Append($l).Append("`r`n") } }
+    if ($Logos) {
+        # The pack's and the player's own lines go first: an entry one of them has gets no logo.
+        $taken = @{}; foreach ($l in $out.ToString() -split "`r`n") { $f = $l.Split(' '); if ($f[0] -eq 'redirect') { $taken["$($f[1]) $($f[2])"] = 1 } }
+        foreach ($l in Get-SqLogoLines $Stage @($Cars | Where-Object { $_ } | ForEach-Object { $_.Split('=')[0] }) $taken) { [void]$out.Append($l).Append("`r`n") }
+    }
     [IO.File]::WriteAllText("$GameDir\mods\opensix-lite.txt", $out.ToString(), [Text.Encoding]::ASCII)
     # The Schafter V12's engine sound comes with its car.
     if ('schafter3' -in $picks) { Copy-Item -LiteralPath "$Stage\cars\e60.engine" -Destination "$GameDir\mods\e60.engine" -Force }
@@ -420,14 +465,60 @@ function Get-SqTrueKeysEnv([string]$LauncherHome) {
     @{ LARP_TRUEKEYS = Join-Path (Get-SqStage $LauncherHome) 'truekeys'; LARP_CONTROLS = 'auto'; LARP_PROMPTS = 'xbox' }
 }
 
-# Installs what is asked for, beside the window (which stays alive). $Shared.cancel stops it.
-function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars, [string[]]$Mods, [bool]$Refresh, [scriptblock]$Say) {
+
+function Test-SqLogos([string]$Stage) {
+    $dir = "$Stage\logos"
+    if (-not (Test-Path -LiteralPath "$dir\made.txt") -or [IO.File]::ReadAllText("$dir\made.txt") -ne $script:sqLogos.Sha) { return $false }
+    foreach ($n in 'models.txt', 'models.bin', 'data\ttdb\vehicles\ttdb_vehicles.ttpf', 'data\ttdb\vehicles\ttdb_vehicles_loose_0_1.ttpf', 'data\ttdb\vehicles\ttdb_vehicles_loose_1_1.ttpf') {
+        if (-not (Test-Path -LiteralPath "$dir\$n")) { return $false }
+    }
+    return $true
+}
+# The download, and with an engine to do it, the logos made from the player's own game (about a minute).
+function Install-SqLogos([string]$GameDir, [string]$Stage, [string]$Engine, $Shared) {
+    if (Test-SqLogos $Stage) { return }
+    $dir = "$Stage\logos"; [void][IO.Directory]::CreateDirectory($dir)
+    $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($dir))
+    if ($drive.AvailableFreeSpace -lt 6GB) { throw "Real logos needs 6 GB free on $($drive.Name) to install (5 GB after)." }
+    $pak = "$dir\logos.pak"
+    if (-not (Test-Path -LiteralPath $pak) -or (Get-Item -LiteralPath $pak).Length -ne $script:sqLogos.PakSize) {
+        $zip = "$dir\logos.zip"
+        Get-SqFile $script:sqLogos.Url $zip $script:sqLogos.Size $script:sqLogos.Sha 'Real logos' $Shared
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $z = [IO.Compression.ZipFile]::OpenRead($zip)
+        try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry($script:sqLogos.Pak), $pak, $true) } finally { $z.Dispose() }
+        Remove-Item -LiteralPath $zip -Force
+    }
+    if (-not $Engine) { return }
+    $Shared.message = 'Real logos: making them from your own game files (about a minute, once)'
+    $at = $script:sqCars.Game['levels.rpf'] + $script:sqCars.Files['levels.o6tail'] - 2 * $script:sqCars.Trailer
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $Engine; $psi.Arguments = "real-logos --game `"$GameDir`" --pak `"$pak`" --out `"$dir`" --at $at"
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    try {
+        $why = $p.StandardError.ReadToEndAsync()
+        while (-not $p.WaitForExit(300)) { if ($Shared.cancel) { $p.Kill(); $p.WaitForExit(); throw 'Stopped.' } }
+        $p.WaitForExit()
+        if ($p.ExitCode -ne 0) { throw "Real logos could not be made: $("$($why.Result)".Trim())" }
+    } finally { $p.Dispose() }
+    [IO.File]::WriteAllText("$dir\made.txt", $script:sqLogos.Sha)
+    Remove-Item -LiteralPath $pak -Force
+    $Shared.message = 'Real logos: putting them with the modded cars'' files'
+    Set-SqOwnTail $GameDir $Stage
+}
+# What the engine is told with the logos on: where its copies of the sticker files are (crates/larp-hle files.rs).
+function Get-SqLogosEnv([string]$LauncherHome) { @{ LARP_REAL_LOGOS = Join-Path (Get-SqStage $LauncherHome) 'logos' } }
+
+# Installs what is asked for, beside the window (which stays alive). $Shared.cancel stops it. $Logos: '' without the real
+# logos, 'get' to only download them, or the engine that makes them.
+function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars, [string[]]$Mods, [bool]$Refresh, [scriptblock]$Say, [string]$Logos) {
     if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before changing mods.' }
     $script:sqSetup = [hashtable]::Synchronized(@{ message = 'Checking the mods...'; cancel = $false })
     $worker = [PowerShell]::Create()
     try {
         [void]$worker.AddScript({
-            param($Scripts, $Stage, $GameDir, $Cars, $Mods, $Refresh, $Shared)
+            param($Scripts, $Stage, $GameDir, $Cars, $Mods, $Refresh, $Shared, $Logos)
             $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             . "$Scripts\..\trainer\Profiles.ps1"
@@ -439,8 +530,9 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
             if ($Mods -contains 'Emotes') { Install-SqEmotes $Stage $Shared }
             if ($Mods -contains 'TrueKeys') { Install-SqTrueKeys $Stage $Shared }
             if ($Mods -contains 'Homestead') { Install-SqHomestead $Stage $Shared }
-            if ($Cars) { Install-SqCars $GameDir $Stage $Shared }
-        }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Mods).AddArgument($Refresh).AddArgument($script:sqSetup)
+            if ($Cars -or $Logos) { Install-SqCars $GameDir $Stage $Shared }
+            if ($Logos) { Install-SqLogos $GameDir $Stage $(if ($Logos -ne 'get') { $Logos }) $Shared }
+        }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Mods).AddArgument($Refresh).AddArgument($script:sqSetup).AddArgument($Logos)
         $task = $worker.BeginInvoke(); $last = ''
         while (-not $task.IsCompleted) {
             if ($script:sqSetup.message -ne $last) { $last = $script:sqSetup.message; & $Say $last } else { & $Say $last }
@@ -471,7 +563,7 @@ function Backup-SqSaves([string]$Data, [string]$LauncherHome) {
 }
 
 # The engine's folder for a session with mods, holding only what is switched on; returns the program to start.
-function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [string[]]$Mods) {
+function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [string[]]$Mods, [bool]$Logos) {
     $stage = Get-SqStage $LauncherHome; $bin = Join-Path $stage 'bin'; $source = Split-Path -Parent $Engine
     [void][IO.Directory]::CreateDirectory($bin)
     # (The same program name: NVIDIA's shader heap setting goes by it.)
@@ -483,8 +575,8 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         Get-ChildItem -LiteralPath "$source\D3D12" -File | ForEach-Object { Copy-SqNewer $_.FullName (Join-Path $bin "D3D12\$($_.Name)") }
     }
     $dll = Join-Path $bin 'mods\opensix_lite.dll'
-    if ($Cars) {
-        Set-SqCarList $GameDir $stage $Cars
+    if ($Cars -or $Logos) {
+        Set-SqCarList $GameDir $stage $Cars $Logos
         # The pack asks for the archives' own dates, which differ from one copy of the game to the next, and for its
         # list's checksum.
         $sum = (Get-FileHash -LiteralPath "$GameDir\mods\opensix-lite.txt" -Algorithm SHA256).Hash
@@ -559,15 +651,16 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
 
 # For Start-Game: the engine to start. Unchanged with no mod on.
 function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [string]$Data, [scriptblock]$Say) {
-    $cars = Test-SqCarsOn $s; $mods = @(Get-SqModsOn $s)
-    if (-not $cars -and -not $mods) { return $Engine }
+    $cars = Test-SqCarsOn $s; $logos = Test-SqLogosOn $s; $mods = @(Get-SqModsOn $s)
+    if (-not $cars -and -not $logos -and -not $mods) { return $Engine }
     $gameDir = Split-Path -Parent $Game; $stage = Get-SqStage $LauncherHome
     try {
-        $needCars = $cars -and -not (Test-SqCars $gameDir $stage)
+        $needCars = ($cars -or $logos) -and -not (Test-SqCars $gameDir $stage)
+        $needLogos = $logos -and -not (Test-SqLogos $stage)
         $need = @($mods | Where-Object { -not (& $script:sqMods[$_].Test $stage) })
-        if ($needCars -or $need) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $need $false $Say }
+        if ($needCars -or $needLogos -or $need) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $need $false $Say $(if ($needLogos) { $Engine }) }
         & $Say 'Setting up the mods for this session...'
-        $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $mods
+        $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $mods $logos
         Backup-SqSaves $Data $LauncherHome
         return $exe
     } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods or Cars tab to play without.)" }
@@ -575,15 +668,16 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
 
 # After a session with mods: one line on how they did, or '' when none was on.
 function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
-    $on = @(); if (Test-SqCarsOn $Run.Settings) { $on += 'Modded cars' }; foreach ($m in Get-SqModsOn $Run.Settings) { $on += $script:sqMods[$m].Name }
+    $on = @(); if (Test-SqCarsOn $Run.Settings) { $on += 'Modded cars' }; if (Test-SqLogosOn $Run.Settings) { $on += 'Real logos' }; foreach ($m in Get-SqModsOn $Run.Settings) { $on += $script:sqMods[$m].Name }
     if (-not $on -or $Run.Engine -ne 'squeegeeta') { return '' }
     $bin = Join-Path (Get-SqStage $LauncherHome) 'bin'; $say = @()
-    if (Test-SqCarsOn $Run.Settings) {
+    $what = @($on | Where-Object { $_ -in 'Modded cars', 'Real logos' }) -join ' and '
+    if ($what) {
         $log = Get-SqCarsLog $LauncherHome $GameDir $Run.Started
         $text = $(if ($log) { Get-Content -LiteralPath $log -Raw } else { '' })
-        if ($text -match 'Lite: packs active') { $say += 'Modded cars worked.' }
-        elseif ($text -match 'leaving [a-z ]*stock') { $say += 'Modded cars did not start: the game used its own cars.' }
-        elseif (-not $text) { $say += 'Modded cars left no log.' }
+        if ($text -match 'Lite: packs active') { $say += "$what worked." }
+        elseif ($text -match 'leaving [a-z ]*stock') { $say += "$what did not start: the game used its own cars." }
+        elseif (-not $text) { $say += "$what left no log." }
     }
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
@@ -671,7 +765,7 @@ function Add-SqModsPage($Settings) {
     $script:modTint = Add-Choice 'Color tint' $filter $Settings.ColorTint 'The slight yellow-green tint over the whole picture. Off makes it neutral at the same brightness. New: not seen in game yet. F10 in game changes it live.'
     Add-Section 'Install' 'Play installs what is on by itself. Do it here to download first and play later.'
     $script:modState = New-Object System.Windows.Forms.Label
-    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 128)
+    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 144)
     Add-Row 'Installed' $script:modState
     $script:modInstall = New-Object System.Windows.Forms.Button
     $script:modInstall.Text = 'Install / update'; $script:modInstall.Width = 190; $script:modInstall.Height = 29
@@ -685,10 +779,10 @@ function Add-SqModsPage($Settings) {
         if ($script:run) { & $say 'Close the game before changing mods.'; return }
         $s = Get-Chosen; Save-Settings $s
         $mods = @(Get-SqModsOn $s)
-        if (-not (Test-SqCarsOn $s) -and -not $mods) { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
+        if (-not (Test-SqCarsOn $s) -and -not (Test-SqLogosOn $s) -and -not $mods) { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
         $script:modInstall.Text = 'Stop'
         try {
-            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) $mods $true $say
+            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) $mods $true $say $(if (Test-SqLogosOn $s) { 'get' })
             & $say 'The mods are installed. Press Play.'
         } catch { & $say "Mods: $($_.Exception.Message)" }
         finally { $script:modInstall.Text = 'Install / update'; Show-SqModState }
@@ -699,7 +793,7 @@ function Add-SqModsPage($Settings) {
         if ($answer -ne 'Yes') { return }
         try {
             Remove-SqMods $home_ (Split-Path -Parent (Get-GameExe))
-            $script:modCars.SelectedIndex = 0; foreach ($c in $script:modSwitch.Values) { $c.SelectedIndex = 0 }
+            $script:modCars.SelectedIndex = 0; $script:modLogos.SelectedIndex = 0; foreach ($c in $script:modSwitch.Values) { $c.SelectedIndex = 0 }
             Save-Settings (Get-Chosen)
             & $say 'The mods are gone. Play is the normal game.'
         } catch { & $say "Mods: $($_.Exception.Message)" }
@@ -716,12 +810,22 @@ function Add-SqCarsPage($Settings) {
     $picks = @(Get-SqCarPicks $Settings.CarPicks); $own = @(Get-SqOwnCars (Get-SqStage $home_))
     $table = @(Get-SqCarTable | Where-Object { $_.Real -or $_.Id -in $own.Id })
     $kinds = New-Object SqTabs; $kinds.Dock = 'Fill'
-    $bar = New-Object System.Windows.Forms.Panel; $bar.Dock = 'Top'; $bar.Height = 48; $bar.BackColor = $pageBack
+    $bar = New-Object System.Windows.Forms.Panel; $bar.Dock = 'Top'; $bar.Height = 84; $bar.BackColor = $pageBack
     $outer.Controls.Add($kinds); $outer.Controls.Add($bar)
     $l = New-Object System.Windows.Forms.Label
     $l.Text = 'Modded cars'; $l.Font = $headFont; $l.ForeColor = $accent; $l.AutoSize = $true; $l.Location = New-Object System.Drawing.Point(16, 14)
     $script:modCars = New-Combo @((Item 'Off: the game''s own cars' '0'), (Item 'On: my picks below' '1')) $Settings.RealCars
     $script:modCars.Width = 210; $script:modCars.Location = New-Object System.Drawing.Point(140, 11)
+    $ll = New-Object System.Windows.Forms.Label
+    $ll.Text = 'Real logos'; $ll.Font = $headFont; $ll.ForeColor = $accent; $ll.AutoSize = $true; $ll.Location = New-Object System.Drawing.Point(16, 50)
+    $script:modLogos = New-Combo @((Item 'Off: the game''s own badges' '0'), (Item 'On: cars left on Default' '1')) $Settings.RealLogos
+    $script:modLogos.Width = 210; $script:modLogos.Location = New-Object System.Drawing.Point(140, 47)
+    $ln = New-Object System.Windows.Forms.Label
+    $ln.Text = 'Real makers'' badges on the game''s own cars. Modded ones are left alone.'; $ln.ForeColor = $muted; $ln.AutoSize = $true; $ln.Location = New-Object System.Drawing.Point(366, 51)
+    foreach ($c in $ll, $script:modLogos) {
+        $c.Tag = [string[]]@('Real logos', "The makers' own badges and stickers on every vehicle left on Default below, also with Modded cars off. By robin00795, 1.9. Names in menus stay the game's. Motorcycles take their badges from pictures all vehicles share. The first Play with it on downloads 0.3 GB, makes the logos from your own game files in about a minute and uses 5 GB of disk. It needs the modded cars' files too (3.6 GB, once).")
+        $c.Add_MouseEnter($showAbout)
+    }
     $script:modCarCount = New-Object System.Windows.Forms.Label
     $script:modCarCount.ForeColor = $muted; $script:modCarCount.AutoSize = $true; $script:modCarCount.Location = New-Object System.Drawing.Point(366, 15)
     $none = New-Object System.Windows.Forms.Button
@@ -730,7 +834,7 @@ function Add-SqCarsPage($Settings) {
         $c.Tag = [string[]]@('Modded cars', "Off keeps your picks but plays with the game's own cars. The first Play with a pick downloads the models (3.6 GB, once). Early versions by their makers: a few have odd wheels, doors or textures. If one looks wrong, set it back to Default.")
         $c.Add_MouseEnter($showAbout)
     }
-    $bar.Controls.AddRange(@($l, $script:modCars, $script:modCarCount, $none))
+    $bar.Controls.AddRange(@($l, $script:modCars, $script:modCarCount, $none, $ll, $script:modLogos, $ln))
     $script:modCarPicks = [ordered]@{}
     foreach ($kind in $table | Select-Object -ExpandProperty Kind -Unique) {
         $p = New-Object System.Windows.Forms.TabPage
@@ -775,7 +879,8 @@ function Show-SqModState {
         Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     $cars = $false; try { if ($game) { $cars = Test-SqCars (Split-Path -Parent $game) (Get-SqStage $home_) } } catch { }
     $word = { param($b) if ($b) { 'installed' } else { 'not installed' } }
-    $lines = @("Modded cars: $(& $word $cars)")
+    $logos = $false; try { $logos = Test-SqLogos (Get-SqStage $home_) } catch { }
+    $lines = @("Modded cars: $(& $word $cars)", "Real logos: $(& $word $logos)")
     foreach ($m in $script:sqMods.Values) { $there = $false; try { $there = & $m.Test (Get-SqStage $home_) } catch { }; $lines += "$($m.Name): $(& $word $there)" }
     $script:modState.Text = $lines -join "`n"
 }

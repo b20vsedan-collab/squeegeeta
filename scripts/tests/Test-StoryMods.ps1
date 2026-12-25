@@ -11,7 +11,7 @@ try {
     foreach ($d in $home_, $game, $src, "$rel\D3D12", "$t\pack\mods", "$t\pack\vodka", "$t\data\7952987A\saves") { [void][IO.Directory]::CreateDirectory($d) }
     foreach ($n in 'squeegta.exe', 'SDL3.dll', 'D3D12\D3D12Core.dll') { Set-Content "$rel\$n" $n }
     Set-Content "$t\data\7952987A\saves\one" 'save'
-    Set-Content "$game\levels.rpf" 'levels archive'; Set-Content "$game\packs.rpf" 'packs archive'
+    [IO.File]::WriteAllText("$game\levels.rpf", 'levels archive half'); Set-Content "$game\packs.rpf" 'packs archive'
     $before = (Get-FileHash "$game\levels.rpf").Hash
     # The pack in small: the worker reads StoryMods.ps1 itself, so a copy of the scripts with the small sizes is used.
     [IO.File]::WriteAllText("$src\levels.o6tail.part1", 'first half,'); [IO.File]::WriteAllText("$src\levels.o6tail.part2", 'second half')
@@ -76,7 +76,21 @@ try {
     Check "two own models with their table ($(& $list))" ((& $list) -eq 'A9B657435D1E6DE1 all; CC new; AA 11 22 mine2 02 aa; AA 12 22 other 02 aa; AA shared 33 table23 03 aa')
     $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check "back to the pack's ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
+    # The real logos, as making them leaves them: on what is left on default, behind own.bin's 32 bytes (2 places of 16).
+    $lg = "$home_\mods-session\logos"; [void][IO.Directory]::CreateDirectory("$lg\data\ttdb\vehicles")
+    foreach ($n in 'ttdb_vehicles', 'ttdb_vehicles_loose_0_1', 'ttdb_vehicles_loose_1_1') { Set-Content "$lg\data\ttdb\vehicles\$n.ttpf" $n }
+    [IO.File]::WriteAllText("$home_\own-cars\own.bin", ('MY BIKE ' * 4) + ' half'); [IO.File]::WriteAllText("$lg\models.bin", 'LOGOS')
+    $rec = { param($at) ('0' * 24) + $at + '0A000000' }
+    Set-Content "$lg\models.txt" "one_hi.zft`tredirect DD 1 9 $(& $rec 'FF000000') 02 aa", "onexl_hi.zft`tredirect DD 2 9 $(& $rec '00010000') 02 aa", "gone_mid.zft`tredirect AA shared 9 $(& $rec '00000000') 02 aa", "five.zft`tredirect DD 3 9 $(& $rec 'FFFFFF00') 02 aa"
+    [IO.File]::WriteAllText("$lg\made.txt", $script:sqLogos.Sha); $s.RealLogos = '1'
+    [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    $two = "DD 2 9 $(& $rec '02010000') 02 aa"; $three = "DD 3 9 $(& $rec '01000001') 02 aa"
+    Check "logos: not on the picked car or a line already there ($(& $list))" ((& $list) -eq "AA one; AA shared; A9B657435D1E6DE1 all; CC new; $two; $three")
+    $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta"); $h = ([BitConverter]::ToString($m, 40, 32)).Replace('-', '')
+    Check 'logos: in the tail behind the own models, the trailer last' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq "first half,second$('MY BIKE ' * 4)LOGOS half" -and $h -eq (& $sha "$game\mods\levels.o6tail"))
     $s.RealCars = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check "logos with modded cars off: on every car, nothing of the pack ($(& $list))" ((& $list) -eq "DD 1 9 $(& $rec '01010000') 02 aa; $two; AA shared 9 $(& $rec '02000000') 02 aa; $three" -and (Test-Path "$bin\mods\opensix_lite.dll"))
+    $s.RealLogos = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'cars off, wheelies on' (-not (Test-Path "$bin\mods\opensix_lite.dll") -and (Test-Path "$bin\vise_core.dll"))
     $s.RealCars = '1'; $s.Wheelies = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'cars on, wheelies off' ((Test-Path "$bin\mods\opensix_lite.dll") -and -not (Test-Path "$bin\vise_core.dll") -and -not (Test-Path "$bin\xinput1_4.dll"))

@@ -1870,3 +1870,15 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   (k) Harley (Street Glide Special) on the Sovereign, which the pack has no model for (a story-cars.txt row without a real
   one shows only with a model of the player's own). The converter turns reflectivePower / 0.45 x gloss above 0.65 into
   chrome: seat and inner fairing came out silver until lowered in the .yft.xml. (l) VISF (explicit scenes) was declined.
+  (Real logos) Cars tab, RealLogos (robin00795/gta6-real-car-logos 1.9, no licence: fetched from its page, pinned; its
+  carswap.dll and installer never used). logos.pak holds differences to the player's own files. `squeegta real-logos`
+  (crates/larp-logos; its rpf9 is vicerpf-core, MIT) makes from them 898 models of levels.rpf as models.bin and a redirect
+  line each in models.txt, reads every one back against the maker's checksum, and makes changed copies of the three
+  data/ttdb/vehicles .ttpf. The models go through Politohh's loader: Set-SqOwnTail puts pack + own.bin + models.bin +
+  trailer in levels.o6tail, Get-SqLogoLines moves the lines by own.bin's length and leaves out every picked vehicle's
+  entries (name up to `_` or `.`) and any record the pack or an own model has. With no car picked none of the pack's
+  lines are written. The .ttpf copies are opened in the title's own ones' place (files.rs `logos`, LARP_REAL_LOGOS);
+  they are shared sheets, so they cannot go by vehicle, and most motorcycle badges are there. Left out: data.rpf's names
+  (the loader cannot change that archive) with packs.rpf's 132 descriptions that point at them, and
+  vehicles_cars_sport.psin, which only registers one more vehicle that is not in the download. 1.4 GB of models twice
+  (models.bin and the tail) and 1.9 GB of sheets. **Not seen in the game yet.**
