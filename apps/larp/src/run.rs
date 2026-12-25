@@ -104,7 +104,7 @@ pub fn run(
     let dlls = larp_loader::load_title_dlls(image.info(), title_dir, &images, &wanted)?;
     for (name, dll) in &dlls {
         println!("title dll      {name} at {:#x}", dll.base());
-        larp_hle::runtime::set_image_path(dll.base(), &title_dir.join(name));
+        larp_hle::runtime::set_image_path(dll.base(), &larp_loader::title_dll_path(title_dir, name));
     }
 
     let policy = match unimplemented {
@@ -774,7 +774,7 @@ impl LateDlls {
                         dll.base()
                     );
                     show(name, dll.bind_imports(&resolver, self.policy)?);
-                    set_image_path(dll.base(), &self.title_dir.join(name));
+                    set_image_path(dll.base(), &larp_loader::title_dll_path(&self.title_dir, name));
                 }
                 // Visible before their `DllMain`s run, which may load more.
                 mapped.extend(new.iter().cloned());

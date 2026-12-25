@@ -1836,9 +1836,18 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   checksum, as bin\mods\vi_radio.dll (not .asi: apps/larp/src/mods.rs may leave an .asi to a host beside it), its
   updating off in vi_radio.toml. Read before: network only for its updates, records only Spotify's process. Compared:
   AuxVI (whole library in the wheel, AGPL, needs VISE and a Spotify developer login), dazacode's (Keystone + ScriptHook
-  VI, VODKA only). truekeys (keyboard and mouse) is not used: the player plays on a DualSense and it swaps a game file.
+  VI, VODKA only).
   (e) Screen filters (Mods tab: Dark edges, Color tint; user asked for libertycity's NoFilter, a VISE script with no
   licence): larp's `vignette` row was there already but not in the player's older settings.ini, so the launcher never
   listed it; the tint is new, `color_tint` (screenfx.rs): postfx_correct_col_r/g/b, variables 0x2a7..0x2a9 of the
   title's table (names by their hashes, defaults .451 .478 .443), read by the hooked builder at 0x162f01f; each made
   their mean, postfx_shift_col (0x2ab..0x2ad) 0. Not seen in the game yet.
+  (f) Homestead 0.4.0 (Mods tab, Homestead; seven, git.gtahub.st; free for one's own play, may not be passed on): from its
+  own release, pinned; bin\mods\homestead.dll and its data beside it, records in the saves folder. Its cost was not
+  measured: no figures given, furniture and pets are real objects near an owned home. (g) truekeys 0.6.2 (Mods tab,
+  TrueKeys; FiveNine, GPL-3.0; the player prefers keyboard and mouse). Its installer renames the game's
+  amd_fidelityfx_loader_xbox.dll; here LARP_TRUEKEYS names a folder and larp-loader maps its runtime in that DLL's
+  place, `..._original` being the game's own (windows.rs `path_with`), so the game's folder is untouched. Its icons and ini
+  are cut out of its release program by offset (a new version needs new ones: build its icon library, find it in the exe).
+  With it LARP_CONTROLS=auto (never pad: the mouse comes through our raw input) and LARP_PROMPTS=xbox; controls.ini is not
+  used. DLSS still answers the four FidelityFX imports. Neither has been seen in the game yet.

@@ -402,6 +402,8 @@ $defaults = [ordered]@{
     Vignette = 'default'          # default | off: the game's dark edges (Mods tab)
     ColorTint = 'default'         # default | off: the game's yellow-green tint (Mods tab)
     SpotifyRadio = '0'            # 1: c4k3ss's Spotify station on the radio wheel
+    Homestead = '0'               # 1: seven's Homestead, homes to buy and furnish
+    TrueKeys = '0'                # 1: FiveNine's truekeys in place of the engine's own keyboard and mouse
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
@@ -993,6 +995,7 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_AUDIO_DEVICE = $s.AudioDeviceId
         LARP_AUDIO_VOLUME = $s.Volume
     }
+    if ($storyMods -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     # Ours: the replacement shaders built with this engine. GIMZZY's package finds its own beside its larp.exe.
     if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = Get-ShaderPack $s $bin }
     # VODKA's own replacement shaders (its zip's shader-replace), not the runtime's.
@@ -1908,7 +1911,7 @@ if (-not $unt) {
 
 # ---- Controls: larp's menu rows and controls.ini
 New-Page 'Controls'
-Add-Section 'Mouse'
+Add-Section 'Mouse' $(if ($storyMods) { 'The engine''s own keyboard and mouse. With truekeys on (Mods tab) its keys and mouse settings are used instead.' })
 foreach ($k in 'sensitivity', 'invert_y', 'wheel_invert') { Add-MenuOption $k }
 Add-Section 'Camera'
 Add-MenuOption 'vehicle_auto_center'
@@ -2157,7 +2160,7 @@ function Get-Chosen {
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.DlssModel = $modelRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
-    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.Wheelies = $script:modWheelies.SelectedItem.Value; $s.SpotifyRadio = $script:modRadio.SelectedItem.Value; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
+    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; foreach ($m in $script:modSwitch.Keys) { $s.$m = $script:modSwitch[$m].SelectedItem.Value }; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value
     $s.Ordered101 = $ordered101Row.SelectedItem.Value
     $s.MergeWatch = $mergeRow.SelectedItem.Value

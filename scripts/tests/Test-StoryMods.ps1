@@ -89,11 +89,24 @@ try {
     Check 'its result' ((Get-SqModResult $run $home_ $game) -match 'radio worked')
     $s.SpotifyRadio = '0'; $s.RealCars = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'and off again' (-not (Test-Path "$bin\mods\vi_radio.dll"))
+    $s.RealCars = '0'; $s.Homestead = '1'; $s.TrueKeys = '1'; $exe = Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say
+    $tk = "$home_\mods-session\truekeys"
+    Check 'Homestead and its data' ((Test-Path "$bin\mods\homestead.dll") -and @(Get-ChildItem "$bin\mods\Homestead" -Recurse -File).Count -gt 3400 -and -not (Test-Path "$home_\mods-session\homestead\homestead.zip"))
+    $ini = [IO.File]::ReadAllText("$tk\truekeys.ini")
+    Check 'truekeys: its runtime, pictures and bindings' ((Test-SqTrueKeys "$home_\mods-session") -and $ini.StartsWith('# truekeys.ini:') -and $ini -match '(?m)^log = on' -and $ini -match '(?m)^\[mouse\]')
+    Check 'truekeys: nothing in the game''s folder' (-not (Test-Path "$game\amd_fidelityfx_loader_xbox.dll") -and -not (Test-Path "$game\truekeys.ini") -and (Get-SqTrueKeysEnv $home_).LARP_TRUEKEYS -eq $tk)
+    [IO.File]::WriteAllText("$bin\mods\Homestead\homestead.log", "homestead 0.4.0 (a) loaded into process 1`nHomestead stopped: x`nhomestead 0.4.0 (a) loaded into process 2`nsigns: 3")
+    [IO.File]::WriteAllText("$tk\truekeys-status.txt", "# truekeys status`nversion 0.6.2`nloads 1`nproblems 0`n")
+    $said = Get-SqModResult @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) } $home_ $game
+    Check "their results ($said)" ($said -match 'Homestead worked\. truekeys worked\.')
+    [IO.File]::WriteAllText("$tk\truekeys.ini", 'my keys')
+    $s.Homestead = '0'; $s.RealCars = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'Homestead off, truekeys on' (-not (Test-Path "$bin\mods\homestead.dll") -and [IO.File]::ReadAllText("$tk\truekeys.ini") -eq 'my keys')
     Set-Content "$game\mods\mine.txt" 'not the pack''s'
     Remove-SqMods $home_ $game
-    Check 'uninstalled, a file of the player''s kept' (-not (Test-Path "$home_\mods-session") -and @(Get-ChildItem "$game\mods").Name -eq 'mine.txt' -and (Test-Path "$home_\save-backups"))
+    Check 'uninstalled, a file of the player''s kept' (-not (Test-Path "$home_\mods-session") -and @(Get-ChildItem "$game\mods").Name -eq 'mine.txt' -and (Test-Path "$home_\save-backups") -and [IO.File]::ReadAllText("$home_\truekeys.ini") -eq 'my keys')
     [IO.File]::WriteAllText("$src\levels.o6tail.part2", 'second hALF')
-    $message = ''; try { Invoke-SqModSetup $home_ $game $true $false $false $false $say } catch { $message = "$_" }
+    $message = ''; try { Invoke-SqModSetup $home_ $game $true @() $false $say } catch { $message = "$_" }
     Check "a changed download refused ($message)" ($message -match 'damaged or changed' -and -not (Test-Path "$game\mods\levels.o6tail"))
 } finally { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
 if ($failed) { "$failed WRONG"; exit 1 } else { 'Story mods: all passed.' }

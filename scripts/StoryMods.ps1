@@ -17,6 +17,14 @@
 # so one release is pinned with its checksum and its own updating is off; a mod of the engine's (mods\vi_radio.dll, a
 # name it knows), so it needs no VISE. It touches the running game and Spotify's volume, no file of the game's or saves.
 #
+# Homestead (seven, git.gtahub.st): homes and garages to buy and furnish. Its licence lets a player download it from its own
+# page and forbids passing it on, so it is fetched from there and nothing of it is here. An engine mod (mods\homestead.dll)
+# with its data folder; it keeps its records (homestead-*.tsv) in the saves folder, which is backed up before every session.
+#
+# truekeys (FiveNine, GPL-3.0): keyboard and mouse as the game's own actions, with key pictures in the prompts. Its own
+# installer renames a file of the game's; here the engine maps it from the launcher's folder instead (LARP_TRUEKEYS,
+# crates/larp-loader/src/windows.rs). Its pictures and default keys are read out of its release program, which is not run.
+#
 # Mods.ps1 (the Trainer's) does the GitHub releases: digest checked, scripts and programs never unpacked.
 
 $script:sqCars = @{
@@ -43,6 +51,27 @@ $script:sqRadio = @{
     Size = 538770L; Sha = 'D7E897B31049E2C1DED6D006260303969B81340A73226F81D107F3B99E980CAA'
     Dll = 'EFE1AA0E460137C7BE0A3CCAAA2D448DD6E4F369F030F5B992BA6F3C6AAF4685'
 }
+$script:sqHomestead = @{
+    Url = 'https://git.gtahub.st/seven/homestead/releases/download/v0.4.0/Homestead-0.4.0.zip'
+    Size = 92889524L; Sha = '0E594E0D3994F602B3F96B449F3374A27EB8366AA0C17A531710585A7F5B9F3A'
+    Dll = '95D7EC3026A0ED2F8269CD111A2D1E612C7EC4A96BC8966E47A333ED2FF1DA0B'
+}
+$script:sqTrueKeys = @{
+    Url = 'https://github.com/FiveNine/truekeys/releases/download/v0.6.2/truekeys-0.6.2-windows.zip'
+    Size = 3623933L; Sha = '825A7727980AAEE9FAEB8F1825960881A99916BBBBA2D527D284FF4F1134C4FC'
+    Dll = 'AB4BC6F80B43A7AE5D455F134F9271F3EE522858BE4AF313FFE02623A79FF879'
+    # Where its program holds the key pictures and the default bindings: offset, length.
+    Icons = 4942786, 577001; Ini = 4900808, 41766
+    IconsSha = '8FD8E6CAD027601CECC071FE74316EC555707FA398A717AE36FC4516F5391F88'
+}
+# The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
+$script:sqMods = [ordered]@{
+    Wheelies = @{ Name = 'Wheelies'; Test = { param($Stage) Test-SqWheelies $Stage } }
+    SpotifyRadio = @{ Name = 'Spotify radio'; Test = { param($Stage) Test-SqRadio $Stage } }
+    Homestead = @{ Name = 'Homestead'; Test = { param($Stage) Test-SqHomestead $Stage } }
+    TrueKeys = @{ Name = 'truekeys'; Test = { param($Stage) Test-SqTrueKeys $Stage } }
+}
+function Get-SqModsOn($s) { @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' }) }
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
 # The Cars tab's table: each car of the game that can be modded, its kinds, and its lines of the pack's list.
@@ -273,23 +302,95 @@ function Install-SqRadio([string]$Stage, $Shared) {
     if (-not (Test-SqRadio $Stage)) { throw 'Spotify radio did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
 }
 
+# Homestead: its program in homestead\, its data straight where the session has it (95 MB in 3,400 small files, not copied
+# again at every Play; without the program nothing reads it). installed.txt comes last.
+function Test-SqHomestead([string]$Stage) {
+    $f = "$Stage\homestead\homestead.dll"; $done = "$Stage\homestead\installed.txt"
+    (Test-Path -LiteralPath $done) -and [IO.File]::ReadAllText($done) -eq $script:sqHomestead.Sha -and (Test-Path -LiteralPath "$Stage\bin\mods\Homestead\furnishings.tsv") -and
+        (Test-Path -LiteralPath $f) -and (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq $script:sqHomestead.Dll
+}
+function Install-SqHomestead([string]$Stage, $Shared) {
+    if (Test-SqHomestead $Stage) { return }
+    $dir = "$Stage\homestead"; $zip = "$dir\homestead.zip"; $mods = "$Stage\bin\mods"
+    foreach ($d in $dir, $mods) { [void][IO.Directory]::CreateDirectory($d) }
+    Get-SqFile $script:sqHomestead.Url $zip $script:sqHomestead.Size $script:sqHomestead.Sha 'Homestead' $Shared
+    $Shared.message = 'Homestead: unpacking'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $z = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($e in $z.Entries) {
+            if ($Shared.cancel) { throw 'Stopped.' }
+            if (-not $e.Name) { continue }
+            $to = $(if ($e.FullName -eq 'homestead.dll') { "$dir\homestead.dll" } elseif ($e.FullName -match '^Homestead/' -and $e.FullName -notmatch '\.\.|:') { "$mods\$($e.FullName.Replace('/', '\'))" })
+            if (-not $to) { continue }
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $to, $true)
+        }
+    } finally { $z.Dispose() }
+    [IO.File]::WriteAllText("$dir\installed.txt", $script:sqHomestead.Sha)
+    Remove-Item -LiteralPath $zip -Force
+    if (-not (Test-SqHomestead $Stage)) { throw 'Homestead did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
+}
+
+# truekeys: a folder with its runtime under the name the game asks for, its key pictures and its bindings.
+function Test-SqTrueKeys([string]$Stage) {
+    $d = "$Stage\truekeys"
+    foreach ($f in @('amd_fidelityfx_loader_xbox.dll', $script:sqTrueKeys.Dll), @('input_icons_truekeys.gfx', $script:sqTrueKeys.IconsSha)) {
+        if (-not (Test-Path -LiteralPath "$d\$($f[0])") -or (Get-FileHash -LiteralPath "$d\$($f[0])" -Algorithm SHA256).Hash -ne $f[1]) { return $false }
+    }
+    return Test-Path -LiteralPath "$d\truekeys.ini"
+}
+function Install-SqTrueKeys([string]$Stage, $Shared) {
+    if (Test-SqTrueKeys $Stage) { return }
+    $dir = "$Stage\truekeys"; $zip = "$dir\truekeys.zip"; [void][IO.Directory]::CreateDirectory($dir)
+    Get-SqFile $script:sqTrueKeys.Url $zip $script:sqTrueKeys.Size $script:sqTrueKeys.Sha 'truekeys' $Shared
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $z = [IO.Compression.ZipFile]::OpenRead($zip); $m = New-Object IO.MemoryStream
+    try {
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('truekeys-0.6.2/truekeys.dll'), "$dir\amd_fidelityfx_loader_xbox.dll", $true)
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('truekeys-0.6.2/LICENSE.txt'), "$dir\LICENSE.txt", $true)
+        $in = $z.GetEntry('truekeys-0.6.2/truekeys.exe').Open(); try { $in.CopyTo($m) } finally { $in.Dispose() }
+    } finally { $z.Dispose() }
+    $all = $m.ToArray(); $m.Dispose()
+    $cut = { param($at) $b = New-Object byte[] $at[1]; [Array]::Copy($all, $at[0], $b, 0, $at[1]); , $b }
+    [IO.File]::WriteAllBytes("$dir\input_icons_truekeys.gfx", (& $cut $script:sqTrueKeys.Icons))
+    # The player's own bindings stay, also over an uninstall. (Its log on: the launcher reads there whether it worked.)
+    if (-not (Test-Path -LiteralPath "$dir\truekeys.ini")) {
+        $kept = Join-Path (Split-Path -Parent $Stage) 'truekeys.ini'
+        if (Test-Path -LiteralPath $kept) { Copy-Item -LiteralPath $kept -Destination "$dir\truekeys.ini" }
+        else {
+            $utf8 = New-Object Text.UTF8Encoding $false
+            [IO.File]::WriteAllText("$dir\truekeys.ini", ($utf8.GetString((& $cut $script:sqTrueKeys.Ini)) -replace '(?m)^log = off', 'log = on'), $utf8)
+        }
+    }
+    Remove-Item -LiteralPath $zip -Force
+    if (-not (Test-SqTrueKeys $Stage)) { throw 'truekeys did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
+}
+# What the engine is told with truekeys on: where it is, that its own keyboard half runs (the mouse comes through it, and
+# a pad still takes over), and that the button pictures are truekeys'.
+function Get-SqTrueKeysEnv([string]$LauncherHome) {
+    @{ LARP_TRUEKEYS = Join-Path (Get-SqStage $LauncherHome) 'truekeys'; LARP_CONTROLS = 'auto'; LARP_PROMPTS = 'xbox' }
+}
+
 # Installs what is asked for, beside the window (which stays alive). $Shared.cancel stops it.
-function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars, [bool]$Wheelies, [bool]$Radio, [bool]$Refresh, [scriptblock]$Say) {
+function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars, [string[]]$Mods, [bool]$Refresh, [scriptblock]$Say) {
     if (Get-Process squeegta, larp -ErrorAction SilentlyContinue) { throw 'Close the game before changing mods.' }
     $script:sqSetup = [hashtable]::Synchronized(@{ message = 'Checking the mods...'; cancel = $false })
     $worker = [PowerShell]::Create()
     try {
         [void]$worker.AddScript({
-            param($Scripts, $Stage, $GameDir, $Cars, $Wheelies, $Radio, $Refresh, $Shared)
+            param($Scripts, $Stage, $GameDir, $Cars, $Mods, $Refresh, $Shared)
             $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             . "$Scripts\..\trainer\Profiles.ps1"
             . "$Scripts\..\trainer\Mods.ps1"
             . "$Scripts\StoryMods.ps1"
-            if ($Wheelies) { Install-SqWheelies $Stage $Refresh $Shared }
-            if ($Radio) { Install-SqRadio $Stage $Shared }
+            if ($Mods -contains 'Wheelies') { Install-SqWheelies $Stage $Refresh $Shared }
+            if ($Mods -contains 'SpotifyRadio') { Install-SqRadio $Stage $Shared }
+            if ($Mods -contains 'TrueKeys') { Install-SqTrueKeys $Stage $Shared }
+            if ($Mods -contains 'Homestead') { Install-SqHomestead $Stage $Shared }
             if ($Cars) { Install-SqCars $GameDir $Stage $Shared }
-        }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Wheelies).AddArgument($Radio).AddArgument($Refresh).AddArgument($script:sqSetup)
+        }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Mods).AddArgument($Refresh).AddArgument($script:sqSetup)
         $task = $worker.BeginInvoke(); $last = ''
         while (-not $task.IsCompleted) {
             if ($script:sqSetup.message -ne $last) { $last = $script:sqSetup.message; & $Say $last } else { & $Say $last }
@@ -320,7 +421,7 @@ function Backup-SqSaves([string]$Data, [string]$LauncherHome) {
 }
 
 # The engine's folder for a session with mods, holding only what is switched on; returns the program to start.
-function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [bool]$Wheelies, [bool]$Radio) {
+function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [string[]]$Mods) {
     $stage = Get-SqStage $LauncherHome; $bin = Join-Path $stage 'bin'; $source = Split-Path -Parent $Engine
     [void][IO.Directory]::CreateDirectory($bin)
     # (The same program name: NVIDIA's shader heap setting goes by it.)
@@ -355,14 +456,20 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         Copy-SqNewer "$stage\cars\opensix_lite.dll" $dll
     } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
     $dll = Join-Path $bin 'mods\vi_radio.dll'
-    if ($Radio) {
+    if ($Mods -contains 'SpotifyRadio') {
         if (-not (Test-SqRadio $stage)) { throw 'Spotify radio is not complete. Press Install / update on the Mods tab.' }
         Copy-SqNewer "$stage\radio\vi_radio.dll" $dll
         # Its settings, once (the player's changes stay). No updating by itself: the launcher has the version it was checked with.
         $toml = Join-Path $bin 'mods\vi_radio.toml'
         if (-not (Test-Path -LiteralPath $toml)) { [IO.File]::WriteAllText($toml, "auto_update = off`r`nalbum_art = true`r`n", [Text.Encoding]::ASCII) }
     } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
-    if ($Wheelies) {
+    $dll = Join-Path $bin 'mods\homestead.dll'
+    if ($Mods -contains 'Homestead') {
+        if (-not (Test-SqHomestead $stage)) { throw 'Homestead is not complete. Press Install / update on the Mods tab.' }
+        Copy-SqNewer "$stage\homestead\homestead.dll" $dll
+    } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
+    if ($Mods -contains 'TrueKeys' -and -not (Test-SqTrueKeys $stage)) { throw 'truekeys is not complete. Press Install / update on the Mods tab.' }
+    if ($Mods -contains 'Wheelies') {
         $folder = { param($id) $r = Get-Content -LiteralPath "$stage\packages\$id\installed.json" -Raw | ConvertFrom-Json; "$stage\packages\$id\$($r.folder)\payload" }
         $vise = (Get-ChildItem -LiteralPath (& $folder 'VISE') -Recurse -File -Filter 'vise_core.dll' | Select-Object -First 1).DirectoryName
         $script_ = (Get-ChildItem -LiteralPath (& $folder 'Wheelies') -Recurse -File -Filter 'TwelveOClock.luau' | Select-Object -First 1).DirectoryName
@@ -384,16 +491,15 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
 
 # For Start-Game: the engine to start. Unchanged with no mod on.
 function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [string]$Data, [scriptblock]$Say) {
-    $cars = Test-SqCarsOn $s; $wheelies = $s.Wheelies -eq '1'; $radio = $s.SpotifyRadio -eq '1'
-    if (-not $cars -and -not $wheelies -and -not $radio) { return $Engine }
+    $cars = Test-SqCarsOn $s; $mods = @(Get-SqModsOn $s)
+    if (-not $cars -and -not $mods) { return $Engine }
     $gameDir = Split-Path -Parent $Game; $stage = Get-SqStage $LauncherHome
     try {
         $needCars = $cars -and -not (Test-SqCars $gameDir $stage)
-        $needWheelies = $wheelies -and -not (Test-SqWheelies $stage)
-        $needRadio = $radio -and -not (Test-SqRadio $stage)
-        if ($needCars -or $needWheelies -or $needRadio) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $needWheelies $needRadio $false $Say }
+        $need = @($mods | Where-Object { -not (& $script:sqMods[$_].Test $stage) })
+        if ($needCars -or $need) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $need $false $Say }
         & $Say 'Setting up the mods for this session...'
-        $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $wheelies $radio
+        $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $mods
         Backup-SqSaves $Data $LauncherHome
         return $exe
     } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods or Cars tab to play without.)" }
@@ -401,7 +507,7 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
 
 # After a session with mods: one line on how they did, or '' when none was on.
 function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
-    $on = @(); if (Test-SqCarsOn $Run.Settings) { $on += 'Modded cars' }; if ($Run.Settings.Wheelies -eq '1') { $on += 'Wheelies' }; if ($Run.Settings.SpotifyRadio -eq '1') { $on += 'Spotify radio' }
+    $on = @(); if (Test-SqCarsOn $Run.Settings) { $on += 'Modded cars' }; foreach ($m in Get-SqModsOn $Run.Settings) { $on += $script:sqMods[$m].Name }
     if (-not $on -or $Run.Engine -ne 'squeegeeta') { return '' }
     $bin = Join-Path (Get-SqStage $LauncherHome) 'bin'; $say = @()
     if (Test-SqCarsOn $Run.Settings) {
@@ -421,6 +527,20 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
         # (It appends: only what follows its last start counts.)
         $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { (Get-Content -LiteralPath $log.FullName -Raw) -replace '(?s)^.*vi_radio loaded from ' })
         if ($text -match 'step 2 done') { $say += 'Spotify radio worked.' } else { $say += 'Spotify radio did not start.' }
+    }
+    if ($Run.Settings.Homestead -eq '1') {
+        $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue
+        $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { (Get-Content -LiteralPath $log.FullName -Raw) -replace '(?s)^.*(?=loaded into process )' })
+        if ($text -match 'Homestead stopped: ([^\r\n]+)') { $say += "Homestead stopped: $($Matches[1])" }
+        elseif ($text -match 'loaded into process ') { $say += 'Homestead worked.' } else { $say += 'Homestead did not start.' }
+    }
+    if ($Run.Settings.TrueKeys -eq '1') {
+        # (Written each time it reads its bindings, a few seconds into the game.)
+        $f = Get-Item -LiteralPath (Join-Path (Get-SqStage $LauncherHome) 'truekeys\truekeys-status.txt') -ErrorAction SilentlyContinue
+        $text = $(if ($f -and $f.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $f.FullName -Raw } else { '' })
+        if ($text -match '(?m)^problems 0\b') { $say += 'truekeys worked.' }
+        elseif ($text -match '(?m)^note ([^\r\n]+)') { $say += "truekeys ran, but could not read a line of its bindings: $($Matches[1])" }
+        else { $say += 'truekeys did not start.' }
     }
     $exit = 0; try { $exit = $Run.Larp.ExitCode } catch { }
     if ($exit) { $say = @("The game stopped with an error, with $($on -join ' and ') on: try it with them off (Mods tab).") + $say }
@@ -443,34 +563,51 @@ function Remove-SqMods([string]$LauncherHome, [string]$GameDir) {
         foreach ($n in $script:sqCars.Files.Keys) { if (Test-Path -LiteralPath "$mods\$n") { Remove-Item -LiteralPath "$mods\$n" -Force } }
         if ((Test-Path -LiteralPath $mods) -and -not (Get-ChildItem -LiteralPath $mods -Force)) { Remove-Item -LiteralPath $mods -Force }
     }
+    $keys = "$stage\truekeys\truekeys.ini"
+    if (Test-Path -LiteralPath $keys) { Copy-Item -LiteralPath $keys -Destination (Join-Path $LauncherHome 'truekeys.ini') -Force }
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
 
 # ---- The Mods tab (on the page New-Page made)
 function Add-SqModsPage($Settings) {
-    $script:modWheelies = $null; $script:modRadio = $null
-    Add-Section 'About this tab' 'Extras for story mode, each with its own switch. Turn one off and the next Play is the normal game again. Your game files are never changed, nothing here is a cheat, and your saves are backed up before every session with a mod on.' -Left
+    $script:modSwitch = @{}
+    Add-Section 'About this tab' 'Extras for story mode, each with its own switch. Turn one off and the next Play is the normal game again. Your game files are never changed, none of this is a cheat menu, and your saves are backed up before every session with a mod on.' -Left
     $offOn = @((Item 'Off' '0'), (Item 'On' '1'))
     Add-Section 'Modded cars and bikes' 'Picked one by one on the Cars tab. The models are a 3.6 GB download, by Politohh and the modders credited on the pack''s page.'
     Add-Section 'Wheelies (Twelve O''Clock)' 'Controlled wheelies on dirt bikes, motorcycles, quads and bicycles, and a crew to ride with. By ywsav; runs on VISE, which comes with it.'
-    $script:modWheelies = Add-Choice 'Wheelies' $offOn $Settings.Wheelies "Lift: left stick back with the gas (Ctrl + W on keyboard). Steer with the stick; let go to come down.`nDon't add another wheelie mod."
+    $script:modSwitch.Wheelies = Add-Choice 'Wheelies' $offOn $Settings.Wheelies "Lift: left stick back with the gas (Ctrl + W on keyboard). Steer with the stick; let go to come down.`nDon't add another wheelie mod."
     $how = New-Object System.Windows.Forms.Label
     $how.Text = "Lift   stick back + gas`nSwerve   hold horn, flick stick`nCrew   hold D-pad right, tap L1`nSettings   F12, or D-pad down + L1"
     $how.ForeColor = $muted; $how.AutoSize = $false; $how.Size = New-Object System.Drawing.Size(230, 72)
     Add-Row 'In game' $how
     Add-Section 'Spotify radio' 'Your Spotify as a station on the radio wheel, with song names and covers. By c4k3ss. Needs the Spotify desktop app, Free or Premium; no login here.'
-    $script:modRadio = Add-Choice 'Spotify radio' $offOn $Settings.SpotifyRadio "Open Spotify, get in a car and pick Spotify on the radio wheel. Pick the playlist in the Spotify app.`nIn Spotify: volume slider at 100%, and Settings > Display > desktop overlay for media keys on. If Spotify is quiet after a crash, raise it in Windows' volume mixer."
+    $script:modSwitch.SpotifyRadio = Add-Choice 'Spotify radio' $offOn $Settings.SpotifyRadio "Open Spotify, get in a car and pick Spotify on the radio wheel. Pick the playlist in the Spotify app.`nIn Spotify: volume slider at 100%, and Settings > Display > desktop overlay for media keys on. If Spotify is quiet after a crash, raise it in Windows' volume mixer."
     $skip = New-Object System.Windows.Forms.Label
     $skip.Text = "Next song   D-pad left + Circle`nLast song   D-pad left + Square"
     $skip.ForeColor = $muted; $skip.AutoSize = $false; $skip.Size = New-Object System.Drawing.Size(230, 38)
     Add-Row 'In game' $skip
+    Add-Section 'Homestead' 'Buy, furnish and sell homes and garages with in-game money. By seven, 0.4.0. A 93 MB download.'
+    $script:modSwitch.Homestead = Add-Choice 'Homestead' $offOn $Settings.Homestead "Keeps its homes beside your saves, and buying spends that save's money: save by hand after a purchase. Furniture is real objects, so a packed home costs some CPU while you are near it. Leave its Large vehicle collection off: going past 38 cars and then playing without Homestead loses the extra cars."
+    $hs = New-Object System.Windows.Forms.Label
+    $hs.Text = "Menu   H, on foot`nWheel   hold H, or hold L3 + R3"
+    $hs.ForeColor = $muted; $hs.AutoSize = $false; $hs.Size = New-Object System.Drawing.Size(230, 38)
+    Add-Row 'In game' $hs
+    Add-Section 'Keyboard and mouse (truekeys)' 'Every key does its own action, the mouse aims 1:1 and works the menus, and prompts show keys. A controller still takes over when you use it. By FiveNine.'
+    $script:modSwitch.TrueKeys = Add-Choice 'truekeys' $offOn $Settings.TrueKeys 'Replaces the launcher''s own keyboard and mouse setup: while it is on, the key list on the Controls tab is not used. Off brings that back.'
+    $keys = New-Object System.Windows.Forms.Button
+    $keys.Text = 'Open its key list'; $keys.Width = 190; $keys.Height = 29
+    Add-Row 'Change keys' $keys 'Opens truekeys.ini in Notepad: one line per key, mouse sensitivity under [mouse]. Saving changes the running game within a second.'
+    $keys.Add_Click({
+        $f = Join-Path (Get-SqStage $home_) 'truekeys\truekeys.ini'
+        if (Test-Path -LiteralPath $f) { Start-Process notepad.exe -ArgumentList "`"$f`"" } else { & $say 'Turn truekeys on and press Install / update first.' }
+    })
     $filter = @((Item 'On (game default)' 'default'), (Item 'Off' 'off'))
     Add-Section 'Screen filters' 'What the game lays over its picture. Built in: nothing to download, no cost in FPS.'
     $script:modEdges = Add-Choice 'Dark edges' $filter $Settings.Vignette 'The darkened corners, top and sides of the screen (vignette). Off removes them. F10 in game changes it live.'
     $script:modTint = Add-Choice 'Color tint' $filter $Settings.ColorTint 'The slight yellow-green tint over the whole picture. Off makes it neutral at the same brightness. New: not seen in game yet. F10 in game changes it live.'
     Add-Section 'Install' 'Play installs what is on by itself. Do it here to download first and play later.'
     $script:modState = New-Object System.Windows.Forms.Label
-    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 56)
+    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 92)
     Add-Row 'Installed' $script:modState
     $script:modInstall = New-Object System.Windows.Forms.Button
     $script:modInstall.Text = 'Install / update'; $script:modInstall.Width = 190; $script:modInstall.Height = 29
@@ -483,21 +620,22 @@ function Add-SqModsPage($Settings) {
         if ($script:sqSetup) { $script:sqSetup.cancel = $true; return }
         if ($script:run) { & $say 'Close the game before changing mods.'; return }
         $s = Get-Chosen; Save-Settings $s
-        if (-not (Test-SqCarsOn $s) -and $s.Wheelies -ne '1' -and $s.SpotifyRadio -ne '1') { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
+        $mods = @(Get-SqModsOn $s)
+        if (-not (Test-SqCarsOn $s) -and -not $mods) { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
         $script:modInstall.Text = 'Stop'
         try {
-            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) ($s.Wheelies -eq '1') ($s.SpotifyRadio -eq '1') $true $say
+            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) $mods $true $say
             & $say 'The mods are installed. Press Play.'
         } catch { & $say "Mods: $($_.Exception.Message)" }
         finally { $script:modInstall.Text = 'Install / update'; Show-SqModState }
     })
     $remove.Add_Click({
         if ($script:sqSetup -or $script:run) { & $say 'Close the game, or stop the download, first.'; return }
-        $answer = [System.Windows.Forms.MessageBox]::Show("Delete the modded cars, Wheelies and Spotify radio with their downloads?`n`nYour saves and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
+        $answer = [System.Windows.Forms.MessageBox]::Show("Delete every mod on this tab and the Cars tab with its downloads?`n`nYour saves, Homestead's homes beside them, your truekeys bindings and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
         if ($answer -ne 'Yes') { return }
         try {
             Remove-SqMods $home_ (Split-Path -Parent (Get-GameExe))
-            $script:modCars.SelectedIndex = 0; $script:modWheelies.SelectedIndex = 0; $script:modRadio.SelectedIndex = 0
+            $script:modCars.SelectedIndex = 0; foreach ($c in $script:modSwitch.Values) { $c.SelectedIndex = 0 }
             Save-Settings (Get-Chosen)
             & $say 'The mods are gone. Play is the normal game.'
         } catch { & $say "Mods: $($_.Exception.Message)" }
@@ -568,8 +706,8 @@ function Show-SqModState {
     $game = @((Get-Content -LiteralPath (Join-Path $here 'game-path.txt') -ErrorAction SilentlyContinue | Select-Object -First 1), 'D:\GTA6\game_scarlett_master.exe') |
         Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     $cars = $false; try { if ($game) { $cars = Test-SqCars (Split-Path -Parent $game) (Get-SqStage $home_) } } catch { }
-    $wheelies = $false; try { $wheelies = Test-SqWheelies (Get-SqStage $home_) } catch { }
-    $radio = $false; try { $radio = Test-SqRadio (Get-SqStage $home_) } catch { }
     $word = { param($b) if ($b) { 'installed' } else { 'not installed' } }
-    $script:modState.Text = "Modded cars: $(& $word $cars)`nWheelies: $(& $word $wheelies)`nSpotify radio: $(& $word $radio)"
+    $lines = @("Modded cars: $(& $word $cars)")
+    foreach ($m in $script:sqMods.Values) { $there = $false; try { $there = & $m.Test (Get-SqStage $home_) } catch { }; $lines += "$($m.Name): $(& $word $there)" }
+    $script:modState.Text = $lines -join "`n"
 }

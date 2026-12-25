@@ -201,6 +201,40 @@ fn title_dll_file(title_dir: &Path, name: &str) -> Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
+/// truekeys' stand-in for this title DLL, whose exports jump to the original under [`KEPT_LOADER`].
+const LOADER: &str = "amd_fidelityfx_loader_xbox.dll";
+const KEPT_LOADER: &str = "amd_fidelityfx_loader_xbox_original.dll";
+
+/// The folder truekeys (github.com/FiveNine/truekeys) is in, `LARP_TRUEKEYS`: its runtime there, named
+/// as the title's FidelityFX loader, is mapped in that DLL's place, and the title's own answers to the
+/// name truekeys' installer would have renamed it to. So nothing in the title's folder changes.
+fn truekeys_dir() -> Option<&'static Path> {
+    static DIR: std::sync::LazyLock<Option<PathBuf>> = std::sync::LazyLock::new(|| {
+        let dir = PathBuf::from(std::env::var_os("LARP_TRUEKEYS").filter(|v| !v.is_empty())?);
+        let there = dir.join(LOADER).is_file();
+        if !there {
+            println!("truekeys       not used: {} is not in {}", LOADER, dir.display());
+        }
+        there.then_some(dir)
+    });
+    DIR.as_deref()
+}
+
+/// Where the title DLL `name` is read from: beside the title, but for truekeys' two names.
+pub fn title_dll_path(title_dir: &Path, name: &str) -> PathBuf {
+    path_with(truekeys_dir(), title_dir, name)
+}
+
+fn path_with(truekeys: Option<&Path>, title_dir: &Path, name: &str) -> PathBuf {
+    match truekeys {
+        // (truekeys installed into the title's folder by its own app: that one, not two.)
+        Some(_) if title_dir.join(KEPT_LOADER).is_file() => title_dir.join(name),
+        Some(dir) if name.eq_ignore_ascii_case(LOADER) => dir.join(LOADER),
+        Some(_) if name.eq_ignore_ascii_case(KEPT_LOADER) => title_dir.join(LOADER),
+        _ => title_dir.join(name),
+    }
+}
+
 fn map_dll(
     name: &str,
     dirs: (&Path, &Path),
@@ -214,8 +248,14 @@ fn map_dll(
     if !seen.insert(name.clone()) || !wanted(&name) {
         return Ok(());
     }
-    let Some(path) = title_dll_file(dirs.0, &name)? else {
-        return Ok(());
+    let path = title_dll_path(dirs.0, &name);
+    let path = if path.starts_with(dirs.0) {
+        match path.file_name().and_then(|n| n.to_str()).map(|n| title_dll_file(dirs.0, n)).transpose()?.flatten() {
+            Some(path) => path,
+            None => return Ok(()),
+        }
+    } else {
+        path
     };
     let original = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
     let prepared = prepare(&original).with_context(|| format!("preparing {}", path.display()))?;
@@ -763,7 +803,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        canonical_title_dir, normalize_title_dll_name, publish, staging_path, title_dll_file,
+        KEPT_LOADER, LOADER, canonical_title_dir, normalize_title_dll_name, path_with, publish, staging_path, title_dll_file,
         write_if_changed,
     };
 
@@ -806,6 +846,21 @@ mod tests {
         let left = tmp_siblings(&dir);
         assert!(left.is_empty(), "temp files left behind: {left:?}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn truekeys_takes_the_loaders_place_only() {
+        let title = tmp_dir("truekeys");
+        let keys = Path::new("keys");
+        assert_eq!(path_with(None, &title, LOADER), title.join(LOADER));
+        assert_eq!(path_with(None, &title, KEPT_LOADER), title.join(KEPT_LOADER));
+        assert_eq!(path_with(Some(keys), &title, LOADER), keys.join(LOADER));
+        assert_eq!(path_with(Some(keys), &title, KEPT_LOADER), title.join(LOADER));
+        assert_eq!(path_with(Some(keys), &title, "bink2scarlett.dll"), title.join("bink2scarlett.dll"));
+        // Installed into the title's folder already: that one alone.
+        std::fs::write(title.join(KEPT_LOADER), b"x").unwrap();
+        assert_eq!(path_with(Some(keys), &title, LOADER), title.join(LOADER));
+        std::fs::remove_dir_all(&title).ok();
     }
 
     #[test]
