@@ -80,15 +80,22 @@ try {
     Check 'cars off, wheelies on' (-not (Test-Path "$bin\mods\opensix_lite.dll") -and (Test-Path "$bin\vise_core.dll"))
     $s.RealCars = '1'; $s.Wheelies = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'cars on, wheelies off' ((Test-Path "$bin\mods\opensix_lite.dll") -and -not (Test-Path "$bin\vise_core.dll") -and -not (Test-Path "$bin\xinput1_4.dll"))
-    $s.RealCars = '0'; $s.SpotifyRadio = '1'; $exe = Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say
-    Check 'Spotify radio alone, its updating off' ($exe -eq "$bin\squeegta.exe" -and (Get-FileHash "$bin\mods\vi_radio.dll").Hash -eq $script:sqRadio.Dll -and [IO.File]::ReadAllText("$bin\mods\vi_radio.toml") -match 'auto_update = off' -and -not (Test-Path "$bin\mods\opensix_lite.dll"))
-    [IO.File]::WriteAllText("$bin\mods\vi_radio.log", "vi_radio loaded from x`nstep 2 done: a`nvi_radio loaded from x`nready")
-    $run = @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) }
-    Check 'its last start only is judged' ((Get-SqModResult $run $home_ $game) -match 'did not start')
-    [IO.File]::AppendAllText("$bin\mods\vi_radio.log", "`nstep 2 done: b")
-    Check 'its result' ((Get-SqModResult $run $home_ $game) -match 'radio worked')
-    $s.SpotifyRadio = '0'; $s.RealCars = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check 'and off again' (-not (Test-Path "$bin\mods\vi_radio.dll"))
+    [void][IO.Directory]::CreateDirectory("$bin\mods"); Set-Content "$bin\mods\vi_radio.dll" 'the radio before'
+    $s.RealCars = '0'; $s.CustomRadio = '1'; $s.Dashboard = '1'; $exe = Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say
+    $radio = "$bin\plugins\gta6-custom-radio"
+    Check 'Custom radio: its plugin, folder and VISE; the older radio gone' ($exe -eq "$bin\squeegta.exe" -and (Test-Path "$bin\plugins\gta6-custom-radio.asi") -and (Test-Path "$radio\radio.ini") -and (Test-Path "$bin\vise_core.dll") -and -not (Test-Path "$bin\mods\vi_radio.dll") -and -not (Test-Path "$bin\scripts\TwelveOClock.luau"))
+    Check 'Dashboard: its script and pictures' ((Test-Path "$bin\scripts\painel_carro.luau") -and @(Get-ChildItem "$bin\scripts\painel_carro" -File).Count -eq @(Get-ChildItem "$here\scripts\dashboard\painel_carro" -File).Count)
+    [IO.File]::WriteAllText("$bin\vise.log", "loaded plugin 'gta6-custom-radio.asi'`n")
+    $said = Get-SqModResult @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) } $home_ $game
+    Check "each judged by itself ($said)" ($said -match 'Custom radio worked\. Dashboard did not start\.')
+    $s.CustomRadio = '0'; $s.Dashboard = '0'; $s.RealCars = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'and off again, the radio''s folder kept' (-not (Test-Path "$bin\plugins\gta6-custom-radio.asi") -and -not (Test-Path "$bin\scripts\painel_carro.luau") -and (Test-Path "$radio\radio.ini"))
+    # Emotes without its 0.6 GB: what the install leaves, in small.
+    $em = "$home_\mods-session\emotes"; [void][IO.Directory]::CreateDirectory($em); [void][IO.Directory]::CreateDirectory("$bin\scripts\vi_emotes\poses")
+    Set-Content "$em\vi_emotes.luau" 'emotes'; Set-Content "$em\vi-emotes-pose.asi" 'poses'; $script:sqEmotes.Asi = & $sha "$em\vi-emotes-pose.asi"; [IO.File]::WriteAllText("$em\installed.txt", $script:sqEmotes.Sha)
+    $s.RealCars = '0'; $s.Emotes = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'Emotes: its script, plugin and the smaller party' ((Test-Path "$bin\scripts\vi_emotes.luau") -and (Test-Path "$bin\plugins\vi-emotes-pose.asi") -and [IO.File]::ReadAllText("$bin\scripts\.data\vi_emotes.json") -match '"sync_max":40')
+    $s.Emotes = '0'
     $s.RealCars = '0'; $s.Homestead = '1'; $s.TrueKeys = '1'; $exe = Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say
     $tk = "$home_\mods-session\truekeys"
     Check 'Homestead and its data' ((Test-Path "$bin\mods\homestead.dll") -and @(Get-ChildItem "$bin\mods\Homestead" -Recurse -File).Count -gt 3400 -and -not (Test-Path "$home_\mods-session\homestead\homestead.zip"))
@@ -98,10 +105,21 @@ try {
     [IO.File]::WriteAllText("$bin\mods\Homestead\homestead.log", "homestead 0.4.0 (a) loaded into process 1`nHomestead stopped: x`nhomestead 0.4.0 (a) loaded into process 2`nsigns: 3")
     [IO.File]::WriteAllText("$tk\truekeys-status.txt", "# truekeys status`nversion 0.6.2`nloads 1`nproblems 0`n")
     $said = Get-SqModResult @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) } $home_ $game
-    Check "their results ($said)" ($said -match 'Homestead worked\. truekeys worked\.')
+    Check "their results ($said)" ($said -match 'Homestead worked\. Truekeys worked\.')
     [IO.File]::WriteAllText("$tk\truekeys.ini", 'my keys')
     $s.Homestead = '0'; $s.RealCars = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'Homestead off, truekeys on' (-not (Test-Path "$bin\mods\homestead.dll") -and [IO.File]::ReadAllText("$tk\truekeys.ini") -eq 'my keys')
+    # The Controls tab's Truekeys keys, on a key file as it came.
+    . "$here\scripts\TrueKeysTab.ps1"
+    $keys = Read-TkLines "$t\none.ini"; $binds = @(Get-TkBinds $keys); $rows = @($script:tkGroups.Values | ForEach-Object { $_ })
+    $none = @($rows | Where-Object { -not (Find-TkKey $binds $_) } | ForEach-Object { $_[0] })
+    Check "every key's row finds its line, none twice on a key $none $(@(Get-TkClashes $binds) -join '; ')" ($rows.Count -gt 40 -and -not $none -and -not @(Get-TkClashes $binds))
+    $odd = @(foreach ($r in $rows) { $to = Set-TkKey $keys $r 'F11'; $b = @(Get-TkBinds $to); if ((Find-TkKey $b $r) -ne 'F11' -or @(Get-TkBinds $to).Count -ne $binds.Count) { $r[0] } })
+    Check "each can be moved to another key $odd" (-not $odd)
+    $jump = $rows | Where-Object { $_[0] -eq 'Jump' }; $was = Find-TkKey $binds $jump
+    $back = Set-TkKey (Set-TkKey $keys $jump 'F11') $jump $was
+    Check 'and back, the file as it was' (($back -join "`n") -ceq ($keys -join "`n"))
+    $m = Set-TkOption $keys 'sensitivity' '1.5'; Check 'mouse speed' ((Get-TkOption @(Get-TkBinds $m) 'sensitivity') -eq '1.5' -and $m.Length -eq $keys.Length)
     Set-Content "$game\mods\mine.txt" 'not the pack''s'
     Remove-SqMods $home_ $game
     Check 'uninstalled, a file of the player''s kept' (-not (Test-Path "$home_\mods-session") -and @(Get-ChildItem "$game\mods").Name -eq 'mine.txt' -and (Test-Path "$home_\save-backups") -and [IO.File]::ReadAllText("$home_\truekeys.ini") -eq 'my keys')

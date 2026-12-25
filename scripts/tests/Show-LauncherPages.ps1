@@ -46,6 +46,13 @@ function Save-Pages($Strip, [string]$Name) {
         $n = "$Name$('{0:00}' -f $i)-$($p.Text -replace '\W', '')"
         $inner = @($p.Controls | Where-Object { $_ -is [System.Windows.Forms.TabControl] })
         if ($inner) { Save-Pages $inner[0] "$n-"; continue }
+        # (The Controls tab's other half first.)
+        if ($p -eq $script:ctlPage -and $script:modSwitch.TrueKeys) {
+            $use = $script:modSwitch.TrueKeys; $was = $use.SelectedIndex; $use.SelectedIndex = 1 - $was
+            $all = $p.DisplayRectangle.Height; $at = 0; $k = 0
+            do { $p.AutoScrollPosition = New-Object System.Drawing.Point(0, $at); Save-Shot "$n-other$k"; $at += $p.ClientSize.Height - 30; $k++ } while ($at -lt $all - 30 -and $k -lt 8)
+            $use.SelectedIndex = $was
+        }
         # A whole page in as many pictures as it takes.
         $all = $p.DisplayRectangle.Height; $at = 0; $k = 0
         do { $p.AutoScrollPosition = New-Object System.Drawing.Point(0, $at); Save-Shot "$n-$k"; $at += $p.ClientSize.Height - 30; $k++ } while ($at -lt $all - 30 -and $k -lt 8)

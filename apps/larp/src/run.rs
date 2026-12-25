@@ -320,6 +320,7 @@ pub fn run(
         raw_reflections(&hash, image.base());
         crate::full_reflections::install(&hash, image.base());
     }
+    crate::whole_fades::install(&hash, image.base());
     crate::hair::install(image.base(), image.info().size_of_image as usize);
     crate::hooks::lod_scale(&hash, image.base());
     // Squeegeeta, from VODKA: crowd and traffic density, live (`larp_hle::population`).

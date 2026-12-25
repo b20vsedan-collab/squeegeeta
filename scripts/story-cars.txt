@@ -157,4 +157,5 @@ Bikes|Nightblade|nightblade2|Harley-Davidson Night Rod Special (2013)|1087 1088 
 Bikes|Ragno|ragno|Vespa 946|1090 1091 1092
 Bikes|Sanchez|sanchez|Yamaha YZ450F (2015)|1093 1094 1095
 Bikes|SFB 1000|sfb1000|Suzuki GSX-R1000R (2019)|1096 1097 1098
+Bikes|Sovereign|sovereign107||
 Bikes|Zombie Bobber|zombieb|Harley-Davidson Knucklehead Bobber|1099 1100 1101

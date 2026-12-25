@@ -401,11 +401,14 @@ $defaults = [ordered]@{
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
     Vignette = 'default'          # default | off: the game's dark edges (Mods tab)
     ColorTint = 'default'         # default | off: the game's yellow-green tint (Mods tab)
-    SpotifyRadio = '0'            # 1: c4k3ss's Spotify station on the radio wheel
+    CustomRadio = '0'             # 1: kunaiss's Custom Radio: YouTube and SoundCloud links, own songs, Spotify, on VISE
+    Dashboard = '0'               # 1: Valenza.dev's car dashboard on screen, on VISE
+    Emotes = '0'                  # 1: VI Emotes' emote wheel, on VISE
     Homestead = '0'               # 1: seven's Homestead, homes to buy and furnish
-    TrueKeys = '0'                # 1: FiveNine's truekeys in place of the engine's own keyboard and mouse
+    TrueKeys = '0'                # 1: FiveNine's truekeys in place of the engine's own keyboard and mouse (Controls tab)
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
+    WholeFades = '1'              # 1: objects fading in or out at a distance are drawn whole, not in the game's dot pattern (LARP_WHOLE_FADES)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
     # earlier one does not hold it off (the user does not pick it).
@@ -809,6 +812,7 @@ function Get-Vodka([scriptblock]$Say) {
 # The Mods tab's (story mode's launcher only: the Trainer and Wasteland have their own mods).
 $storyMods = (Split-Path $home_ -Leaf) -eq 'launcher'
 . (Join-Path $here 'scripts\StoryMods.ps1')
+. (Join-Path $here 'scripts\TrueKeysTab.ps1')
 
 function Start-Game($s, [scriptblock]$Say) {
     $vodka = $s.Engine2 -eq 'vodka'
@@ -1235,6 +1239,7 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.JoinWake -ne '0') { $env_.LARP_JOIN_WAKE = $s.JoinWake }
         if ($s.RecordSide -ne '0') { $env_.LARP_RECORD_SIDE = $s.RecordSide }
         if ($s.FullReflections -eq '1') { $env_.LARP_FULL_REFLECTIONS = '1' }
+        if ($s.WholeFades -eq '1') { $env_.LARP_WHOLE_FADES = '1' }
     } elseif (-not $vodka) {
         $env_.LARP_JOIN_WAKE = $s.JoinWake
         $env_.LARP_RECORD_SIDE = @{ '0' = '0'; priority = '1'; report = 'report' }[$s.RecordSide]
@@ -1783,6 +1788,7 @@ function Save-GameFiles {
         }
         Set-KeyLines $controlsIni '' $ctl
     }
+    if ($script:tkRows) { Save-TrueKeys }
 }
 
 $audioItems = @(Item "Windows' default device" '')
@@ -1800,6 +1806,7 @@ $resolution = Add-Choice 'Screen size' @((Item 'Game default' ''), (Item '1920 x
 $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item 'Off (built-in)' 'off')) $settings.Upscaler "Draws the game smaller, then enlarges it cleanly for more FPS.`nDLSS: NVIDIA RTX cards.  FSR: any card."
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality (recommended)' 'quality'), (Item 'Ultra quality (sharper)' 'ultraquality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native / DLAA (heaviest)' 'dlaa')) $settings.Quality4 "How big the game is drawn before enlarging, on each side:`nNative 100%.  Ultra quality 77%.  Quality 67%.  Balanced 58%.  Performance 50%.  Ultra performance 33%.`nThe graphics card is the limit in the city, so this is the strongest FPS setting."
 $modelRow = Add-Choice 'DLSS model' @((Item 'Automatic (recommended)' 'auto'), (Item 'M (newest, heaviest)' 'M'), (Item 'L' 'L'), (Item 'K (lighter on RTX 20 / 30)' 'K'), (Item 'NVIDIA default' '0')) $settings.DlssModel "Which DLSS version cleans up the picture. The drawing size stays the same.`nAutomatic: K on RTX 20 and 30, where M costs much more; M on RTX 40 and newer."
+$fadesRow = Add-Choice 'Distant objects' @((Item 'Clean switch (default)' '1'), (Item 'Dotted fade (the game''s own)' '0')) $settings.WholeFades "How trees, poles, wires and cars change between their near and far versions. The game fades them through a dot pattern, which DLSS turns into cross hatching.`nClean switch has no dots, but a change can be seen as a quick pop."
 # Max: the engine's raw reflection rays, offered on cards with the speed and the memory for them (Get-SqMaxRays).
 $fgNames = @()
 try { $fgNames = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { }
@@ -1911,12 +1918,14 @@ if (-not $unt) {
 
 # ---- Controls: larp's menu rows and controls.ini
 New-Page 'Controls'
-Add-Section 'Mouse' $(if ($storyMods) { 'The engine''s own keyboard and mouse. With truekeys on (Mods tab) its keys and mouse settings are used instead.' })
-foreach ($k in 'sensitivity', 'invert_y', 'wheel_invert') { Add-MenuOption $k }
-Add-Section 'Camera'
-Add-MenuOption 'vehicle_auto_center'
+if ($storyMods) { Add-ControlsPicker $settings }
 Add-Section 'Controller'
-foreach ($k in 'prompts', 'ds_triggers', 'ds_trigger_strength', 'ds_lightbar', 'ds_haptics', 'haptics_gain') { Add-MenuOption $k }
+foreach ($k in 'ds_triggers', 'ds_trigger_strength', 'ds_lightbar', 'ds_haptics', 'haptics_gain') { Add-MenuOption $k }
+if ($storyMods) { Set-ControlsTop; Enter-ControlsHalf 0 }
+Add-Section 'Mouse'
+foreach ($k in 'sensitivity', 'invert_y', 'wheel_invert') { Add-MenuOption $k }
+Add-Section 'Camera and prompts'
+foreach ($k in 'vehicle_auto_center', 'prompts') { Add-MenuOption $k }
 $bindGroups = [ordered]@{
     'Movement keys' = @('move_up', 'move_down', 'move_left', 'move_right', 'sprint', 'jump', 'crouch', 'walk', 'cover')
     'Action keys' = @('enter_vehicle', 'interact', 'reload', 'weapon_wheel', 'aim_key', 'shoot_key', 'focus', 'look_behind', 'view')
@@ -1943,6 +1952,7 @@ foreach ($g in $bindGroups.Keys) {
         Add-Binding $k $words
     }
 }
+if ($storyMods) { Exit-ControlsHalf; Enter-ControlsHalf 1; Add-TrueKeysRows; Exit-ControlsHalf; Show-ControlsHalf }
 
 # ---- HUD: larp's panels
 New-Page 'HUD'
@@ -2159,6 +2169,7 @@ function Get-Chosen {
     $s.Preuse = $preuse.SelectedItem.Value
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.DlssModel = $modelRow.SelectedItem.Value
+    $s.WholeFades = $fadesRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
     if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; foreach ($m in $script:modSwitch.Keys) { $s.$m = $script:modSwitch[$m].SelectedItem.Value }; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value

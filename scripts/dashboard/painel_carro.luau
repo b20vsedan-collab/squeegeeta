@@ -1,28 +1,24 @@
--- Painel do Carro: painel de instrumentos por categoria de veículo (GTA VI 1.0.2.1, VODKA / VISE).
+-- Painel do Carro 1.0.0 by Valenza.dev (MIT, LICENSE.txt beside this file): a dashboard for each kind of vehicle.
+-- Squeegeeta's copy: its words are in English, miles by default, other keys (its own are taken by truekeys, the radio
+-- and the emote wheel), and no seat belt beeping (a controller has no button for the belt).
 --
--- Dados reais do jogo: velocidade, giro, combustível, saúde do motor/lataria, freio de mão, setas, faróis e cinto.
--- Simulados pelo mod: temperatura, ABS e neblina (o jogo não oferece leitura confirmada).
--- Combustível: só mostramos o tanque do jogo. Abastecer, pane seca e postos são os originais do GTA VI.
--- A marcha é estimada pelas quedas de giro.
+-- From the game: speed, revs, fuel, engine and body health, handbrake, signals, headlights, belt. Made up by the mod:
+-- temperature, ABS and fog lights. The gear is guessed from the drops in revs.
 --
--- Cada tipo de carro tem o seu painel, sempre o mesmo.
---
--- Teclas (troque em KEYS). Todas livres no bindings.ini padrão do VODKA:
---   ,  seta esquerda      .  seta direita      M  pisca-alerta
---   B  cinto (preso: não sai do carro e a batida machuca menos)
---   T  farol: baixo > alto > desligado         Z  neblina (só no painel)
---   -  tranca / destranca o carro (também a pé, até 25 m)
---   P  ajuste: setas movem, , e . mudam o tamanho, letras ligam opções; P de novo guarda e sai
---
--- Escrito no subconjunto comum de Lua e Luau para os testes rodarem em lua.exe (ver teste/).
+-- Keys (KEYS below; a US keyboard's):
+--   J  left signal      K  right signal      ;  hazard lights
+--   '  seat belt (on: you can't get out, and crashes hurt less)
+--   L  headlights: low > high > off          [  fog lights (dashboard only)
+--   ]  lock / unlock the car (also on foot, within 25 m)
+--   \  adjust: arrows move it, J and K size it, letters switch options; \ again saves
 
-local KEYS = { esq = 0xBC, dir = 0xBE, alerta = 0x4D, cinto = 0x42, farol = 0x54, neblina = 0x5A, painel = 0x50, tranca = 0xBD }
+local KEYS = { esq = 0x4A, dir = 0x4B, alerta = 0xBA, cinto = 0xDE, farol = 0x4C, neblina = 0xDB, painel = 0xDC, tranca = 0xDD }
 local SAIR = 0x46                    -- F, a tecla do VODKA para sair do carro (só para mostrar o aviso)
 local INPUT_VEH_EXIT = 0xFEFAB9B4    -- comando do jogo "sair do veículo"
 local ANIMACAO = false               -- gesto de pôr o cinto: no jogo o braço ainda não obedece, então fica desligado
 local DIR = "painel_carro/"
 local MPH = 0.621371
-local NOMES = { esportivo = "Esportivo", seda = "Sedã", utilitario = "Utilitário", classico = "Clássico" }
+local NOMES = { esportivo = "Sports", seda = "Sedan", utilitario = "Truck", classico = "Classic" }
 -- Classes de veículo na numeração do GTA V. Os três testes no VI deram o tipo esperado.
 local CLASSE = { [0] = "seda", [1] = "seda", [2] = "utilitario", [3] = "seda", [4] = "classico", [5] = "classico", [6] = "esportivo", [7] = "esportivo",
 	[8] = "esportivo", [9] = "utilitario", [10] = "utilitario", [11] = "utilitario", [12] = "utilitario", [17] = "utilitario", [20] = "utilitario" }
@@ -189,7 +185,7 @@ local function opcao(k, padrao)
 	return padrao
 end
 local O = {
-	ligado = opcao("ligado", true), mph = opcao("mph", false), escala = opcao("escala", 0.8),
+	ligado = opcao("ligado", true), mph = opcao("mph", true), escala = opcao("escala", 0.8),
 	px = opcao("px", 0.985), py = opcao("py", 0.975), sons = opcao("sons", true), cintoAuto = opcao("cintoAuto", false),
 	setaAuto = opcao("setaAuto", true), anim = opcao("anim", true),
 }
@@ -211,7 +207,7 @@ local M = {}               -- medições do carro atual
 local antes = {}           -- teclas no tick anterior
 local jogoMs, jogoAt = -1, 0
 local fase = false
-local proxCinto, proxAviso = 0, 0
+local proxCinto = 0
 local ajuste = false
 local trancados, dono = {}, nil -- carros trancados por você; último carro dirigido
 local aceno = nil          -- pisca as duas setas ao trancar / destrancar
@@ -293,7 +289,7 @@ local function poeCinto(v, mudo)
 	if ped then call("PED::SET_PED_CONFIG_FLAG", "h,i32,b->", ped, 6, v) end -- 6 = não sai pelo para-brisa
 	if not mudo then
 		som("fivela.wav")
-		avisa(v and "Cinto afivelado: solte para sair do carro" or "Cinto solto: numa batida forte você pode ser arremessado")
+		avisa(v and "Seat belt on: take it off to get out" or "Seat belt off: a hard crash can throw you out")
 	end
 end
 
@@ -497,7 +493,7 @@ end
 
 local function pedeCinto()
 	if mao then return end
-	if M.moto then avisa("Moto não tem cinto", 1.8) return end
+	if M.moto then avisa("No seat belt on a bike", 1.8) return end
 	local pose = vise.anim and vise.anim.pose
 	if not ANIMACAO or not O.anim or not pose then poeCinto(not cinto) return end
 	mao = { prende = not cinto, indice = {} }
@@ -661,7 +657,7 @@ local function poeTranca(v, liga, mudo)
 	if not liga and alarmeV == v then paraAlarme() end
 	if mudo then return end
 	som("tranca.wav")
-	avisa(liga and "Carro trancado" or "Carro destrancado", 1.8)
+	avisa(liga and "Locked" or "Unlocked", 1.8)
 	if not (v == veh and seta) then aceno = { v = v, n = 0, em = 0 } end
 end
 
@@ -694,7 +690,7 @@ local function vigia(t)
 		alarmeV, alarmeAte = v, t + 10
 		call("VEHICLE::SET_VEHICLE_ALARM", "h,b->", v, true)
 		call("VEHICLE::START_VEHICLE_ALARM", "h->", v)
-		avisa("Tentaram abrir seu carro! Alarme disparado", 4)
+		avisa("Someone tried your car! Alarm on", 4)
 		registra("ladrao", "alarme: alguém tentou abrir o carro trancado")
 	end
 end
@@ -781,11 +777,11 @@ local function apertou(vk)
 end
 
 local function textoAjuste()
-	local function s(v) return v and "sim" or "não" end
+	local function s(v) return v and "yes" or "no" end
 	return {
-		"AJUSTE   setas: mover   , e . : tamanho   P: guardar e sair",
-		"T velocidade: " .. (O.mph and "mph" or "km/h") .. "   B cinto automático: " .. s(O.cintoAuto) .. "   Z sons: " .. s(O.sons),
-		"M seta desliga sozinha: " .. s(O.setaAuto) .. (ANIMACAO and "   - animação do cinto: " .. s(O.anim) or ""),
+		"ADJUST   arrows: move   J and K: size   \\: save and close",
+		"L speed in: " .. (O.mph and "mph" or "km/h") .. "   ' belt on by itself: " .. s(O.cintoAuto) .. "   [ sounds: " .. s(O.sons),
+		"; signal goes off by itself: " .. s(O.setaAuto) .. (ANIMACAO and "   ] belt animation: " .. s(O.anim) or ""),
 	}
 end
 
@@ -819,7 +815,7 @@ local function teclasAPe(f)
 	if not x or not a then return end
 	local d = math.sqrt((x - a) ^ 2 + (y - b) ^ 2 + (z - c) ^ 2)
 	if tecla then
-		if d > 25 then avisa("Longe demais do carro", 1.8) else poeTranca(dono, not trancados[dono]) end
+		if d > 25 then avisa("Too far from the car", 1.8) else poeTranca(dono, not trancados[dono]) end
 	elseif trancados[dono] and d < 6 then
 		poeTranca(dono, false) -- o dono indo entrar
 	end
@@ -834,7 +830,7 @@ local function teclas(dt, t)
 		ajuste = not ajuste
 		if not ajuste then
 			for _, k in ipairs({ "px", "py", "escala" }) do salva(k, O[k]) end
-			avisa("Ajuste guardado", 1.6)
+			avisa("Saved", 1.6)
 		end
 		return
 	end
@@ -847,12 +843,12 @@ local function teclas(dt, t)
 	if p.neblina then neblina = not neblina end
 	if p.farol then
 		poeFarol(farol == "baixa" and "alta" or farol == "alta" and "off" or "baixa")
-		avisa(farol == "baixa" and "Farol baixo" or farol == "alta" and "Farol alto" or "Farol desligado", 1.6)
+		avisa(farol == "baixa" and "Low beam" or farol == "alta" and "High beam" or "Headlights off", 1.6)
 	end
 end
 
 -- ---- medições ----------------------------------------------------------------------------------
-local RUMOS = { "N", "NO", "O", "SO", "S", "SE", "L", "NE" } -- o rumo do jogo cresce no sentido anti-horário
+local RUMOS = { "N", "NW", "W", "SW", "S", "SE", "E", "NE" } -- o rumo do jogo cresce no sentido anti-horário
 
 local function mede(dt, t)
 	local mps = num("ENTITY::GET_ENTITY_SPEED", veh, 0)
@@ -914,7 +910,7 @@ local function mede(dt, t)
 	end
 	if M.batida and t > M.batidaAt + 0.5 then
 		local perdeu = floor(max(0, M.engAntes - eng) * 100 + 0.5)
-		avisa((M.moto and "Batida!" or cinto and "Batida: o cinto segurou você" or "Batida sem cinto!") .. (perdeu > 0 and string.format("  |  motor -%d%%", perdeu) or ""), 4)
+		avisa((M.moto and "Crash!" or cinto and "Crash: the seat belt held you" or "Crash without a seat belt!") .. (perdeu > 0 and string.format("  |  engine -%d%%", perdeu) or ""), 4)
 		M.batida = nil
 	end
 	V.saude = eng
@@ -985,10 +981,6 @@ local function mede(dt, t)
 	local okh, fm = call("VEHICLE::_IS_VEHICLE_HANDBRAKE_ON", "h->b", veh)
 	L.freio = okh and fm == true
 
-	if not M.moto and not cinto and mps > 6 and t > proxAviso then
-		proxAviso = t + 6
-		som("aviso.wav")
-	end
 	if t > proxCinto then -- outros mods e a troca de personagem mexem nesta opção
 		proxCinto = t + 0.5
 		call("PED::SET_PED_CONFIG_FLAG", "h,i32,b->", ped, 6, cinto)
@@ -1002,7 +994,7 @@ local function seguraCinto(t, f)
 	if f and not cinto and trancados[veh] then poeTranca(veh, false) end -- por dentro a porta sempre abre
 	if cinto then
 		call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, INPUT_VEH_EXIT, false)
-		if f then avisa("Solte o cinto (B) para sair do carro", 2) end
+		if f then avisa("Take the seat belt off (') to get out", 2) end
 	end
 	-- impacto: perdeu mais de ~13 km/h em 0,2 s (nem freada forte chega nisso)
 	local queda = (M.pico or 0) - (M.mps or 0)
@@ -1027,7 +1019,7 @@ local function seguraCinto(t, f)
 		if call("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", ped, vida + volta, "0x0000000000000000", "0x0000000000000000", false, false) then
 			M.vida = vida + volta
 			registra("dano", string.format("cinto: batida de %d km/h, vida %d -> %d, devolvido %d", floor(M.impacto * 3.6 + 0.5), vida + perda, vida, volta))
-			if M.impacto < 11 then avisa(string.format("O cinto reduziu o impacto (-%d%% de dano)", floor(volta / perda * 100 + 0.5)), 2) end
+			if M.impacto < 11 then avisa(string.format("The seat belt softened it (-%d%% damage)", floor(volta / perda * 100 + 0.5)), 2) end
 		end
 	elseif t > M.perdaAt + 0.3 then
 		M.perda = nil -- não foi batida
@@ -1099,7 +1091,7 @@ local function pagina(p, t)
 		return false
 	end
 	chaves[p] = { chave, vise.joaat(nome) }
-	vise.log("[painel] imagem " .. p .. " carregada: " .. chave)
+	vise.log("[dashboard] picture loaded: " .. p .. " " .. chave)
 	return true
 end
 
@@ -1415,7 +1407,7 @@ end)
 local ui = vise.ui
 -- ---- menu (só aparece quando o VISE consegue desenhar a camada dele) --------------------------------------------------------------------------------------
 ui.on_menu(function()
-	ui.window("Painel do Carro", function()
+	ui.window("Car dashboard", function()
 		local function marca(rotulo, k)
 			local v, mudou = ui.checkbox(rotulo, O[k])
 			if mudou then salva(k, v) end
@@ -1424,21 +1416,21 @@ ui.on_menu(function()
 			local v, mudou = ui.slider_float(rotulo, O[k], a, b)
 			if mudou then salva(k, v) end
 		end
-		marca("Mostrar painel", "ligado")
-		marca("Milhas (mph)", "mph")
-		if veh then ui.text("Painel deste carro: " .. NOMES[V.tema]) end
+		marca("Show the dashboard", "ligado")
+		marca("Miles (mph)", "mph")
+		if veh then ui.text("This car's dashboard: " .. NOMES[V.tema]) end
 		ui.separator()
-		desliza("Tamanho", "escala", 0.4, 1.6)
-		desliza("Posição horizontal", "px", 0, 1)
-		desliza("Posição vertical", "py", 0, 1)
+		desliza("Size", "escala", 0.4, 1.6)
+		desliza("Left and right", "px", 0, 1)
+		desliza("Up and down", "py", 0, 1)
 		ui.separator()
-		marca("Sons (seta, cinto)", "sons")
-		marca("Afivelar o cinto ao entrar", "cintoAuto")
-		marca("Seta desliga depois da curva", "setaAuto")
-		if ANIMACAO then marca("Animação de colocar o cinto", "anim") end
+		marca("Sounds (signals, belt)", "sons")
+		marca("Belt on when getting in", "cintoAuto")
+		marca("Signal goes off after the turn", "setaAuto")
+		if ANIMACAO then marca("Belt animation", "anim") end
 		ui.separator()
-		ui.text(", e . setas  |  M alerta  |  B cinto  |  T farol")
-		ui.text("Z neblina  |  - trancar  |  P ajuste na tela")
+		ui.text("J and K signals  |  ; hazards  |  ' belt  |  L headlights")
+		ui.text("[ fog  |  ] lock  |  \\ adjust on screen")
 	end, { x = 60, y = 60, w = 470, h = 430 })
 end)
 
@@ -1453,4 +1445,4 @@ vise.on_unload(function()
 end)
 
 vise.timer.after(1800, function() vise.events.emit("tocai.np_req", true) end)
-vise.log("[painel] painel do carro pronto")
+vise.log("[dashboard] ready")
