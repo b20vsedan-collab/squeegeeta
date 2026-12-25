@@ -1789,3 +1789,9 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   less grain, the mean light within 0.0002. Narrow edges as before. Not covered: ab5455fc6abb804f (tiles under casters that
   tint the light; Tequila has a replacement on promoted views we lack). The two CB versions are for checkerboarded 4K.
   Cost not measured in play.
+- Batch 141 (Dec 25, user: batch 139 made shadows "worse looking than before and it doesnt look like shadows was ever the
+  issue"; picture: branches as dashes, wires as dots, a fence as a dot grid). Batch 139 taken back: 191ecaed is batch
+  135's again. The picture is thin detail not averaged over frames, everywhere, not a shadow fault. DLSS ran (720p to
+  1080p, K, 18 phases). `taa = 0` (the title's own is 2) is in the user's settings.ini since Dec 8, so also in the
+  sessions that looked good: not a proven cause. Release logs now say the jitter DLSS was given, at 600 and 6000 frames
+  ("the camera's shift from frame to frame"). Zero there: the title does not jitter, look at taa. Not zero: look at motion vectors.
