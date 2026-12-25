@@ -131,7 +131,7 @@ function Get-SqAntivirusHelp([string]$Repo) {
         'stop the game or a mod with "access denied" or a crash. Files that may be flagged:',
         '  - squeegta.exe (built on this PC, so no antivirus has seen it before)',
         '  - the launcher and Trainer PowerShell scripts',
-        '  - mod files: ViceHook.dll, .asi mods, VISE (vise_core.dll, xinput1_4.dll), ViceLivingPhone.exe, gta6-custom-radio.asi, vi-emotes-pose.asi, opensix_lite.dll (Real cars), homestead.dll, truekeys''s amd_fidelityfx_loader_xbox.dll',
+        '  - mod files: ViceHook.dll, .asi mods, VISE (vise_core.dll, xinput1_4.dll), ViceLivingPhone.exe, gta6-custom-radio.asi, vi-emotes-pose.asi, opensix_lite.dll (Real cars), homestead.dll, ExtendedShops.asi (with its esconvert.exe), x3GPS.dll, truekeys''s amd_fidelityfx_loader_xbox.dll',
         '',
         'Add these two folders as exceptions (both the antivirus scan and any behaviour or threat-defense feature):'
     )

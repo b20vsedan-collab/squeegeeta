@@ -1,0 +1,295 @@
+diff --git a/src/OpenSix.Core/Archives/Rpf9/Rpf9Archive.Redirects.cs b/src/OpenSix.Core/Archives/Rpf9/Rpf9Archive.Redirects.cs
+index d2e12f1..6302f53 100644
+--- a/src/OpenSix.Core/Archives/Rpf9/Rpf9Archive.Redirects.cs
++++ b/src/OpenSix.Core/Archives/Rpf9/Rpf9Archive.Redirects.cs
+@@ -79,7 +79,7 @@ public sealed partial class Rpf9Archive
+     }
+ 
+     /// <summary>The entries by the joaat of their names, the first of those that share one; entries without one are left out.</summary>
+-    internal IReadOnlyDictionary<uint, Rpf9Entry> EntriesByJoaat()
++    public IReadOnlyDictionary<uint, Rpf9Entry> EntriesByJoaat()
+     {
+         var entries = new Dictionary<uint, Rpf9Entry>();
+         if (Entries.Count == 0)
+diff --git a/src/OpenSix.Core/Compression/XMemLzx.cs b/src/OpenSix.Core/Compression/XMemLzx.cs
+index 6c470f0..2d8f217 100644
+--- a/src/OpenSix.Core/Compression/XMemLzx.cs
++++ b/src/OpenSix.Core/Compression/XMemLzx.cs
+@@ -3,7 +3,7 @@ using System.Buffers.Binary;
+ namespace OpenSix.Core.Compression;
+ 
+ /// <summary>Decodes the 64 KiB-window LZX stream used by Xbox 360 RPF7.</summary>
+-internal static class XMemLzx
++public static class XMemLzx
+ {
+     const int FrameSize = 0x8000;
+     const int WindowSize = 0x10000;
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+index 5c7cba0..f0bafaf 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -1,4 +1,4 @@
+-using System.Buffers.Binary;
++﻿using System.Buffers.Binary;
+ using System.Numerics;
+ using System.Text.Json;
+ using OpenSix.Core.Formats.Gtav;
+@@ -4865,33 +4865,114 @@ public static partial class Gta6VehicleBody
+     {
+         for (int first = 0; first < part.Indices.Length;)
+         {
+-            var map = new Dictionary<int, int>();
++            // (A painted vertex between two sides of the car is one per side: see LiveryView.)
++            bool sided = LiveryLayout() != null && part.Category == Gta6VehiclePart.Paint && !part.IsLivery;
++            var map = new Dictionary<(int Vertex, int Side), int>();
+             var indices = new List<int>();
+             int t = first;
+             for (; t < part.Indices.Length; t += 3)
+             {
++                int side = sided ? LiveryView(part.Positions, part.Normals, part.Indices[t], part.Indices[t + 1], part.Indices[t + 2]) : 0;
+                 int fresh = 0;
+                 for (int k = 0; k < 3; k++)
+-                    if (!map.ContainsKey(part.Indices[t + k]))
++                    if (!map.ContainsKey((part.Indices[t + k], side)))
+                         fresh++;
+                 if (map.Count + fresh > MaxVertices || indices.Count / 3 >= MaxTriangles)
+                     break;
+                 for (int k = 0; k < 3; k++)
+                 {
+-                    if (!map.TryGetValue(part.Indices[t + k], out int local))
+-                        map[part.Indices[t + k]] = local = map.Count;
++                    if (!map.TryGetValue((part.Indices[t + k], side), out int local))
++                        map[(part.Indices[t + k], side)] = local = map.Count;
+                     indices.Add(local);
+                 }
+             }
+-            var used = map.OrderBy(entry => entry.Value).Select(entry => entry.Key).ToArray();
++            var used = map.OrderBy(entry => entry.Value).Select(entry => entry.Key.Vertex).ToArray();
+             yield return new Piece([.. indices], [.. used.Select(v => part.Positions[v])], [.. used.Select(v => part.Normals[v])],
+                 [.. used.Select(v => part.TexCoords[v])], bone, part.Category, Uniform: part.Object.StartsWith("wheelwell_", StringComparison.Ordinal),
+                 Secondary: part.Layer == "SECONDARY", CabinTrim: part.Layer == "SECONDARY" && !part.Shader.StartsWith("vehicle_paint", StringComparison.OrdinalIgnoreCase),
+-                Livery: part.IsLivery, ColourId: part.ColourId, PlainOf: part.PlainOf, Tint: part.Tint);
++                Livery: part.IsLivery, ColourId: LayerId(part.Layer) is >= 0 and var id ? id : part.ColourId, PlainOf: part.PlainOf, Tint: part.Tint);
+             first = t;
+         }
+     }
+ 
++    // Where the donor's paint lies on its livery sheets: per vertex slot (29 to 31, three sheets a livery picks from) and
++    // side of the car, u and v as (a, b, c) of the side's two axes (left, right: y z; top: x y; front, rear: x z), measured
++    // from the donor's own body (every car's sheet is its body unfolded, one flat view a side). Without it a ported body has
++    // one point of the sheet all over, and every livery (a shop's wrap, a company's markings) shows nothing on it.
++    static Dictionary<int, double[][]?[]>? liveryLayout;
++    static bool liveryRead;
++    static readonly string[] LiverySides = ["left", "right", "top", "front", "rear"];
++
++    static Dictionary<int, double[][]?[]>? LiveryLayout()
++    {
++        if (liveryRead)
++            return liveryLayout;
++        liveryRead = true;
++        if (Environment.GetEnvironmentVariable("OPENSIX_LIVERY_LAYOUT") is not { Length: > 0 } file)
++            return null;
++        using var json = JsonDocument.Parse(File.ReadAllText(file));
++        var layout = new Dictionary<int, double[][]?[]>();
++        foreach (var slot in json.RootElement.EnumerateObject())
++            layout[int.Parse(slot.Name, global::System.Globalization.CultureInfo.InvariantCulture)] = [.. LiverySides.Select(side => slot.Value.TryGetProperty(side, out var view)
++                ? view.GetProperty("m").EnumerateArray().Select(row => row.EnumerateArray().Select(x => x.GetDouble()).ToArray()).ToArray() : null)];
++        return liveryLayout = layout;
++    }
++
++    // The side of the car a painted triangle belongs to (an index of LiverySides), or -1 for one no livery reaches
++    // (undersides, and faces turned inwards such as a door's inner skin).
++    static int LiveryView(Vector3[] positions, Vector3[] normals, int a, int b, int c)
++    {
++        var n = normals[a] + normals[b] + normals[c];
++        float x = (positions[a].X + positions[b].X + positions[c].X) / 3, y = (positions[a].Y + positions[b].Y + positions[c].Y) / 3;
++        float ax = MathF.Abs(n.X), ay = MathF.Abs(n.Y);
++        if (n.Z > 0 && n.Z >= ax && n.Z >= ay)
++            return 2;
++        if (ax >= ay)
++            return ax < -n.Z || n.X * x <= 0 ? -1 : n.X < 0 ? 0 : 1;
++        return ay < -n.Z || n.Y * y <= 0 ? -1 : n.Y > 0 ? 3 : 4;
++    }
++
++    static void WriteLiveryLayout(IReadOnlyList<Piece> pieces, Gta6GeometryWriter.Layout target, Dictionary<int, byte[]> raw)
++    {
++        if (LiveryLayout() is not { } layout)
++            return;
++        foreach (var (slot, sides) in layout)
++        {
++            if (!raw.TryGetValue(slot, out var bytes) || target.Find(slot) is not { } element || element.Stride is not (4 or 8))
++                continue;
++            int first = 0;
++            foreach (var piece in pieces)
++            {
++                if (piece is { Role: Gta6VehiclePart.Paint, Livery: false, Source: null })
++                    for (int t = 0; t < piece.Indices.Length; t += 3)
++                    {
++                        int side = LiveryView(piece.Positions, piece.Normals, piece.Indices[t], piece.Indices[t + 1], piece.Indices[t + 2]);
++                        // (Paint on an ID that isn't the body's, a frame or a seat, lies on the sheet's empty corner, as the donor's does.)
++                        bool body = piece.ColourId is < 6 or (>= 107 and <= 111);
++                        if (body && (side < 0 || sides[side] is null))
++                            continue;
++                        double[][] view = body ? sides[side]! : [[0, 0, 0.004], [0, 0, 0.995]];
++                        for (int k = 0; k < 3; k++)
++                        {
++                            int v = piece.Indices[t + k];
++                            var p = piece.Positions[v];
++                            var (s, r) = side switch { 0 or 1 => (p.Y, p.Z), 2 => (p.X, p.Y), _ => (p.X, p.Z) };
++                            for (int c = 0; c < 2; c++)
++                            {
++                                double value = view[c][0] * s + view[c][1] * r + view[c][2];
++                                int at = (first + v) * element.Stride + c * element.Stride / 2;
++                                if (element.Stride == 8)
++                                    global::System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(at), (float)value);
++                                else
++                                    global::System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(at), (short)Math.Clamp(Math.Round(value * 8192), -32768, 32767));
++                            }
++                        }
++                    }
++                first += piece.Positions.Length;
++            }
++        }
++    }
++
+     // Pieces packed into geometries of at most MaxVertices vertices, those moving with bones past 255 apart (many of the
+     // donor's geometries have 8-bit blend indices).
+     static List<List<Piece>> Pack(IEnumerable<Piece> pieces)
+@@ -5089,6 +5170,10 @@ public static partial class Gta6VehicleBody
+     // vertex takes the value of the donor's nearest vertex on its bone (on any bone when the donor has none there).
+     const int DamageSlot = 33;
+     // Vertex slot 24: the material ID the body and lamp shaders colour a vertex by (paint, leather, lens, reflector...).
++    // A material named "... [ID 6]" is paint with that material ID of the donor's table: the paint shop's zones are lists of
++    // these IDs (type 6225734F in <vehicle>/vehicleinfo), so a frame on the donor's frame ID is the shop's frame.
++    static int LayerId(string? layer) => layer != null && layer.StartsWith("ID ", StringComparison.Ordinal) && int.TryParse(layer.AsSpan(3), out int id) && id is >= 0 and < 256 ? id : -1;
++
+     const int MaterialSlot = 24;
+     // Vertex slot 25 on the window glass: which face of its pane a vertex is on (see TransferGlass); on a lamp's lens the
+     // colour of its glass (see Gta6VehicleLampLenses.TintAll).
+@@ -7105,6 +7190,7 @@ public static partial class Gta6VehicleBody
+                         if (pieces[p] is { Role: Gta6VehiclePart.Trim, Source: null } breakablePiece && breakable.ContainsKey(breakablePiece.Bone))
+                             CopyVertexValues(resource, slot.Layout, machineLook.Slot, Enumerable.Repeat(machineLook.Vertex, breakablePiece.Positions.Length).ToArray(),
+                                 first, positions.Length, raw, false);
++                WriteLiveryLayout(pieces, slot.Layout, raw);
+                 lapNearest += global::System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalSeconds;
+                 tick = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                 if (raw.ContainsKey(DamageSlot))
+@@ -7463,12 +7549,59 @@ public static partial class Gta6VehicleBody
+             var positions = geometry.Positions();
+             foreach (var p in positions)
+                 writer.WriteLine(FormattableString.Invariant($"v {p.X} {p.Y} {p.Z}"));
++            // (Each vertex's place on its colour map.)
++            foreach (var uv in ViewCoordinates(geometry))
++                writer.WriteLine(FormattableString.Invariant($"vt {uv.X} {1 - uv.Y}"));
+             for (int i = 0; i + 2 < geometry.Indices.Length; i += 3)
+-                writer.WriteLine($"f {geometry.Indices[i] + based} {geometry.Indices[i + 1] + based} {geometry.Indices[i + 2] + based}");
++                writer.WriteLine(string.Join(' ', new[] { 0, 1, 2 }.Select(k => geometry.Indices[i + k] + based).Select(v => $"{v}/{v}").Prepend("f")));
+             based += positions.Length;
+         }
+     }
+ 
++    // A decoded geometry's first texture coordinates (the last two floats of its layout), zeros without any.
++    static IEnumerable<Vector2> ViewCoordinates(DrawableGeometry geometry)
++    {
++        bool has = (geometry.ComponentFlags & 0x40) != 0;
++        for (int v = 0; v < geometry.VertexCount; v++)
++            yield return has ? new Vector2(BitConverter.ToSingle(geometry.Vertices, (v + 1) * geometry.Stride - 8), BitConverter.ToSingle(geometry.Vertices, (v + 1) * geometry.Stride - 4)) : Vector2.Zero;
++    }
++
++    /// <summary>
++    /// A body's most detailed level as it is stored, to look at outside: for each geometry its shader, vertex and index
++    /// counts and its elements (slot, format, stride), then its positions (decoded), its elements' bytes and its indices.
++    /// </summary>
++    public static void WriteStreams(byte[] data, ulong flags, uint kind, string path)
++    {
++        var resource = new Gta6Resource(data, flags);
++        var drawable = Gta6DrawableFile.Load(data, flags, kind).Drawables[0];
++        long at = kind == Gta6DrawableFile.FragmentKind ? resource.PointerAt(0x18) : 0;
++        int lod = Enumerable.Range(0, 4).First(l => drawable.Model.Lods[l].Count > 0);
++        using var writer = new BinaryWriter(File.Create(path));
++        int n = 0;
++        foreach (long model in resource.PointerArray(resource.PointerAt(at + 0x50 + lod * 8)))
++            foreach (long geometry in resource.PointerArray(model + 0x08))
++            {
++                var decoded = drawable.Model.Lods[lod][n++];
++                long buffer = resource.PointerAt(geometry + 0x08);
++                var (elements, count) = Gta6DrawableGeometry.ReadDeclaration(resource, buffer);
++                long vertices = resource.PointerAt(buffer + 0x18);
++                foreach (int value in new[] { decoded.ShaderIndex, count, decoded.Indices.Length, elements.Length })
++                    writer.Write(value);
++                foreach (var element in elements)
++                {
++                    writer.Write(element.Slot); writer.Write(element.Format); writer.Write(element.Stride);
++                }
++                foreach (var p in decoded.Positions())
++                {
++                    writer.Write(p.X); writer.Write(p.Y); writer.Write(p.Z);
++                }
++                foreach (var element in elements)
++                    writer.Write(resource.Slice(vertices + element.Offset, element.Stride * count));
++                foreach (ushort index in decoded.Indices)
++                    writer.Write(index);
++            }
++    }
++
+     /// <summary>A fragment drawable's shader's texture references (each slot's reference and name record), as hex.</summary>
+     public static IEnumerable<string> DescribeShader(byte[] data, ulong flags, int shaderIndex)
+     {
+diff --git a/src/OpenSix.Core/Tools/Blender/export_collision.py b/src/OpenSix.Core/Tools/Blender/export_collision.py
+index 69579b0..0aec88b 100644
+--- a/src/OpenSix.Core/Tools/Blender/export_collision.py
++++ b/src/OpenSix.Core/Tools/Blender/export_collision.py
+@@ -32,7 +32,12 @@ for module_name, module in list(sys.modules.items()):
+                     bone.name = f"bone_unnamed_{index}"
+             return original(armature_obj, skeleton)
+         module.create_drawable_skel = named_skeleton
+-bpy.ops.sollumz.import_assets(directory=os.path.dirname(source) + os.sep, files=[{"name": os.path.basename(source)}])
++# A model put together by scripts/car-tools/prep (any origin, laid out as Sollumz lays out a GTA V car): its .blend is opened.
++prepared = os.path.splitext(source)[0] + ".blend"
++if os.path.exists(prepared):
++    bpy.ops.wm.open_mainfile(filepath=prepared, load_ui=False)
++else:
++    bpy.ops.sollumz.import_assets(directory=os.path.dirname(source) + os.sep, files=[{"name": os.path.basename(source) + (".xml" if os.path.exists(source + ".xml") else "")}])
+ 
+ bounds = []
+ for obj in bpy.data.objects:
+diff --git a/src/OpenSix.Core/Tools/Blender/export_vehicle.py b/src/OpenSix.Core/Tools/Blender/export_vehicle.py
+index 71bf0a0..e15cb94 100644
+--- a/src/OpenSix.Core/Tools/Blender/export_vehicle.py
++++ b/src/OpenSix.Core/Tools/Blender/export_vehicle.py
+@@ -95,6 +95,12 @@ textures_folder = args[args.index("--textures") + 1] if "--textures" in args els
+ ao_distance = float(args[args.index("--ao-distance") + 1]) if "--ao-distance" in args else 0.6
+ ao_samples = int(args[args.index("--ao-samples") + 1]) if "--ao-samples" in args else 16
+ folder = os.path.dirname(source)
++
++
++def as_xml(name):
++    return name + ".xml" if os.path.exists(os.path.join(folder, name + ".xml")) else name
++
++
+ for obj in list(bpy.data.objects):
+     bpy.data.objects.remove(obj)
+ # A skeleton bone with no name (the Peterbilt 379's, a replacement for GTA V's phantom, 2026-12-17) stops Sollumz's import:
+@@ -108,7 +114,12 @@ for module_name, module in list(sys.modules.items()):
+                     bone.name = f"bone_unnamed_{index}"
+             return original(armature_obj, skeleton)
+         module.create_drawable_skel = named_skeleton
+-bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": os.path.basename(source)}])
++# A model put together by scripts/car-tools/prep (any origin, laid out as Sollumz lays out a GTA V car): its .blend is opened.
++prepared = os.path.splitext(source)[0] + ".blend"
++if os.path.exists(prepared):
++    bpy.ops.wm.open_mainfile(filepath=prepared, load_ui=False)
++else:
++    bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": as_xml(os.path.basename(source))}])
+ 
+ 
+ def is_collision(obj):
+@@ -315,7 +326,7 @@ known = {key(i.name): i for i in bpy.data.images if i.size[0] > 0}
+ for ytd in sorted(f for f in os.listdir(folder) if f.lower().endswith(".ytd")):
+     before = set(bpy.data.images)
+     try:
+-        bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": ytd}])
++        bpy.ops.sollumz.import_assets(directory=folder + os.sep, files=[{"name": as_xml(ytd)}])
+     except Exception as error:
+         print("YTD_FAILED", ytd, error)
+     for image in set(bpy.data.images) - before:

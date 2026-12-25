@@ -1919,3 +1919,13 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   piece by piece with blista2's: as deep behind the bumpers as its own. **Not seen in the game yet.** Cars tab: the pack's
   cars are gone from it (user: "i either want it to be default, or something we install"), every car listed, own models by
   name; an old `id=pack` pick counts for nothing. The pack is still downloaded: the loader and its data are in it.
+- Batch 148 (Dec 25). (a) Mods tab: **Extended shops** (iMex6K's ExtendedShops 1.3.2; PolyForm Strict: fetched from its release, never
+  copied here or changed; its Setup left out) and **Better GPS** (Alexr03's x3GPS 0.3.3, MIT), both off by default. The first
+  needs VISE's save data, so `enable_save_blob` is true with it alone; its game folder is written into its ini (its search
+  goes up five folders, D:\GTA6 is the sixth), its update question is switched off, its settings and record of bought
+  styles outlive an uninstall. The second gets VISE's own ViceHook.dll beside VISE. Test-StoryMods covers both. **Neither seen in
+  the game.** VISF stays declined (explicit scenes; asked again 12-25).
+  (b) Own cars, on the user's PC only (own-9): CBR600RR in two versions (black design, white lines) with every part on the
+  shop's paint areas; wrap layout on SiR, Civic, Integra and '88; Integra's rear bench 5.5 cm lower. Loader test passed;
+  **not seen in the game.** How: `docs/vehicle-modding.md` (the user's checklist for every conversion is there),
+  `scripts/car-tools/prep`, `opensix-paint.patch` (after the other four).

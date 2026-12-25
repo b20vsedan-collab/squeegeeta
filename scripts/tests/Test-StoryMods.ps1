@@ -141,6 +141,20 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     [IO.File]::WriteAllText("$tk\truekeys.ini", 'my keys')
     $s.Homestead = '0'; $s.RealCars = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'Homestead off, truekeys on' (-not (Test-Path "$bin\mods\homestead.dll") -and [IO.File]::ReadAllText("$tk\truekeys.ini") -eq 'my keys')
+    # Extended shops and Better GPS, downloaded for real.
+    $s.RealCars = '0'; $s.TrueKeys = '0'; $s.ExtendedShops = '1'; $s.BetterGps = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    $es = "$bin\plugins\ExtendedShops"
+    $miss = @("$es.asi", "$es\logo.png", "$es\converter\esconvert.exe", "$es\converter\convert_models.txt", "$bin\scripts\ExtendedShops_pause_icon.luau", "$bin\scripts\ExtendedShops\pause_icon.png", "$bin\mods\x3GPS.dll", "$bin\ViceHook.dll" | Where-Object { -not (Test-Path $_) })
+    Check "Extended shops and Better GPS there $miss" (-not $miss -and -not @(Get-ChildItem $home_ -Recurse -Filter 'ExtendedShops-Setup*'))
+    Check 'the game''s folder told, save data on for it' ([IO.File]::ReadAllText("$es\ExtendedShops.ini") -eq "[Convert]`r`ngame_folder=$game\`r`n" -and [IO.File]::ReadAllText("$bin\vise.ini") -match 'enable_save_blob = true')
+    [IO.File]::WriteAllText("$es\ExtendedShops.ini", "[ExtendedShops]`r`ncheck_updates=1`r`nupdate_check_minutes=30`r`n[Convert]`r`ngame_folder=X`r`n"); [void][IO.Directory]::CreateDirectory("$es\data"); Set-Content "$es\data\KeptStyles.txt" 'bought'
+    [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'its update question off, the rest of its settings kept' ([IO.File]::ReadAllText("$es\ExtendedShops.ini") -eq "[ExtendedShops]`r`ncheck_updates=0`r`nupdate_check_minutes=30`r`n[Convert]`r`ngame_folder=X`r`n")
+    [IO.File]::WriteAllText("$bin\vise.log", "loaded plugin 'ExtendedShops'`n"); [IO.File]::WriteAllText("$bin\mods\x3gps.log", "x3GPS 0.3.3: improving waypoint routes, with ViceHook's tick`n")
+    $said = Get-SqModResult @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) } $home_ $game
+    Check "both judged ($said)" ($said -match 'Extended shops worked\. Better GPS worked\.')
+    $s.BetterGps = '0'; $s.ExtendedShops = '0'; $s.Dashboard = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $s.Dashboard = '0'
+    Check 'off again, save data too' (-not (Test-Path "$es.asi") -and -not (Test-Path "$bin\mods\x3GPS.dll") -and -not (Test-Path "$bin\ViceHook.dll") -and [IO.File]::ReadAllText("$bin\vise.ini") -match 'enable_save_blob = false')
     # The Controls tab's Truekeys keys, on a key file as it came.
     . "$here\scripts\TrueKeysTab.ps1"
     $keys = Read-TkLines "$t\none.ini"; $binds = @(Get-TkBinds $keys); $rows = @($script:tkGroups.Values | ForEach-Object { $_ })
@@ -155,7 +169,7 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $m = Set-TkOption $keys 'sensitivity' '1.5'; Check 'mouse speed' ((Get-TkOption @(Get-TkBinds $m) 'sensitivity') -eq '1.5' -and $m.Length -eq $keys.Length)
     Set-Content "$game\mods\mine.txt" 'not the pack''s'
     Remove-SqMods $home_ $game
-    Check 'uninstalled, a file of the player''s kept' (-not (Test-Path "$home_\mods-session") -and @(Get-ChildItem "$game\mods").Name -eq 'mine.txt' -and (Test-Path "$home_\save-backups") -and [IO.File]::ReadAllText("$home_\truekeys.ini") -eq 'my keys')
+    Check 'uninstalled, a file of the player''s kept' (-not (Test-Path "$home_\mods-session") -and @(Get-ChildItem "$game\mods").Name -eq 'mine.txt' -and (Test-Path "$home_\save-backups") -and [IO.File]::ReadAllText("$home_\truekeys.ini") -eq 'my keys' -and (Test-Path "$home_\extended-shops\data\KeptStyles.txt"))
     [IO.File]::WriteAllText("$src\levels.o6tail.part2", 'second hALF')
     $message = ''; try { Invoke-SqModSetup $home_ $game $true @() $false $say } catch { $message = "$_" }
     Check "a changed download refused ($message)" ($message -match 'damaged or changed' -and -not (Test-Path "$game\mods\levels.o6tail"))

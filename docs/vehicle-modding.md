@@ -8,11 +8,44 @@ game, **built** (in the files and renders, not looked at in the game yet), **ope
 1. The model as XML (`scripts/car-tools/gtav2xml`) with its `handling.meta`, `vehicles.meta`, `carvariations.meta`,
    `carcols.meta` beside it. Ask for two photos of the real car, front and rear three-quarter.
 2. The donor: the game's vehicle it replaces. Same class, near in wheelbase and seat height.
-3. OpenSix with our patches (`opensix-materials`, `-xml`, `-cars`, `-fit`, in that order), `vehicle-port ... --pack-only`.
+3. OpenSix with our patches (`opensix-materials`, `-xml`, `-cars`, `-fit`, `-paint`, in that order), `vehicle-port ... --pack-only`.
    What only a person can tell goes in `squee-fix.json` beside the model (below).
 4. Render the *converted* body from front, rear, side, front lamp and tail lamp with stand-in wheels, against the photos.
 5. `squeecars build`, then load the result with the car loader on a folder of hard links before installing it.
 6. In the game: the list at the end.
+
+## Every conversion, before it is called done (user, 12-25: "standard operating procedure")
+
+1. **Looks and paint first.** Every painted part on the paint area it belongs to (next section), so that a respray, frame paint
+   and the rest each colour what they should. No chrome unless the real one has it. Compare with the user's photos, side,
+   nose and rear.
+2. Seats: each seat point against the donor's (`prep/seats.py`: cushion height, distance to the backrest, front and rear).
+3. Wraps: the donor's livery layout written into the body (`uvfit.py`, `OPENSIX_LIVERY_LAYOUT`).
+4. Wheels: the donor's row stays, so shop wheels and suspension height go on working.
+5. If simple: interior paint. "If it exists and it's simple to do, throw it in"; what has no match stays stock.
+6. **Shop parts are swapped only when the user says which.** Then relabel them in the game or, if that can't be done, give a list:
+   the menu's name = what it really is.
+7. Tell the user which shop options do nothing on this model.
+
+So far: the CBR600RR has 1 to 4 (**built**); Civic, Integra, both CR-Xs have 3 and 4, the Integra 2, and on them only the main
+paint is on its area. Fireblades and Street Glide: main paint only.
+
+## Paint areas (built)
+
+- Each vertex of a body carries a material ID (slot 24, last byte). The vehicle's own table gives the ID its material.
+- The paint shop's areas are items of type 6225734F in `<car>/vehicleinfo`: a name and a list of IDs (`prep/pzone.py <car>
+  <base item>`; `pre5.py` also lists the IDs in no area, which never change colour).
+- A source material named `... [ID n]` comes out with ID n (`opensix-paint.patch`).
+- Double-T: main respray 0-5, 107-111, 153, 154 (nose 0, tail 1, fender 2, tank 4, sides 110, belly 111); main frame 6;
+  subframe 113; swingarm 61; engine 13-25 and 63-91; forks 57, 59, 60; exhaust 17, 124; seat 46-48; grips 43; levers 24;
+  caliper 32. Never repainted: 112 gloss black, 126 matte black plastic. Other vehicles have their own numbers.
+- A design with a fixed colour (black flames, white lines) is cut into the panels and put on a never-repainted ID, or drawn
+  with its own texture when it isn't black (`prep/cbr600.py`, `cbr600-design.py`: polygons traced on a side photo).
+
+## Models that aren't from GTA V (built)
+
+`prep/prepcar.py` with one file per car (`fk8.py`, `crx88.py`, `db8.py`): scale, turn, materials, bones, hinges, panels; lamps are
+split into bowl, lens and colour; what is inside the wheel arches stays out of the collision.
 
 ## What goes wrong, and why
 
@@ -48,6 +81,8 @@ material of the same model) and `box` (optional, low and high corner in the *sou
   bone it hangs from; *configs* and *presets* that say which it spawns with; and a *spec* listing what the shop offers.
 - The donor's own parts were made for the donor's body: on another body they float or poke through. The converter can
   empty those slots; OpenSix Lite, as we use it, replaces bodies only and leaves the slots as the game has them.
+- Parts are models of their own in the vehicle's archive (Blista's front bumpers `blista2_bumf_offr_04`, `_04a`, rear
+  `blista2_bumr_offr_01`, `_02`), so a part can be replaced the way a body is. Not tried.
 - A part of our own needs a model of its own, an entry in a slot, and a place in the spec. Never tried.
 - Shared parts (rims, tyres, calipers) are models one unit across, sized by the vehicle's wheel row: these suit any car.
 
@@ -55,6 +90,9 @@ material of the same model) and `box` (optional, low and high corner in the *sou
 
 - A livery is a slot item naming textures laid out for the *donor's* texture coordinates, so the game's own wraps land
   wrong on another body. A wrap for our model has to be drawn on that model's layout.
+- The layout is three coordinate sets (slots 29, 30, 31). `uvfit.py` fits them on the donor by place and direction and the
+  converter writes them for our body, unpainted parts on the sheet's empty corner. **Built**, not seen in the game.
+- Which picture belongs to which vinyl in the shop was not found: a design of our own is built into the body instead.
 - GTA V models bring theirs as `<name>_sign_1`, `_2` ...; the converter can bake one in. Choosing one in the shop: never tried.
 
 ## Tuning files (open, first facts)
@@ -63,6 +101,11 @@ material of the same model) and `box` (optional, low and high corner in the *sou
   flight, floating ...), missing ones taken from a parent. Only the centre of mass and the floating box are known by name.
 - OpenSix Lite does not reach `data.rpf`, so a car of ours drives like its donor. A converter needs that way in and the
   members' names first. The CRX's file (986 kg, front drive, suspension +-10 cm, steering 39 degrees) is the test case.
+
+## Other games as references (facts)
+
+- Forza Motorsport 7: cars are zips with method 21 (Xbox LZX, OpenSix's `XMemLzx`), models `.modelbin`. RIDE 6: Unreal IoStore.
+- For the user's own use on their PC: nothing from either goes into this repository.
 
 ## To look at in the game
 

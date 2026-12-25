@@ -31,6 +31,14 @@
 # crates/larp-loader/src/windows.rs). Its pictures are read out of its release program, which is not run. Its key file is in
 # scripts\truekeys.ini (GPL-3.0, as released), so the Controls tab can show and change the keys (TrueKeysTab.ps1).
 #
+# Extended shops (iMex6K's ExtendedShops, PolyForm Strict: free to play with, not to pass on or change): the people's hair,
+# tattoos, nails and clothes in the game's shops, and playing as story characters. A VISE plugin, fetched from its own
+# release (pinned; its Setup program is left out). What is bought with it is in the story's saves, and it needs VISE's save
+# data for that, so enable_save_blob is on with it and only with it.
+#
+# Better GPS (Alexr03's x3GPS, MIT): shorter routes to the waypoint, arrows on the road, the minimap's zoom. An engine mod
+# (mods\x3GPS.dll), pinned. Next to VISE it takes its turns from VISE's own ViceHook.dll, which is there only for it.
+#
 # Mods.ps1 (the Trainer's) does the GitHub releases: digest checked, scripts and programs never unpacked.
 
 $script:sqCars = @{
@@ -86,6 +94,17 @@ $script:sqLogos = @{
     Size = 328522826L; Sha = 'C7DB05D9AD3D111928397B310DE7B6101FFD0BBA53E35DA6434EEB014BAFCE2B'
     Pak = 'Vrais-Logos-Voitures-1.9/logos.pak'; PakSize = 327973254L
 }
+$script:sqShops = @{
+    Url = 'https://github.com/iMex6K/ExtendedShops/releases/download/v1.3.2/ExtendedShops-1.3.2.zip'
+    Size = 19544125L; Sha = 'AED6802DF1D093A3B9F1E59AD5809BD0085D0FAFED5C3ECCC8A5BF25CBFE71A2'
+    Asi = '45DF1CBD889C1DEBBFC2E504C496C25F34510C30E3D7464EC2B38CE5E8DD0995'
+    Fitter = '569592D58DE76403BB2D9DD3298AF323358665ED01D236A79A307B78D87B3B10'
+}
+$script:sqGps = @{
+    Url = 'https://github.com/Alexr03/x3GPS/releases/download/v0.3.3/x3GPS-v0.3.3.zip'
+    Size = 157205L; Sha = '61F3A4A352000DFFF1F002A14FE6DF6BED276A6003A0AE4440C8804492606C8F'
+    Dll = '57EC4718E106BBD35FB405EA33F447DB3EEAF52DABB66AFFB2DDA21167D3403A'
+}
 # The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
 $script:sqMods = [ordered]@{
     Wheelies = @{ Name = 'Wheelies'; Test = { param($Stage) Test-SqWheelies $Stage } }
@@ -93,10 +112,12 @@ $script:sqMods = [ordered]@{
     Dashboard = @{ Name = 'Dashboard'; Test = { param($Stage) Test-SqPackage $Stage 'VISE' } }
     Emotes = @{ Name = 'Emotes'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqEmotes $Stage) } }
     Homestead = @{ Name = 'Homestead'; Test = { param($Stage) Test-SqHomestead $Stage } }
+    ExtendedShops = @{ Name = 'Extended shops'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqShops $Stage) } }
+    BetterGps = @{ Name = 'Better GPS'; Test = { param($Stage) Test-SqGps $Stage } }
     TrueKeys = @{ Name = 'Truekeys'; Test = { param($Stage) Test-SqTrueKeys $Stage } }
 }
 # These run on VISE, which is there while any of them is on.
-$script:sqViseMods = 'Wheelies', 'CustomRadio', 'Dashboard', 'Emotes'
+$script:sqViseMods = 'Wheelies', 'CustomRadio', 'Dashboard', 'Emotes', 'ExtendedShops'
 function Get-SqModsOn($s) { @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' }) }
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
@@ -447,6 +468,50 @@ function Install-SqHomestead([string]$Stage, $Shared) {
     if (-not (Test-SqHomestead $Stage)) { throw 'Homestead did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
 }
 
+# Extended shops: its plugin and script in shops\, its folder (settings, bought styles, fitting program) straight where the
+# session has it.
+function Get-SqShopsFolder([string]$Stage) { "$Stage\bin\plugins\ExtendedShops" }
+function Test-SqShops([string]$Stage) {
+    (Test-SqFile "$Stage\shops\ExtendedShops.asi" $script:sqShops.Asi) -and (Test-Path -LiteralPath "$Stage\shops\ExtendedShops_pause_icon.luau") -and
+        (Test-SqFile "$(Get-SqShopsFolder $Stage)\converter\esconvert.exe" $script:sqShops.Fitter)
+}
+function Install-SqShops([string]$Stage, $Shared) {
+    if (Test-SqShops $Stage) { return }
+    $dir = "$Stage\shops"; $zip = "$dir\shops.zip"; $data = Get-SqShopsFolder $Stage; [void][IO.Directory]::CreateDirectory($dir)
+    # The player's own from before an uninstall first.
+    $kept = Join-Path (Split-Path -Parent $Stage) 'extended-shops'
+    if ((Test-Path -LiteralPath $kept) -and -not (Test-Path -LiteralPath $data)) { [void][IO.Directory]::CreateDirectory("$Stage\bin\plugins"); Move-Item -LiteralPath $kept -Destination $data }
+    Get-SqFile $script:sqShops.Url $zip $script:sqShops.Size $script:sqShops.Sha 'Extended shops' $Shared
+    Expand-SqZip $zip 'Extended shops' $Shared {
+        param($n)
+        if ($n -match '^ExtendedShops-[\d.]+/bin/(?:plugins/(ExtendedShops\.asi)|scripts/(ExtendedShops_pause_icon\.luau))$') { "$dir\$($Matches[1])$($Matches[2])" }
+        elseif ($n -match '^ExtendedShops-[\d.]+/(bin/(?:plugins|scripts)/ExtendedShops/.+)$') { "$Stage\$($Matches[1].Replace('/', '\'))" }
+    }
+    Remove-Item -LiteralPath $zip -Force
+    if (-not (Test-SqShops $Stage)) { throw 'Extended shops did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
+}
+# Its settings before a session: where the game is (its own search stops short of this folder's place), and no questions about
+# updates (this launcher has the version). A file with [Convert] alone counts as new there: it still asks how to play.
+function Set-SqShopsSettings([string]$Stage, [string]$GameDir) {
+    $ini = "$(Get-SqShopsFolder $Stage)\ExtendedShops.ini"; $latin = [Text.Encoding]::GetEncoding(28591)
+    if (-not (Test-Path -LiteralPath $ini)) {
+        [IO.File]::WriteAllText($ini, "[Convert]`r`ngame_folder=$($GameDir.TrimEnd('\'))\`r`n", [Text.Encoding]::Default); return
+    }
+    $text = [IO.File]::ReadAllText($ini, $latin); $to = $text -replace '(?m)^(check_updates[ \t]*=[ \t]*)1', '${1}0'
+    if ($to -cne $text) { [IO.File]::WriteAllText($ini, $to, $latin) }
+}
+
+# Better GPS: one program file, in gps\. (Its settings, x3gps.ini, it writes beside itself in the session.)
+function Test-SqGps([string]$Stage) { Test-SqFile "$Stage\gps\x3GPS.dll" $script:sqGps.Dll }
+function Install-SqGps([string]$Stage, $Shared) {
+    if (Test-SqGps $Stage) { return }
+    $dir = "$Stage\gps"; $zip = "$dir\gps.zip"; [void][IO.Directory]::CreateDirectory($dir)
+    Get-SqFile $script:sqGps.Url $zip $script:sqGps.Size $script:sqGps.Sha 'Better GPS' $Shared
+    Expand-SqZip $zip 'Better GPS' $Shared { param($n) if ($n -in 'x3GPS.dll', 'LICENSE.txt') { "$dir\$n" } }
+    Remove-Item -LiteralPath $zip -Force
+    if (-not (Test-SqGps $Stage)) { throw 'Better GPS did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
+}
+
 # truekeys: a folder with its runtime under the name the game asks for, its key pictures and its bindings.
 function Test-SqTrueKeys([string]$Stage) {
     $d = "$Stage\truekeys"
@@ -552,6 +617,8 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
             if ($Mods -contains 'Emotes') { Install-SqEmotes $Stage $Shared }
             if ($Mods -contains 'TrueKeys') { Install-SqTrueKeys $Stage $Shared }
             if ($Mods -contains 'Homestead') { Install-SqHomestead $Stage $Shared }
+            if ($Mods -contains 'ExtendedShops') { Install-SqShops $Stage $Shared }
+            if ($Mods -contains 'BetterGps') { Install-SqGps $Stage $Shared }
             if ($Cars -or $Logos) { Install-SqCars $GameDir $Stage $Shared }
             if ($Logos) { Install-SqLogos $GameDir $Stage $(if ($Logos -ne 'get') { $Logos }) $Shared }
         }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Mods).AddArgument($Refresh).AddArgument($script:sqSetup).AddArgument($Logos)
@@ -624,6 +691,11 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         if (-not (Test-SqHomestead $stage)) { throw 'Homestead is not complete. Press Install / update on the Mods tab.' }
         Copy-SqNewer "$stage\homestead\homestead.dll" $dll
     } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
+    $dll = Join-Path $bin 'mods\x3GPS.dll'
+    if ($Mods -contains 'BetterGps') {
+        if (-not (Test-SqGps $stage)) { throw 'Better GPS is not complete. Press Install / update on the Mods tab.' }
+        Copy-SqNewer "$stage\gps\x3GPS.dll" $dll
+    } elseif (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
     if ($Mods -contains 'TrueKeys' -and -not (Test-SqTrueKeys $stage)) { throw 'Truekeys is not complete. Press Install / update on the Mods tab.' }
     # (The radio before this one, from an older launcher.)
     if (Test-Path -LiteralPath "$bin\mods\vi_radio.dll") { Remove-Item -LiteralPath "$bin\mods\vi_radio.dll" -Force }
@@ -639,10 +711,12 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
             $rel = $f.FullName.Substring($from.Length + 1)
             if ($rel -match '^(xinput1_4\.dll|vise_core\.dll|vise-bundle\.json|profiles\\.*|plugins\\vise-(luau|textures)\.asi|scripts\\(lib|stdlib)\\.*)$') { Copy-SqNewer $f.FullName (Join-Path $bin $rel) }
         }
-        # enable_luau_watch: without it VISE loads no script at all (12-25: Wheelies never ran). enable_save_blob: VISE can keep scripts' data inside the story's saves. Not here.
-        [IO.File]::WriteAllText((Join-Path $bin 'vise.ini'), "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = false`r`nenable_luau_watch = true`r`nupdate_reminder = false`r`n", [Text.Encoding]::ASCII)
+        # (VISE's own, for Better GPS alone.)
+        if ($Mods -contains 'BetterGps') { Copy-SqNewer "$from\ViceHook.dll" (Join-Path $bin 'ViceHook.dll') } elseif (Test-Path -LiteralPath "$bin\ViceHook.dll") { Remove-Item -LiteralPath "$bin\ViceHook.dll" -Force }
+        # enable_luau_watch: without it VISE loads no script at all (12-25: Wheelies never ran). enable_save_blob: VISE can keep scripts' data inside the story's saves. Only for Extended shops, which keeps there what each save bought.
+        [IO.File]::WriteAllText((Join-Path $bin 'vise.ini'), "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = $(if ($Mods -contains 'ExtendedShops') { 'true' } else { 'false' })`r`nenable_luau_watch = true`r`nupdate_reminder = false`r`n", [Text.Encoding]::ASCII)
     } else {
-        foreach ($n in 'xinput1_4.dll', 'vise_core.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
+        foreach ($n in 'xinput1_4.dll', 'vise_core.dll', 'ViceHook.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
     }
     # What starts each of them: there while its switch is on. (Their data stays: nothing else reads it.)
     $starts = [ordered]@{
@@ -650,6 +724,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         CustomRadio = @("$stage\radio\gta6-custom-radio.asi", 'plugins\gta6-custom-radio.asi')
         Dashboard = @("$script:sqScripts\dashboard\painel_carro.luau", 'scripts\painel_carro.luau')
         Emotes = @("$stage\emotes\vi_emotes.luau", 'scripts\vi_emotes.luau', "$stage\emotes\vi-emotes-pose.asi", 'plugins\vi-emotes-pose.asi')
+        ExtendedShops = @("$stage\shops\ExtendedShops.asi", 'plugins\ExtendedShops.asi', "$stage\shops\ExtendedShops_pause_icon.luau", 'scripts\ExtendedShops_pause_icon.luau')
     }
     foreach ($m in $starts.Keys) {
         for ($i = 0; $i -lt $starts[$m].Count; $i += 2) {
@@ -657,6 +732,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
             if ($Mods -contains $m) { Copy-SqNewer $starts[$m][$i] $to } elseif (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Force }
         }
     }
+    if ($Mods -contains 'ExtendedShops') { Set-SqShopsSettings $stage $GameDir }
     if ($Mods -contains 'Wheelies') {
         $from = & $payload 'Wheelies' 'TwelveOClock.luau'
         foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File -Filter *.luau) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\$($f.FullName.Substring($from.Length + 1))") }
@@ -704,13 +780,18 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
     # What each of VISE's writes there once it runs.
-    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready' }
+    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops" }
     foreach ($m in $ready.Keys) { if ($Run.Settings.$m -eq '1') { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { 'worked.' } else { 'did not start.' })" } }
     if ($Run.Settings.Homestead -eq '1') {
         $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue
         $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { (Get-Content -LiteralPath $log.FullName -Raw) -replace '(?s)^.*(?=loaded into process )' })
         if ($text -match 'Homestead stopped: ([^\r\n]+)') { $say += "Homestead stopped: $($Matches[1])" }
         elseif ($text -match 'loaded into process ') { $say += 'Homestead worked.' } else { $say += 'Homestead did not start.' }
+    }
+    if ($Run.Settings.BetterGps -eq '1') {
+        $log = Get-Item -LiteralPath (Join-Path $bin 'mods\x3gps.log') -ErrorAction SilentlyContinue
+        $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
+        $say += "Better GPS $(if ($text -match 'improving waypoint routes') { 'worked.' } else { 'did not start.' })"
     }
     if ($Run.Settings.TrueKeys -eq '1') {
         # (Written each time it reads its bindings, a few seconds into the game.)
@@ -749,6 +830,12 @@ function Remove-SqMods([string]$LauncherHome, [string]$GameDir) {
         foreach ($n in 'cache', 'tools') { if (Test-Path -LiteralPath "$radio\$n") { Remove-Item -LiteralPath "$radio\$n" -Recurse -Force } }
         Move-Item -LiteralPath $radio -Destination $kept
     }
+    # Extended shops: its settings and the record of what was bought.
+    $shops = Get-SqShopsFolder $stage; $kept = Join-Path $LauncherHome 'extended-shops'
+    if (Test-Path -LiteralPath $shops) {
+        [void][IO.Directory]::CreateDirectory($kept)
+        foreach ($n in 'ExtendedShops.ini', 'data') { if (Test-Path -LiteralPath "$shops\$n") { Copy-Item -LiteralPath "$shops\$n" -Destination $kept -Recurse -Force } }
+    }
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
 
@@ -781,6 +868,12 @@ function Add-SqModsPage($Settings) {
     Add-Section 'Homestead' 'Buy, furnish and sell homes and garages with in-game money. By seven, 0.4.0. A 93 MB download.'
     $script:modSwitch.Homestead = Add-Choice 'Homestead' $offOn $Settings.Homestead "Keeps its homes beside your saves, and buying spends that save's money: save by hand after a purchase. Furniture is real objects, so a packed home costs some CPU while you are near it. Leave its Large vehicle collection off: going past 38 cars and then playing without Homestead loses the extra cars."
     & $hint 'In game' "Menu   H, on foot`nWheel   hold H, or hold L3 + R3" 38
+    Add-Section 'Extended shops' 'Hair, tattoos, nails, grillz and 27,800 clothes from the people of Leonida in the game''s own shops, and play as 200 story characters. By iMex6K, 1.3.2; runs on VISE. A 20 MB download.'
+    $script:modSwitch.ExtendedShops = Add-Choice 'Extended shops' $offOn $Settings.ExtendedShops "What you buy costs game money and is kept in your save. Before you turn this off for good: its menu > Styles > Remove all styles of the mod, for Jason and for Lucia, then save. Without the mod the game can't show them.`nIt asks how you want to play the first time; Complete is its author's pick."
+    & $hint 'In game' "Menu   R3 + D-pad right, or Ctrl + M`nRandom look   R3 + D-pad up`nNext color   View button, or V" 54
+    Add-Section 'Better GPS' 'Shorter routes to your pin, arrows on the road to follow, and a minimap you can zoom. By Alexr03 (x3GPS 0.3.3).'
+    $script:modSwitch.BetterGps = Add-Choice 'Better GPS' $offOn $Settings.BetterGps "For the pins you set, while you drive. It starts on Smart, which may send you the wrong way down a one-way street; Legal in its menu doesn't."
+    & $hint 'In game' "Menu   Home (keyboard)`nMove and change   arrow keys" 38
     $filter = @((Item 'On (game default)' 'default'), (Item 'Off' 'off'))
     Add-Section 'Screen filters' 'What the game lays over its picture. Built in: nothing to download, no cost in FPS.'
     $script:modEdges = Add-Choice 'Dark edges' $filter $Settings.Vignette 'The darkened corners, top and sides of the screen (vignette). Off removes them. F10 in game changes it live.'
@@ -794,7 +887,7 @@ function Add-SqModsPage($Settings) {
     Add-Row 'Mods that are on' $script:modInstall 'Downloads the mods switched on above. While it runs this button stops it; the next try goes on from there.'
     $remove = New-Object System.Windows.Forms.Button
     $remove.Text = 'Uninstall mods'; $remove.Width = 190; $remove.Height = 29
-    Add-Row 'Start over' $remove 'Deletes these mods and everything they downloaded, and switches them off. Your saves, their backups, your radio''s songs and links, your keys, your picks on the Cars tab and the game stay.'
+    Add-Row 'Start over' $remove 'Deletes these mods and everything they downloaded, and switches them off. Your saves, their backups, your radio''s songs and links, your Extended shops settings, your keys, your picks on the Cars tab and the game stay.'
     Show-SqModState
     $script:modInstall.Add_Click({
         if ($script:sqSetup) { $script:sqSetup.cancel = $true; return }
