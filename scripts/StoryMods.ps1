@@ -44,20 +44,20 @@ function Get-SqCarTable {
         [pscustomobject]@{ Kind = $p[0]; Name = $p[1]; Id = $p[2]; Real = $p[3]; Lines = [int[]]$p[4].Split(' ') }
     }
 }
-# The chosen cars, from the setting's text "id=pack,id=own": the pack's, or the player's own models.
-function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=(pack|own)$' }) }
+# The chosen cars, from the setting's text "id=pack,id=own.key": the pack's, or one of the player's own models.
+function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=(pack|own\.\w+)$' }) }
 function Test-SqCarsOn($s) { $s.RealCars -eq '1' -and @(Get-SqCarPicks $s.CarPicks).Count -gt 0 }
 
 # The player's own models (made on this PC by scripts\car-tools, never part of the download): launcher\own-cars has
-# own-cars.txt (id, name, line of the list, tab between; *archive for an archive's shared table) and own.bin, the data
-# the lines point at.
+# own-cars.txt (id, key, name, line of the list, tab between; an archive's shared table is there for every mix of its
+# models, as *archive and the mix's keys with + between) and own.bin, the data the lines point at.
 function Get-SqOwnFolder([string]$Stage) { Join-Path (Split-Path -Parent $Stage) 'own-cars' }
 function Get-SqOwnCars([string]$Stage) {
     $dir = Get-SqOwnFolder $Stage
     if (-not (Test-Path -LiteralPath "$dir\own.bin") -or -not (Test-Path -LiteralPath "$dir\own-cars.txt")) { return }
     foreach ($l in [IO.File]::ReadAllLines("$dir\own-cars.txt")) {
         $p = $l.Split("`t")
-        if ($p.Length -eq 3 -and $p[2] -match '^redirect \w+ \w+ \w+ ') { [pscustomobject]@{ Id = $p[0]; Name = $p[1]; Line = $p[2] } }
+        if ($p.Length -eq 4 -and $p[3] -match '^redirect \w+ \w+ \w+ ') { [pscustomobject]@{ Id = $p[0]; Key = $p[1]; Name = $p[2]; Line = $p[3] } }
     }
 }
 
@@ -83,7 +83,7 @@ function Set-SqOwnTail([string]$GameDir, [string]$Stage) {
 # left on default next to it can have its lights' glow slightly off. The player's own models bring theirs.
 function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars) {
     $picks = @($Cars | Where-Object { $_ -like '*=pack' } | ForEach-Object { $_.Split('=')[0] })
-    $ownPicks = @($Cars | Where-Object { $_ -like '*=own' } | ForEach-Object { $_.Split('=')[0] })
+    $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
     foreach ($n in $script:sqCarsKept) {
         if (-not (Test-Path -LiteralPath "$Stage\cars\$n")) { Copy-Item -LiteralPath "$GameDir\mods\$n" -Destination "$Stage\cars\$n" }
     }
@@ -91,12 +91,16 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars) {
     if ((Get-FileHash -LiteralPath $kept -Algorithm SHA256).Hash -ne $script:sqCars.List) { throw 'Modded cars: the pack''s list was changed. Uninstall mods, then Install.' }
     $lines = [IO.File]::ReadAllLines($kept)
     $ownAll = @(Get-SqOwnCars $Stage)
-    $own = @($ownAll | Where-Object { $_.Id -in $ownPicks } | ForEach-Object Line)
+    $mine = @($ownAll | Where-Object { "$($_.Id)=own.$($_.Key)" -in $ownPicks }); $own = @($mine | ForEach-Object Line)
     $tables = @{}
     if ($own) {
         Set-SqOwnTail $GameDir $Stage
-        $in = @($own | ForEach-Object { '*' + $_.Split(' ')[1] })
-        foreach ($c in $ownAll) { if ($c.Id -in $in) { $f = $c.Line.Split(' '); $tables["$($f[1]) $($f[2])"] = $c.Line } }
+        foreach ($a in $mine | Group-Object { $_.Line.Split(' ')[1] }) {
+            $mix = @($a.Group | ForEach-Object Key | Sort-Object -Unique) -join '+'
+            $c = @($ownAll | Where-Object { $_.Id -eq "*$($a.Name)" -and (@($_.Key.Split('+') | Sort-Object) -join '+') -eq $mix })
+            if (-not $c) { throw "Modded cars: launcher\own-cars has no table for $mix. Make it again with squeecars build." }
+            $f = $c[0].Line.Split(' '); $tables["$($f[1]) $($f[2])"] = $c[0].Line
+        }
     }
     $of = @{}; foreach ($c in Get-SqCarTable) { foreach ($i in $c.Lines) { $of[$i] = $c.Id } }
     $archives = @{}
@@ -457,7 +461,7 @@ function Add-SqModsPage($Settings) {
 function Add-SqCarsPage($Settings) {
     $outer = $script:page; $outer.AutoScroll = $false
     $labelW = 150   # (Add-Row's, narrower here: the real cars' names are long.)
-    $table = @(Get-SqCarTable); $picks = @(Get-SqCarPicks $Settings.CarPicks); $own = @{}; foreach ($c in Get-SqOwnCars (Get-SqStage $home_)) { $own[$c.Id] = $c.Name }
+    $table = @(Get-SqCarTable); $picks = @(Get-SqCarPicks $Settings.CarPicks); $own = @(Get-SqOwnCars (Get-SqStage $home_))
     $kinds = New-Object SqTabs; $kinds.Dock = 'Fill'
     $bar = New-Object System.Windows.Forms.Panel; $bar.Dock = 'Top'; $bar.Height = 48; $bar.BackColor = $pageBack
     $outer.Controls.Add($kinds); $outer.Controls.Add($bar)
@@ -484,9 +488,9 @@ function Add-SqCarsPage($Settings) {
         for ($i = 0; $i -lt $cars.Count; $i++) {
             $c = $cars[$i]; $script:col = [int]($i -ge $half)
             $items = @((Item 'Default' ''), (Item $c.Real 'pack')); $more = ''
-            if ($own[$c.Id]) { $items += Item "$($own[$c.Id]) (yours)" 'own'; $more = " $($own[$c.Id]) is your own model, added on this PC." }
-            $now = @($picks | Where-Object { $_ -like "$($c.Id)=*" }) -replace '^\w+='
-            if ($now -eq 'own' -and -not $own[$c.Id]) { $now = '' }
+            foreach ($o in $own | Where-Object Id -eq $c.Id | Sort-Object Key -Unique) { $items += Item "$($o.Name) (yours)" "own.$($o.Key)"; $more += " $($o.Name) is your own model, added on this PC." }
+            $now = "$(@($picks | Where-Object { $_ -like "$($c.Id)=*" }) -replace '^\w+=')"
+            if ($now -like 'own.*' -and $now -notin @($items | ForEach-Object Value)) { $now = '' }
             $script:modCarPicks[$c.Id] = Add-Choice $c.Name $items "$now" "Default is the game's own $($c.Name). $($c.Real) is from Politohh's pack.$more The choice changes every one of them in the city, from the next Play."
         }
     }

@@ -66,12 +66,14 @@ try {
     Check "other picks ($(& $list))" ((& $list) -eq 'AA two; AA shared; BB three; BB shared; A9B657435D1E6DE1 all; CC new' -and (Test-Path "$game\mods\e60.engine"))
     # A model of the player's own: in place of the tail's last 5 bytes, its lines and its archive's table in the list.
     [void][IO.Directory]::CreateDirectory("$home_\own-cars"); [IO.File]::WriteAllText("$home_\own-cars\own.bin", 'MY BIKE half')
-    Set-Content "$home_\own-cars\own-cars.txt" "one`tMine`tredirect AA 11 22 mine 02 aa", "two`tOther`tredirect AA 12 22 other 02 aa", "*AA`t`tredirect AA shared 33 table 03 aa"
-    $s.CarPicks = 'one=own,schafter3=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Set-Content "$home_\own-cars\own-cars.txt" "one`tk1`tMine`tredirect AA 11 22 mine 02 aa", "one`tk2`tMine 2`tredirect AA 11 22 mine2 02 aa", "two`tk3`tOther`tredirect AA 12 22 other 02 aa", "*AA`tk1`t`tredirect AA shared 33 table 03 aa", "*AA`tk2`t`tredirect AA shared 33 table2 03 aa", "*AA`tk2+k3`t`tredirect AA shared 33 table23 03 aa"
+    $s.CarPicks = 'one=own.k1,schafter3=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check "own model ($(& $list))" ((& $list) -eq 'BB three; BB shared; A9B657435D1E6DE1 all; CC new; AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
     $m = [IO.File]::ReadAllBytes("$game\mods\levels.o6meta"); $h = ([BitConverter]::ToString($m, 40, 32)).Replace('-', '')
     Check 'own model''s data in the tail' ([IO.File]::ReadAllText("$game\mods\levels.o6tail") -eq 'first half,secondMY BIKE half' -and [BitConverter]::ToInt64($m, 32) -eq 29 -and $h -eq (& $sha "$game\mods\levels.o6tail"))
     Check 'still installed with it' (Test-SqCars $game "$home_\mods-session")
+    $s.CarPicks = 'two=own.k3,one=own.k2'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check "two own models with their table ($(& $list))" ((& $list) -eq 'BB shared; A9B657435D1E6DE1 all; CC new; AA 11 22 mine2 02 aa; AA 12 22 other 02 aa; AA shared 33 table23 03 aa')
     $s.CarPicks = 'one=pack'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check "back to the pack's ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
     $s.RealCars = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)

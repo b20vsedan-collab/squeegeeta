@@ -2,7 +2,8 @@
 //   squeecars keys <game folder>     the game's keys and its files' names, once
 //   squeecars build <game folder> <the pack's own list> <out folder> <id>=<name>=<file.o6veh> ...
 // build writes own.bin (what goes into levels.o6tail in place of its last TrailerSize bytes, the trailer again at its
-// end) and own-cars.txt (id, name, line of the list, tab between; an archive's shared table has * and the archive's id).
+// end) and own-cars.txt (id, key, name, line of the list, tab between). The key is the pack file's name; an id may come
+// several times. An archive's shared table is there once for every mix of its models: *archive, the mix's keys with +.
 // The game's own archives are only read. Uses OpenSix (GPL-3.0-or-later), https://github.com/mybugga/OpenSix.
 using System.Buffers.Binary;
 using System.IO.Compression;
@@ -43,7 +44,8 @@ long Put(byte[] data)
 }
 
 using var outer = Rpf9Archive.Open(levels, keys, Rpf9Names.Shared());
-var packs = cars.Select(c => c.Split('=', 3)).Select(p => (Id: p[0], Name: p[1], Read: Gta6VehiclePackManifest.Read(p[2]))).ToList();
+var packs = cars.Select(c => c.Split('=', 3)).Select(p => (Id: p[0], Name: p[1], Key: Path.GetFileNameWithoutExtension(p[2]).ToLowerInvariant(), Read: Gta6VehiclePackManifest.Read(p[2]))).ToList();
+if (packs.Any(p => !p.Key.All(char.IsAsciiLetterOrDigit)) || packs.DistinctBy(p => p.Key).Count() != packs.Count) throw new Exception("Each pack file needs a name of its own, letters and digits only.");
 foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
 {
     string nested = Gta6VehiclePort.NestedPath(group.Key), registry = Gta6VehicleRegistry.EntryPath(group.Key);
@@ -55,10 +57,10 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
     var entry = archive.Find(registry) ?? throw new Exception($"{nested} has no {registry}.");
     var place = archive.TablePlace(entry);
     var packed = pack.LastOrDefault(r => r.ArchiveId == archive.Header.ArchiveId && r.RecordAt == place.RecordAt);
-    byte[] table = packed == null ? archive.Extract(entry) : Inflate(packed, start);
-    var log = new List<string> { $"{nested} at {start}: shared table {(packed == null ? "the game's" : "the pack's")}, {table.Length} bytes" };
+    byte[] stock = packed == null ? archive.Extract(entry) : Inflate(packed, start);
+    var log = new List<string> { $"{nested} at {start}: shared table {(packed == null ? "the game's" : "the pack's")}, {stock.Length} bytes" };
 
-    foreach (var (id, name, (manifest, files)) in group)
+    foreach (var (id, name, key, (manifest, files)) in group)
     {
         if (!string.Equals(manifest.Donor, id, StringComparison.OrdinalIgnoreCase)) throw new Exception($"{manifest.Name} was made on {manifest.Donor}, not {id}.");
         foreach (var body in manifest.Entries)
@@ -78,27 +80,40 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
             // The pack's own lines are the check on this: the same car's entry has the same id and places.
             var theirs = pack.FirstOrDefault(r => r.ArchiveId == line.ArchiveId && r.RecordAt == line.RecordAt);
             log.Add($"{body.Entry}: {files[body.File].Length:N0} bytes in {streams.Count} pieces; the pack's line {(theirs == null ? "none" : theirs.ChunkRowAt == line.ChunkRowAt && theirs.RowKind == line.RowKind ? "agrees" : "DIFFERS")}");
-            list.Add($"{id}\t{name}\t{line.ToLine()}");
+            list.Add($"{id}\t{key}\t{name}\t{line.ToLine()}");
         }
-        var boxes = manifest.Entries.Select(e => Gta6VehicleResize.Box(files[e.File], e.Flags, e.Kind)).ToList();
-        var shift = manifest.Shift is [var x, var y, var z] ? new Vector3(x, y, z) : Vector3.Zero;
-        if (manifest.LampMoves.Count > 0 || manifest.Size != 1 || shift != Vector3.Zero)
-            table = Gta6VehicleRegistry.MoveLights(table, id, manifest.LampMoves.ToDictionary(m => m.Key, m => new Vector3(m.Value[0], m.Value[1], m.Value[2])), false, log, manifest.Size, shift);
-        table = Gta6VehicleRegistry.SetSize(table, id, boxes.Select(b => b.Low).Aggregate(Vector3.Min), boxes.Select(b => b.High).Aggregate(Vector3.Max),
-            manifest.WheelSizes.ToDictionary(w => w.Key, w => new Gta6VehicleWheel(w.Value[0], w.Value[1])), log);
     }
 
-    var (tableChain, items) = Gta6AddonParts.FileChain(table);
-    var tableRecord = archive.DecryptedTable().AsSpan(place.RecordAt, Rpf9Archive.RecordSize).ToArray();
-    long tableAt = Put(tableChain);
-    BinaryPrimitives.WriteUInt64LittleEndian(tableRecord.AsSpan(8), (ulong)(tableChain.Length / 16));
-    BinaryPrimitives.WriteUInt64LittleEndian(tableRecord.AsSpan(16), (ulong)table.Length);
-    ulong location = BinaryPrimitives.ReadUInt64LittleEndian(tableRecord);
-    BinaryPrimitives.WriteUInt64LittleEndian(tableRecord, (location & ~0xFF_FFFF_FFFFUL) | (ulong)((tableAt - start) / 16));
-    var tableLine = new Rpf9Redirect(archive.Header.ArchiveId, place.RecordAt, place.ChunkRowAt, tableRecord, place.Row[7], items);
-    if (!Inflate(tableLine, start, true).AsSpan().SequenceEqual(table)) throw new Exception("The shared table does not read back.");
-    log.Add($"shared table: {table.Length} bytes, {items.Length / 8} pieces (the pack's {packed?.Items.Length / 8}, the game's {place.Items.Length / 8})");
-    list.Add($"*{archive.Header.ArchiveId:X16}\t\t{tableLine.ToLine()}");
+    // One table for every mix: of each vehicle none or one of its models.
+    var mixes = new List<List<(string Id, string Key, Gta6VehiclePackManifest Manifest, IReadOnlyDictionary<string, byte[]> Files)>> { new() };
+    foreach (var one in group.GroupBy(p => p.Id))
+        mixes = [.. mixes.SelectMany(m => one.Select(p => m.Append((p.Id, p.Key, p.Read.Manifest, p.Read.Files)).ToList()).Prepend(m))];
+    foreach (var mix in mixes.Where(m => m.Count > 0))
+    {
+        byte[] table = stock;
+        var said = mix.Count == 1 ? log : [];
+        foreach (var (id, _, manifest, files) in mix)
+        {
+            var boxes = manifest.Entries.Select(e => Gta6VehicleResize.Box(files[e.File], e.Flags, e.Kind)).ToList();
+            var shift = manifest.Shift is [var x, var y, var z] ? new Vector3(x, y, z) : Vector3.Zero;
+            if (manifest.LampMoves.Count > 0 || manifest.Size != 1 || shift != Vector3.Zero)
+                table = Gta6VehicleRegistry.MoveLights(table, id, manifest.LampMoves.ToDictionary(m => m.Key, m => new Vector3(m.Value[0], m.Value[1], m.Value[2])), false, said, manifest.Size, shift);
+            table = Gta6VehicleRegistry.SetSize(table, id, boxes.Select(b => b.Low).Aggregate(Vector3.Min), boxes.Select(b => b.High).Aggregate(Vector3.Max),
+                manifest.WheelSizes.ToDictionary(w => w.Key, w => new Gta6VehicleWheel(w.Value[0], w.Value[1])), said);
+        }
+
+        var (tableChain, items) = Gta6AddonParts.FileChain(table);
+        var tableRecord = archive.DecryptedTable().AsSpan(place.RecordAt, Rpf9Archive.RecordSize).ToArray();
+        long tableAt = Put(tableChain);
+        BinaryPrimitives.WriteUInt64LittleEndian(tableRecord.AsSpan(8), (ulong)(tableChain.Length / 16));
+        BinaryPrimitives.WriteUInt64LittleEndian(tableRecord.AsSpan(16), (ulong)table.Length);
+        ulong location = BinaryPrimitives.ReadUInt64LittleEndian(tableRecord);
+        BinaryPrimitives.WriteUInt64LittleEndian(tableRecord, (location & ~0xFF_FFFF_FFFFUL) | (ulong)((tableAt - start) / 16));
+        var tableLine = new Rpf9Redirect(archive.Header.ArchiveId, place.RecordAt, place.ChunkRowAt, tableRecord, place.Row[7], items);
+        if (!Inflate(tableLine, start, true).AsSpan().SequenceEqual(table)) throw new Exception("The shared table does not read back.");
+        log.Add($"shared table for {string.Join(" + ", mix.Select(m => m.Key))}: {table.Length} bytes, {items.Length / 8} pieces (the pack's {packed?.Items.Length / 8}, the game's {place.Items.Length / 8})");
+        list.Add($"*{archive.Header.ArchiveId:X16}\t{string.Join('+', mix.Select(m => m.Key))}\t\t{tableLine.ToLine()}");
+    }
     log.ForEach(Console.WriteLine);
 }
 own.Write(FromTail(tailFile.Length - trailerSize, trailerSize));

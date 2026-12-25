@@ -397,7 +397,7 @@ $defaults = [ordered]@{
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
     # (12-25, user: mods for story mode, with switches.) scripts/StoryMods.ps1; off is the launcher as without them.
     RealCars = '0'                # 1: Politohh's real vehicles pack, the cars in CarPicks
-    CarPicks = ''                 # the Cars tab: id=pack, by commas; not there is the game's own
+    CarPicks = ''                 # the Cars tab: id=pack or id=own.key, by commas; not there is the game's own
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
