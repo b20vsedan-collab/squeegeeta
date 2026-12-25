@@ -396,7 +396,8 @@ $defaults = [ordered]@{
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
     # (12-25, user: mods for story mode, with switches.) scripts/StoryMods.ps1; off is the launcher as without them.
-    RealCars = '0'                # 1: Politohh's real vehicles pack
+    RealCars = '0'                # 1: Politohh's real vehicles pack, the cars in CarPicks
+    CarPicks = ''                 # the Cars tab: id=pack, by commas; not there is the game's own
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
@@ -1849,7 +1850,7 @@ $keysNote.ForeColor = $muted; $keysNote.AutoSize = $false; $keysNote.Size = New-
 Add-Row 'Keys in game' $keysNote
 
 # ---- Picture: the game's [picture] options
-if ($storyMods) { New-Page 'Mods'; Add-SqModsPage $settings }
+if ($storyMods) { New-Page 'Mods'; Add-SqModsPage $settings; New-Page 'Cars'; Add-SqCarsPage $settings }
 New-Page 'Picture'
 $pic = @($gameOpts.Values | Where-Object { $_.Section -eq 'picture' -and $managedKeys -notcontains $_.Key })
 if (-not $pic) {
@@ -2148,7 +2149,7 @@ function Get-Chosen {
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.DlssModel = $modelRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
-    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.Wheelies = $script:modWheelies.SelectedItem.Value }
+    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.Wheelies = $script:modWheelies.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value
     $s.Ordered101 = $ordered101Row.SelectedItem.Value
     $s.MergeWatch = $mergeRow.SelectedItem.Value

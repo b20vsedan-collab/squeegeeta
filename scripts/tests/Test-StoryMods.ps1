@@ -17,7 +17,9 @@ try {
     [IO.File]::WriteAllText("$src\levels.o6tail.part1", 'first half,'); [IO.File]::WriteAllText("$src\levels.o6tail.part2", 'second half')
     $meta = New-Object byte[] 168; [Array]::Copy([Text.Encoding]::ASCII.GetBytes('O6LITE1'), $meta, 7)
     [IO.File]::WriteAllBytes("$t\pack\mods\levels.o6meta", $meta); [IO.File]::WriteAllBytes("$t\pack\mods\packs.o6meta", $meta)
-    foreach ($n in 'packs.o6tail', 'opensix-lite.txt', 'e60.engine') { Set-Content "$t\pack\mods\$n" $n }
+    foreach ($n in 'packs.o6tail', 'e60.engine') { Set-Content "$t\pack\mods\$n" $n }
+    # Two cars in archive AA with a shared line, one in BB with its own, packs' shared line, one addition.
+    Set-Content "$t\pack\mods\opensix-lite.txt" '# list','redirect AA one','redirect AA two','redirect AA shared','redirect BB three','redirect BB shared','redirect A9B657435D1E6DE1 all','add CC new'
     Set-Content "$t\pack\vodka\xinput1_4.dll" 'loader'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory("$t\pack", "$src\pack-extras.zip")
@@ -27,16 +29,21 @@ try {
     $x += "`r`n`$script:sqCars.Extras.Size = $(& $size "$src\pack-extras.zip"); `$script:sqCars.Extras.Sha = '$(& $sha "$src\pack-extras.zip")'; `$script:sqCars.Loader = '$(& $sha "$t\pack\vodka\xinput1_4.dll")'"
     $x += "`r`n`$script:sqCars.Files['levels.o6tail'] = 22"
     foreach ($n in 'packs.o6tail', 'opensix-lite.txt', 'e60.engine') { $x += "`r`n`$script:sqCars.Files['$n'] = $(& $size "$t\pack\mods\$n")" }
+    $x += "`r`n`$script:sqCars.List = '$(& $sha "$t\pack\mods\opensix-lite.txt")'"
     foreach ($n in 'levels.rpf', 'packs.rpf') { $x += "`r`n`$script:sqCars.Game['$n'] = $(& $size "$game\$n")" }
     $repo = $here; $here = "$t\repo"
     [void][IO.Directory]::CreateDirectory("$here\scripts"); Copy-Item "$repo\trainer" "$here\trainer" -Recurse
     [IO.File]::WriteAllText("$here\scripts\StoryMods.ps1", [IO.File]::ReadAllText("$repo\scripts\StoryMods.ps1") + $x)
+    Set-Content "$here\scripts\story-cars.txt" '# table','Bikes|One|one|Real One|1','Bikes|Two|two|Real Two|2','Super|Schafter|schafter3|Real Three|4'
     . "$here\scripts\StoryMods.ps1"
     $say = { param($m) if ($m -ne $script:lastSaid) { $script:lastSaid = $m; Write-Host "      $m" } }
     $engine = "$rel\squeegta.exe"
-    $s = @{ RealCars = '0'; Wheelies = '0' }
+    $s = @{ RealCars = '0'; CarPicks = ''; Wheelies = '0' }
+    $list = { (Get-Content "$game\mods\opensix-lite.txt" | Where-Object { $_[0] -ne '#' } | ForEach-Object { $_ -replace '^\w+ ' }) -join '; ' }
     Check 'both off: the engine as built' ((Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say) -eq $engine -and -not (Test-Path "$home_\mods-session"))
-    $s.RealCars = '1'; $s.Wheelies = '1'
+    $s.RealCars = '1'
+    Check 'on with nothing picked: the engine as built' ((Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say) -eq $engine)
+    $s.CarPicks = 'one=pack'; $s.Wheelies = '1'
     $exe = Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say
     $bin = "$home_\mods-session\bin"
     Check 'the session''s own engine' ($exe -eq "$bin\squeegta.exe" -and (Test-Path $exe) -and (Test-Path "$bin\D3D12\D3D12Core.dll") -and (Test-Path "$bin\SDL3.dll"))
@@ -50,6 +57,13 @@ try {
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))
     Check 'nothing goes into the saves' ([IO.File]::ReadAllText("$bin\vise.ini") -match 'enable_save_blob = false')
     Check 'the saves backed up' (@(Get-ChildItem "$home_\save-backups" -Recurse -File).Count -eq 1)
+    Check "one car: only it and its archive's shared line ($(& $list))" ((& $list) -eq 'AA one; AA shared; A9B657435D1E6DE1 all; CC new')
+    $m = [IO.File]::ReadAllBytes("$game\mods\packs.o6meta"); $h = ([BitConverter]::ToString($m, 72, 32)).Replace('-', '')
+    Check 'the list''s checksum with it' ($h -eq (& $sha "$game\mods\opensix-lite.txt"))
+    Check 'no engine sound without its car' (-not (Test-Path "$game\mods\e60.engine"))
+    Check 'still installed' (Test-SqCars $game "$home_\mods-session")
+    $s.CarPicks = 'two=pack,schafter3=pack,gone=pack,odd=other'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check "other picks ($(& $list))" ((& $list) -eq 'AA two; AA shared; BB three; BB shared; A9B657435D1E6DE1 all; CC new' -and (Test-Path "$game\mods\e60.engine"))
     $s.RealCars = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'cars off, wheelies on' (-not (Test-Path "$bin\mods\opensix_lite.dll") -and (Test-Path "$bin\vise_core.dll"))
     $s.RealCars = '1'; $s.Wheelies = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)

@@ -1,0 +1,160 @@
+# Which lines of the real vehicles pack's opensix-lite.txt (v1.0.0-wip) belong to which car, for the Cars tab.
+# kind|car's name in the game|its id|the real one|lines, counted from 0. Lines of no car here are shared (StoryMods.ps1, Set-SqCarList).
+# Read from each file's own name in the pack; AGENTS.md, batch 142.
+Super|Emerus|emerus|McLaren Senna|19 20 21 39
+Super|Furia|furia|Pininfarina Battista|29 30 31 43
+Super|Tempesta|tempesta|Lamborghini Huracan LP 610-4|32 33 34 47
+Super|Thrax|thrax|Bugatti Divo|22 23 24 51
+Super|Vitello|vitello|Lamborghini Aventador SV|35 36 37 55
+Super|Zorrusso|zorrusso|Italdesign Zerouno Duerta|25 26 27 59
+Sports|Banshee|banshee|Dodge Viper SRT-10|64 65 66 98
+Sports|Carbonizzare|carbonizzare|Ferrari Portofino|67 68 69 102
+Sports|Comet (1988)|cometretro|Porsche 911 Turbo (930)|73 74 75 110
+Sports|Comet S2|comet7|Porsche 911 GT3 (992)|70 71 72 106
+Sports|Coquette|coquette|Chevrolet Corvette C7 Stingray|76 77 78 114
+Sports|Coquette D10|coquette4|Chevrolet Corvette C8 Stingray|79 80 81 118
+Sports|Elegy (1990)|elegy|Nissan Skyline GT-R (R32)|82 83 84 122
+Sports|Growler|growler|Porsche 718 Cayman GT4|85 86 87 126
+Sports|Itali RSX|italirsx|Ferrari SF90 Stradale|88 89 90 130
+Sports|Jugular|jugular|Jaguar XE SV Project 8|91 92 93 134
+Sports|Neon|neon|Porsche Taycan Turbo S|94 95 96 138
+Classics|Cheetah (1995)|cheetah2|Ferrari 512 TR|165 166 167 184
+Classics|Coquette (1964)|coquette2|Chevrolet Corvette Sting Ray C2|168 169 170 188
+Classics|Devanity (1959)|devanity|Cadillac Eldorado Biarritz|143 144 145 192
+Classics|Impaler (1980)|impaler6|Chevrolet Impala (1985)|146 147 148 196
+Classics|Infernus (1996)|infernus2|Lamborghini Diablo SV|171 172 173 200
+Classics|Kit Car|wymankitcar|Ferrari 250 GTO|180 181 182 236
+Classics|Lasso (1990)|lasso|Mazda MX-5 Miata (NA)|174 175 176 204
+Classics|Mamba GT (1964)|mambagt|Shelby Cobra Daytona Coupe|177 178 179 208
+Classics|Manana (1977)|manana|Cadillac Eldorado (1978)|149 150 151 212
+Classics|Parkland (1971)|parkland|Buick LeSabre Estate Wagon|152 153 154 216
+Classics|Sentinel (1985)|sentinelclassic2|BMW 318i Cabriolet (E30)|241 242 243 220
+Classics|Stanier (1955)|stanier55|Ford Fairlane 500 Sunliner|155 156 157 224
+Classics|Sungrazer (1961)|sungrazer|Mercury Marauder Park Lane|158 159 160 228
+Classics|Woodland (1985)|woodland|Chevrolet Impala Wagon (1981)|161 162 163 232
+Muscle|Buccaneer (1965)|buccaneer|Ford Fairlane 500 (1966)|244 245 246 290
+Muscle|Chino (1965)|chino|Lincoln Continental (1962)|247 248 249 294
+Muscle|Deviant (1972)|deviant|AMC Javelin Defiant (1972)|250 251 252 298
+Muscle|Dominator|dominator|Ford Mustang GT (2005)|253 254 255 302
+Muscle|Dominator (1965)|dominatorclassic|Ford Mustang GT Convertible (1965)|259 260 261 310
+Muscle|Dominator GT|dominator9|Ford Mustang GT Convertible (2019)|256 257 258 306
+Muscle|Gauntlet Custom (1969)|gauntlet5|Dodge Challenger R/T (1970)|265 266 267 318
+Muscle|Gauntlet Hellfire|gauntlet4|Dodge Challenger SRT Hellcat Redeye|262 263 264 314
+Muscle|Phoenix (1977)|phoenix|Pontiac Firebird Trans Am (1977)|268 269 270 322
+Muscle|Ruiner (1982)|ruiner|Pontiac Firebird S/E (1982)|271 272 273 326
+Muscle|Stallion (1968)|stallion|Oldsmobile Hurst/Olds 442 (1969)|274 275 276 330
+Muscle|Transgressor (1967)|transgressor|Mercury Cougar Eliminator (1970)|277 278 279 334
+Muscle|Tulip (1972)|tulip|Chevrolet Impala Sport Sedan (1967)|280 281 282 338
+Muscle|Tulip M-100 (1978)|tulip2|Chevrolet Malibu (1979)|283 284 285 342
+Muscle|Vamos (1974)|vamos|Chevrolet Nova (1969)|286 287 288 346
+Sedans and coupes|8F Drafter|drafter|Audi RS5 Coupe (2018)|374 375 376 534
+Sedans and coupes|Akane|akane|Chevrolet Aveo Hatchback (2011)|351 352 353 490
+Sedans and coupes|Animus|animus|Audi RS7 Sportback C8 (2020)|420 421 422 494
+Sedans and coupes|APOC|zion2|BMW M4 Convertible G83 (2021)|361 362 363 662
+Sedans and coupes|Arcturus (1993)|arcturus|Ford Thunderbird LX (1994)|365 366 367 498
+Sedans and coupes|Asterope GZ|asterope2|Toyota Camry GLi XV30 (2006)|423 424 425 502
+Sedans and coupes|Blista (1985)|blista2|Honda CR-X Si (1991)|354 355 356 506
+Sedans and coupes|Bogan|bogan|Chrysler Sebring (2001)|426 427 428 510
+Sedans and coupes|Buffalo (2007)|buffalo|Dodge Charger SRT8 (2006)|429 430 431 514
+Sedans and coupes|Buffalo (2019)|buffalo6|Dodge Charger SRT Hellcat (2020)|432 433 434 518
+Sedans and coupes|Chavos XS|chavosxs|Honda Accord Sport 2.0T (2020)|435 436 437 522
+Sedans and coupes|Cypher|cypher|BMW M3 CS G80|368 369 370 526
+Sedans and coupes|Dominator ASP|dominator7|Ford Mustang SVT Cobra R (2000)|371 372 373 530
+Sedans and coupes|Emperor (1985)|emperor|Cadillac Fleetwood Brougham (1985)|438 439 440 538
+Sedans and coupes|Feroci (1998)|feroci|Lexus GS 300 (1998)|441 442 443 542
+Sedans and coupes|FR36|fr36|Infiniti G35 Coupe (2003)|377 378 379 546
+Sedans and coupes|Futo (1985)|futo|Toyota Corolla Levin AE86|380 381 382 550
+Sedans and coupes|Greta|greta|Volkswagen Jetta SEL 1.8T (2015)|444 445 446 554
+Sedans and coupes|Grouse (1992)|grouse|Buick Roadmaster sedan (1996)|447 448 449 558
+Sedans and coupes|Hermes (1950)|hermes|Mercury Eight Coupe (1949)|393 394 395 562
+Sedans and coupes|Hustler (1932)|hustler|Ford V-8 Coupe (1932)|396 397 398 566
+Sedans and coupes|Impaler (2020)|meritlx|Chevrolet Impala LTZ (2015)|459 460 461 586
+Sedans and coupes|Impaler SZ (1995)|impaler5|Chevrolet Impala SS (1996)|450 451 452 570
+Sedans and coupes|Intruder|intruder|Nissan Cima Y33|453 454 455 574
+Sedans and coupes|Jubilee|jubilee|Rolls-Royce Cullinan|410 411 412 578
+Sedans and coupes|Lowline|lowline|Ford Taurus (2013-19)|456 457 458 582
+Sedans and coupes|Paragon|paragon|Bentley Continental GT (2018)|413 414 415 590
+Sedans and coupes|Penumbra|penumbra|Mitsubishi Eclipse GT (2006)|383 384 385 594
+Sedans and coupes|Penumbra FF (1997)|penumbraff|Mitsubishi Eclipse GSX|386 387 388 598
+Sedans and coupes|PMP 700|pmp700|Chrysler 300 SRT8 (2012)|462 463 464 602
+Sedans and coupes|Primo|primo|Cadillac Seville STS (1988)|465 466 467 606
+Sedans and coupes|Raiden|raiden|Tesla Model S P90D (2016)|403 404 405 610
+Sedans and coupes|Schafter S|schafters|Mercedes-AMG S63 W222|7 8 9 11
+Sedans and coupes|Schafter V12|schafter3|BMW M5 E60|4 5 6 10
+Sedans and coupes|Schutzen|schutzen|Mercedes-Maybach Vision 6 (2016)|406 407 408 614
+Sedans and coupes|Slamvan (1956)|slamvan|Ford F-100 (1956)|399 400 401 618
+Sedans and coupes|Stanier (1998)|stanier|Ford Crown Victoria (1996)|468 469 470 622
+Sedans and coupes|Stanier G2|stanierg2|Ford Crown Victoria (2011)|471 472 473 626
+Sedans and coupes|Sugoi|sugoi|Honda Civic Type R FK8 (2018)|474 475 476 630
+Sedans and coupes|Sultan|sultan|Lexus IS 300 XE10 (2001)|477 478 479 634
+Sedans and coupes|Tailgater S|tailgater2|Audi RS 3 Sedan (2020)|480 481 482 638
+Sedans and coupes|V-STR|vstr|Cadillac CTS-V (2016)|483 484 485 650
+Sedans and coupes|Vectre|vectre|Lexus RC F (2015)|389 390 391 642
+Sedans and coupes|Vigero ZX Convertible|vigero3|Chevrolet Camaro SS Convertible (2020)|358 359 360 646
+Sedans and coupes|Willard|willard|Opel Insignia OPC (2010)|486 487 488 654
+Sedans and coupes|Windsor Drop|windsor2|Rolls-Royce Dawn (2017)|416 417 418 658
+SUVs and trucks|Aleutian|aleutian|Ford Expedition (2024)|797 798 799 855
+SUVs and trucks|Allander|allander|Toyota RAV4 Limited Hybrid (2024)|800 801 802 859
+SUVs and trucks|Astron|astron|Porsche Macan Turbo (2019)|803 804 805 863
+SUVs and trucks|Baller|baller2|Land Rover Range Rover Vogue (2015)|806 807 808 867
+SUVs and trucks|Baller ST-D|baller8|Land Rover Range Rover (2022)|809 810 811 871
+SUVs and trucks|Bison|bison|Ram 1500 Limited (2016)|667 668 669 670 671 672 875
+SUVs and trucks|Bison 1800|bison1800|Ram 1500 TRX (2021)|673 674 675 676 677 678 879
+SUVs and trucks|Bison 3800|bison3800|Ram 3500 (2017)|679 680 681 682 683 684 883
+SUVs and trucks|Bison 900 (1995)|bison900|Dodge Ram 3500 Single Cab (1994-2001)|685 686 687 688 689 690 887
+SUVs and trucks|Bobcat 500 (1955)|declasse500|Chevrolet Apache (1958)|712 713 714 715 716 717 911
+SUVs and trucks|Bobcat XL (1984)|bobcatxl|Chevrolet Silverado XL (1986)|691 692 693 694 695 696 891
+SUVs and trucks|Caracara 4x4|caracara4x4|Ford F-150 Raptor (2018)|697 698 699 700 701 702 895
+SUVs and trucks|Cavalcade XL|cavalcade3|Cadillac Escalade-V (2023)|812 813 814 899
+SUVs and trucks|Contender|contender|Toyota Tundra TRD Pro (2020)|703 704 705 706 707 708 903
+SUVs and trucks|Crawler (1982)|crawler|Jeep Wrangler (1986)|709 710 711 907
+SUVs and trucks|Dorado|dorado|Dodge Durango (2000)|815 816 817 915
+SUVs and trucks|Dubsta|dubsta|Mercedes-Benz G 63 AMG (2012)|818 819 820 919
+SUVs and trucks|Ganado (1970)|ganado|Chevrolet El Camino SS (1970)|718 719 720 923
+SUVs and trucks|Granger|granger|Chevrolet Suburban (2008)|821 822 823 927
+SUVs and trucks|Granger 3600LX|granger3600lx|Chevrolet Suburban (2016)|824 825 826 931
+SUVs and trucks|Gresley XT|gresleyxt|Dodge Durango SRT (2018)|827 828 829 935
+SUVs and trucks|Hellion (1995)|hellion|Nissan Patrol Y60 (1997)|830 831 832 939
+SUVs and trucks|Kamacho|kamacho|Jeep Gladiator Rubicon (2020)|721 722 723 724 725 726 943
+SUVs and trucks|Landstalker XL|landstalker2|Lincoln Navigator (2020)|833 834 835 947
+SUVs and trucks|Montagne|montagne|Ford Explorer ST (2020)|836 837 838 951
+SUVs and trucks|Montagne Pickup|montagnepu|Ford Ranger Double Cab (2015)|727 728 729 730 731 732 955
+SUVs and trucks|Montagne XL|montagnexl|Ford Explorer XLT (1995)|839 840 841 959
+SUVs and trucks|Picador (1972)|picador|Chevrolet El Camino (1973)|733 734 735 963
+SUVs and trucks|Rancher (1986)|rancher|Chevrolet Silverado (1986)|736 737 738 739 740 741 967
+SUVs and trucks|Rebel (1984)|rebel|Toyota Hilux SR5 (1985)|742 743 744 745 746 747 971
+SUVs and trucks|Rebla GTS|reblagts|BMW X5 G05 (2024)|842 843 844 975
+SUVs and trucks|Reclaimer|reclaimer|Ford Ranger Raptor (2019)|748 749 750 751 752 753 979
+SUVs and trucks|Reclaimer (1970)|reclaimerclassic|Ford F-100 (1970)|754 755 756 757 758 759 983
+SUVs and trucks|Riata|riata|Ford Bronco Pickup (2021)|760 761 762 987
+SUVs and trucks|Riata (1970)|riataclassic|Ford Bronco XLT Open (1980)|763 764 765 991
+SUVs and trucks|Sandking XL|sandking_4dr|Ford F-350 Super Duty (2008)|766 767 768 769 770 771 995
+SUVs and trucks|Sandking XT|sandkingxt|Ford F-450 Twin Turbo|772 773 774 775 776 777 999
+SUVs and trucks|Toros|toros|Lamborghini Urus|845 846 847 1003
+SUVs and trucks|Walton (1981)|walton|GMC Syclone (1991)|778 779 780 781 782 783 1007
+SUVs and trucks|XLS|xls|Mercedes-Benz GL 63 AMG|848 849 850 1011
+SUVs and trucks|Yosemite (1967)|yosemite|Chevrolet C10 (1966)|784 785 786 787 788 789 1015
+SUVs and trucks|Yosemite 1500|yosemite1500|Chevrolet Silverado Extended Cab (2006)|790 791 792 793 794 795 1019
+Off-road|Bandito (1977)|bandito|Alumi Craft Class 10 Single Seat|1024 1025 1026
+Off-road|Bison (1995)|bison4|Dodge Ram 1500 Monster (1999)|1030 1031 1032 1033 1034 1035
+Off-road|Blast|blast|Polaris Ranger XP 1000|1052 1053 1054
+Off-road|Dominator Buggy (1967)|dominatorbuggy|Ford Mustang GT Baja (1965)|1036 1037 1038
+Off-road|Injection (1973)|bfinjection4|Volkswagen Baja Bug (1969)|1027 1028 1029
+Off-road|Marshall|marshall|Ford F-450 Platinum Monster (2021)|1039 1040 1041 1042 1043 1044
+Off-road|Mesa|mesa|Jeep Wrangler Rubicon 392 (2021)|1045 1046 1047
+Off-road|Outlaw|outlaw|Can-Am Maverick X RS Turbo (2022)|1048 1049 1050
+Off-road|Street Blazer|blazer4|Yamaha YFZ450R SE (2021)|1055 1056 1057
+Off-road|Verus|verus|Polaris Sportsman 1000 (2019)|1058 1059 1060
+Bikes|Alvino V1|alvinov1|Ducati Panigale V4 Speciale (2018)|1063 1064 1065
+Bikes|Avarus|avarus|Harley-Davidson Breakout|1066 1067 1068
+Bikes|Carbon RS|carbonrs|Ducati 1199 Panigale|1069 1070 1071
+Bikes|Double-T|double|Honda CBR600RR (2007)|1072 1073 1074
+Bikes|Esskey|esskey|Ducati Monster 900|1075 1076 1077
+Bikes|FCR 1000|fcr|BMW R nineT|1078 1079 1080
+Bikes|Lectro|lectro|Ducati Streetfighter V4 S (2021)|1081 1082 1083
+Bikes|Manchez|manchez|KTM 530 EXC (2010)|1084 1085 1086
+Bikes|Nightblade|nightblade2|Harley-Davidson Night Rod Special (2013)|1087 1088 1089
+Bikes|Ragno|ragno|Vespa 946|1090 1091 1092
+Bikes|Sanchez|sanchez|Yamaha YZ450F (2015)|1093 1094 1095
+Bikes|SFB 1000|sfb1000|Suzuki GSX-R1000R (2019)|1096 1097 1098
+Bikes|Zombie Bobber|zombieb|Harley-Davidson Knucklehead Bobber|1099 1100 1101

@@ -1807,3 +1807,14 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   1080p, K, 18 phases). `taa = 0` (the title's own is 2) is in the user's settings.ini since Dec 8, so also in the
   sessions that looked good: not a proven cause. Release logs now say the jitter DLSS was given, at 600 and 6000 frames
   ("the camera's shift from frame to frame"). Zero there: the title does not jitter, look at taa. Not zero: look at motion vectors.
+
+- Batch 142 (Dec 25). (a) Dotted wires, branches and fences: the player's `taa = 0`. At 0 the title stops its sub-pixel
+  camera shift, which DLSS/FSR need; larp-more-better and Tequila ignore it under an upscaler too. Now settings.rs
+  `with_camera_shift` does (dlss.rs `needs_camera_shift`). (b) Cars tab (user: per car, by the game's name, a dropdown
+  "default" or the modded car, by kind, room for more mods of one car). Settings RealCars (switch) and CarPicks
+  ("id=pack,..."). The pack's mods\opensix-lite.txt is a list of `redirect <archive> ...` lines; a car left out stays the
+  game's own. scripts/story-cars.txt says which lines are whose: 3 (name, _hi, _mid) + 3 for a pickup's bed + 0-1 in
+  packs. The original list and e60.engine are kept in mods-session\cars; Set-SqCarList writes the picked one, and its
+  SHA-256 goes into both .o6meta at byte 72 (the loader checks it). Lines of kind 03 are one PSIN table an archive, 56
+  bytes an entry for every vehicle there, replaced or not (light positions, not proven): with the pack's one, a stock car
+  of the same archive may have its glow off. Making one from stock and pack entries would end that.

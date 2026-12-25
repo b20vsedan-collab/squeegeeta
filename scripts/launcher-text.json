@@ -37,7 +37,7 @@
  },
  "taa": {
   "label": "Built-in edge smoothing",
-  "about": "The game's own anti-aliasing: 0 is off, 1 and 2 are on.\nNot used while DLSS or FSR is on, so leave it alone then."
+  "about": "The game's own anti-aliasing: 0 is off, 1 and 2 are on.\nLeave it on default with DLSS or FSR: 0 made wires, branches and fences look dotted, so it is ignored then."
  },
  "motion_blur": {
   "label": "Motion blur",

@@ -174,6 +174,12 @@ pub fn leaves_out_mip_bias() -> bool {
     !kept && wanted() && NOT_USED.get().is_none() && asked_upscaler() != OWN
 }
 
+/// Whether DLSS, FSR or DittoSR is asked for in place of the title's own upscaler: they build thin
+/// detail from the camera's shift from frame to frame, which the title only makes with `taa` above 0.
+pub fn needs_camera_shift() -> bool {
+    wanted() && NOT_USED.get().is_none() && asked_upscaler() != OWN
+}
+
 fn asked_for() -> u64 {
     u64::from(ASKED_SCALE.load(Relaxed)) | u64::from(asked_upscaler()) << UPSCALER_SHIFT
 }
