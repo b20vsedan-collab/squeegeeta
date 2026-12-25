@@ -396,8 +396,8 @@ $defaults = [ordered]@{
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
     # (12-25, user: mods for story mode, with switches.) scripts/StoryMods.ps1; off is the launcher as without them.
-    RealCars = '0'                # 1: Politohh's real vehicles pack, the cars in CarPicks
-    CarPicks = ''                 # the Cars tab: id=pack or id=own.key, by commas; not there is the game's own
+    RealCars = '0'                # 1: the modded cars in CarPicks (Cars tab)
+    CarPicks = ''                 # the Cars tab: id=own.key, by commas; not there is the game's own
     RealLogos = '0'               # 1: robin00795's real makers' badges on the vehicles left on default (Cars tab)
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
     Vignette = 'default'          # default | off: the game's dark edges (Mods tab)

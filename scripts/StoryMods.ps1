@@ -108,8 +108,9 @@ function Get-SqCarTable {
         [pscustomobject]@{ Kind = $p[0]; Name = $p[1]; Id = $p[2]; Real = $p[3]; Lines = [int[]]@($p[4].Split(' ') | Where-Object { $_ }) }
     }
 }
-# The chosen cars, from the setting's text "id=pack,id=own.key": the pack's, or one of the player's own models.
-function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=(pack|own\.\w+)$' }) }
+# The chosen cars, from the setting's text "id=own.key". (12-25, user: "remove the "pack" options in the car menu for every
+# car"; a pick of one from before counts for nothing.)
+function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=own\.\w+$' }) }
 function Test-SqCarsOn($s) { $s.RealCars -eq '1' -and @(Get-SqCarPicks $s.CarPicks).Count -gt 0 }
 
 function Test-SqLogosOn($s) { $s.RealLogos -eq '1' }
@@ -206,12 +207,10 @@ function Get-SqLogoLines([string]$Stage, [string[]]$Picked, $Taken) {
     }
 }
 
-# Writes game\mods' list with the chosen cars only: a car whose lines are left out stays the game's own. An archive's
-# shared table (its cars' size, wheels and lamp glow) goes with the pack as soon as one of its cars is chosen, so a car
-# left on default next to it can have its lights' glow slightly off, and has the pack's rims. The player's own models bring
-# theirs, and need nothing of the pack.
+# Writes game\mods' list with the chosen models only, and each archive's shared table made for them (its cars' size and lamp
+# glow). Nothing of the pack's own cars: its shared files name the pack's rims, and a car without the pack's parts file has
+# none of them (134 cars lost theirs).
 function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]$Logos, [string]$Engine) {
-    $picks = @($Cars | Where-Object { $_ -like '*=pack' } | ForEach-Object { $_.Split('=')[0] })
     $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
     foreach ($n in $script:sqCarsKept) {
         if (-not (Test-Path -LiteralPath "$Stage\cars\$n")) { Copy-Item -LiteralPath "$GameDir\mods\$n" -Destination "$Stage\cars\$n" }
@@ -231,27 +230,8 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
             $f = $c[0].Line.Split(' '); $tables["$($f[1]) $($f[2])"] = $c[0].Line
         }
     }
-    $of = @{}; foreach ($c in Get-SqCarTable) { foreach ($i in $c.Lines) { $of[$i] = $c.Id } }
-    $archives = @{}
-    for ($i = 0; $i -lt $lines.Length; $i++) { if ($of[$i] -and $of[$i] -in $picks) { $archives[$lines[$i].Split(' ')[1]] = 1 } }
     $out = New-Object Text.StringBuilder
-    $hasCars = @{}; foreach ($i in $of.Keys) { $hasCars[$lines[$i].Split(' ')[1]] = 1 }
-    for ($i = 0; $i -lt $lines.Length; $i++) {
-        # (With the logos alone, none of the pack.)
-        # Nor with the player's own models alone: the shared files name the pack's rims for all its cars, and a car whose own
-        # parts file isn't the pack's knows no such rim and gets none (134 cars without rims, the own CRX with them).
-        if (-not $picks -and $lines[$i] -match '^(redirect|add) ') { continue }
-        # For the same reason every car's parts file comes with the first car chosen: one left on default keeps the
-        # game's body, on the rims the shared files name.
-        if ($of[$i]) { if ($of[$i] -notin $picks -and -not $lines[$i].StartsWith('redirect A9B657435D1E6DE1 ')) { continue } }
-        elseif ($lines[$i].StartsWith('redirect ')) {
-            # (packs.rpf's own shared files name every car, bikes too: always there.)
-            $f = $lines[$i].Split(' '); $a = $f[1]
-            if ($tables["$a $($f[2])"]) { continue }
-            if ($a -ne 'A9B657435D1E6DE1' -and $hasCars[$a] -and -not $archives[$a]) { continue }
-        }
-        [void]$out.Append($lines[$i]).Append("`r`n")
-    }
+    foreach ($l in $lines) { if ($l -notmatch '^(redirect|add) ') { [void]$out.Append($l).Append("`r`n") } }
     foreach ($l in @($own) + @($tables.Values)) { if ($l) { [void]$out.Append($l).Append("`r`n") } }
     if ($Logos) {
         # The pack's and the player's own lines go first: an entry one of them has gets no logo.
@@ -260,9 +240,7 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
     }
     if ($Logos) { Set-SqFitTail $GameDir $Stage $Engine $out.ToString() }
     else { [IO.File]::WriteAllText("$GameDir\mods\opensix-lite.txt", $out.ToString(), [Text.Encoding]::ASCII) }
-    # The Schafter V12's engine sound comes with its car.
-    if ('schafter3' -in $picks) { Copy-Item -LiteralPath "$Stage\cars\e60.engine" -Destination "$GameDir\mods\e60.engine" -Force }
-    elseif (Test-Path -LiteralPath "$GameDir\mods\e60.engine") { Remove-Item -LiteralPath "$GameDir\mods\e60.engine" -Force }
+    if (Test-Path -LiteralPath "$GameDir\mods\e60.engine") { Remove-Item -LiteralPath "$GameDir\mods\e60.engine" -Force }
 }
 
 function Get-SqStage([string]$LauncherHome) { Join-Path $LauncherHome 'mods-session' }
@@ -780,7 +758,7 @@ function Add-SqModsPage($Settings) {
     $hint = { param($Label, $Text, $Height) $l = New-Object System.Windows.Forms.Label; $l.Text = $Text; $l.ForeColor = $muted; $l.UseMnemonic = $false; $l.AutoSize = $false; $l.Size = New-Object System.Drawing.Size(230, $Height); Add-Row $Label $l }
     Add-Section 'About this tab' 'Extras for story mode, each with its own switch. Turn one off and the next Play is the normal game again. Your game files are never changed, none of this is a cheat menu, and your saves are backed up before every session with a mod on.' -Left
     $offOn = @((Item 'Off' '0'), (Item 'On' '1'))
-    Add-Section 'Modded cars and bikes' 'Picked one by one on the Cars tab. The models are a 3.6 GB download, by Politohh and the modders credited on the pack''s page.'
+    Add-Section 'Modded cars and bikes' 'Picked one by one on the Cars tab, for every car you have a model for. The car loader is a 3.6 GB download, from Politohh''s page.'
     Add-Section 'Wheelies (Twelve O''Clock)' 'Controlled wheelies on dirt bikes, motorcycles, quads and bicycles, and a crew to ride with. By ywsav; runs on VISE, which comes with it.'
     $script:modSwitch.Wheelies = Add-Choice 'Wheelies' $offOn $Settings.Wheelies "Lift: left stick back with the gas (Ctrl + W on keyboard). Steer with the stick; let go to come down.`nDon't add another wheelie mod."
     & $hint 'In game' "Lift   stick back + gas`nSwerve   hold horn, flick stick`nCrew   hold D-pad right, tap L1`nSettings   F12, or D-pad down + L1" 72
@@ -852,7 +830,7 @@ function Add-SqCarsPage($Settings) {
     $outer = $script:page; $outer.AutoScroll = $false
     $labelW = 150   # (Add-Row's, narrower here: the real cars' names are long.)
     $picks = @(Get-SqCarPicks $Settings.CarPicks); $own = @(Get-SqOwnCars (Get-SqStage $home_))
-    $table = @(Get-SqCarTable | Where-Object { $_.Real -or $_.Id -in $own.Id })
+    $table = @(Get-SqCarTable)
     $kinds = New-Object SqTabs; $kinds.Dock = 'Fill'
     $bar = New-Object System.Windows.Forms.Panel; $bar.Dock = 'Top'; $bar.Height = 84; $bar.BackColor = $pageBack
     $outer.Controls.Add($kinds); $outer.Controls.Add($bar)
@@ -875,7 +853,7 @@ function Add-SqCarsPage($Settings) {
     $none = New-Object System.Windows.Forms.Button
     $none.Text = 'All back to default'; $none.Width = 170; $none.Height = 29; $none.Location = New-Object System.Drawing.Point(666, 10)
     foreach ($c in $l, $script:modCars) {
-        $c.Tag = [string[]]@('Modded cars', "Off keeps your picks but plays with the game's own cars. The first Play with a pick downloads the models (3.6 GB, once). Early versions by their makers: a few have odd wheels, doors or textures. If one looks wrong, set it back to Default.")
+        $c.Tag = [string[]]@('Modded cars', "Off keeps your picks but plays with the game's own cars. The first Play with a pick downloads the car loader and its data (3.6 GB, once). If a car looks wrong, set it back to Default.")
         $c.Add_MouseEnter($showAbout)
     }
     $bar.Controls.AddRange(@($l, $script:modCars, $script:modCarCount, $none, $ll, $script:modLogos, $ln))
@@ -888,14 +866,12 @@ function Add-SqCarsPage($Settings) {
         $cars = @($table | Where-Object Kind -eq $kind); $half = [Math]::Ceiling($cars.Count / 2)
         for ($i = 0; $i -lt $cars.Count; $i++) {
             $c = $cars[$i]; $script:col = [int]($i -ge $half)
-            # (A vehicle the pack has nothing for: only the player's own models.)
-            # (The player's own first and named as such: both can be the same real vehicle. 12-25: the pack's CBR600RR was picked for theirs.)
             $items = @(Item 'Default' ''); $more = ''
-            foreach ($o in $own | Where-Object Id -eq $c.Id | Sort-Object Key -Unique) { $items += Item "YOURS: $($o.Name)" "own.$($o.Key)"; $more += " YOURS: $($o.Name) is your own model, added on this PC." }
-            if ($c.Real) { $items += Item "$(if ($items.Count -gt 1) { 'Pack: ' })$($c.Real)" 'pack' }
+            foreach ($o in $own | Where-Object Id -eq $c.Id | Sort-Object Key -Unique) { $items += Item $o.Name "own.$($o.Key)"; $more += " $($o.Name) is a model added on this PC." }
+            if (-not $more) { $more = ' Nothing else is added for it yet.' }
             $now = "$(@($picks | Where-Object { $_ -like "$($c.Id)=*" }) -replace '^\w+=')"
             if ($now -like 'own.*' -and $now -notin @($items | ForEach-Object Value)) { $now = '' }
-            $script:modCarPicks[$c.Id] = Add-Choice $c.Name $items "$now" "Default is the game's own $($c.Name).$(if ($c.Real) { " $($c.Real) is from Politohh's pack." })$more The choice changes every one of them in the city, from the next Play."
+            $script:modCarPicks[$c.Id] = Add-Choice $c.Name $items "$now" "Default is the game's own $($c.Name).$more The choice changes every one of them in the city, from the next Play."
         }
     }
     $script:page = $outer

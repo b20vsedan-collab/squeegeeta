@@ -1911,3 +1911,11 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   Converter: `scripts/car-tools/opensix-fit.patch`, after the other three. The new CRX is on the user's PC, loaded by the
   loader; **not seen in the game yet**. The README night's graphics settings are back (Game detail smart, whole fades off,
   taa 0, reflection_quality high).
+
+- Batch 147 (Dec 25). CRX in the game after 146: corner lamps right, rims, height, seat and screen still wrong. 146 was wrong
+  twice: the driver goes with the seat *bone* (moving the whole vehicle moved both), and the missing rims came with our own
+  wheel sizes, not from the pack's shared file. Now the donor's wheel row stays, and seat, steering wheel, pedals and the four
+  corners go to the model's bones (`opensix-fit.patch`, `docs/vehicle-modding.md`). Collision of lamps and glass compared
+  piece by piece with blista2's: as deep behind the bumpers as its own. **Not seen in the game yet.** Cars tab: the pack's
+  cars are gone from it (user: "i either want it to be default, or something we install"), every car listed, own models by
+  name; an old `id=pack` pick counts for nothing. The pack is still downloaded: the loader and its data are in it.

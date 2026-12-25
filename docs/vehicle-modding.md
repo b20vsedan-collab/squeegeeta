@@ -18,9 +18,9 @@ game, **built** (in the files and renders, not looked at in the game yet), **ope
 
 | What is seen | Cause | What is done |
 |---|---|---|
-| Tyre without a rim (seen) | GTA VI draws the wheel itself: the car's config names a rim model. The car pack's shared file names its own rims for 134 cars; a car whose own parts file isn't the pack's knows none of them | Nothing of the pack without a pack car chosen; with one, every car's parts file (StoryMods.ps1). Built |
-| Looks like a monster truck (seen) | No rims and trim in body colour: tyre size and arch gaps matched the photos to 1 cm. Measure before lowering a car | Nothing at the ride height |
-| Driver's head through the roof (seen) | The driver sits where the donor's animation says from the vehicle's *origin*, not at the seat bone | The body is moved about the origin until its seat is there: along and up. Built |
+| Tyre without a rim, a fat tyre with a small hole (seen) | The CRX had rims with the donor's wheel row and lost them in the build that wrote its own sizes (0.291/0.204) into it; why the game does that isn't known. Not the pack's shared file, as batch 146 said: without it they were still missing | Leave the donor's wheel row as it is. Built. (Smallest stock car wheel: radius 0.294, rim 0.206, sentinelclassic2) |
+| Looks like a monster truck (seen) | A 1991 hatch's small wheels in tall arches, no rims, the donor's wider rear track standing out of the body | The donor's wheels (34 mm more radius, so that much less gap), each corner's bones moved to the model's track. Built |
+| Driver's head through the roof (seen) | The driver sits on the donor's *seat bone*. Moving the whole body moves the bone with it, so nothing changes (batch 146's mistake) | `MoveHinges`: seat_dside_f, steeringwheel, pedals and passenger seat to the model's own bones, from 1 cm on for a car (it was only far ones). Built |
 | Black trim in the car's colour, dark only in the paint shop (seen) | The part is GTA V's second *paint*, and GTA VI's second paint follows the first on most cars. Every colour set in `carvariations.meta` with a black second colour says it is plastic | `squee-fix.json`: that material becomes one of the model's plain blacks. Built |
 | Clear lens drawn amber (seen) | A clear cover over an indicator took the donor's amber glass | A cover's own colour wins. Built |
 | Clear corner lens on a car sold with an amber one | The model is another market's version | `squee-fix.json`. Built |
