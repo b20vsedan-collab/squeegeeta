@@ -1,4 +1,4 @@
-// By hand, on the player's PC: what logos.pak changes besides models, as text. look <game> <logos.pak>
+// By hand, on the player's PC: what logos.pak changes besides models, as text. look <game> <logos.pak> [<folder for the one changed file that is no resource>]
 use larp_logos::pack::{apply, text, Pack};
 use larp_logos::rpf9::{archive::Archive, exe::Exe, hash};
 use std::path::Path;
@@ -28,6 +28,10 @@ fn main() -> anyhow::Result<()> {
             let Some(en) = ar.entries.iter().find(|x| x.name == h) else { println!("{name}: ?"); continue };
             let old = ar.read(&exe, en)?;
             let new = apply(&old, &pack.unpacked(e)?)?;
+            if let (Some(to), 0) = (a.get(3), en.rsc_at) {
+                std::fs::write(Path::new(to).join("old.psin"), &old)?;
+                std::fs::write(Path::new(to).join("new.psin"), &new)?;
+            }
             let (o, w) = (strings(&old), strings(&new));
             let gone: Vec<_> = o.iter().filter(|s| !w.contains(s)).take(4).collect();
             let come: Vec<_> = w.iter().filter(|s| !o.contains(s)).take(6).collect();
