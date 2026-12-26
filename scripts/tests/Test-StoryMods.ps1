@@ -145,15 +145,36 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $es = "$bin\plugins\ExtendedShops"
     $miss = @("$es.asi", "$es\logo.png", "$es\converter\esconvert.exe", "$es\converter\convert_models.txt", "$bin\scripts\ExtendedShops_pause_icon.luau", "$bin\scripts\ExtendedShops\pause_icon.png", "$bin\mods\x3GPS.dll", "$bin\ViceHook.dll" | Where-Object { -not (Test-Path $_) })
     Check "Extended shops and Better GPS there $miss" (-not $miss -and -not @(Get-ChildItem $home_ -Recurse -Filter 'ExtendedShops-Setup*'))
-    Check 'the game''s folder told, save data on for it' ([IO.File]::ReadAllText("$es\ExtendedShops.ini") -eq "[Convert]`r`ngame_folder=$game\`r`n" -and [IO.File]::ReadAllText("$bin\vise.ini") -match 'enable_save_blob = true')
+    Check 'the game''s folder told, save data on for it' ([IO.File]::ReadAllText("$es\ExtendedShops.ini") -eq "[Convert]`r`ngame_folder=$game\`r`n[ExtendedShops]`r`nshop_grid=0`r`n" -and [IO.File]::ReadAllText("$bin\vise.ini") -match 'enable_save_blob = true')
     [IO.File]::WriteAllText("$es\ExtendedShops.ini", "[ExtendedShops]`r`ncheck_updates=1`r`nupdate_check_minutes=30`r`n[Convert]`r`ngame_folder=X`r`n"); [void][IO.Directory]::CreateDirectory("$es\data"); Set-Content "$es\data\KeptStyles.txt" 'bought'
     [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check 'its update question off, the rest of its settings kept' ([IO.File]::ReadAllText("$es\ExtendedShops.ini") -eq "[ExtendedShops]`r`ncheck_updates=0`r`nupdate_check_minutes=30`r`n[Convert]`r`ngame_folder=X`r`n")
+    Check 'its update question off, the rest of its settings kept' ([IO.File]::ReadAllText("$es\ExtendedShops.ini") -eq "[ExtendedShops]`r`nshop_grid=0`r`ncheck_updates=0`r`nupdate_check_minutes=30`r`n[Convert]`r`ngame_folder=X`r`n")
+    [IO.File]::WriteAllText("$es\ExtendedShops.ini", "[ExtendedShops]`r`nshop_grid=3`r`n"); [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'a chosen shop layout kept' ([IO.File]::ReadAllText("$es\ExtendedShops.ini") -eq "[ExtendedShops]`r`nshop_grid=3`r`n")
     [IO.File]::WriteAllText("$bin\vise.log", "loaded plugin 'ExtendedShops'`n"); [IO.File]::WriteAllText("$bin\mods\x3gps.log", "x3GPS 0.3.3: improving waypoint routes, with ViceHook's tick`n")
     $said = Get-SqModResult @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) } $home_ $game
     Check "both judged ($said)" ($said -match 'Extended shops worked\. Better GPS worked\.')
     $s.BetterGps = '0'; $s.ExtendedShops = '0'; $s.Dashboard = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $s.Dashboard = '0'
     Check 'off again, save data too' (-not (Test-Path "$es.asi") -and -not (Test-Path "$bin\mods\x3GPS.dll") -and -not (Test-Path "$bin\ViceHook.dll") -and [IO.File]::ReadAllText("$bin\vise.ini") -match 'enable_save_blob = false')
+    # Knee Down: from the player's own download, its settings kept, a missing or another version said.
+    $stage = "$home_\mods-session"
+    $said = try { Install-SqKnee $stage @{} "$t\nowhere"; '' } catch { $_.Exception.Message }
+    Check "no Knee Down zip said ($said)" ($said -match 'downloaded by hand: get its zip from https://libertycity')
+    [void][IO.Directory]::CreateDirectory("$t\dl\x\Knee Down v1.0\scripts"); Set-Content "$t\dl\x\Knee Down v1.0\scripts\bike_camera.luau" 'other'; Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory("$t\dl\x", "$t\dl\realistic-bike-cam-knee-down-v9.zip")
+    $said = try { Install-SqKnee $stage @{} "$t\dl"; '' } catch { $_.Exception.Message }
+    Check "another version refused ($said)" ($said -match 'is not version 1\.0' -and -not (Test-SqKnee $stage))
+    if (Get-ChildItem -Path (Join-Path (Get-SqDownloads) $script:sqKnee.Zip) -ErrorAction SilentlyContinue) {
+        $s.KneeDown = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $f = "$bin\scripts\bike_camera.luau"
+        Check 'Knee Down there, as its author made it' ((Test-SqFile $f $script:sqKnee.Sha) -and (Test-Path "$bin\plugins\vise-luau.asi"))
+        [IO.File]::AppendAllText($f, "`n-- mine"); [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+        Check 'its changed settings kept' ([IO.File]::ReadAllText($f).EndsWith('-- mine'))
+        [IO.File]::WriteAllText("$bin\vise.log", "bike_camera: loaded`n")
+        $said = Get-SqModResult @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) } $home_ $game
+        Check "judged ($said)" ($said -match 'Knee Down worked\.')
+        $s.KneeDown = '0'; $s.Dashboard = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $s.Dashboard = '0'
+        Check 'off again, settings kept for the next time' (-not (Test-Path $f) -and [IO.File]::ReadAllText((Get-SqKneeFile $stage)).EndsWith('-- mine'))
+    } else { 'Knee Down: no zip in Downloads, its session not tried.' }
     # The Controls tab's Truekeys keys, on a key file as it came.
     . "$here\scripts\TrueKeysTab.ps1"
     $keys = Read-TkLines "$t\none.ini"; $binds = @(Get-TkBinds $keys); $rows = @($script:tkGroups.Values | ForEach-Object { $_ })

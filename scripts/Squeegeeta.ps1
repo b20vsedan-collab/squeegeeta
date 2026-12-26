@@ -408,6 +408,7 @@ $defaults = [ordered]@{
     Homestead = '0'               # 1: seven's Homestead, homes to buy and furnish
     ExtendedShops = '0'           # 1: iMex6K's ExtendedShops: the people's styles and clothes in the shops, on VISE
     BetterGps = '0'               # 1: Alexr03's x3GPS: shorter routes, arrows on the road, minimap zoom
+    KneeDown = '0'                # 1: mrbobmac's Knee Down: a rider's view on motorcycles in first person, on VISE
     TrueKeys = '0'                # 1: FiveNine's truekeys in place of the engine's own keyboard and mouse (Controls tab)
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)

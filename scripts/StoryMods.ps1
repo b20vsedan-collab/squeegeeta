@@ -105,6 +105,14 @@ $script:sqGps = @{
     Size = 157205L; Sha = '61F3A4A352000DFFF1F002A14FE6DF6BED276A6003A0AE4440C8804492606C8F'
     Dll = '57EC4718E106BBD35FB405EA33F447DB3EEAF52DABB66AFFB2DDA21167D3403A'
 }
+# Knee Down (user 12-25: "i downloaded a mod called knee down ... can you add and put a toggler in"): one script, on the
+# engine's own first-person view (F7). It comes only from its page, by hand, and gives no licence: nothing of it is here,
+# the player's own download is taken from their Downloads folder.
+$script:sqKnee = @{
+    Page = 'https://libertycity.net/files/gta-6/250952-realistic-bike-cam-knee-down-v1-0.html'
+    Zip = 'realistic-bike-cam-knee-down*.zip'; File = 'bike_camera.luau'; Entry = 'Knee Down v1.0/scripts/bike_camera.luau'
+    Sha = 'FA162791A46B5AEE17E319716696349388749F3BD5C65B5BDA9E9DC692050ADB'
+}
 # The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
 $script:sqMods = [ordered]@{
     Wheelies = @{ Name = 'Wheelies'; Test = { param($Stage) Test-SqWheelies $Stage } }
@@ -114,10 +122,11 @@ $script:sqMods = [ordered]@{
     Homestead = @{ Name = 'Homestead'; Test = { param($Stage) Test-SqHomestead $Stage } }
     ExtendedShops = @{ Name = 'Extended shops'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqShops $Stage) } }
     BetterGps = @{ Name = 'Better GPS'; Test = { param($Stage) Test-SqGps $Stage } }
+    KneeDown = @{ Name = 'Knee Down'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqKnee $Stage) } }
     TrueKeys = @{ Name = 'Truekeys'; Test = { param($Stage) Test-SqTrueKeys $Stage } }
 }
 # These run on VISE, which is there while any of them is on.
-$script:sqViseMods = 'Wheelies', 'CustomRadio', 'Dashboard', 'Emotes', 'ExtendedShops'
+$script:sqViseMods = 'Wheelies', 'CustomRadio', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown'
 function Get-SqModsOn($s) { @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' }) }
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
@@ -492,13 +501,45 @@ function Install-SqShops([string]$Stage, $Shared) {
 }
 # Its settings before a session: where the game is (its own search stops short of this folder's place), and no questions about
 # updates (this launcher has the version). A file with [Convert] alone counts as new there: it still asks how to play.
+# shop_grid: without one the mod lays every shop out in rows of three, the vehicle mod shop too, where up and down then move
+# in the list and no longer change a part's size or paint type. One row, as the game has it, unless the player chose.
 function Set-SqShopsSettings([string]$Stage, [string]$GameDir) {
     $ini = "$(Get-SqShopsFolder $Stage)\ExtendedShops.ini"; $latin = [Text.Encoding]::GetEncoding(28591)
     if (-not (Test-Path -LiteralPath $ini)) {
-        [IO.File]::WriteAllText($ini, "[Convert]`r`ngame_folder=$($GameDir.TrimEnd('\'))\`r`n", [Text.Encoding]::Default); return
+        [IO.File]::WriteAllText($ini, "[Convert]`r`ngame_folder=$($GameDir.TrimEnd('\'))\`r`n[ExtendedShops]`r`nshop_grid=0`r`n", [Text.Encoding]::Default); return
     }
     $text = [IO.File]::ReadAllText($ini, $latin); $to = $text -replace '(?m)^(check_updates[ \t]*=[ \t]*)1', '${1}0'
+    if ($to -notmatch '(?m)^[ \t]*shop_grid[ \t]*=') {
+        if ($to -match '(?m)^\[ExtendedShops\]') { $to = $to -replace '(?m)^\[ExtendedShops\][ \t]*\r?$', "[ExtendedShops]`r`nshop_grid=0`r" }
+        else { $to = $to.TrimEnd() + "`r`n[ExtendedShops]`r`nshop_grid=0`r`n" }
+    }
     if ($to -cne $text) { [IO.File]::WriteAllText($ini, $to, $latin) }
+}
+
+# Knee Down: its script in kneedown\, from the zip the player downloaded (checked to be the version read for this).
+function Get-SqKneeFile([string]$Stage) { "$Stage\kneedown\$($script:sqKnee.File)" }
+function Test-SqKnee([string]$Stage) { Test-Path -LiteralPath (Get-SqKneeFile $Stage) }
+function Get-SqDownloads {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+    $at = (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).'{374DE290-123F-4565-9164-39C4925E467B}'
+    if ($at) { [Environment]::ExpandEnvironmentVariables($at) } else { "$env:USERPROFILE\Downloads" }
+}
+function Install-SqKnee([string]$Stage, $Shared, [string]$From = (Get-SqDownloads)) {
+    if (Test-SqKnee $Stage) { return }
+    $file = Get-SqKneeFile $Stage; $new = "$file.new"; $zips = @(Get-ChildItem -LiteralPath $From -Filter $script:sqKnee.Zip -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    if (-not $zips) { throw "Knee Down has to be downloaded by hand: get its zip from $($script:sqKnee.Page), leave it in $From, then try again." }
+    foreach ($z in $zips) {
+        Expand-SqZip $z.FullName 'Knee Down' $Shared { param($n) if ($n.Replace('\', '/') -eq $script:sqKnee.Entry) { $new } }
+        if (Test-SqFile $new $script:sqKnee.Sha) { Move-Item -LiteralPath $new -Destination $file -Force; return }
+        if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Force }
+    }
+    throw "The Knee Down zip in $From is not version 1.0, the one this launcher knows. Get that one from $($script:sqKnee.Page)."
+}
+# Its settings are the first lines of the script itself, and it takes a change while the game runs: a session's changes are kept.
+function Save-SqKneeSettings([string]$Stage) {
+    $mine = Get-Item -LiteralPath "$Stage\bin\scripts\$($script:sqKnee.File)" -ErrorAction SilentlyContinue
+    $kept = Get-Item -LiteralPath (Get-SqKneeFile $Stage) -ErrorAction SilentlyContinue
+    if ($mine -and $kept -and $mine.Length -gt 0 -and $mine.LastWriteTimeUtc -gt $kept.LastWriteTimeUtc) { Copy-SqNewer $mine.FullName $kept.FullName }
 }
 
 # Better GPS: one program file, in gps\. (Its settings, x3gps.ini, it writes beside itself in the session.)
@@ -619,6 +660,7 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
             if ($Mods -contains 'Homestead') { Install-SqHomestead $Stage $Shared }
             if ($Mods -contains 'ExtendedShops') { Install-SqShops $Stage $Shared }
             if ($Mods -contains 'BetterGps') { Install-SqGps $Stage $Shared }
+            if ($Mods -contains 'KneeDown') { Install-SqKnee $Stage $Shared }
             if ($Cars -or $Logos) { Install-SqCars $GameDir $Stage $Shared }
             if ($Logos) { Install-SqLogos $GameDir $Stage $(if ($Logos -ne 'get') { $Logos }) $Shared }
         }).AddArgument((Join-Path $here 'scripts')).AddArgument((Get-SqStage $LauncherHome)).AddArgument($GameDir).AddArgument($Cars).AddArgument($Mods).AddArgument($Refresh).AddArgument($script:sqSetup).AddArgument($Logos)
@@ -718,6 +760,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     } else {
         foreach ($n in 'xinput1_4.dll', 'vise_core.dll', 'ViceHook.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
     }
+    Save-SqKneeSettings $stage
     # What starts each of them: there while its switch is on. (Their data stays: nothing else reads it.)
     $starts = [ordered]@{
         Wheelies = @($(if ($Mods -contains 'Wheelies') { "$(& $payload 'Wheelies' 'TwelveOClock.luau')\TwelveOClock.luau" }), 'scripts\TwelveOClock.luau')
@@ -725,6 +768,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         Dashboard = @("$script:sqScripts\dashboard\painel_carro.luau", 'scripts\painel_carro.luau')
         Emotes = @("$stage\emotes\vi_emotes.luau", 'scripts\vi_emotes.luau', "$stage\emotes\vi-emotes-pose.asi", 'plugins\vi-emotes-pose.asi')
         ExtendedShops = @("$stage\shops\ExtendedShops.asi", 'plugins\ExtendedShops.asi', "$stage\shops\ExtendedShops_pause_icon.luau", 'scripts\ExtendedShops_pause_icon.luau')
+        KneeDown = @((Get-SqKneeFile $stage), "scripts\$($script:sqKnee.File)")
     }
     foreach ($m in $starts.Keys) {
         for ($i = 0; $i -lt $starts[$m].Count; $i += 2) {
@@ -780,7 +824,7 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
     # What each of VISE's writes there once it runs.
-    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops" }
+    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded' }
     foreach ($m in $ready.Keys) { if ($Run.Settings.$m -eq '1') { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { 'worked.' } else { 'did not start.' })" } }
     if ($Run.Settings.Homestead -eq '1') {
         $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue
@@ -870,10 +914,13 @@ function Add-SqModsPage($Settings) {
     & $hint 'In game' "Menu   H, on foot`nWheel   hold H, or hold L3 + R3" 38
     Add-Section 'Extended shops' 'Hair, tattoos, nails, grillz and 27,800 clothes from the people of Leonida in the game''s own shops, and play as 200 story characters. By iMex6K, 1.3.2; runs on VISE. A 20 MB download.'
     $script:modSwitch.ExtendedShops = Add-Choice 'Extended shops' $offOn $Settings.ExtendedShops "What you buy costs game money and is kept in your save. Before you turn this off for good: its menu > Styles > Remove all styles of the mod, for Jason and for Lucia, then save. Without the mod the game can't show them.`nIt asks how you want to play the first time; Complete is its author's pick."
-    & $hint 'In game' "Menu   R3 + D-pad right, or Ctrl + M`nRandom look   R3 + D-pad up`nNext color   View button, or V" 54
+    & $hint 'In game' "Menu   R3 + D-pad right, or Ctrl + M`nRandom look   R3 + D-pad up`nNext color   View button, or V`nMoves with the arrow keys or D-pad, not the mouse" 70
     Add-Section 'Better GPS' 'Shorter routes to your pin, arrows on the road to follow, and a minimap you can zoom. By Alexr03 (x3GPS 0.3.3).'
     $script:modSwitch.BetterGps = Add-Choice 'Better GPS' $offOn $Settings.BetterGps "For the pins you set, while you drive. It starts on Smart, which may send you the wrong way down a one-way street; Legal in its menu doesn't."
     & $hint 'In game' "Menu   Home (keyboard)`nMove and change   arrow keys" 38
+    Add-Section 'Knee Down' 'The view of a rider on motorcycles in first person: looks into the turn, drops toward the tank as you lean, moves with gas, brakes, bumps and wind. By mrbobmac, 1.0; runs on VISE.'
+    $script:modSwitch.KneeDown = Add-Choice 'Knee Down' $offOn $Settings.KneeDown "Download its zip yourself and leave it in your Downloads folder: libertycity.net, 'Realistic bike cam: Knee Down'. It changes nothing in third person or in cars.`nIts strength and the rest are at the top of mods-session\bin\scripts\bike_camera.luau; saving that file changes them while you ride."
+    & $hint 'In game' "First person on or off   F7, on a motorcycle`nLook around   right stick" 38
     $filter = @((Item 'On (game default)' 'default'), (Item 'Off' 'off'))
     Add-Section 'Screen filters' 'What the game lays over its picture. Built in: nothing to download, no cost in FPS.'
     $script:modEdges = Add-Choice 'Dark edges' $filter $Settings.Vignette 'The darkened corners, top and sides of the screen (vignette). Off removes them. F10 in game changes it live.'

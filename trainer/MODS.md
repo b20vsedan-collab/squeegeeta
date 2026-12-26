@@ -16,7 +16,8 @@ they are: **F10** settings menu, **F9** FPS counter, **F7** first / third person
 ## Story mode's own mods (SqueeGTA VI launcher, Mods tab)
 
 Modded cars and real logos (Cars tab; the logos go on every vehicle left on Default), Wheelies (Twelve O'Clock), Custom radio (kunaiss: links, your own songs, Spotify), Dashboard
-(Valenza.dev), Emotes (VI Emotes), Homestead (seven), Extended shops (iMex6K), Better GPS (Alexr03) and, on the Controls tab, Truekeys (FiveNine), each off until you switch it on. Off is the
+(Valenza.dev), Emotes (VI Emotes), Homestead (seven), Extended shops (iMex6K), Better GPS (Alexr03), Knee Down
+(mrbobmac: a rider's view on motorcycles in first person, F7; download its zip yourself first) and, on the Controls tab, Truekeys (FiveNine), each off until you switch it on. Off is the
 normal game again. The game's archives are not changed, and your saves are copied to `launcher\save-backups` before each
 session with a mod on (the newest five are kept). Wheelies: left stick back with the gas (Ctrl + W); F12, or D-pad down
 then L1, for its settings; D-pad right then L1 calls the crew. These are not in the Trainer or Wasteland.
