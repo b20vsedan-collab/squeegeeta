@@ -43,7 +43,7 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
 }
 '@
     $repo = $here; $here = "$t\repo"
-    [void][IO.Directory]::CreateDirectory("$here\scripts"); Copy-Item "$repo\trainer" "$here\trainer" -Recurse; Copy-Item "$repo\scripts\dashboard" "$here\scripts\dashboard" -Recurse; Copy-Item "$repo\scripts\truekeys.ini", "$repo\scripts\TrueKeysTab.ps1" "$here\scripts"
+    [void][IO.Directory]::CreateDirectory("$here\scripts"); Copy-Item "$repo\trainer" "$here\trainer" -Recurse; Copy-Item "$repo\scripts\dashboard" "$here\scripts\dashboard" -Recurse; Copy-Item "$repo\scripts\truekeys.ini", "$repo\scripts\own-car-seats.luau", "$repo\scripts\TrueKeysTab.ps1" "$here\scripts"
     [IO.File]::WriteAllText("$here\scripts\StoryMods.ps1", [IO.File]::ReadAllText("$repo\scripts\StoryMods.ps1") + $x)
     Set-Content "$here\scripts\story-cars.txt" '# table','Bikes|One|one|Real One|1','Bikes|Two|two|Real Two|2','Super|Schafter|schafter3|Real Three|4'
     . "$here\scripts\StoryMods.ps1"
