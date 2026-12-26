@@ -271,10 +271,13 @@ function Get-SqLogoLines([string]$Stage, [string[]]$Picked, $Taken) {
 # glow). Nothing of the pack's own cars: its shared files name the pack's rims, and a car without the pack's parts file has
 # none of them (134 cars lost theirs).
 function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]$Logos, [string]$Engine) {
-    $crxSelected = 'blista2=own.crx91' -in $Cars
+    $crxPick = $Cars | Where-Object { $_ -in @('blista2=own.crx91','blista2=own.crxsir','blista2=own.crx88','blista2=own.crxhybrid') } | Select-Object -First 1
+    $crxSelected = [bool]$crxPick
     if ($crxSelected) {
         . (Join-Path $PSScriptRoot 'CrxV6.ps1')
         $crxExpected = Update-SqCrxSession $Stage
+        . (Join-Path $PSScriptRoot 'CrxV7.ps1')
+        $crxExpected = Update-SqCrxV7Session $Stage $crxExpected
     }
     $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
     foreach ($n in $script:sqCarsKept) {
@@ -307,7 +310,7 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
     else { [IO.File]::WriteAllText("$GameDir\mods\opensix-lite.txt", $out.ToString(), [Text.Encoding]::ASCII) }
     $line = Set-SqOwnPacks $GameDir $Stage @($mine | ForEach-Object Key)
     if ($line) { [IO.File]::AppendAllText("$GameDir\mods\opensix-lite.txt", "$line`r`n", [Text.Encoding]::ASCII) }
-    if ($crxSelected) { Confirm-SqCrxSession $Stage $crxExpected }
+    if ($crxSelected) { Confirm-SqCrxSession $Stage $crxExpected ($crxPick.Split('.')[-1]) }
     if (Test-Path -LiteralPath "$GameDir\mods\e60.engine") { Remove-Item -LiteralPath "$GameDir\mods\e60.engine" -Force }
 }
 
@@ -941,9 +944,9 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
         if ($needCars -or $needLogos -or $need) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $need $false $Say $(if ($needLogos) { $Engine }) }
         & $Say 'Setting up the mods for this session...'
         $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $mods $logos
-        if ($cars -and 'blista2=own.crx91' -in (Get-SqCarPicks $s.CarPicks)) {
-            $car = Get-SqOwnCars $stage | Where-Object Key -eq 'crx91' | Select-Object -First 1
-            & $Say "Story Cars loaded $($car.Name)"
+        if ($cars) {
+            $car = Get-SqOwnCars $stage | Where-Object { $_.Id -eq 'blista2' -and "blista2=own.$($_.Key)" -in $s.CarPicks.Split(',') } | Select-Object -First 1
+            if ($car) { & $Say "Story Cars loaded $($car.Name)" }
         }
         Backup-SqSaves $Data $LauncherHome
         return $exe
@@ -1138,6 +1141,10 @@ function Add-SqCarsPage($Settings) {
         . (Join-Path $here 'scripts\CrxV6.ps1')
         Install-SqCrxV6 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V6\pack6')
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V6 installation failed') }
+    try {
+        . (Join-Path $here 'scripts\CrxV7.ps1')
+        Install-SqCrxV7 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V7\combo7')
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V7 installation failed') }
     $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
     try { Install-SqCrx91 $home_ $source91 }
     catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
