@@ -632,11 +632,25 @@ function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vi
     if (-not $Vise -or -not $rows) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }; return }
     $rows = @($rows | Select-Object -Unique)
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
-    [IO.File]::WriteAllText($file, ((@('-- Written by the launcher at every start: the names of the Cars tab''s own models.', 'local NAMES = {') + $rows + @('}', 'local done = false',
-        'vise.on_tick(function(dt)', '    if done then return end', '    done = true', '    local set = 0', '    for _, n in ipairs(NAMES) do',
-        '        local ok, res = pcall(vise.native.call, "VISE::_SET_TEXT_LABEL", "u32,str->b", n[1], n[2])',
-        '        if not (ok and res == true) then ok, res = pcall(vise.gameui.text_override, n[1], n[2]) end',
-        '        if ok and res == true then set += 1 end', '    end', '    vise.log("[squeegta] car names: " .. set .. " of " .. #NAMES .. " set")', 'end)')) -join "`n") + "`n", (New-Object Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText($file, ((@('-- Written by the launcher at every start: the names of the Cars tab''s own models.', 'local NAMES = {') + $rows + @('}', '-- Both of VISE''s stores: menus read one or the other (12-26: the shop kept the game''s names). Again every 10 seconds, as a shop loads its texts late.', 'local clock, due, said = 0, 0, false',
+        'vise.on_tick(function(dt)', '    clock += dt', '    if clock < due then return end', '    due = clock + 10', '    local labels, texts = 0, 0', '    for _, n in ipairs(NAMES) do',
+        '        local ok, res = pcall(vise.native.call, "VISE::_SET_TEXT_LABEL", "u32,str->b", n[1], n[2])', '        if ok and res == true then labels += 1 end',
+        '        ok, res = pcall(vise.gameui.text_override, n[1], n[2])', '        if ok and res ~= false then texts += 1 end', '    end',
+        '    if not said then vise.log("[squeegta] car names: " .. labels .. " and " .. texts .. " of " .. #NAMES .. " set") end', '    said = true', 'end)')) -join "`n") + "`n", (New-Object Text.UTF8Encoding $false))
+}
+
+# The people in them at the height of the model's seats (own-seats.txt: key, the vehicle's model number, metres): own-car-seats.luau, through VISE.
+function Set-SqCarSeats([string]$Stage, [string[]]$Cars, [bool]$Vise) {
+    $file = "$Stage\bin\scripts\squeegta_car_seats.luau"; $list = "$(Get-SqOwnFolder $Stage)\own-seats.txt"; $rows = @()
+    if ($Vise -and (Test-Path -LiteralPath $list)) {
+        foreach ($l in [IO.File]::ReadAllLines($list)) {
+            if ($l -match '^(\w+)\t([0-9A-F]{16})\t(-?0\.\d+)$' -and @($Cars -like "*=own.$($Matches[1])")) { $rows += "    [`"$($Matches[2])`"] = $($Matches[3])," }
+        }
+    }
+    if (-not $rows) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }; return }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+    $text = (@('-- Written by the launcher at every start.', 'local CARS = {') + $rows + @('}', '') -join "`n") + [IO.File]::ReadAllText("$script:sqScripts\own-car-seats.luau")
+    [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false))
 }
 
 # Knee Down: its script in kneedown\, from the zip the player downloaded (checked to be the version read for this).
@@ -889,6 +903,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     }
     Set-SqFlorida $stage ($Mods -contains 'RealFlorida') $Logos
     Set-SqCarNames $stage $Cars $Logos $vise
+    Set-SqCarSeats $stage $Cars $vise
     Save-SqKneeSettings $stage
     # What starts each of them: there while its switch is on. (Their data stays: nothing else reads it.)
     $starts = [ordered]@{

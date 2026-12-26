@@ -183,6 +183,9 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Set-SqCarNames $nb @('double=own.cbr') $false $true; $c1 = [IO.File]::ReadAllText($nc); $n1 = [IO.File]::ReadAllText($nf)
     Set-Content "$no\own-names.txt" "cbr`t9DAE7FEA`tMy part", "other`t11111111`tNot mine"; Set-SqCarNames $nb @('double=own.cbr') $false $true; $n2 = [IO.File]::ReadAllText($nf)
     Check 'own parts'' names: the chosen model''s only' ($n2.Contains('{ 0x9DAE7FEA, "My part" }') -and -not $n2.Contains('Not mine')); Remove-Item "$no\own-names.txt"
+    Set-Content "$no\own-seats.txt" "cbr`tBBE573F0B7DA49A8`t-0.10", "other`t2C2AED8CDC208C27`t-0.20"; $ns = "$nb\bin\scripts\squeegta_car_seats.luau"; Set-SqCarSeats $nb @('double=own.cbr') $true; $s1 = [IO.File]::ReadAllText($ns)
+    Check 'own seats: the chosen model''s only, with the script behind' ($s1.Contains('["BBE573F0B7DA49A8"] = -0.10,') -and -not $s1.Contains('2C2AED8C') -and $s1.Contains('vise.on_tick'))
+    Set-SqCarSeats $nb @() $true; Check 'and gone without it' (-not (Test-Path $ns)); Remove-Item "$no\own-seats.txt"
     # Hidden pieces: the data in place of packs.o6tail's last 5 bytes, the archive's own end behind it; the line for the mix only.
     $pg = "$t\packs"; $ps = "$t\names\mods-session"; [void][IO.Directory]::CreateDirectory("$pg\mods"); [void][IO.Directory]::CreateDirectory("$ps\cars"); $pw = $script:sqCars.Files['packs.o6tail']; $script:sqCars.Files['packs.o6tail'] = 10
     [IO.File]::WriteAllText("$pg\packs.rpf", 'game PEND.'); [IO.File]::WriteAllText("$pg\mods\packs.o6tail", 'TAIL.PEND.'); [IO.File]::WriteAllText("$no\own-packs.bin", 'HIDE PEND.')
