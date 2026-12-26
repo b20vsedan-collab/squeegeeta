@@ -1940,3 +1940,9 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   3080) and frame-generation-but-better (sets up OptiScaler for Vodka RDNA only).
   (b) Paint areas on all nine own models, CBR600RR subframe no longer chrome, seats of both CR-Xs lower (own-11, on the user's PC,
   loader test passed). **Not seen in the game.** `docs/vehicle-modding.md`, `opensix-areas.patch`.
+- Batch 150 (Dec 26). From the user's session: (a) CR-X '88 "tf is this": stripes in its side windows, from the model's texture
+  coordinates on the glass (`BlankGlass`, all four cars, own-12, on the user's PC, loader test passed); no rims and off-road tyres
+  come from what is saved on that car (its wheel row is the game's). (b) Real Florida renamed every car ("they arent even
+  accurate", the Double-T a "vfr1200"): its car names only with Real logos on now, and the Cars tab's own models get their own names
+  (`Set-SqCarNames`, `squeegta_car_names.luau`, through VISE). (c) Knee Down's head movement calmed in the user's kept copy.
+  **Not seen in the game.** Extended shops: clothes and styles that came from it do not show without it (its wiki).

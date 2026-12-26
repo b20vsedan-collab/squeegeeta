@@ -7,7 +7,7 @@ index f0bafaf..45d1873 100644
              });
          }
 -        return parts;
-+        return Gta6VehiclePaintAreas.Split(parts);
++        return Gta6VehiclePaintAreas.Split(Gta6VehiclePaintAreas.BlankGlass(parts));
      }
  
      /// <summary>The colour map export_vehicle.py baked (<c>&lt;stem&gt;_atlas.bgra</c>: u32 width, u32 height, BGRA rows), if any.</summary>
@@ -25,7 +25,7 @@ new file mode 100644
 index 0000000..80dea18
 --- /dev/null
 +++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,140 @@
 +using System.Numerics;
 +
 +namespace OpenSix.Core.Formats.Gta6.Port;
@@ -40,6 +40,19 @@ index 0000000..80dea18
 +static class Gta6VehiclePaintAreas
 +{
 +    public static bool On => Environment.GetEnvironmentVariable("OPENSIX_PAINT_AREAS") is { Length: > 0 };
++
++    /// <summary>
++    /// The glass's picture (the heated screen's lines and its dark edge) is laid on by the texture coordinates. Every side
++    /// window of the game lies on one empty strip of it (blista2: u 0.26 to 0.61 along the car, v 0.02); a model's own
++    /// coordinates, scattered over it, drew pieces of the lines all over the panes (crx88, 2026-12-26).
++    /// </summary>
++    public static IReadOnlyList<Gta6VehiclePart> BlankGlass(IReadOnlyList<Gta6VehiclePart> parts)
++    {
++        if (!On)
++            return parts;
++        return [.. parts.Select(p => p.Category != Gta6VehiclePart.Glass || p.Positions.Length == 0 ? p
++            : p with { TexCoords = [.. p.Positions.Select(v => new Vector2(0.435f + 0.08f * Math.Clamp(v.Y, -2f, 2f), 0.02f))] })];
++    }
 +
 +    public static IReadOnlyList<Gta6VehiclePart> Split(IReadOnlyList<Gta6VehiclePart> parts)
 +    {

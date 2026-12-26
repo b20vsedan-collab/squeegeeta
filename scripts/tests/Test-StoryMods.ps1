@@ -175,6 +175,16 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
         $s.KneeDown = '0'; $s.Dashboard = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $s.Dashboard = '0'
         Check 'off again, settings kept for the next time' (-not (Test-Path $f) -and [IO.File]::ReadAllText((Get-SqKneeFile $stage)).EndsWith('-- mine'))
     } else { 'Knee Down: no zip in Downloads, its session not tried.' }
+    # The names of the player's own models, and Real Florida's car names only with the real logos.
+    $nb = "$t\names\mods-session"; $nc = "$nb\bin\scripts\lib\real_brands_vi_config.luau"; $nf = "$nb\bin\scripts\squeegta_car_names.luau"; $no = "$t\names\own-cars"
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $nc)); [void][IO.Directory]::CreateDirectory($no); [IO.File]::WriteAllText("$no\own.bin", 'x')
+    Set-Content "$no\own-cars.txt" "double`tcbr`tHonda CBR600RR (2007), white lines`tredirect AA 11 22 x"
+    $was = "    car_makes = true,  -- a`n    clothes_and_shops = true,`n    vehicle_names = true,`n        { orig = `"Double-T`", name = `"VFR1200F`", hashes = { 0x9C669788 } },`n        { orig = `"X`", hashes = { 0x11111111 } },`n"; [IO.File]::WriteAllText($nc, $was)
+    Set-SqCarNames $nb @('double=own.cbr') $false $true; $c1 = [IO.File]::ReadAllText($nc); $n1 = [IO.File]::ReadAllText($nf)
+    Check 'own names: with the maker, and without' ($n1.Contains('{ 0x476DDB38, "Honda CBR600RR" }') -and $n1.Contains('{ 0x9C669788, "CBR600RR" }') -and $n1.Contains('{ 0xFB64CD11, "CBR600RR" }'))
+    Check 'no real logos: the game''s own car names, its clothes real' ($c1.Contains('car_makes = false,') -and $c1.Contains('vehicle_names = false,') -and $c1.Contains('clothes_and_shops = true,') -and $c1.Contains('--sq         { orig = "Double-T"') -and $c1 -match '(?m)^        \{ orig = "X"')
+    Set-SqCarNames $nb @() $true $true
+    Check 'real logos, no own model: its list as it came' ([IO.File]::ReadAllText($nc) -ceq $was -and -not (Test-Path $nf))
     # Real Florida: moved in and out of the session, its badges never, the vehicles' pictures not beside Real logos.
     $s.RealFlorida = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $tx = "$bin\mods\textures"
     $n = @(Get-ChildItem "$bin\mods\stream", $tx -Recurse -File).Count

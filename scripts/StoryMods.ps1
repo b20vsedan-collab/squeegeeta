@@ -575,6 +575,40 @@ function Set-SqFlorida([string]$Stage, [bool]$On, [bool]$Logos) {
     }
 }
 
+# Real Florida names the game's cars after real ones, which only fits with the real logos on them: without those, the game's
+# own names (its clothes, guns and shops stay real). It knows nothing of the player's own models (the Double-T was a "VFR1200F").
+function Set-SqFloridaCarNames([string]$File, [bool]$On, [string[]]$Taken) {
+    if (-not (Test-Path -LiteralPath $File)) { return }
+    $old = [IO.File]::ReadAllText($File); $text = $old -replace '(?m)^--sq ', ''
+    foreach ($k in 'car_makes', 'car_models_iconic', 'car_models_expanded', 'vehicle_names') { $text = $text -replace "(?m)^(    $k = )(true|false),", "`${1}$("$On".ToLower())," }
+    if ($Taken) { $text = $text -replace "(?mi)^(?=        \{ orig = .*(?:$($Taken -join '|')))", '--sq ' }
+    if ($text -ne $old) { [IO.File]::WriteAllText($File, $text, (New-Object Text.UTF8Encoding $false)) }
+}
+# The player's own models under their own names, through VISE (when a mod of it is on): the labels of the vehicle each replaces,
+# first the one with the maker's name, then those without.
+$script:sqCarLabels = @{
+    blista2 = '0x2EF0B157', '0x3DEE5EDA', '0x616AAD01'; chavosxs = '0xC089CE72', '0x16186345', '0x87A27C3B'; sugoi = '0x0F6B1440', '0x3ADB9758', '0xF0ED4BFC'
+    double = '0x476DDB38', '0x9C669788', '0xFB64CD11'; sfb1000 = '0xDB32E778', '0x0881C14E'; sovereign107 = '0x0794A2F3', '0x0AAA8B43', '0xF703A778'
+}
+function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vise) {
+    $file = "$Stage\bin\scripts\squeegta_car_names.luau"; $rows = @(); $taken = @()
+    foreach ($c in Get-SqOwnCars $Stage) {
+        if ("$($c.Id)=own.$($c.Key)" -notin $Cars -or -not $script:sqCarLabels[$c.Id]) { continue }
+        $long = $c.Name -replace '\s*[(,].*$', '' -replace '["\\]', ''; $short = $long -replace '^\S+\s+', ''
+        $at = $script:sqCarLabels[$c.Id]; $taken += $at
+        for ($i = 0; $i -lt $at.Count; $i++) { $rows += "    { $($at[$i]), `"$(if ($i) { $short } else { $long })`" }," }
+    }
+    Set-SqFloridaCarNames "$Stage\bin\scripts\lib\real_brands_vi_config.luau" $Logos @($taken | Select-Object -Unique)
+    if (-not $Vise -or -not $rows) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }; return }
+    $rows = @($rows | Select-Object -Unique)
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+    [IO.File]::WriteAllText($file, ((@('-- Written by the launcher at every start: the names of the Cars tab''s own models.', 'local NAMES = {') + $rows + @('}', 'local done = false',
+        'vise.on_tick(function(dt)', '    if done then return end', '    done = true', '    local set = 0', '    for _, n in ipairs(NAMES) do',
+        '        local ok, res = pcall(vise.native.call, "VISE::_SET_TEXT_LABEL", "u32,str->b", n[1], n[2])',
+        '        if not (ok and res == true) then ok, res = pcall(vise.gameui.text_override, n[1], n[2]) end',
+        '        if ok and res == true then set += 1 end', '    end', '    vise.log("[squeegta] car names: " .. set .. " of " .. #NAMES .. " set")', 'end)')) -join "`n") + "`n", (New-Object Text.UTF8Encoding $false))
+}
+
 # Knee Down: its script in kneedown\, from the zip the player downloaded (checked to be the version read for this).
 function Get-SqKneeFile([string]$Stage) { "$Stage\kneedown\$($script:sqKnee.File)" }
 function Test-SqKnee([string]$Stage) { Test-Path -LiteralPath (Get-SqKneeFile $Stage) }
@@ -822,6 +856,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         foreach ($n in 'xinput1_4.dll', 'vise_core.dll', 'ViceHook.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
     }
     Set-SqFlorida $stage ($Mods -contains 'RealFlorida') $Logos
+    Set-SqCarNames $stage $Cars $Logos $vise
     Save-SqKneeSettings $stage
     # What starts each of them: there while its switch is on. (Their data stays: nothing else reads it.)
     $starts = [ordered]@{

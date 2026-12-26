@@ -69,6 +69,7 @@ split into bowl, lens and colour; what is inside the wheel arches stays out of t
 | Clear lens drawn amber (seen) | A clear cover over an indicator took the donor's amber glass | A cover's own colour wins. Built |
 | Clear corner lens on a car sold with an amber one | The model is another market's version | `squee-fix.json`. Built |
 | Rear glass stays when the hatch opens | `misc_a` to `misc_z` have no bone in GTA VI and went to the body | They go with the panel they hang from. Built |
+| Stripes, arcs and patches in the side windows (seen, crx88) | The glass has a picture (the heated screen's lines, the dark edge) laid on by the texture coordinates; the game's side windows all lie on one empty strip of it (u 0.26-0.61, v 0.02), the model's were scattered over all of it | `BlankGlass` in `opensix-areas.patch` puts all glass on that strip (no heater lines on the rear screen). Built |
 | Glass too clear | Tint goes by the window's group: 00 windscreen, 01 front sides, 02 rear screen, 03 rear sides | `"dark"` in `squee-fix.json` gives group 03. Built; it may break with the rear side window |
 | A light bump opens bonnet, hatch and door (seen) | Probably: the hull's collision, laid on the whole shell, sat 15 cm inside the bonnet and 19 in the bumper (donor 5 and 10) | The hull keeps the donor's distance behind its panels. Built, the cause **not proven** |
 | Pale, blotched paint (seen) | Vertex slot 24 is wear and material; the port took a panel edge's worn value | Wear 0 |
@@ -96,6 +97,9 @@ material of the same model) and `box` (optional, low and high corner in the *sou
   `blista2_bumr_offr_01`, `_02`), so a part can be replaced the way a body is. Not tried.
 - A part of our own needs a model of its own, an entry in a slot, and a place in the spec. Never tried.
 - Shared parts (rims, tyres, calipers) are models one unit across, sized by the vehicle's wheel row: these suit any car.
+
+- Blista's `bumf_offr_*` and `bumr_offr_*` are strips *added to* the bumper (7 to 18 cm high, 4 to 26 cm deep), the bumper stays on the body.
+  So another bumper as such a part has to cover the body's own.
 
 ## Wraps and liveries (open, first facts)
 
