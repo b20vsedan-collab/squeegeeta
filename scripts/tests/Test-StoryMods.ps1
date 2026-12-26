@@ -27,7 +27,7 @@ try {
     $x = "`r`n`$script:sqCars.Url = 'file:///$($src.Replace('\', '/'))'"
     0, 1 | ForEach-Object { $f = "$src\levels.o6tail.part$($_ + 1)"; $x += "`r`n`$script:sqCars.Parts[$_].Size = $(& $size $f); `$script:sqCars.Parts[$_].Sha = '$(& $sha $f)'" }
     $x += "`r`n`$script:sqCars.Extras.Size = $(& $size "$src\pack-extras.zip"); `$script:sqCars.Extras.Sha = '$(& $sha "$src\pack-extras.zip")'; `$script:sqCars.Loader = '$(& $sha "$t\pack\vodka\xinput1_4.dll")'"
-    $x += "`r`n`$script:sqCars.Files['levels.o6tail'] = 22; `$script:sqCars.Trailer = 5"
+    $x += "`r`n`$script:sqCars.Files['levels.o6tail'] = 22; `$script:sqCars.Trailer = 5; `$script:sqCars.PacksTrailer = 5"
     foreach ($n in 'packs.o6tail', 'opensix-lite.txt', 'e60.engine') { $x += "`r`n`$script:sqCars.Files['$n'] = $(& $size "$t\pack\mods\$n")" }
     $x += "`r`n`$script:sqCars.List = '$(& $sha "$t\pack\mods\opensix-lite.txt")'"
     foreach ($n in 'levels.rpf', 'packs.rpf') { $x += "`r`n`$script:sqCars.Game['$n'] = $(& $size "$game\$n")" }
@@ -181,6 +181,15 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Set-Content "$no\own-cars.txt" "double`tcbr`tHonda CBR600RR (2007), white lines`tredirect AA 11 22 x"
     $was = "    car_makes = true,  -- a`n    clothes_and_shops = true,`n    vehicle_names = true,`n        { orig = `"Double-T`", name = `"VFR1200F`", hashes = { 0x9C669788 } },`n        { orig = `"X`", hashes = { 0x11111111 } },`n"; [IO.File]::WriteAllText($nc, $was)
     Set-SqCarNames $nb @('double=own.cbr') $false $true; $c1 = [IO.File]::ReadAllText($nc); $n1 = [IO.File]::ReadAllText($nf)
+    Set-Content "$no\own-names.txt" "cbr`t9DAE7FEA`tMy part", "other`t11111111`tNot mine"; Set-SqCarNames $nb @('double=own.cbr') $false $true; $n2 = [IO.File]::ReadAllText($nf)
+    Check 'own parts'' names: the chosen model''s only' ($n2.Contains('{ 0x9DAE7FEA, "My part" }') -and -not $n2.Contains('Not mine')); Remove-Item "$no\own-names.txt"
+    # Hidden pieces: the data in place of packs.o6tail's last 5 bytes, the archive's own end behind it; the line for the mix only.
+    $pg = "$t\packs"; $ps = "$t\names\mods-session"; [void][IO.Directory]::CreateDirectory("$pg\mods"); [void][IO.Directory]::CreateDirectory("$ps\cars"); $pw = $script:sqCars.Files['packs.o6tail']; $script:sqCars.Files['packs.o6tail'] = 10
+    [IO.File]::WriteAllText("$pg\packs.rpf", 'game PEND.'); [IO.File]::WriteAllText("$pg\mods\packs.o6tail", 'TAIL.PEND.'); [IO.File]::WriteAllText("$no\own-packs.bin", 'HIDE PEND.')
+    Set-Content "$no\own-packs.txt" "cbr`tredirect P 1 2 one 02 aa", "crx`tredirect P 1 2 two 02 aa", "cbr+crx`tredirect P 1 2 both 02 aa"
+    $l1 = Set-SqOwnPacks $pg $ps @('crx', 'none', 'cbr'); $l2 = Set-SqOwnPacks $pg $ps @('cbr'); $l3 = Set-SqOwnPacks $pg $ps @('none'); $pt = [IO.File]::ReadAllText("$pg\mods\packs.o6tail")
+    Check 'own hidden pieces: their data, and the mix''s line' ($pt -ceq 'TAIL.HIDE PEND.' -and $l1 -match ' both ' -and $l2 -match ' one ' -and -not $l3)
+    Remove-Item "$no\own-packs.bin"; [void](Set-SqOwnPacks $pg $ps @('cbr')); Check 'and without them the pack''s own again' ([IO.File]::ReadAllText("$pg\mods\packs.o6tail") -ceq 'TAIL.PEND.'); $script:sqCars.Files['packs.o6tail'] = $pw
     Check 'own names: with the maker, and without' ($n1.Contains('{ 0x476DDB38, "Honda CBR600RR" }') -and $n1.Contains('{ 0x9C669788, "CBR600RR" }') -and $n1.Contains('{ 0xFB64CD11, "CBR600RR" }'))
     Check 'no real logos: the game''s own car names, its clothes real' ($c1.Contains('car_makes = false,') -and $c1.Contains('vehicle_names = false,') -and $c1.Contains('clothes_and_shops = true,') -and $c1.Contains('--sq         { orig = "Double-T"') -and $c1 -match '(?m)^        \{ orig = "X"')
     Set-SqCarNames $nb @() $true $true
