@@ -172,3 +172,6 @@ The target is at least 30 rendered FPS (33.3 ms/frame) at the existing Series X 
 
 ## Batch 157 - local CR-X Si V3 (7913b65f)
 scripts/CrxV3.ps1 provides the local V2 to V3 migration for the Story Cars launcher on rtx3080-baseline. Main keeps its renderer unchanged. Tested Install-SqCrxV3 twice on a disposable V2 copy, verified both SHA256 hashes and ran Set-SqCarList with 73 compact redirects. Check head clearance, door damage, plate and street hoods in game. Integra unchanged.
+
+## Batch 158 - CR-X V4 (4749f1e9)
+CrxV4.ps1 supports the local Story Cars update on rtx3080-baseline. Renderer unchanged. V3 user reports door stretching and curb damage. Its 85 mm seat drop put bounds 26 and 28 below ground. Restored full collision rebuild, V1 rig and seat movers on the 1991 Forza body. phys.py compared 1207 collision vertices and 58 local extents with V1. Only plate placement differs among child transforms. SiR lens materials and original Forza SiR mesh, V1 Honda and CRX meshes. Verified local migration twice and Set-SqCarList (73 compact redirects). Gameplay pending for doors, curbs, seating and rear trim. Integra deferred.
