@@ -141,6 +141,11 @@ material of the same model) and `box` (optional, low and high corner in the *sou
 - **A renamed bone must not leave its old name behind**: glass or a plate that still names a bone the file no longer has. The SIR front had two of
   those and was invisible in the game while the rear, which had none, showed (likely the cause, not proven).
 - A part file has its own centre (+0x60) and sphere (+0x80) besides the model's: write both, or the game uses the donor part's.
+- **A part must get the same move as the body.** The port scales and shifts a car to the donor's track (the '88: 1.025 wide, 0.0085 forward, -0.474
+  up; the built body's boxes against the source's, bone by bone, say it). SIR parts placed on the unscaled '88 stood 2 to 4 cm in at the door and
+  1 cm low at the tail (seen). With the move in, panels of the same real car fit within about 1 mm; what is left is bent onto the '88's own
+  surface (`Skin` in `prep/sirparts.py`: neighbours for smooth panels, one smooth curve for pieces with ribs, outlines for a bonnet).
+  Where a swap only changes one end of a panel, keep the car's own panel at the other end (the front wing behind y 0.87).
 - `[lens]` in a source material's name makes the cover a lens wherever it is, not only near a lamp. A part has no shader for pictures: a
   textured piece on it comes out as chrome (ID 11). Give it a plain ID; 136 is the Blista's one light-ish grey plastic.
 - The rest of the donor's own parts were made for the donor's body and don't fit ours.

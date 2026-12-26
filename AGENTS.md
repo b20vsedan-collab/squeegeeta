@@ -1968,6 +1968,9 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   the real car's order (red panel, grey-white reverse, red, amber, red), shop names by the texts' real keys and only while in that car
   (`scripts/own-car-names.luau`, own-names.txt has a fourth column: the car's model number). `own-car-seats.luau` is gone. The hood's and full kit's
   keys aren't known. **Not seen in the game.** Next as in batch 153.
+- Batch 155 (Dec 26, after the user's play with own-16: shop names and tail colours right, the SIR front shows; a gap round the tail, the wings
+  stand in at the doors). own-17: the SIR parts get the port's own scale and move, and are fitted to the '88's wings, lamps, bumper and bonnet
+  (docs/vehicle-modding.md). On the user's PC, loader test passed. **Not seen in the game.** The driver's height wasn't reported yet.
 
 ## Story Mods UI and VISF (based on 786c4b08)
 
