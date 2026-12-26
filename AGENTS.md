@@ -1992,3 +1992,6 @@ Story Cars migrates the verified V4 pack to V5 using Documents/ChatGPT/SqueeGTA/
 
 ## Batch 160 - CR-X V6 (e63a039b)
 Story Cars upgrades verified V5 from Documents/ChatGPT/SqueeGTA/CRX-V6/pack6 with backup. V5 was seated correctly until contact. Rechecked V4 vs crx88, same local collision vertices. V6 bounds individual collision meshes including arch liner, doors and roof in XYZ, raises wheels 32 mm relative to body, keeps V5 seat records, fits front panes to crx88 extents, adds inset underside faces to painted upper panels as a shadow experiment. Local qa6.py checked three rigs, test6.ps1 ran twice with 133 compact redirects. In-game curb damage, post-impact pose, glass, stance and shadows unverified. No renderer changes or assets in Git.
+
+## Batch 161 - verify the active CR-X pack (fbba0ffb)
+The fbba0ffb play log coincided with V5 still installed and staged (7391ADBD). The Cars page was the only V6 hook. Set-SqCarList now upgrades selected crx91 before reading redirects and checks the resulting archive stamp. Use-SqMods displays the version. Local test161.ps1 twice on a V5 copy without Cars UI produced 133 compact redirects, V6 stamp 9B3E1DCD and V5 backup. Confirm-SqCrxSession rejected wrong hash. Check mods-session/cars/crx-session.log before diagnosing parking-stop damage. No new model or physics changes. In-game V6 behavior unverified.

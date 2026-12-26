@@ -271,6 +271,11 @@ function Get-SqLogoLines([string]$Stage, [string[]]$Picked, $Taken) {
 # glow). Nothing of the pack's own cars: its shared files name the pack's rims, and a car without the pack's parts file has
 # none of them (134 cars lost theirs).
 function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]$Logos, [string]$Engine) {
+    $crxSelected = 'blista2=own.crx91' -in $Cars
+    if ($crxSelected) {
+        . (Join-Path $PSScriptRoot 'CrxV6.ps1')
+        $crxExpected = Update-SqCrxSession $Stage
+    }
     $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
     foreach ($n in $script:sqCarsKept) {
         if (-not (Test-Path -LiteralPath "$Stage\cars\$n")) { Copy-Item -LiteralPath "$GameDir\mods\$n" -Destination "$Stage\cars\$n" }
@@ -302,6 +307,7 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
     else { [IO.File]::WriteAllText("$GameDir\mods\opensix-lite.txt", $out.ToString(), [Text.Encoding]::ASCII) }
     $line = Set-SqOwnPacks $GameDir $Stage @($mine | ForEach-Object Key)
     if ($line) { [IO.File]::AppendAllText("$GameDir\mods\opensix-lite.txt", "$line`r`n", [Text.Encoding]::ASCII) }
+    if ($crxSelected) { Confirm-SqCrxSession $Stage $crxExpected }
     if (Test-Path -LiteralPath "$GameDir\mods\e60.engine") { Remove-Item -LiteralPath "$GameDir\mods\e60.engine" -Force }
 }
 
@@ -935,6 +941,10 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
         if ($needCars -or $needLogos -or $need) { Invoke-SqModSetup $LauncherHome $gameDir $needCars $need $false $Say $(if ($needLogos) { $Engine }) }
         & $Say 'Setting up the mods for this session...'
         $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $mods $logos
+        if ($cars -and 'blista2=own.crx91' -in (Get-SqCarPicks $s.CarPicks)) {
+            $car = Get-SqOwnCars $stage | Where-Object Key -eq 'crx91' | Select-Object -First 1
+            & $Say "Story Cars loaded $($car.Name)"
+        }
         Backup-SqSaves $Data $LauncherHome
         return $exe
     } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods or Cars tab to play without.)" }
