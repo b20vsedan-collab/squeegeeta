@@ -138,18 +138,20 @@ Hidden();
 File.WriteAllLines(Path.Combine(outFolder, "own-cars.txt"), list);
 Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {trailerSize}");
 
-(List<(string Entry, byte[] Data, ulong Flags)> Models, List<(uint Part, uint[] Bones)> Hide, List<string> Labels) Parts(string pack)
+(List<(string Entry, byte[] Data, ulong Flags)> Models, List<(uint Part, uint[] Bones)> Hide, List<string> Labels, List<string[]> Edits) Parts(string pack)
 {
     var (models, hide, labels) = (new List<(string, byte[], ulong)>(), new List<(uint, uint[])>(), new List<string>());
+    var edits = new List<string[]>();
     string file = Path.ChangeExtension(pack, ".parts");
     foreach (string l in File.Exists(file) ? File.ReadAllLines(file) : [])
         switch (l.Split(' ', 4))
         {
             case ["part", var entry, var model, var flags]: models.Add((entry, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, model)), Convert.ToUInt64(flags, 16))); break;
             case ["hide", var part, var bones]: hide.Add((Convert.ToUInt32(part, 16), [.. bones.Split(',').Select(OpenSix.Core.Hashing.GtaHash.Joaat)])); break;
+            case ["attach" or "model" or "kit" or "seat", ..] edit: edits.Add(edit); break;
             case ["label", ..]: labels.Add(l.Split(' ', 3)[1] + "\t" + l.Split(' ', 3)[2]); break;
         }
-    return (models, hide, labels);
+    return (models, hide, labels, edits);
 }
 
 // The vehicles' information with the parts' lists of hidden bones, for every mix of the packs that have some.
@@ -157,6 +159,8 @@ void Hidden()
 {
     var with = packs.Where(p => parts[p.Key].Hide.Count > 0).ToList();
     File.WriteAllLines(Path.Combine(outFolder, "own-names.txt"), packs.SelectMany(p => parts[p.Key].Labels.Select(l => $"{p.Key}\t{l}")));
+    // seat <metres>: how far the people in it sit off the height of the game's clips.
+    File.WriteAllLines(Path.Combine(outFolder, "own-seats.txt"), packs.SelectMany(p => parts[p.Key].Edits.Where(e => e[0] == "seat").Select(e => $"{p.Key}\t{Rpf9Names.Hash(p.Id):X16}\t{e[1]}")));
     var lines = new List<string>();
     string packsFile = Path.Combine(game, "packs.rpf"), packsTail = Path.Combine(game, "mods", "packs.o6tail");
     long end = Rpf9Redirect.DataEnd(packsFile), trailer = new FileInfo(packsFile).Length - end, begin = end + PacksTail - trailer;
@@ -171,6 +175,30 @@ void Hidden()
     foreach (var mix in mixes.Where(m => m.Count > 0))
     {
         byte[] data = info.Extract(model); ulong flags = model.ResourceFlags!.Value;
+        // attach <part model> <from> <to>: the bone it hangs on. model <from> <to>: the model a shop item shows. kit <kit> <items>: a full kit without those.
+        foreach (string[] edit in mix.SelectMany(k => parts[k].Edits).Where(e => e[0] != "seat"))
+        {
+            uint H(string s) => Convert.ToUInt32(s, 16); uint U(int i) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i));
+            var found = Enumerable.Range(0, data.Length / 4 - 1).Select(i => i * 4).Where(i => U(i) == H(edit[1])).ToList();
+            void Put(int i, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(i), v);
+            if (edit[0] == "attach") Put(found.Single(i => U(i + 4) == H(edit[2])) + 4, H(edit[3]));
+            else if (edit[0] == "model") Put(found.Single(i => U(i + 4) != H(edit[3])), H(edit[2]));
+            else
+            {
+                var pso = Gta6Pso.LoadResource(data, flags); var drop = edit[2].Split(',').Select(H).ToHashSet(); int done = 0;
+                foreach (int i in found.Where(i => i + 24 <= data.Length && U(i + 8) is > 1 and < 64 && U(i + 8) <= U(i + 12)))
+                {
+                    ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + 16)); int b = (int)(p & 0xFFFFF), a = (int)(p >> 20 & 0x7FFFFFFFFFF), n = (int)U(i + 8);
+                    if (b < 1 || b > pso.Blocks.Count) continue;
+                    int l = pso.Blocks[b - 1].Offset + a; var items = Enumerable.Range(0, n).Select(k => U(l + k * 4)).ToList();
+                    if (!drop.All(items.Contains)) continue;
+                    var kept = items.Where(x => !drop.Contains(x)).ToList(); for (int k = 0; k < kept.Count; k++) Put(l + k * 4, kept[k]);
+                    Put(i + 8, (uint)kept.Count); done++;
+                }
+                if (done != 1) throw new Exception($"Kit {edit[1]}: {done} lists.");
+            }
+            Console.WriteLine($"part {string.Join(' ', edit)}: done");
+        }
         foreach (var (part, bones) in mix.SelectMany(k => parts[k].Hide))
         {
             int Record(byte[] d)

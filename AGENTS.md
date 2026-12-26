@@ -1956,3 +1956,9 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   pieces go through the part's list of hidden bones, in a file of packs.rpf: `Set-SqOwnPacks` puts it into packs.o6tail (own-packs.bin/.txt),
   `Set-SqCarNames` the names (own-names.txt). own-14 is on the user's PC, loader test passed (both archives active, 31 lines).
   **Not seen in the game.** Carbon fibre on the hood: it has the hood's own paint area; whether the shop offers carbon there isn't known.
+- Batch 153 (Dec 26, after the user's play with own-14: collision fixed; tail lamps clear, head through the roof, shop paint still chrome, bumpers
+  not for sale, hood invisible, names not shown). own-15: covers on lamp bones are lenses again, interior all black, wear 0 and the paint on the
+  donor's blank texel (all four own cars), SIR parts on the CRX's own part files, sold as splitter 02 and diffuser 08, the full kit D61AFB58 as
+  "JDM SIR Conversion" (its upgrades, exhaust and wheels kept, spoiler and skirts out), names in both of VISE's stores, drivers 10 cm lower through
+  VISE (`own-car-seats.luau`). Details in docs/vehicle-modding.md. **Not seen in the game.** Next: the car-conversion skill, its first test the
+  R34 (Downloads) in place of the Elegy; GTA V handling only as a reference where a car feels wrong.

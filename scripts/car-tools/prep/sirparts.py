@@ -73,6 +73,7 @@ for p, v, t in sir:
             if lens: vv, tt = cut(v, t, k & (ax < .236)); take('rear', p, vv, tt, 'part_r', **LENS, out=.002, **TAIL)
             for name, q in (('reversinglight_%s' % s, (ax >= .236) & (ax < .336)), ('brakelight_%s' % s, (ax >= .336) & (ax < .48)), ('indicator_%sr' % s, (ax >= .615) & (ax < .72)), ('taillight_%s' % s, (ax >= .48) & (ax < .615) | (ax >= .72))):
                 vv, tt = cut(v, t, k & q); own = 'part_r' if lens else name + '_mod'
+                if not lens and name[0] in 'ri': take('rear', p, vv, tt, 'part_r', layer='ID 66' if name[0] == 'r' else 'ID 96', out=.002, **TAIL); continue       # (the game's part has four lamps: these two only look the part)
                 take('rear', p, vv, tt, own, **(LENS if lens else LAMP), out=.002, **TAIL)
 BONES = {}
 for w, L in K.items():

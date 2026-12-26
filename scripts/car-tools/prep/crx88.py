@@ -9,7 +9,7 @@ CAR = dict(scale=.4095, turn=True, textures='', skip=('Wheel', 'LicPlate01', 'Li
         'paint': flat('vehicle_paint1', 1, 1, 1, (1, 1)), 'plastic': flat('vehicle_mesh', .035, .035, .037, (.15, .25)), 'black': flat('vehicle_mesh', .02, .02, .02, (.1, .1)),
         'chrome': flat('vehicle_mesh', .7, .7, .7, (1, 1)), 'badge': flat('vehicle_mesh', .75, .75, .77, (1, .9)), 'lamp': flat('vehicle_lightsemissive', .8, .8, .8, (1, .9)),
         'lamp turn': flat('vehicle_lightsemissive', .8, .8, .79, (1, .9)), 'lamp side': flat('vehicle_lightsemissive', .8, .79, .8, (1, .9)),
-        'cabin': flat('vehicle_paint1', .055, .057, .062, (.1, .2), id=49), 'card': flat('vehicle_paint1', .055, .057, .062, (.1, .2), id=175), 'dash': flat('vehicle_paint1', .035, .036, .04, (.12, .25), id=41), 'cloth': flat('vehicle_paint1', .075, .078, .088, (.05, .08), id=46), 'wheel': flat('vehicle_paint1', .025, .025, .027, (.2, .35), id=42),
+        'cabin': flat('vehicle_paint1', .055, .057, .062, (.1, .2), id=113), 'card': flat('vehicle_paint1', .055, .057, .062, (.1, .2), id=113), 'dash': flat('vehicle_paint1', .035, .036, .04, (.12, .25), id=113), 'cloth': flat('vehicle_paint1', .075, .078, .088, (.05, .08), id=113), 'wheel': flat('vehicle_paint1', .025, .025, .027, (.2, .35), id=113),
         'reverse': flat('vehicle_mesh', .72, .72, .70, (.2, .6)),
         'glass': flat('vehicle_vehglass', .02, .02, .02, (1, 1)), 'glass dark': flat('vehicle_vehglass', .01, .01, .01, (1, 1)),
         'lens clear': flat('vehicle_decal', 1, 1, 1, (1, 1), see=.5), 'lens amber': flat('vehicle_decal', .9, .35, .02, (1, 1), see=.65), 'lens red': flat('vehicle_decal', .55, .01, .01, (1, 1), see=.7)},
@@ -41,7 +41,7 @@ def rule(obj, mat, lo, hi, faces):
     if 'Reflector' in obj: return 'boot' if 'AddStop' in obj else 'bumper_f' if 'Blinker' in obj else wing(c) if c[1] > 0 else 'bodyshell', 'lamp'
     if obj.startswith('Blinker'): return 'bumper_f', 'lens amber'
     if 'AddStop_Glass' in obj: return 'boot', 'lens red'
-    if obj.startswith('Taillights_Glass_White'): return 'taillight_' + s, 'reverse'      # white all through: bare, its reflector was chrome
+    if obj.startswith('Taillights_Glass_White'): return 'bumper_r', 'reverse'      # white all through: on a lamp's bone it is drawn as its chrome reflector
     if '_Glass_' in obj: return wing(c) if c[1] > 0 else 'taillight_' + s, 'lens ' + {'White': 'clear', 'Orange': 'amber', 'Red': 'red'}[obj.rsplit('_', 1)[1]]
     m = next(v for k, v in MAT.items() if obj.startswith(k))
     if obj == 'Interior_Seats' or obj.startswith('Interior_Seats'): return 'seat_base_%sf' % s, m      # (the shop's seats take their place)

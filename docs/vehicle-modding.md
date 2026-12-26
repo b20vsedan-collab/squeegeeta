@@ -87,16 +87,22 @@ material of the same model) and `box` (optional, low and high corner in the *sou
 - Close, a car is `_hi`, on the street `_mid`, far off the plain name. Check a change in all three.
 - Windows (slot 24, first byte): 5D/5E windscreen, 61/62 rear screen, 65/69 front sides, 67/6B rear sides.
 
-## Hit shapes, wear, seats (built, not seen in the game)
+## Hit shapes, wear, lamps, seats
 
 - Damage from ordinary use (a speed bump, a door): the donor's hit shape stood outside our smaller body. The converter now keeps the
-  hull within the model's own box, 1.5 cm to spare.
-- Paint wear data (slot 24 bytes 0-2 = 254, slot 25 byte 0 = 64) as the game's own cars have it. The chromy look in the mod shop is
-  *thought* to come from it: no proof.
+  hull within the model's own box, 1.5 cm to spare. **Fixed (seen).**
+- Paint wear data, slot 24 bytes 0-2: 0 is new paint, 254 worn through (measured by area: 86 % of chavosxs's panels and 98 % of
+  sugoi's are 0). For one build (own-14) 254 was written all over by mistake. Slot 25 byte 0 = 64. The paint's texture coordinates go on
+  the texel most of the donor's paint uses, the blank one (blista2 0.00 0.99), not the middle of its bonnet's (0.14 0.50, in the picture).
+  Both differed from the game's cars and from our bikes, which look right in the shop; that they are the chrome there is **not proven**.
 - Seats on the bones `seat_base_lf` / `_rf`: then the shop's seats replace them.
-- Reverse lamps: a white lens material of their own, or they come out as chrome.
+- Anything on a lamp's bone is drawn as that lamp's chrome reflector. A cover there has to be a lens of its own colour (`SortGlass` takes them
+  now), a white panel has to hang from another bone (the reverse panels: `bumper_r`).
+- A black interior: IDs 41, 42, 46, 49 and 175 are leather and cabin plastic whose colour the game picks (tan); 113 is fixed dark plastic.
+- The driver's height comes from the game's clips, not from the model's seat bone. `seat <metres>` in the car's `.parts` file moves the
+  people in it through VISE (`scripts/own-car-seats.luau`, `Set-SqCarSeats`); its line in vise.log says what the head did.
 
-## Mod shop parts (built for the CR-X '88, not seen in the game)
+## Mod shop parts (built for the CR-X '88; its first build, seen: bumpers not for sale, bonnet invisible)
 
 - A vehicle's metadata has *slots* (bumper, bonnet, rims, cargo ...), each a list of parts; *configs* and *presets* that say which it
   spawns with; and a *spec* listing what the shop offers. Shared parts (rims, tyres, calipers) are one unit across, sized by the wheel row.
@@ -106,6 +112,14 @@ material of the same model) and `box` (optional, low and high corner in the *sou
 - **Linked swaps** are that list made longer: the SiR front hides the bumper, plate, front lamps and both front wings and brings its own;
   the SiR rear also the tail lamps. The body's own pieces must be on bones of their own for it (`prep/crx88.py`: wings and front lamp
   covers on `wing_lf` / `wing_rf`, tail covers on `taillight_l` / `_r`); what is on `bodyshell` can't be hidden.
+- **Which parts a shop sells** is a list of its own: the normal mod shop has bonnets, exhausts, skirts, splitters, diffusers, spoilers; `bumf_offr_*`
+  and `bumr_offr_*` are in another shop's list and never show there. A part item with an empty flag list (5F648F4F) is always for sale. The
+  SIR front is therefore sold as splitter 02 and the rear as diffuser 08: their model lists point at the bumpers' model items.
+- **A part is made on a file of the same car.** The SiR parts on phoenix's and tulip's files used textures no Blista part has: the bonnet was
+  invisible in the game. Now `blista2_dmg_mod_bumper_f_003`, `_r_003` and `bonnet_01`. They have fewer lamps (front: 4, rear: 4): the names of
+  their bones are changed to the lamps wanted, and what is over only looks the part.
+- **Full kits** (slot 9BBFB64C): an item with a label and one list (type F5E9D7DF) of parts and upgrades. `kit <list> <items>` in `.parts` takes items out.
+- `.parts` lines: `part`, `hide`, `label`, `attach` (a model item's bone), `model` (what a shop item shows), `kit`, `seat`.
 - The game reads the lists from one file for all vehicles, `lights_and_vehicleinfo` in packs.rpf's `vehicle_metadata` (each vehicle's
   own `<name>/vehicleinfo` is there too and isn't what is read). `squeecars` writes it with the longer lists: `own-packs.bin`.
 - Lamps in a part light when their bones are named `<lamp>_mod` (`headlight_l_mod`, `indicator_lf_mod`, `taillight_l_mod` ...). A base with them:
