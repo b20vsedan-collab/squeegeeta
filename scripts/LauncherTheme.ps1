@@ -1,6 +1,6 @@
 <#
 The launchers' look (2026-12-24, user: no white window; dark, GTA VI colours; settings easier to read). Dot-sourced by
-Squeegeeta.ps1 before its window is made, and so by the Trainer and Wasteland, which are generated from it.
+Squeegeeta.ps1 before its window is made, and so by the Trainer, which is generated from it.
 
   $skin                  the colours
   SqTabs, SqCombo, SqHeader   a tab strip, a drop-down list and a title band drawn in them (Windows' own stay white)

@@ -51,7 +51,7 @@ function Expand-Verified($Bundle,$Archive,$Out) {
 # (12-23) A newer ViceHook release replaces the installed one, at most once in 12 hours and never blocking Play (offline,
 # GitHub down, a check that fails: the installed one stays; the reason is in vicehook-update.txt). Same checks as the
 # first install (bundle SHA-256, release URL, each file's size and SHA-256). Only ViceHook's own four files change;
-# ViceMenu.ini, scripts and other mods stay. Wasteland needs 0.31.0 (vh.delete_entity, the npc library).
+# ViceMenu.ini, scripts and other mods stay.
 function Update-Menu($Root) {
     $mods = Join-Path $Root 'mods'
     $stamp = Join-Path $Root 'vicehook-checked.txt'
@@ -121,83 +121,7 @@ function Set-ViceHookInFrame($Mods) {
     # ASCII: a UTF-8 mark in front would make Windows misread the file's first line (ViceHook's docs).
     [IO.File]::WriteAllText($ini, $text, [Text.Encoding]::ASCII)
 }
-# (12-23) Wasteland, a session of its own (its own save copy, wasteland\data): our Lua mod (trainer\wasteland) in
-# mods\scripts\Wasteland, ViceMenu's settings for it (heavy fog held, no traffic, pedestrians, police, trains or boats,
-# never wanted) over a copy of the player's own (ViceMenu.story.ini), and Dynamic Weather parked (it would change the
-# weather). Off puts all three back. Called with $false before the startup settings are written, so those reach the
-# player's own ViceMenu.ini, then with $true for a Wasteland session.
-# WastelandCore.asi (trainer\wasteland\WastelandCore.cpp: the criminal-profile lock) built with the C++ tools Simple
-# Camera uses, once, and again when its source changes. A build that fails doesn't stop Play: Wasteland runs without
-# the lock, and wasteland-build.txt says why.
-function Get-WastelandCore($Root) {
-    $src = Join-Path $PSScriptRoot 'wasteland'
-    $out = Join-Path $Root 'packages\WastelandCore'
-    $asi = Join-Path $out 'WastelandCore.asi'
-    $hash = (Get-FileHash (Join-Path $src 'WastelandCore.cpp')).Hash
-    $stamp = Join-Path $out 'source.sha256'
-    if ((Test-Path $asi) -and (Test-Path $stamp) -and (Get-Content $stamp -Raw).Trim() -eq $hash) { return $asi }
-    New-Item -ItemType Directory -Force $out | Out-Null
-    Remove-Item -LiteralPath $asi -Force -ErrorAction SilentlyContinue
-    $log = Join-Path $Root 'wasteland-build.txt'
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & cmd.exe /d /c "`"$src\BuildWasteland.cmd`" `"$src`" `"$out`" > `"$log`" 2>&1"; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $eap }
-    if ($code -in 2,3) { Add-Content $log 'Needs Microsoft''s C++ build tools: Check my PC > Install missing software.'; return $null }
-    if ($code -or !(Test-Path $asi)) { Add-Content $log "Build failed (code $code)."; return $null }
-    Set-Content -LiteralPath $stamp -Value $hash
-    return $asi
-}
-function Set-WastelandSession($Root,[bool]$On) {
-    $mods = Join-Path $Root 'mods'
-    $ini = Join-Path $mods 'ViceMenu.ini'
-    $story = Join-Path $mods 'ViceMenu.story.ini'
-    $script = Join-Path $mods 'scripts\Wasteland'
-    $weather = Join-Path $mods 'DynamicWeatherSeasons.asi'
-    $parked = "$weather.wasteland-off"
-    if ($On) {
-        if (!(Test-Path -LiteralPath $story)) {
-            if (Test-Path -LiteralPath $ini) { Copy-Item -LiteralPath $ini -Destination $story } else { Set-Content -LiteralPath $story -Value ';none' }
-        }
-        # (0.6) holdWeather 0: Wasteland's Lua mod holds and rotates the weather itself. (0.8) No traffic or peds
-        # values: the engine makes no people or cars in a Wasteland session (Get-SessionGraphics).
-        # saveWarning 0: no "Saving with mods on" at every autosave (Wasteland's save is its own copy).
-        Write-MenuValues $ini @{ weather = 5; holdWeather = 0; noCops = 1; noTrains = 1; noBoats = 1; neverWanted = 1; saveWarning = 0 }
-        New-Item -ItemType Directory -Force $script | Out-Null
-        foreach ($file in 'main.lua','manifest.ini','places.lua') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wasteland\$file") -Destination $script -Force }
-        # Progress (days, kills, safehouses, the F3 menu's choices) kept between sessions outside the script folder.
-        $kept = Join-Path $Root 'wasteland\store.json'
-        if (Test-Path -LiteralPath $kept) { Copy-Item -LiteralPath $kept -Destination (Join-Path $script 'store.json') -Force }
-        # The Wasteland tab's choices (WastelandPanel.ps1), read by main.lua at load; Start over is for this launch.
-        $mode = Read-ObjectFile (Join-Path $Root 'wasteland-mode.json')
-        Write-ProfileText (Join-Path $script 'settings.txt') ((@($mode.Keys | Sort-Object | ForEach-Object { "$_=$([int]$mode[$_])" })) -join "`r`n")
-        if ([int]$mode.reset -eq 1 -or [int]$mode.newRun -eq 1) {
-            $mode.reset = 0; $mode.newRun = 0
-            Write-ProfileText (Join-Path $Root 'wasteland-mode.json') ($mode | ConvertTo-Json)
-        }
-        # Its sounds (made by wasteland\tools\make_sounds.py): groans, yells, the horde siren.
-        Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'wasteland\sounds') -Filter *.wav -ErrorAction SilentlyContinue | Copy-Item -Destination $script -Force
-        if (Test-Path -LiteralPath $weather) { Move-Item -LiteralPath $weather -Destination $parked -Force }
-        $core = Get-WastelandCore $Root
-        if ($core) {
-            Copy-Item -LiteralPath $core -Destination (Join-Path $mods 'WastelandCore.asi') -Force
-            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'wasteland\WastelandBlock.txt') -Destination (Join-Path $mods 'WastelandBlock.txt') -Force
-        }
-    } else {
-        Remove-Item -LiteralPath (Join-Path $mods 'WastelandCore.asi'),(Join-Path $mods 'WastelandBlock.txt') -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath $story) {
-            if ((Get-Content -LiteralPath $story -Raw).Trim() -eq ';none') { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $story -Force }
-            else { Move-Item -LiteralPath $story -Destination $ini -Force }
-        }
-        if (Test-Path -LiteralPath (Join-Path $script 'store.json')) {
-            New-Item -ItemType Directory -Force (Join-Path $Root 'wasteland') | Out-Null
-            Copy-Item -LiteralPath (Join-Path $script 'store.json') -Destination (Join-Path $Root 'wasteland\store.json') -Force
-        }
-        if (Test-Path -LiteralPath $script) { Remove-Item -LiteralPath $script -Recurse -Force }
-        if (Test-Path -LiteralPath $parked) {
-            if (Test-Path -LiteralPath $weather) { Remove-Item -LiteralPath $parked -Force } else { Move-Item -LiteralPath $parked -Destination $weather }
-        }
-    }
-}
-# (12-24, user: the three launchers in parity.) Story mode is the one that gets tuned: the Trainer and Wasteland take
+# (12-24, user: the launchers in parity.) Story mode is the one that gets tuned: the Trainer takes
 # its launcher settings and in-game graphics at every Play (Mods tab, Graphics from: Story mode), for that launch only.
 # Left out: what is each launcher's own (FPS counter, sound, engine and build choices, one-time marks, test recordings).
 $script:storyKeepOwn = 'TrainerMode','Overlay','AudioDeviceId','AudioDeviceName','Volume','Engine2','Pgo3','Profile',
@@ -216,20 +140,19 @@ function Get-StorySettings($File, $s, $Defaults) {
     }
     return $o
 }
-# (12-23, user: "give me back my input lag" with mods on; "use what exists" for Wasteland's empty city.) What a session
+# (12-23, user: "give me back my input lag" with mods on.) What a session
 # changes of the player's settings, for that launch only: story mode's ($Story, from Get-StorySettings), and with the
 # trainer and any mod on (and the Mods tab left at Lighter): upscaler Quality for Ultra quality or DLAA, crowds and
 # traffic at most 70 %, game detail Lighter, reflections at the game's own size. Trainer alone: story mode's as they
-# are. Wasteland: lighter always, and crowds and traffic 0 (the engine's population hooks,
-# crates/larp-hle/src/population.rs: the game makes no people or cars, at no cost a frame).
-function Test-LighterSession($s, $prefs, [bool]$Wasteland) {
+# are.
+function Test-LighterSession($s, $prefs) {
     if ($s.TrainerMode -ne '1') { return $false }
-    return [bool]($Wasteland -or (($prefs.Living -or $prefs.Cars -or $prefs.Weather -or $prefs.Camera) -and $prefs.Lighter -ne $false))
+    return [bool](($prefs.Living -or $prefs.Cars -or $prefs.Weather -or $prefs.Camera) -and $prefs.Lighter -ne $false)
 }
-function Get-SessionGraphics($s, $prefs, [bool]$Wasteland, $Story) {
+function Get-SessionGraphics($s, $prefs, $Story) {
     $o = @{}
     if ($Story) { foreach ($k in $Story.Keys) { $o[$k] = $Story[$k] } }
-    if (Test-LighterSession $s $prefs $Wasteland) {
+    if (Test-LighterSession $s $prefs) {
         $now = { param($k) if ($o.ContainsKey($k)) { $o[$k] } else { $s[$k] } }
         if ((& $now 'Quality4') -in 'ultraquality','dlaa') { $o.Quality4 = 'quality' }
         foreach ($k in 'Crowd','Traffic') { $v = & $now $k; if (!$v -or [double]$v -gt 0.7) { $o[$k] = '0.7' } }
@@ -237,7 +160,6 @@ function Get-SessionGraphics($s, $prefs, [bool]$Wasteland, $Story) {
         if ((& $now 'FullReflections') -eq '1') { $o.FullReflections = '0' }
         if ((& $now 'RayRecon') -eq 'max') { $o.RayRecon = 'on' }
     }
-    if ($Wasteland -and $s.TrainerMode -eq '1') { $o.Crowd = '0'; $o.Traffic = '0' }
     return $o
 }
 # Story mode's in-game graphics (settings.ini) for this session's data folder. The folder's own file is kept beside it

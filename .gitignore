@@ -29,5 +29,4 @@ game-path.txt
 
 # Squeegeeta Trainer: written by trainer/Trainer.ps1 at each start (patched launcher, menu catalog copy)
 trainer/Trainer.generated.ps1
-trainer/Wasteland.generated.ps1
 trainer/launcher-menu.json

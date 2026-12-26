@@ -1946,3 +1946,6 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   accurate", the Double-T a "vfr1200"): its car names only with Real logos on now, and the Cars tab's own models get their own names
   (`Set-SqCarNames`, `squeegta_car_names.luau`, through VISE). (c) Knee Down's head movement calmed in the user's kept copy.
   **Not seen in the game.** Extended shops: clothes and styles that came from it do not show without it (its wiki).
+- Batch 151 (Dec 26, user: "scrap wasteland, delete the launcher"). Wasteland is out of the repo (trainer\wasteland, Wasteland*.ps1,
+  its parts of Trainer.ps1, Runtime.ps1, ModPanel.ps1) and off the user's PC (Recycle Bin); two launchers are left, story mode and
+  the Trainer. Batches 115 to 121 above are its history. Leonida Undead's data (trainer\undead) is not ours and was left.

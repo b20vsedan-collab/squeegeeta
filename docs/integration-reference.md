@@ -1,6 +1,6 @@
 # What our mods can reach, and how
 
-A map of the ways Squeegeeta's own mods (the Trainer's Squeegeeta Lua mod, Wasteland) reach GTA VI build 1.0.2.1
+A map of the ways Squeegeeta's own mods (the Trainer's Squeegeeta Lua mod; Wasteland, our zombie mode, removed 2026-12-26, in the history before) reach GTA VI build 1.0.2.1
 under larp, and what each way can and can't do. Written Dec 23, 2026, from ViceHook 0.31.0's documentation and native
 table (`menu/luanatives.h`, `sdk/abi/natives.txt`, `docs/wiki/*`), Leonida Undead's source and what we ran ourselves.
 Update it when something is tried in game.

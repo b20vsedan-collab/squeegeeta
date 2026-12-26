@@ -1,17 +1,10 @@
 $script:modRows=@{}
 $script:modLabels=@{}
-# (12-23) Wasteland keeps its own mod choices (wasteland-mods.json), first the Trainer's with Persistent Cars off (its
-# kept cars would wait beside you); the Trainer's mods.json is not touched by it.
-$script:modsFile=$(if ($env:SQ_WASTELAND -eq '1') { "$home_\wasteland-mods.json" } else { "$home_\mods.json" })
-if ($env:SQ_WASTELAND -eq '1' -and !(Test-Path $script:modsFile)) {
-    $first=Read-ObjectFile "$home_\mods.json"
-    $first.Cars=$false
-    Write-ProfileText $script:modsFile ($first|ConvertTo-Json)
-}
+$script:modsFile="$home_\mods.json"
 $script:modPrefs=Read-ObjectFile $script:modsFile
-# (12-23) Zombie mode is gone from the Trainer; Wasteland is its own launcher (Wasteland.ps1).
+# (12-23) Zombie mode is gone from the Trainer.
 $script:modPrefs.Zombies=$false
-$script:modPrefs.Wasteland=($env:SQ_WASTELAND -eq '1')
+$script:modPrefs.Remove('Wasteland')
 function Add-ModRow($key,$title,$note) {
     $v=if ($script:modPrefs[$key]) {'1'} else {'0'}
     $script:modRows[$key]=Add-Choice $title @((Item 'Off' '0'),(Item 'On' '1')) $v $note
@@ -80,11 +73,8 @@ Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trai
 Add-ModRow Camera 'Simple Camera' 'Built on first use with Visual Studio C++ tools. Pinned build with remapped controller shortcut.'
 Add-Section 'Graphics' 'Story mode: every Play uses the settings and keyboard keys of the SqueeGTA VI launcher, so all three stay the same.'
 $script:modRows['StoryGraphics']=Add-Choice 'Graphics from' @((Item 'Story mode (recommended)' '1'),(Item 'Its own' '0')) $(if ($script:modPrefs['StoryGraphics'] -eq $false) {'0'} else {'1'}) 'Its own: the Picture and Quality tabs here.'
-if ($env:SQ_WASTELAND -ne '1') {
 Add-Section 'Graphics with mods' 'Mods add work on the game''s own threads. Lighter takes some of it back for that session: upscaler Quality, crowds and traffic 70 %, game detail Lighter, reflections and lamp shadows at the game''s own quality. Your saved settings stay as they are.'
 $script:modRows['Lighter']=Add-Choice 'With mods on' @((Item 'Lighter (recommended)' '1'),(Item 'Story-mode settings' '0')) $(if ($script:modPrefs['Lighter'] -eq $false) {'0'} else {'1'}) 'Lighter means less input lag. With no mods on, your story-mode settings are always used.'
-}
-if ($env:SQ_WASTELAND -eq '1') { Add-Section 'Mods in Wasteland' 'The ones you want on in Wasteland; they install as in the Trainer. Graphics are always the lighter mods profile, with the city empty at the engine.' }
 Add-Section 'Manage packages' 'Save keeps your choices. Play installs missing packages. Update checks enabled releases. Camera stays pinned.'
 $modInstall=New-Object Windows.Forms.Button
 $modInstall.Text='Install / update enabled'

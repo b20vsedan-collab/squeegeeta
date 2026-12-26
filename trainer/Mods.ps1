@@ -206,8 +206,6 @@ function Remove-Mods($root) {
         & $keep "$mods\$name"
     }
     & $keep "$root\undead\mods"
-    & $keep "$root\mods\scripts\Wasteland"
-    if (Test-Path -LiteralPath "$root\mods\WastelandCore.asi") { Remove-Item -LiteralPath "$root\mods\WastelandCore.asi" -Force }
     if (Test-Path -LiteralPath "$root\mods\ViceMenu.story.ini") { Move-Item -LiteralPath "$root\mods\ViceMenu.story.ini" -Destination "$root\mods\ViceMenu.ini" -Force }
     foreach ($item in 'vise_core.dll','xinput1_4.dll','vise.ini','profiles','plugins','scripts') { & $keep "$root\livingbin\$item" }
     if (Test-Path -LiteralPath "$root\packages") { Remove-Item -LiteralPath "$root\packages" -Recurse -Force }

@@ -814,7 +814,7 @@ function Get-Vodka([scriptblock]$Say) {
     Remove-Item -LiteralPath $zip
 }
 
-# The Mods tab's (story mode's launcher only: the Trainer and Wasteland have their own mods).
+# The Mods tab's (story mode's launcher only: the Trainer has its own mods).
 $storyMods = (Split-Path $home_ -Leaf) -eq 'launcher'
 . (Join-Path $here 'scripts\StoryMods.ps1')
 . (Join-Path $here 'scripts\TrueKeysTab.ps1')
@@ -920,7 +920,7 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.Pgo3 -eq 'train') { Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue | Remove-Item -Force }
     } elseif (-not (Test-Path -LiteralPath $larpExe)) { throw 'squeegta.exe is not built and cargo (Rust) is not installed.' }
     # NVIDIA's shader heap goes by the program's name: a PC that had it for larp.exe gets it for squeegta.exe, once.
-    # (Not in the Trainer's or Wasteland's launcher: their copy of the engine is named larp.exe.)
+    # (Not in the Trainer's launcher: its copy of the engine is named larp.exe.)
     if (-not $gimzzy -and (Split-Path $home_ -Leaf) -eq 'launcher' -and $s.NvProfile1 -eq '1' -and $s.NvProfile2 -eq '') {
         & $Say 'The engine is now squeegta.exe: giving it NVIDIA''s shader heap (once; Windows asks for permission)...'
         try {
@@ -1851,7 +1851,7 @@ Add-Row "Volume: $($volume.Value) %" $volume 'How loud the game is. Used at the 
 $volume.Width = $colW - $labelW - 5
 $volLabel = $script:page.Controls[$script:page.Controls.Count - 2]
 $volume.Add_ValueChanged({ $volLabel.Text = "Volume: $($volume.Value) %" })
-# (12-24, user: profiles by hardware, under Sound.) The Trainer and Wasteland take story mode's settings: only here.
+# (12-24, user: profiles by hardware, under Sound.) The Trainer takes story mode's settings: only here.
 $script:hwRows = $null
 if ((Split-Path $home_ -Leaf) -eq 'launcher') {
     Add-Section 'Hardware profile' 'A starting point for your PC. Picking a part changes the settings for you; press Save or Play to keep them. Run Check my PC first: these count on everything there being done, such as Resizable BAR.' -Left
@@ -2258,7 +2258,6 @@ $script:buttonX = 16
 # What each button at the foot does, shown as for the settings (user: a button nobody can place goes unused).
 $buttonAbout = @{
     'Play' = 'Saves your settings and starts the game. After an update it first builds the new version, which takes a few minutes (10 to 30 the very first time).'
-    'Wasteland' = 'Saves your settings and starts Wasteland, on its own save.'
     'Save' = 'Keeps the settings you picked without starting the game.'
     'Check my PC' = 'Looks for anything missing on this PC: drivers, Resizable BAR, the game folder, build tools. It can fix most of it for you. Use it on a new PC, or when the game does not start.'
     'Update + reload' = 'Gets the newest version and opens this window again. Your settings and saves stay.'
