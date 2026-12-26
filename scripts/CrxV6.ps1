@@ -64,10 +64,10 @@ function Update-SqCrxSession([string]$Stage) {
     }
     if ($hash -eq $v6) { return '9B3E1DCD874D1350020D7278B213055180138A7358B17AECF90070A4D4411703' }
 }
-function Confirm-SqCrxSession([string]$Stage, [string]$Expected) {
+function Confirm-SqCrxSession([string]$Stage, [string]$Expected, [string]$Key = 'crx91') {
     $stamp = [IO.File]::ReadAllText("$Stage\cars\own-tail.txt").Split(' ')[0].Split('+')
-    if ($Expected -and $Expected -notin $stamp) { throw 'CR-X V6 was installed but the session archive still points to a different pack.' }
-    $model = Get-SqOwnCars $Stage | Where-Object Key -eq 'crx91' | Select-Object -First 1
+    if ($Expected -and $Expected -notin $stamp) { throw 'CR-X was installed but the session archive still points to a different pack.' }
+    $model = Get-SqOwnCars $Stage | Where-Object Key -eq $Key | Select-Object -First 1
     $line = "$(Get-Date -Format s) $($model.Name) session $($stamp -join '+')"
     [IO.File]::AppendAllText("$Stage\cars\crx-session.log", $line + [Environment]::NewLine)
 }

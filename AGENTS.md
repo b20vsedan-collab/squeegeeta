@@ -184,3 +184,6 @@ CrxV6.ps1 supports the Story Cars launcher on rtx3080-baseline. V5 was seated co
 
 ## Batch 161 - verify the active CR-X pack (0d702c83)
 The fbba0ffb play log coincided with V5 still installed and staged (7391ADBD). The Cars page was the only V6 hook. CrxV6.ps1 supplies the helpers for rtx3080-baseline. Local test161.ps1 twice on a V5 copy without Cars UI produced 133 compact redirects, V6 stamp 9B3E1DCD and V5 backup. Confirm-SqCrxSession rejected wrong hash. Check mods-session/cars/crx-session.log before diagnosing parking-stop damage. No new model or physics changes. In-game V6 behavior unverified.
+
+## Batch 162 - CR-X choices (7f9c3ca8)
+V1 means the 1988 US base with linked SiR panels (crx88). Do not confuse with standalone crxsir. Verified V6 in log, user reports severe bump damage. Keep both plus crx91 Forza V6 and separate crxhybrid V7 using standalone SiR rig, interior and lamps, garnet surround, +16 mm wheel centers, internal clearance, Blista inertia and adapted shop parts. Local CRX-V7/combo7, V6 backup, no models in git. Launcher on rtx3080-baseline. Local testCombo.ps1 checked 4/13/133/133 redirects, 133 on reselect. sync7.py compared all three 354-bone rigs against crx5, reconciled chassis box position. Check driveway damage, detached trim, doors, lamp seams and head position in game. No handling override.
