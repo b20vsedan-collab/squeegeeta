@@ -53,12 +53,13 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
     long start = archiveEntry.Offset;
     using var archive = outer.OpenNested(archiveEntry);
 
-    // The class's shared table as the pack leaves it, else the game's.
     var entry = archive.Find(registry) ?? throw new Exception($"{nested} has no {registry}.");
     var place = archive.TablePlace(entry);
     var packed = pack.LastOrDefault(r => r.ArchiveId == archive.Header.ArchiveId && r.RecordAt == place.RecordAt);
-    byte[] stock = packed == null ? archive.Extract(entry) : Inflate(packed, start);
-    var log = new List<string> { $"{nested} at {start}: shared table {(packed == null ? "the game's" : "the pack's")}, {stock.Length} bytes" };
+    // Always the game's own: the pack's names the pack's rims and sizes, and a car that starts from it has no rims without the pack.
+    byte[] stock = archive.Extract(entry);
+    if (Environment.GetEnvironmentVariable("SQUEE_DUMP") is { } dump) { File.WriteAllBytes($"{dump}/{group.Key}-game.bin", stock); if (packed != null) File.WriteAllBytes($"{dump}/{group.Key}-pack.bin", Inflate(packed, start)); }
+    var log = new List<string> { $"{nested} at {start}: shared table the game's, {stock.Length} bytes" };
 
     foreach (var (id, name, key, (manifest, files)) in group)
     {

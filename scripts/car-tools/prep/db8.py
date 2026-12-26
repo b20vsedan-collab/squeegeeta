@@ -7,14 +7,14 @@ crx = runpy.run_path('prep/crx88.py'); keep = crx['CAR']['materials']
 def side(c): return 'dside' if c[0] < 0 else 'pside'
 def door(c): return 'door_%s_%s' % (side(c), 'f' if c[1] > -.20 else 'r')
 def cards(obj, c, n, uv):
-    if obj.startswith('Interior_Base') and abs(c[0]) > .60 and -1.10 < c[1] < .86 and .38 < c[2] < .87 and n[0] * c[0] < 0 and abs(n[0]) > .5 and not -.26 < c[1] < -.16: return door(c)
+    if obj.startswith('Interior_Base') and abs(c[0]) > .60 and -1.10 < c[1] < .86 and .38 < c[2] < .87 and n[0] * c[0] < 0 and abs(n[0]) > .5 and not -.26 < c[1] < -.16: return door(c), 'card'
 def inside(obj, mat, lo, hi, faces): return ('steeringwheel' if 'Steering' in obj and hi[1] - lo[1] < .2 else 'chassis'), {'Seats': 'cloth', 'Backseats': 'cloth', 'Panel': 'dash', 'Steering': 'wheel', 'Base': 'cabin'}[obj.split('.')[0].split('_')[1]]
 others = ('Wheel', 'LicPlate', 'Taillights', 'Headlights', 'Blinker', 'Windows', 'Window', 'Lights', 'Body', 'Bummper', 'Car_s', 'Doors', 'Exhaust', 'Fuel', 'Keyholes', 'Logos', 'Mirrors', 'Wippers')
 def cabin(move, stretch, *skip): return dict(file=W + 'crx88/source/1988 Honda CR-X.glb', scale=.4095, turn=True, move=move, stretch=stretch, skip=others + skip, crease={'': None}, decimate={'Interior_Steering_wheel': .6}, cut=cards, rule=inside)
 CAR = dict(scale=1.54, turn=True, textures=W + 'db8/textures', skip=('wheel', 'brakes', 'focus', 'number', 'numberplate'),
     crease={'body': 28, 'logos': None, '': None},
     also=[cabin((0, .24, .02), (1, 1, 1), 'Interior_Base', 'Interior_Backseats'), cabin((0, -.17, -.035), (1, 1, 1), 'Interior_Base', 'Interior_Seats', 'Interior_Panel', 'Interior_Steering'), cabin((0, .12, .02), (.98, 1.15, 1), 'Interior_Seats', 'Interior_Backseats', 'Interior_Panel', 'Interior_Steering')],
-    materials={k: keep[k] for k in ('paint', 'plastic', 'black', 'chrome', 'badge', 'lamp', 'lamp turn', 'lamp side', 'cabin', 'dash', 'cloth', 'wheel', 'glass', 'lens clear', 'lens amber', 'lens red')} | {
+    materials={k: keep[k] for k in ('paint', 'plastic', 'black', 'chrome', 'badge', 'lamp', 'lamp turn', 'lamp side', 'cabin', 'card', 'dash', 'cloth', 'wheel', 'glass', 'lens clear', 'lens amber', 'lens red')} | {
         'well': flat('vehicle_mesh', .021, .02, .02, (.1, .1)), 'red': flat('vehicle_mesh', .6, .01, .01, (.4, .7)), 'type r': dict(shader='vehicle_badges', image='typer.png', spec=(.3, .5), **{'own alpha': True})},
     **{'no shell': ('well',)}, bones={'chassis': (0, 0, .5), 'bodyshell': (0, 0, .5), 'wheel_lf': (-.735, 1.417, .279), 'wheel_rf': (.735, 1.417, .279), 'wheel_lr': (-.735, -1.232, .279), 'wheel_rr': (.735, -1.232, .279),
         'hub_lf': (-.73, 1.417, .279), 'hub_rf': (.73, 1.417, .279), 'hub_lr': (-.73, -1.232, .279), 'hub_rr': (.73, -1.232, .279),

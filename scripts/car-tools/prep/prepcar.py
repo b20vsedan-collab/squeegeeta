@@ -55,7 +55,7 @@ def spec_of(m):
 made = {}
 def material(name):
     if name in made: return made[name]
-    m = CAR['materials'][name]; k = bpy.data.materials.new(name + (' [PRIMARY]' if m['shader'].startswith('vehicle_paint') else '')); k.use_nodes = True
+    m = CAR['materials'][name]; k = bpy.data.materials.new(name + (' [ID %d]' % m['id'] if 'id' in m else ' [PRIMARY]' if m['shader'].startswith('vehicle_paint') else '')); k.use_nodes = True
     k.shader_properties.filename = m['shader'] + '.sps'; t = k.node_tree; b = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED')
     d = t.nodes.new('ShaderNodeTexImage'); d.name = 'DiffuseSampler'; d.image = colour_of(m); t.links.new(d.outputs[0], b.inputs['Base Color'])
     s = t.nodes.new('ShaderNodeTexImage'); s.name = 'SpecSampler'; s.image = spec_of(m)
@@ -92,6 +92,7 @@ for o, T, job in old:
     if ratio: lighter(o, ratio); print('LIGHTER', o.name, was, len(o.data.polygons))
     me = o.data; M = T @ o.matrix_world; N = M.to_3x3().inverted().transposed(); flipped = M.determinant() < 0
     P = np.array([M @ v.co for v in me.vertices]); Q = np.array([(N @ n.vector).normalized() for n in me.corner_normals])
+    P[:, 2] += named(job.get('lower', {}), o.name) or 0
     faces = [list(p.vertices) for p in me.polygons]; loops = [list(p.loop_indices) for p in me.polygons]
     fn = np.array([(N @ p.normal).normalized() for p in me.polygons]); uv = me.uv_layers.active
     seg = segments(P, faces, fn, named(job['crease'], o.name))

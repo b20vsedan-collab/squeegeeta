@@ -53,7 +53,7 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH' and any(is_paint(m) fo
     fresh = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); o.modifiers.remove(n); o.data = fresh; bpy.data.objects.remove(full); print('CUT', o.name, before, '->', len(fresh.polygons), count)
 # The paint areas: each piece of the bike on the donor's own material ID ("[ID n]", see LayerId in the converter), which the shop's
 # paint zones list: 0 nose, 110 sides, 111 belly, 4 tank, 1 tail, 2 front fender (all follow the main respray), 6 main frame,
-# 113 subframe, 61 swingarm, 59 forks, 46 seat. 126 (matte black plastic) is in no zone: no paint reaches it.
+# 7 subframe, 61 swingarm, 59 forks, 46 seat. 126 (matte black plastic) is in no zone: no paint reaches it.
 ids = {}
 def painted(n):
     if n not in ids:
@@ -62,8 +62,8 @@ def painted(n):
 AREAS = [  # object, material, lowest and highest corner (either side of the bike), ID
  ('bodyshell', 'paint', (-.26, .43, .35), (.25, .86, .75), 0), ('bodyshell', 'paint', (-.22, -.18, .42), (.22, .40, .65), 4), ('bodyshell', 'paint', (-.23, -.16, -.13), (.13, .24, .44), 6),
  ('bodyshell', 'paint', (.06, .06, .25), (.28, .85, .50), 110), ('carenagem', 'paint', None, None, 111), ('rabeta', 'paint', None, None, 1), ('forks_l', 'paint', None, None, 2),
- ('bodyshell', 'preto fosco', (-.23, -.18, -.13), (.23, .24, .44), 6), ('partes', 'preto fosco', (.12, -.38, .07), (.18, -.19, .32), 113), ('partes', 'chrome_lake', (-.18, -.56, .25), (.17, -.21, .44), 113),
- ('partes', 'chrome_lake', (-.23, -.55, .24), (-.16, -.32, .39), 113), ('forks_rear', 'preto fosco', (-.19, -.80, -.09), (.15, -.14, .20), 61), ('forks_u', 'preto fosco', (.09, .51, .03), (.16, .74, .49), 59),
+ ('bodyshell', 'preto fosco', (-.23, -.18, -.13), (.23, .24, .44), 6), ('partes', 'preto fosco', (.12, -.38, .07), (.18, -.19, .32), 7), ('partes', 'chrome_lake', (-.18, -.56, .25), (.17, -.21, .44), 7),
+ ('partes', 'chrome_lake', (-.23, -.55, .24), (-.16, -.32, .39), 7), ('forks_rear', 'preto fosco', (-.19, -.80, -.09), (.15, -.14, .20), 61), ('forks_u', 'preto fosco', (.09, .51, .03), (.16, .74, .49), 59),
  ('forks_u', 'preto fosco', (.09, .46, .14), (.16, .70, .60), 59), ('banco', 'preto fosco', None, None, 46), ('bodyshell', 'preto fosco', (-.22, -.43, .25), (.21, .19, .50), 126), ('carenagem', 'preto fosco', None, None, 126)]
 def pieces(me, M):
     n = len(me.vertices); v = np.empty(n * 3); me.vertices.foreach_get('co', v); v = v.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]

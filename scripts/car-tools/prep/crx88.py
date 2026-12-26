@@ -1,20 +1,20 @@
 # Honda CR-X (1988, US) on blista2. Metres, front +y, driver's side -x, ground z 0.
 def flat(shader, r, g, b, spec, **k): return dict(shader=shader, flat=(r, g, b), spec=spec, **k)
 CAR = dict(scale=.4095, turn=True, textures='', skip=('Wheel', 'LicPlate01', 'LicPlate02', 'Taillights_Diffuser', 'Headlights_Diffuser', 'Blinker_Front_Diffuser', 'Taillights_AddStop_Diffuser', 'Windows_Side_BlackRegion', 'Lights_Lamps'),
-    crease={'': None},
+    crease={'': None}, lower={'Interior_Seats': -.07},
     decimate={'Body_Bolts': .02, 'Body_Plastic': .3, 'Body': .5, 'Windows_Side_Black': .28, 'Windows_Side_Glass': .6, 'Window_Back_Rubber': .25, 'Taillights_Glass_Red': .8, 'Taillights_Reflector': .8, 'Headlights_Reflector': .3,
         'Headlights_Glass_White': .4, 'Window_Back_Glass': .4, 'Window_BackBot': .35, 'Window_Front': .5, 'Car_s_Bottom': .4, 'Doors_Handles': .5, 'Mirrors_Side': .4, 'Taillights_AddStop': .4, 'Keyholes': .2, 'Wippers_Black': .5, 'Bummper_Back_Lip': .4, 'Interior_Steering_wheel': .6, 'Taillights_Glass': .5, 'Blinker': .5},
     materials={
         'paint': flat('vehicle_paint1', 1, 1, 1, (1, 1)), 'plastic': flat('vehicle_mesh', .035, .035, .037, (.15, .25)), 'black': flat('vehicle_mesh', .02, .02, .02, (.1, .1)),
         'chrome': flat('vehicle_mesh', .7, .7, .7, (1, 1)), 'badge': flat('vehicle_mesh', .75, .75, .77, (1, .9)), 'lamp': flat('vehicle_lightsemissive', .8, .8, .8, (1, .9)),
         'lamp turn': flat('vehicle_lightsemissive', .8, .8, .79, (1, .9)), 'lamp side': flat('vehicle_lightsemissive', .8, .79, .8, (1, .9)),
-        'cabin': flat('vehicle_interior', .055, .057, .062, (.1, .2)), 'dash': flat('vehicle_interior', .035, .036, .04, (.12, .25)), 'cloth': flat('vehicle_interior', .075, .078, .088, (.05, .08)), 'wheel': flat('vehicle_interior', .025, .025, .027, (.2, .35)),
+        'cabin': flat('vehicle_paint1', .055, .057, .062, (.1, .2), id=49), 'card': flat('vehicle_paint1', .055, .057, .062, (.1, .2), id=175), 'dash': flat('vehicle_paint1', .035, .036, .04, (.12, .25), id=41), 'cloth': flat('vehicle_paint1', .075, .078, .088, (.05, .08), id=46), 'wheel': flat('vehicle_paint1', .025, .025, .027, (.2, .35), id=42),
         'glass': flat('vehicle_vehglass', .02, .02, .02, (1, 1)), 'glass dark': flat('vehicle_vehglass', .01, .01, .01, (1, 1)),
         'lens clear': flat('vehicle_decal', 1, 1, 1, (1, 1), see=.5), 'lens amber': flat('vehicle_decal', .9, .35, .02, (1, 1), see=.65), 'lens red': flat('vehicle_decal', .55, .01, .01, (1, 1), see=.7)},
     bones={'chassis': (0, 0, .5), 'bodyshell': (0, 0, .5), 'wheel_lf': (-.727, 1.155, .299), 'wheel_rf': (.727, 1.155, .299), 'wheel_lr': (-.727, -1.173, .299), 'wheel_rr': (.727, -1.173, .299),
         'hub_lf': (-.70, 1.155, .299), 'hub_rf': (.70, 1.155, .299), 'hub_lr': (-.70, -1.173, .299), 'hub_rr': (.70, -1.173, .299),
         'door_dside_f': (-.79, .64, .58), 'door_pside_f': (.79, .64, .58), 'bonnet': (0, .72, .86), 'boot': (0, -.80, 1.21), 'bumper_f': (0, 1.7, .42), 'bumper_r': (0, -1.7, .45),
-        'seat_dside_f': (-.39, .04, .53), 'seat_pside_f': (.39, .04, .53), 'steeringwheel': (-.395, .34, .83),
+        'seat_dside_f': (-.39, .04, .45), 'seat_pside_f': (.39, .04, .45), 'steeringwheel': (-.395, .34, .83),
         'headlight_l': (-.55, 1.63, .60), 'headlight_r': (.55, 1.63, .60), 'taillight_l': (-.70, -1.69, .725), 'taillight_r': (.70, -1.69, .725), 'brakelight_m': (0, -1.75, .96),
         'exhaust': (-.58, -1.8, .33), 'engine': (0, 1.2, .6)},
     parents={'windscreen_r': 'boot', 'brakelight_m': 'boot', 'window_lf': 'door_dside_f', 'window_rf': 'door_pside_f'},
@@ -24,7 +24,7 @@ MAT = {'Body_Bolts': 'plastic', 'Body_Plastic': 'plastic', 'Body': 'paint', 'Bum
        'Interior_Panel': 'dash', 'Interior_Steering': 'wheel', 'Interior_Base': 'cabin', 'Keyholes': 'chrome', 'Logos': 'badge', 'Mirrors_Side_Glass': 'chrome', 'Mirrors_Side_Base': 'plastic', 'Taillights_AddStop_Body': 'plastic', 'Window': 'plastic', 'Wippers': 'plastic'}
 def door(c): return 'door_%s_f' % ('dside' if c[0] < 0 else 'pside')
 def cut(obj, c, n, uv):
-    if obj == 'Interior_Base' and abs(c[0]) > .60 and -.60 < c[1] < .56 and .36 < c[2] < .845 and n[0] * c[0] < 0 and abs(n[0]) > .5: return door(c)
+    if obj == 'Interior_Base' and abs(c[0]) > .60 and -.60 < c[1] < .56 and .36 < c[2] < .845 and n[0] * c[0] < 0 and abs(n[0]) > .5: return door(c), 'card'
     # (One reflector lies behind several lamps: apart, each goes to its own lamp of the game's.)
     if obj == 'Headlights_Reflector' and abs(c[0]) > .675: return 'bodyshell', 'lamp turn'
     if obj == 'Taillights_Reflector' and abs(c[0]) > .655: return 'bodyshell', 'lamp turn' if abs(c[0]) < .725 else 'lamp side'

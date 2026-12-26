@@ -1,0 +1,4 @@
+W=D:/GTA6/Squeegeeta/squeegeeta-data/car-tools; cd $W; export OPENSIX_DATA_FOLDER=$W/data BLENDER_USER_RESOURCES=$W/blender
+one() { mkdir -p work/$2/out; [ -f work/livery-$4.json ] && export OPENSIX_LIVERY_LAYOUT=$W/work/livery-$4.json || unset OPENSIX_LIVERY_LAYOUT; nice -n 19 opensix-new/opensix.exe gta6 vehicle-port $W/mods/$1 --name $3 --donor $4 --display-name "$5" --make "$6" --game D:/GTA6 --mods $W/no-mods --work $W/work/$2 --pack-only > work/$2/log.txt 2>&1; echo "$3: $(tail -1 work/$2/log.txt | cut -c1-200)"; dump/bin/Release/net10.0/dump.exe pack $W/work/$2/$3.o6veh $W/work/$2/out > /dev/null; }
+one cbr600 cbr600 cbr600rr double "CBR600RR" Honda & one cbr600w cbr600w cbr600rrw double "CBR600RR" Honda & wait
+one fbarea fireblade fireblade sfb1000 "CBR1000RR-R" Honda & one jgmarea jgm cbr1000rrr sfb1000 "CBR1000RR-R" Honda & one hdarea harley streetglide sovereign107 "Street Glide" Harley-Davidson & wait; echo ALLDONE

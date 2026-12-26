@@ -1,0 +1,155 @@
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+index f0bafaf..45d1873 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -111,7 +111,7 @@ public sealed record Gta6VehiclePart(string Bone, string Object, string Material
+                 Cover = part.TryGetProperty("cover", out var cover) && cover.EnumerateArray().Select(c => c.GetSingle()).ToArray() is [var red, var green, var blue] ? new Vector3(red, green, blue) : null,
+             });
+         }
+-        return parts;
++        return Gta6VehiclePaintAreas.Split(parts);
+     }
+ 
+     /// <summary>The colour map export_vehicle.py baked (<c>&lt;stem&gt;_atlas.bgra</c>: u32 width, u32 height, BGRA rows), if any.</summary>
+@@ -4948,7 +4948,7 @@ public static partial class Gta6VehicleBody
+                     {
+                         int side = LiveryView(piece.Positions, piece.Normals, piece.Indices[t], piece.Indices[t + 1], piece.Indices[t + 2]);
+                         // (Paint on an ID that isn't the body's, a frame or a seat, lies on the sheet's empty corner, as the donor's does.)
+-                        bool body = piece.ColourId is < 6 or (>= 107 and <= 111);
++                        bool body = Gta6VehiclePaintAreas.On ? piece.ColourId is < 6 or (>= 59 and <= 64) or 69 or 71 : piece.ColourId is < 6 or (>= 107 and <= 111);
+                         if (body && (side < 0 || sides[side] is null))
+                             continue;
+                         double[][] view = body ? sides[side]! : [[0, 0, 0.004], [0, 0, 0.995]];
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs
+new file mode 100644
+index 0000000..80dea18
+--- /dev/null
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs
+@@ -0,0 +1,127 @@
++using System.Numerics;
++
++namespace OpenSix.Core.Formats.Gta6.Port;
++
++/// <summary>
++/// The paint shop's areas on a ported car. Every car of the game numbers its painted panels alike (vertex slot 24's material
++/// ID, measured on blista2, sugoi and chavosxs: 0 body, 1 bonnet, 2 and 3 bumpers, 4 roof, 5 hatch or boot lid, 59 and 60 front
++/// doors, 61 and 62 front wings, 63 and 64 rear doors, 69 and 71 mirrors), and the shop's areas are lists of these IDs. A model
++/// has one paint all over: with it all on ID 0 only the main respray did anything. OPENSIX_PAINT_AREAS (the IDs the donor's
++/// own body has, comma between) turns this on; a panel whose ID isn't in it stays body.
++/// </summary>
++static class Gta6VehiclePaintAreas
++{
++    public static bool On => Environment.GetEnvironmentVariable("OPENSIX_PAINT_AREAS") is { Length: > 0 };
++
++    public static IReadOnlyList<Gta6VehiclePart> Split(IReadOnlyList<Gta6VehiclePart> parts)
++    {
++        if (Environment.GetEnvironmentVariable("OPENSIX_PAINT_AREAS") is not { Length: > 0 } text)
++            return parts;
++        var known = text.Split(',').Select(int.Parse).ToHashSet();
++        var doors = parts.Where(p => p.Bone.Equals("door_dside_f", StringComparison.OrdinalIgnoreCase) && Own(p)).SelectMany(p => p.Indices.Select(i => p.Positions[i])).ToList();
++        if (doors.Count == 0)
++            return parts;
++        Vector3 low = doors.Aggregate(Vector3.Min), high = doors.Aggregate(Vector3.Max);
++        float side = MathF.Max(MathF.Abs(low.X), MathF.Abs(high.X)), top = parts.Where(Own).SelectMany(p => p.Positions).Max(p => p.Z);
++        float mirrorsFrom = (low.Z + high.Z) / 2;
++        var result = new List<Gta6VehiclePart>();
++        foreach (var part in parts)
++        {
++            if (!Own(part))
++            {
++                result.Add(part);
++                continue;
++            }
++            var piece = Loose(part);
++            var ids = new Dictionary<int, int>();
++            foreach (var group in Enumerable.Range(0, part.Indices.Length / 3).GroupBy(t => piece[t]))
++            {
++                var points = group.SelectMany(t => new[] { part.Positions[part.Indices[t * 3]], part.Positions[part.Indices[t * 3 + 1]], part.Positions[part.Indices[t * 3 + 2]] }).ToList();
++                int id = Area(part.Bone.ToLowerInvariant(), points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max));
++                ids[group.Key] = known.Contains(id) ? id : 0;
++            }
++            foreach (var group in Enumerable.Range(0, part.Indices.Length / 3).GroupBy(t => ids[piece[t]]).OrderBy(g => g.Key))
++            {
++                var map = new Dictionary<int, int>();
++                var indices = new List<int>();
++                foreach (int t in group)
++                    for (int k = 0; k < 3; k++)
++                    {
++                        int v = part.Indices[t * 3 + k];
++                        if (!map.TryGetValue(v, out int at))
++                            map[v] = at = map.Count;
++                        indices.Add(at);
++                    }
++                int[] used = [.. map.OrderBy(m => m.Value).Select(m => m.Key)];
++                result.Add(part with
++                {
++                    Layer = $"ID {group.Key}",
++                    Positions = [.. used.Select(v => part.Positions[v])],
++                    Normals = [.. used.Select(v => part.Normals[v])],
++                    TexCoords = [.. used.Select(v => part.TexCoords[v])],
++                    Indices = [.. indices],
++                });
++            }
++        }
++        return result;
++
++        static bool Own(Gta6VehiclePart p) => p.Category == Gta6VehiclePart.Paint && p.Layer == "PRIMARY" && p.Indices.Length > 0;
++
++        int Area(string bone, Vector3 from, Vector3 to)
++        {
++            var middle = (from + to) / 2;
++            bool left = middle.X < 0;
++            float inner = from.X * to.X > 0 ? MathF.Min(MathF.Abs(from.X), MathF.Abs(to.X)) : 0, outer = MathF.Max(MathF.Abs(from.X), MathF.Abs(to.X));
++            switch (bone)
++            {
++                case "bonnet": return 1;
++                case "bumper_f": return 2;
++                case "bumper_r": return 3;
++                case "boot": return 5;
++                case "door_dside_f":
++                case "door_pside_f":
++                    // A mirror's housing: past the door's skin or on it, high, near the door's front end, no longer than 35 cm.
++                    if (from.Z > mirrorsFrom && middle.Y > high.Y - 0.5f && to.Y - from.Y < 0.35f && outer > side - 0.12f && to.Z - from.Z is > 0.05f and < 0.3f)
++                        return left ? 69 : 71;
++                    return bone == "door_dside_f" ? 59 : 60;
++                case "door_dside_r": return 63;
++                case "door_pside_r": return 64;
++            }
++            // A front wing: a piece of its own ahead of the door's front end, on the outside, below the screen.
++            if (inner > side * 0.55f && middle.Y > high.Y && from.Y > high.Y - 0.35f && to.Y - from.Y > 0.4f && to.Z < top - 0.12f)
++                return left ? 61 : 62;
++            // The roof's skin: a piece of its own across the car, flat, at its top.
++            if (inner == 0 && outer > side * 0.4f && from.Z > top - 0.2f && to.Y < high.Y + 0.1f)
++                return 4;
++            return 0;
++        }
++    }
++
++    // Each triangle's loose piece: triangles joined over corners within 0.2 mm.
++    static int[] Loose(Gta6VehiclePart part)
++    {
++        var at = new Dictionary<(int, int, int), int>();
++        var corner = new int[part.Positions.Length];
++        for (int i = 0; i < corner.Length; i++)
++        {
++            var p = part.Positions[i] / 0.0002f;
++            var key = ((int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z));
++            if (!at.TryGetValue(key, out corner[i]))
++                at[key] = corner[i] = at.Count;
++        }
++        var up = Enumerable.Range(0, at.Count).ToArray();
++        int Find(int a)
++        {
++            while (up[a] != a)
++                a = up[a] = up[up[a]];
++            return a;
++        }
++        for (int t = 0; t + 2 < part.Indices.Length; t += 3)
++        {
++            int a = Find(corner[part.Indices[t]]);
++            up[Find(corner[part.Indices[t + 1]])] = a;
++            up[Find(corner[part.Indices[t + 2]])] = Find(a);
++        }
++        return [.. Enumerable.Range(0, part.Indices.Length / 3).Select(t => Find(corner[part.Indices[t * 3]]))];
++    }
++}

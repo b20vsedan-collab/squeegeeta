@@ -1929,3 +1929,14 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   shop's paint areas; wrap layout on SiR, Civic, Integra and '88; Integra's rear bench 5.5 cm lower. Loader test passed;
   **not seen in the game.** How: `docs/vehicle-modding.md` (the user's checklist for every conversion is there),
   `scripts/car-tools/prep`, `opensix-paint.patch` (after the other four).
+- Batch 149 (Dec 25). (a) Mods tab: **Knee Down** (mrbobmac 1.0, no licence, download by hand: the launcher takes the zip from the
+  player's Downloads, checks the script's hash, keeps their edits of it) and **Real Florida** (ZBGC's Overhaul Lite 2.9.6 from its
+  release: 5,006 files *moved* between `mods-session\florida` and the session by units.txt; badges always left out; with Real
+  logos on, everything in the `ttdb_vehicles` pools too, since the game then reads our copies of those files). It alone brings
+  vise-vfs.asi, which hooks the game's RegisterStreamingFile and GetDevice; OpenSix Lite hooks NtReadFile. `VISE_GAME_DIR` is set
+  for it. Its author's Real Brands VI 1.11.0 is in it but for badges and a radio: not added. Extended shops starts with
+  `shop_grid=0` (user: "it cant be a list in this way"). Test-StoryMods covers all of it. **None seen in the game.**
+  Looked at and left out: "DLSS 5" for larp (ReShade + GITC Uplift + NVIDIA's neural rendering: single-digit fps reported on a
+  3080) and frame-generation-but-better (sets up OptiScaler for Vodka RDNA only).
+  (b) Paint areas on all nine own models, CBR600RR subframe no longer chrome, seats of both CR-Xs lower (own-11, on the user's PC,
+  loader test passed). **Not seen in the game.** `docs/vehicle-modding.md`, `opensix-areas.patch`.

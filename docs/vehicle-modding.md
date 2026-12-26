@@ -27,8 +27,9 @@ game, **built** (in the files and renders, not looked at in the game yet), **ope
    the menu's name = what it really is.
 7. Tell the user which shop options do nothing on this model.
 
-So far: the CBR600RR has 1 to 4 (**built**); Civic, Integra, both CR-Xs have 3 and 4, the Integra 2, and on them only the main
-paint is on its area. Fireblades and Street Glide: main paint only.
+So far (built, own-11, **not seen in the game**): paint areas on all nine models. Not on an area of their own: the Civic's
+textured interior, the SiR's fenders, the Integra's roof and fenders (they follow the main paint). Fireblade and CBR1000RR-R:
+the whole fairing is one area. Wraps: the CBR600RR and the cars, not the other bikes.
 
 ## Paint areas (built)
 
@@ -36,6 +37,14 @@ paint is on its area. Fireblades and Street Glide: main paint only.
 - The paint shop's areas are items of type 6225734F in `<car>/vehicleinfo`: a name and a list of IDs (`prep/pzone.py <car>
   <base item>`; `pre5.py` also lists the IDs in no area, which never change colour).
 - A source material named `... [ID n]` comes out with ID n (`opensix-paint.patch`).
+- Without material names to go by, `OPENSIX_PAINT_AREAS=0,1,2,...` (`opensix-areas.patch`, the last one) splits the main paint by
+  bone and loose piece into the listed IDs, only those the donor has (`prep/port-areas.sh`; bikes: `prep/bikeareas.py`).
+  `prep/idbox.py` lists each ID with its size and place: look at it and at `matview.py`'s picture after every port.
+- Cars share one numbering: 0 body, 1 bonnet, 2/3 bumpers, 4 roof (not blista2), 5 hatch, 59/60 front doors, 61/62 fenders, 63/64
+  rear doors, 65/66 bumper trim, 69/71 mirrors, 74-77 handles; 41 dash, 42 wheel, 46-48 seats, 49 cabin, 52 headliner, 175 door
+  cards, 184 pillars. Bikes share another (0 nose, 1 tail, 2 fender, 4 tank, 6 frame, 7 subframe, 46 seat, 59 forks, 61
+  swingarm, 126 never painted; Street Glide also 3 rear fender, 5 side covers, 107/108 bags).
+- An ID also brings the donor's *default* material: 113 on the Double-T is chrome (42725904), which nothing on a CBR is. 7 isn't.
 - Double-T: main respray 0-5, 107-111, 153, 154 (nose 0, tail 1, fender 2, tank 4, sides 110, belly 111); main frame 6;
   subframe 113; swingarm 61; engine 13-25 and 63-91; forks 57, 59, 60; exhaust 17, 124; seat 46-48; grips 43; levers 24;
   caliper 32. Never repainted: 112 gloss black, 126 matte black plastic. Other vehicles have their own numbers.
@@ -54,6 +63,8 @@ split into bowl, lens and colour; what is inside the wheel arches stays out of t
 | Tyre without a rim, a fat tyre with a small hole (seen) | The CRX had rims with the donor's wheel row and lost them in the build that wrote its own sizes (0.291/0.204) into it; why the game does that isn't known. Not the pack's shared file, as batch 146 said: without it they were still missing | Leave the donor's wheel row as it is. Built. (Smallest stock car wheel: radius 0.294, rim 0.206, sentinelclassic2) |
 | Looks like a monster truck (seen) | A 1991 hatch's small wheels in tall arches, no rims, the donor's wider rear track standing out of the body | The donor's wheels (34 mm more radius, so that much less gap), each corner's bones moved to the model's track. Built |
 | Driver's head through the roof (seen) | The driver sits on the donor's *seat bone*. Moving the whole body moves the bone with it, so nothing changes (batch 146's mistake) | `MoveHinges`: seat_dside_f, steeringwheel, pedals and passenger seat to the model's own bones, from 1 cm on for a car (it was only far ones). Built |
+| No rims, or a car on stilts, on one player's car only (seen) | The game draws the rims and suspension *saved on that car*; ours was saved while the model was broken | Buy any rims and a height once in a shop. Nothing to fix in the model |
+| Head at the roof though the seat bone is the model's own (seen) | A CR-X is low: 0.60 to 0.67 m from seat bone to roof, stock Blista 0.80 | `prep/headroom.py`; bone (and cushion) lowered to about 0.73-0.76. Built |
 | Black trim in the car's colour, dark only in the paint shop (seen) | The part is GTA V's second *paint*, and GTA VI's second paint follows the first on most cars. Every colour set in `carvariations.meta` with a black second colour says it is plastic | `squee-fix.json`: that material becomes one of the model's plain blacks. Built |
 | Clear lens drawn amber (seen) | A clear cover over an indicator took the donor's amber glass | A cover's own colour wins. Built |
 | Clear corner lens on a car sold with an amber one | The model is another market's version | `squee-fix.json`. Built |
