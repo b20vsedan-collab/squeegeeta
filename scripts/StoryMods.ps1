@@ -1062,7 +1062,60 @@ function Add-SqModsPage($Settings) {
 }
 
 # ---- The Cars tab: a page per kind, each car by its name in the game with what it can be.
+# Local upgrade only. No models or executable content are downloaded.
+function Install-SqCrx91([string]$LauncherHome, [string]$Source) {
+    $ErrorActionPreference = 'Stop'
+    $live = Join-Path $LauncherHome 'own-cars'
+    $backup = Join-Path $LauncherHome 'own-cars-before-crx91'
+    if ((Test-Path -LiteralPath $backup) -or !(Test-Path -LiteralPath "$Source\own.bin")) { return }
+    $old = @{
+        'own-cars.txt' = '8C49FF18E225A1DFCE8025DF5C4348E338D8AC8532FA1EB79A8EB1DA1452AC40'
+        'own-names.txt' = '4294AF40A348A98AE2B814713330E0701A2E200BFD303DD5128C12CF4DBC575A'
+        'own-packs.bin' = 'E4EB057500072EBADFABB2BC963DDBA00E5801789669448555BB0F21CCA2949E'
+        'own-packs.txt' = 'DB20C09FDBC6CFEE0442D1A4B589560ED8253535F45289FB2E08796ACBEF5380'
+        'own-seats.txt' = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+        'own.bin' = 'ECC0C4F533834A194261243E5F5BB8F369D4E215B1D7DF2C04E38AFC49C8D3D0'
+    }
+    $new = @{
+        'own-cars.txt' = '59EB7E6FF4E5DEF73D842C5DFABDED43CB0EE4B2AEBB8EB7C7BA3D809E5AFF37'
+        'own-names.txt' = '2DB76461E09CE1E5A6C517C65497C3027BA08C3CD4A14903A397C399A83FC99F'
+        'own-packs.bin' = 'B7BDAA4EA6C1DAA64BD822B4ED250B44F37285901E78B617E8F2E892606C3F30'
+        'own-packs.txt' = '775FA9C34ECE77F7E6505A8D95A4A91578D041B479B7447C6A445C2A9D698CC7'
+        'own-seats.txt' = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+        'own.bin' = '8B2C83216B8E16D6197C0099D7880F4A547D88C8A687AE9A6B386A9968365E33'
+    }
+    function Check-Pack($dir,$expected) {
+        foreach ($file in $expected.Keys) {
+            if ((Get-FileHash -LiteralPath (Join-Path $dir $file) -Algorithm SHA256).Hash -ne $expected[$file]) {
+                throw "Unexpected $file in $dir. The upgrade requires the original own-17 and CR-X V2 packs."
+            }
+        }
+    }
+    if (Get-Process squeegta,larp,game_scarlett_master -ErrorAction SilentlyContinue) { return }
+    if ([Windows.Forms.MessageBox]::Show("Install the local 1991 Honda CR-X Si V2 pack? This replaces the 1988 option and backs up the current pack. Choose No to keep it and ask again next launch.",'CR-X V2','YesNo','Question') -ne 'Yes') { return }
+    Check-Pack $live $old
+    $temp = Join-Path $LauncherHome ('crx91-' + [guid]::NewGuid())
+    [void][IO.Directory]::CreateDirectory($temp)
+    try {
+        foreach ($file in $new.Keys) { [IO.File]::Copy((Join-Path $Source $file),(Join-Path $temp $file)) }
+        Check-Pack $temp $new
+        if (Get-Process squeegta,larp,game_scarlett_master -ErrorAction SilentlyContinue) { throw 'Close the game before installing CR-X V2.' }
+        [IO.Directory]::Move($live,$backup)
+        try { [IO.Directory]::Move($temp,$live) }
+        catch { [IO.Directory]::Move($backup,$live); throw }
+    } finally {
+        if ([IO.Directory]::Exists($temp)) {
+            foreach ($file in $new.Keys) { [IO.File]::Delete((Join-Path $temp $file)) }
+            [IO.Directory]::Delete($temp)
+        }
+    }
+}
+
 function Add-SqCarsPage($Settings) {
+    $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
+    try { Install-SqCrx91 $home_ $source91 }
+    catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
+
     $outer = $script:page; $outer.AutoScroll = $false
     $labelW = 150   # (Add-Row's, narrower here: the real cars' names are long.)
     $picks = @(Get-SqCarPicks $Settings.CarPicks); $own = @(Get-SqOwnCars (Get-SqStage $home_))

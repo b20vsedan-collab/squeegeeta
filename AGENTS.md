@@ -1977,3 +1977,6 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
 ModsView.ps1 groups story switches, keeps their settings, and shows controls for one item at a time. VisfSolo selects the local VISF-v0.1.33-wip.zip standalone package. It shares story saves with the usual pre-launch backup, runs under mods-session/visf-0133, and pauses VISE, Truekeys, OpenSix and all other managed extras. Return to Story mods to use the saved choices. No game patches. See scripts/tests/Test-StoryView.ps1 for offline checks. Gameplay unverified.
 
 User confirms the 1988 USDM CR-X base can swap the linked 1991 JDM SiR front end (splitter), hood separately, and rear bumper plus tails (diffuser). Use these as regression cases. Next conversion research includes independent frame/fairing materials on bikes, metallic finishes, and documenting tested donor-slot visibility, paint areas and persistence rules for a repeatable skill. Do not assume every vehicle shares the same slots.
+
+## Batch 156 - CR-X V2 local upgrade (base 5209699c)
+Story Cars offers a verified local own-17 to crx91 upgrade. Keeps own-cars-before-crx91. No models in git. Tested staged PowerShell install and selection redirects (29 on, zero off). Check fit, lights, seats and damage in game. Only two shop labels mapped.
