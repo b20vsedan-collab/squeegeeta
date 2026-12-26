@@ -1983,3 +1983,6 @@ Story Cars offers a verified local own-17 to crx91 upgrade. Keeps own-cars-befor
 
 ## Batch 157 - local CR-X Si V3 (10e6354d)
 Story Cars automatically upgrades a verified local V2 pack from Documents/ChatGPT/SqueeGTA/CRX-V3/pack3 and keeps own-cars-before-crx-v3. Same crx91 key. No vehicle data in Git. Tested Install-SqCrxV3 twice on a disposable V2 copy, verified both SHA256 hashes and ran Set-SqCarList with 73 compact redirects. Check head clearance, door damage, plate and street hoods in game. Integra unchanged.
+
+## Batch 158 - CR-X V4 (247aa870)
+Story Cars migrates the verified V3 pack from Documents/ChatGPT/SqueeGTA/CRX-V4/pack4 with a V3 backup. V3 user reports door stretching and curb damage. Its 85 mm seat drop put bounds 26 and 28 below ground. Restored full collision rebuild, V1 rig and seat movers on the 1991 Forza body. phys.py compared 1207 collision vertices and 58 local extents with V1. Only plate placement differs among child transforms. SiR lens materials and original Forza SiR mesh, V1 Honda and CRX meshes. Verified local migration twice and Set-SqCarList (73 compact redirects). Gameplay pending for doors, curbs, seating and rear trim. Integra deferred.

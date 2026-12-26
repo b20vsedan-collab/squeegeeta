@@ -1116,6 +1116,10 @@ function Add-SqCarsPage($Settings) {
         . (Join-Path $here 'scripts\CrxV3.ps1')
         Install-SqCrxV3 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V3\pack3')
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V3 installation failed') }
+    try {
+        . (Join-Path $here 'scripts\CrxV4.ps1')
+        Install-SqCrxV4 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V4\pack4')
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V4 installation failed') }
     $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
     try { Install-SqCrx91 $home_ $source91 }
     catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
