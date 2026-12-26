@@ -1980,3 +1980,6 @@ User confirms the 1988 USDM CR-X base can swap the linked 1991 JDM SiR front end
 
 ## Batch 156 - CR-X V2 local upgrade (base 5209699c)
 Story Cars offers a verified local own-17 to crx91 upgrade. Keeps own-cars-before-crx91. No models in git. Tested staged PowerShell install and selection redirects (29 on, zero off). Check fit, lights, seats and damage in game. Only two shop labels mapped.
+
+## Batch 157 - local CR-X Si V3 (10e6354d)
+Story Cars automatically upgrades a verified local V2 pack from Documents/ChatGPT/SqueeGTA/CRX-V3/pack3 and keeps own-cars-before-crx-v3. Same crx91 key. No vehicle data in Git. Tested Install-SqCrxV3 twice on a disposable V2 copy, verified both SHA256 hashes and ran Set-SqCarList with 73 compact redirects. Check head clearance, door damage, plate and street hoods in game. Integra unchanged.
