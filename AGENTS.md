@@ -1962,3 +1962,9 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   "JDM SIR Conversion" (its upgrades, exhaust and wheels kept, spoiler and skirts out), names in both of VISE's stores, drivers 10 cm lower through
   VISE (`own-car-seats.luau`). Details in docs/vehicle-modding.md. **Not seen in the game.** Next: the car-conversion skill, its first test the
   R34 (Downloads) in place of the Elegy; GTA V handling only as a reference where a car feels wrong.
+
+## Story Mods UI and VISF (based on 786c4b08)
+
+ModsView.ps1 groups story switches, keeps their settings, and shows controls for one item at a time. VisfSolo selects the local VISF-v0.1.33-wip.zip standalone package. It shares story saves with the usual pre-launch backup, runs under mods-session/visf-0133, and pauses VISE, Truekeys, OpenSix and all other managed extras. Return to Story mods to use the saved choices. No game patches. See scripts/tests/Test-StoryView.ps1 for offline checks. Gameplay unverified.
+
+User confirms the 1988 USDM CR-X base can swap the linked 1991 JDM SiR front end (splitter), hood separately, and rear bumper plus tails (diffuser). Use these as regression cases. Next conversion research includes independent frame/fairing materials on bikes, metallic finishes, and documenting tested donor-slot visibility, paint areas and persistence rules for a repeatable skill. Do not assume every vehicle shares the same slots.

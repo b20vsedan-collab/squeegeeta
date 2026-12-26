@@ -396,6 +396,7 @@ $defaults = [ordered]@{
     ProfileKey = '0'
     JoinWake = '1'                # 0 | 1 | all | report: wake sleeping job workers when main waits on a task graph (GIMZZY's LARP_JOIN_WAKE)
     # (12-25, user: mods for story mode, with switches.) scripts/StoryMods.ps1; off is the launcher as without them.
+    VisfSolo = '0'             # local VISF release, isolated from VISE and other story mods
     RealCars = '0'                # 1: the modded cars in CarPicks (Cars tab)
     CarPicks = ''                 # the Cars tab: id=own.key, by commas; not there is the game's own
     RealLogos = '0'               # 1: robin00795's real makers' badges on the vehicles left on default (Cars tab)
@@ -820,6 +821,9 @@ $storyMods = (Split-Path $home_ -Leaf) -eq 'launcher'
 . (Join-Path $here 'scripts\TrueKeysTab.ps1')
 
 function Start-Game($s, [scriptblock]$Say) {
+    if ($storyMods -and $s.VisfSolo -eq '1' -and ($s.Engine2 -ne 'squeegeeta' -or $s.Pgo3 -eq 'train')) {
+        throw 'VISF requires Squeegeeta without build training. Switch back to Story mods or change engine.'
+    }
     $vodka = $s.Engine2 -eq 'vodka'
     # (`$gimzzy` below means "another project's larp": none of this build's own switches are set for it.)
     $gimzzy = $s.Engine2 -in 'gimzzy', 'vodka'
@@ -1004,9 +1008,9 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_AUDIO_DEVICE = $s.AudioDeviceId
         LARP_AUDIO_VOLUME = $s.Volume
     }
-    if ($storyMods -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
-    if ($storyMods -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
-    if ($storyMods -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     # Ours: the replacement shaders built with this engine. GIMZZY's package finds its own beside its larp.exe.
     if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = Get-ShaderPack $s $bin }
     # VODKA's own replacement shaders (its zip's shader-replace), not the runtime's.
@@ -2178,7 +2182,7 @@ function Get-Chosen {
     $s.DlssModel = $modelRow.SelectedItem.Value
     $s.WholeFades = $fadesRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
-    if ($script:modCars) { $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.RealLogos = $script:modLogos.SelectedItem.Value; foreach ($m in $script:modSwitch.Keys) { $s.$m = $script:modSwitch[$m].SelectedItem.Value }; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
+    if ($script:modCars) { $s.VisfSolo = $script:sqSession.SelectedItem.Value; $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.RealLogos = $script:modLogos.SelectedItem.Value; foreach ($m in $script:modSwitch.Keys) { $s.$m = $script:modSwitch[$m].SelectedItem.Value }; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value
     $s.Ordered101 = $ordered101Row.SelectedItem.Value
     $s.MergeWatch = $mergeRow.SelectedItem.Value

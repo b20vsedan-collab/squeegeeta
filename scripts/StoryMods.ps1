@@ -937,6 +937,10 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
 
 # For Start-Game: the engine to start. Unchanged with no mod on.
 function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [string]$Data, [scriptblock]$Say) {
+    if ($s.VisfSolo -eq '1') {
+        & $Say 'Preparing the standalone VISF session...'
+        return Start-SqVisfSession $LauncherHome $Engine $Data
+    }
     $cars = Test-SqCarsOn $s; $logos = Test-SqLogosOn $s; $mods = @(Get-SqModsOn $s)
     if (-not $cars -and -not $logos -and -not $mods) { return $Engine }
     $gameDir = Split-Path -Parent $Game; $stage = Get-SqStage $LauncherHome
@@ -954,6 +958,7 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
 
 # After a session with mods: one line on how they did, or '' when none was on.
 function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
+    if ($Run.Settings.VisfSolo -eq '1') { return 'VISF standalone session. Other story mods were paused.' }
     $on = @(); if (Test-SqCarsOn $Run.Settings) { $on += 'Modded cars' }; if (Test-SqLogosOn $Run.Settings) { $on += 'Real logos' }; foreach ($m in Get-SqModsOn $Run.Settings) { $on += $script:sqMods[$m].Name }
     if (-not $on -or $Run.Engine -ne 'squeegeeta') { return '' }
     $bin = Join-Path (Get-SqStage $LauncherHome) 'bin'; $say = @()
@@ -1028,64 +1033,24 @@ function Remove-SqMods([string]$LauncherHome, [string]$GameDir) {
 }
 
 # ---- The Mods tab (on the page New-Page made)
+. (Join-Path $PSScriptRoot 'VisfSession.ps1')
+. (Join-Path $PSScriptRoot 'ModsView.ps1')
 function Add-SqModsPage($Settings) {
-    if (-not $script:modSwitch) { $script:modSwitch = @{} }
-    $hint = { param($Label, $Text, $Height) $l = New-Object System.Windows.Forms.Label; $l.Text = $Text; $l.ForeColor = $muted; $l.UseMnemonic = $false; $l.AutoSize = $false; $l.Size = New-Object System.Drawing.Size(230, $Height); Add-Row $Label $l }
-    Add-Section 'About this tab' 'Extras for story mode, each with its own switch. Turn one off and the next Play is the normal game again. Your game files are never changed, none of this is a cheat menu, and your saves are backed up before every session with a mod on.' -Left
-    $offOn = @((Item 'Off' '0'), (Item 'On' '1'))
-    Add-Section 'Modded cars and bikes' 'Picked one by one on the Cars tab, for every car you have a model for. The car loader is a 3.6 GB download, from Politohh''s page.'
-    Add-Section 'Wheelies (Twelve O''Clock)' 'Controlled wheelies on dirt bikes, motorcycles, quads and bicycles, and a crew to ride with. By ywsav; runs on VISE, which comes with it.'
-    $script:modSwitch.Wheelies = Add-Choice 'Wheelies' $offOn $Settings.Wheelies "Lift: left stick back with the gas (Ctrl + W on keyboard). Steer with the stick; let go to come down.`nDon't add another wheelie mod."
-    & $hint 'In game' "Lift   stick back + gas`nSwerve   hold horn, flick stick`nCrew   hold D-pad right, tap L1`nSettings   F12, or D-pad down + L1" 72
-    Add-Section 'Custom radio' 'Your own music as a station on the radio wheel: YouTube and SoundCloud links, a folder of songs, or Spotify. By kunaiss, 2.0.4.'
-    $script:modSwitch.CustomRadio = Add-Choice 'Custom radio' $offOn $Settings.CustomRadio "Links must be public or unlisted. Copy one, then in game: Pause > Custom Radio Settings > Sources > YouTube Links > Add copied link. The first link fetches the tools it needs (150 MB). Spotify: have the desktop app open; Free works too.`nOther cars and shops play your music now and then; Custom Radio chance in its settings turns that down."
-    & $hint 'In game' "Tune in   pick Custom on the radio wheel`nOn the wheel   D-pad up / down: song`n   X / Square: next source" 54
-    $music = New-Object System.Windows.Forms.Button
-    $music.Text = 'Open the music folder'; $music.Width = 190; $music.Height = 29
-    Add-Row 'Your own songs' $music 'MP3, FLAC, WAV, OGG, M4A and more; folders too. New songs join within seconds, also while playing.'
-    $music.Add_Click({
-        $f = Join-Path (Get-SqRadioFolder (Get-SqStage $home_)) 'music'
-        if (Test-Path -LiteralPath $f) { Start-Process explorer.exe -ArgumentList "`"$f`"" } else { & $say 'Turn Custom radio on and press Install / update first.' }
-    })
-    Add-Section 'Dashboard' 'Speed, revs, fuel and warning lights on screen, with a look for sports cars and bikes, sedans, trucks and classics. By Valenza.dev.'
-    $script:modSwitch.Dashboard = Add-Choice 'Dashboard' $offOn $Settings.Dashboard "Shows by itself in a car or on a bike. Its keys are for a US keyboard and optional. \ moves and sizes it with the arrows and J / K, and switches mph and km/h with L; \ again saves.`nWith the seat belt on you can't get out until you take it off."
-    & $hint 'In game' "Move it   \`nSignals   J and K      Hazards   ;`nLights   L      Seat belt   '      Lock   ]" 54
-    Add-Section 'Emotes' 'A wheel of 157 dances and emotes with music, alone or with people nearby. By the VI Emotes contributors. A 0.6 GB download.'
-    $script:modSwitch.Emotes = Add-Choice 'Emotes' $offOn $Settings.Emotes "On foot. Party mode makes people around you dance along: 40 at most here, because its own 500 slows the game down. Moving ends an emote.`nIt plays short clips of the emotes' songs, which streaming sites may mute."
-    & $hint 'In game' "Wheel   hold B, or D-pad left + R3`nPages   L1 and R1`nParty mode   Y / Triangle on the wheel" 54
-    Add-Section 'Homestead' 'Buy, furnish and sell homes and garages with in-game money. By seven, 0.4.0. A 93 MB download.'
-    $script:modSwitch.Homestead = Add-Choice 'Homestead' $offOn $Settings.Homestead "Keeps its homes beside your saves, and buying spends that save's money: save by hand after a purchase. Furniture is real objects, so a packed home costs some CPU while you are near it. Leave its Large vehicle collection off: going past 38 cars and then playing without Homestead loses the extra cars."
-    & $hint 'In game' "Menu   H, on foot`nWheel   hold H, or hold L3 + R3" 38
-    Add-Section 'Extended shops' 'Hair, tattoos, nails, grillz and 27,800 clothes from the people of Leonida in the game''s own shops, and play as 200 story characters. By iMex6K, 1.3.2; runs on VISE. A 20 MB download.'
-    $script:modSwitch.ExtendedShops = Add-Choice 'Extended shops' $offOn $Settings.ExtendedShops "What you buy costs game money and is kept in your save. Before you turn this off for good: its menu > Styles > Remove all styles of the mod, for Jason and for Lucia, then save. Without the mod the game can't show them.`nIt asks how you want to play the first time; Complete is its author's pick."
-    & $hint 'In game' "Menu   R3 + D-pad right, or Ctrl + M`nRandom look   R3 + D-pad up`nNext color   View button, or V`nMoves with the arrow keys or D-pad, not the mouse" 70
-    Add-Section 'Better GPS' 'Shorter routes to your pin, arrows on the road to follow, and a minimap you can zoom. By Alexr03 (x3GPS 0.3.3).'
-    $script:modSwitch.BetterGps = Add-Choice 'Better GPS' $offOn $Settings.BetterGps "For the pins you set, while you drive. It starts on Smart, which may send you the wrong way down a one-way street; Legal in its menu doesn't."
-    & $hint 'In game' "Menu   Home (keyboard)`nMove and change   arrow keys" 38
-    Add-Section 'Real Florida' 'Real names and signs all over the state: roads, stores, gas stations, banks, billboards, police, plates, clothes, food, phone apps, places on the map, cars and guns, and The Big W bar. By ZBGC, Overhaul Lite 2.9.6, with its Real Brands; runs on VISE. A 0.5 GB download, 2 GB installed.'
-    $script:modSwitch.RealFlorida = Add-Choice 'Real Florida' $offOn $Settings.RealFlorida "Without its car badges. With Real logos on (Cars tab), its plates, police cars and vehicle stickers stay out too: both change the same pictures. It keeps up to 1 GB of pictures in memory."
-    Add-Section 'Knee Down' 'The view of a rider on motorcycles in first person: looks into the turn, drops toward the tank as you lean, moves with gas, brakes, bumps and wind. By mrbobmac, 1.0; runs on VISE.'
-    $script:modSwitch.KneeDown = Add-Choice 'Knee Down' $offOn $Settings.KneeDown "Download its zip yourself and leave it in your Downloads folder: libertycity.net, 'Realistic bike cam: Knee Down'. It changes nothing in third person or in cars.`nIts strength and the rest are at the top of mods-session\bin\scripts\bike_camera.luau; saving that file changes them while you ride."
-    & $hint 'In game' "First person on or off   F7, on a motorcycle`nLook around   right stick" 38
-    $filter = @((Item 'On (game default)' 'default'), (Item 'Off' 'off'))
-    Add-Section 'Screen filters' 'What the game lays over its picture. Built in: nothing to download, no cost in FPS.'
-    $script:modEdges = Add-Choice 'Dark edges' $filter $Settings.Vignette 'The darkened corners, top and sides of the screen (vignette). Off removes them. F10 in game changes it live.'
-    $script:modTint = Add-Choice 'Color tint' $filter $Settings.ColorTint 'The slight yellow-green tint over the whole picture. Off makes it neutral at the same brightness. New: not seen in game yet. F10 in game changes it live.'
-    Add-Section 'Install' 'Play installs what is on by itself. Do it here to download first and play later.'
-    $script:modState = New-Object System.Windows.Forms.Label
-    $script:modState.ForeColor = $muted; $script:modState.AutoSize = $false; $script:modState.Size = New-Object System.Drawing.Size(230, 144)
-    Add-Row 'Installed' $script:modState
-    $script:modInstall = New-Object System.Windows.Forms.Button
-    $script:modInstall.Text = 'Install / update'; $script:modInstall.Width = 190; $script:modInstall.Height = 29
-    Add-Row 'Mods that are on' $script:modInstall 'Downloads the mods switched on above. While it runs this button stops it; the next try goes on from there.'
-    $remove = New-Object System.Windows.Forms.Button
-    $remove.Text = 'Uninstall mods'; $remove.Width = 190; $remove.Height = 29
-    Add-Row 'Start over' $remove 'Deletes these mods and everything they downloaded, and switches them off. Your saves, their backups, your radio''s songs and links, your Extended shops settings, your keys, your picks on the Cars tab and the game stay.'
+    Add-SqModLibrary $Settings
+    $remove=$script:sqRemove
     Show-SqModState
     $script:modInstall.Add_Click({
         if ($script:sqSetup) { $script:sqSetup.cancel = $true; return }
         if ($script:run) { & $say 'Close the game before changing mods.'; return }
         $s = Get-Chosen; Save-Settings $s
+        if ($s.VisfSolo -eq '1') {
+            try {
+                & $say 'Checking the local VISF release...'
+                Install-SqVisf (Get-SqStage $home_)
+                & $say 'VISF is installed. Press Play.'
+            } catch { & $say $_.Exception.Message } finally { Update-SqModSummary }
+            return
+        }
         $mods = @(Get-SqModsOn $s)
         if (-not (Test-SqCarsOn $s) -and -not (Test-SqLogosOn $s) -and -not $mods) { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
         $script:modInstall.Text = 'Stop'
@@ -1097,10 +1062,11 @@ function Add-SqModsPage($Settings) {
     })
     $remove.Add_Click({
         if ($script:sqSetup -or $script:run) { & $say 'Close the game, or stop the download, first.'; return }
-        $answer = [System.Windows.Forms.MessageBox]::Show("Delete every mod on this tab and the Cars tab with its downloads?`n`nYour saves, Homestead's homes beside them, your radio's songs and links, your Truekeys keys and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
+        $answer = [System.Windows.Forms.MessageBox]::Show("Uninstall all story mods, including VISF and the Cars tab downloads? The original VISF ZIP stays in Downloads.`n`nYour saves, Homestead's homes beside them, your radio's songs and links, your Truekeys keys and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
         if ($answer -ne 'Yes') { return }
         try {
             Remove-SqMods $home_ (Split-Path -Parent (Get-GameExe))
+            $script:sqSession.SelectedIndex=0
             $script:modCars.SelectedIndex = 0; $script:modLogos.SelectedIndex = 0; foreach ($c in $script:modSwitch.Values) { $c.SelectedIndex = 0 }
             Save-Settings (Get-Chosen)
             & $say 'The mods are gone. Play is the normal game.'
@@ -1186,7 +1152,16 @@ function Show-SqModState {
     $cars = $false; try { if ($game) { $cars = Test-SqCars (Split-Path -Parent $game) (Get-SqStage $home_) } } catch { }
     $word = { param($b) if ($b) { 'installed' } else { 'not installed' } }
     $logos = $false; try { $logos = Test-SqLogos (Get-SqStage $home_) } catch { }
-    $lines = @("Modded cars: $(& $word $cars)", "Real logos: $(& $word $logos)")
-    foreach ($m in $script:sqMods.Values) { $there = $false; try { $there = & $m.Test (Get-SqStage $home_) } catch { }; $lines += "$($m.Name): $(& $word $there)" }
-    $script:modState.Text = $lines -join "`n"
+
+    foreach ($id in $script:sqBadges.Keys) {
+        $there=$false
+        try { $there=& $script:sqMods[$id].Test (Get-SqStage $home_) } catch {}
+        $badge=$script:sqBadges[$id]
+        $badge.Text=if ($there) {'Installed'} elseif ($id -eq 'KneeDown') {'Local ZIP'} else {'Not installed'}
+        $badge.ForeColor=if ($there) {[SqSkin]::Teal} else {[SqSkin]::Muted}
+    }
+    $tk=$false
+    try { $tk=Test-SqTrueKeys (Get-SqStage $home_) } catch {}
+    $script:modState.Text="Car loader $(& $word $cars)  /  Logos $(& $word $logos)" + [Environment]::NewLine + "Truekeys $(& $word $tk)"
+    Update-SqModSummary
 }
