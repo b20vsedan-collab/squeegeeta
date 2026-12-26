@@ -152,6 +152,13 @@ function Get-SqCarTable {
 }
 # The chosen cars, from the setting's text "id=own.key". (12-25, user: "remove the "pack" options in the car menu for every
 # car"; a pick of one from before counts for nothing.)
+function Resolve-SqCrxChoice([string]$Stage, [string[]]$Picks) {
+    if ($Picks -match '^blista2=own\.crx(sir|88|hybrid)$' -and
+        (Get-SqOwnCars $Stage | Where-Object { $_.Key -eq 'crx91' -and $_.Name -like '*Forza V8' } | Select-Object -First 1)) {
+        return $Picks -replace '^blista2=own\.crx(sir|88|hybrid)$', 'blista2=own.crx91'
+    }
+    return $Picks
+}
 function Get-SqCarPicks([string]$Text) { @($Text -split ',' | Where-Object { $_ -match '^\w+=own\.\w+$' }) }
 function Test-SqCarsOn($s) { $s.RealCars -eq '1' -and @(Get-SqCarPicks $s.CarPicks).Count -gt 0 }
 
@@ -276,8 +283,10 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
     if ($crxSelected) {
         . (Join-Path $PSScriptRoot 'CrxV6.ps1')
         $crxExpected = Update-SqCrxSession $Stage
-        . (Join-Path $PSScriptRoot 'CrxV7.ps1')
-        $crxExpected = Update-SqCrxV7Session $Stage $crxExpected
+        . (Join-Path $PSScriptRoot 'CrxV8.ps1')
+        $crxExpected = Update-SqCrxV8Session $Stage $crxExpected
+        $Cars = @(Resolve-SqCrxChoice $Stage $Cars)
+        $crxPick = $Cars | Where-Object { $_ -like 'blista2=own.crx*' } | Select-Object -First 1
     }
     $ownPicks = @($Cars | Where-Object { $_ -like '*=own.*' })
     foreach ($n in $script:sqCarsKept) {
@@ -838,6 +847,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     $dll = Join-Path $bin 'mods\opensix_lite.dll'
     if ($Cars -or $Logos) {
         Set-SqCarList $GameDir $stage $Cars $Logos $Engine
+        $Cars = @(Resolve-SqCrxChoice $stage $Cars)
         # The pack asks for the archives' own dates, which differ from one copy of the game to the next, and for its
         # list's checksum.
         $sum = (Get-FileHash -LiteralPath "$GameDir\mods\opensix-lite.txt" -Algorithm SHA256).Hash
@@ -945,7 +955,8 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
         & $Say 'Setting up the mods for this session...'
         $exe = Set-SqModSession $LauncherHome $Engine $gameDir $(if ($cars) { Get-SqCarPicks $s.CarPicks }) $mods $logos
         if ($cars) {
-            $car = Get-SqOwnCars $stage | Where-Object { $_.Id -eq 'blista2' -and "blista2=own.$($_.Key)" -in $s.CarPicks.Split(',') } | Select-Object -First 1
+            $resolved = @(Resolve-SqCrxChoice $stage (Get-SqCarPicks $s.CarPicks))
+            $car = Get-SqOwnCars $stage | Where-Object { $_.Id -eq 'blista2' -and "blista2=own.$($_.Key)" -in $resolved } | Select-Object -First 1
             if ($car) { & $Say "Story Cars loaded $($car.Name)" }
         }
         Backup-SqSaves $Data $LauncherHome
@@ -1142,16 +1153,16 @@ function Add-SqCarsPage($Settings) {
         Install-SqCrxV6 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V6\pack6')
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V6 installation failed') }
     try {
-        . (Join-Path $here 'scripts\CrxV7.ps1')
-        Install-SqCrxV7 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V7\combo7')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V7 installation failed') }
+        . (Join-Path $here 'scripts\CrxV8.ps1')
+        Install-SqCrxV8 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V8\pack8')
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V8 installation failed') }
     $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
     try { Install-SqCrx91 $home_ $source91 }
     catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
 
     $outer = $script:page; $outer.AutoScroll = $false
     $labelW = 150   # (Add-Row's, narrower here: the real cars' names are long.)
-    $picks = @(Get-SqCarPicks $Settings.CarPicks); $own = @(Get-SqOwnCars (Get-SqStage $home_))
+    $picks = @(Resolve-SqCrxChoice (Get-SqStage $home_) (Get-SqCarPicks $Settings.CarPicks)); $own = @(Get-SqOwnCars (Get-SqStage $home_))
     $table = @(Get-SqCarTable)
     $kinds = New-Object SqTabs; $kinds.Dock = 'Fill'
     $bar = New-Object System.Windows.Forms.Panel; $bar.Dock = 'Top'; $bar.Height = 84; $bar.BackColor = $pageBack
