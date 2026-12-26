@@ -181,3 +181,6 @@ CrxV5.ps1 supports the local Story Cars update on rtx3080-baseline. Renderer unc
 
 ## Batch 160 - CR-X V6 (190df04b)
 CrxV6.ps1 supports the Story Cars launcher on rtx3080-baseline. V5 was seated correctly until contact. Rechecked V4 vs crx88, same local collision vertices. V6 bounds individual collision meshes including arch liner, doors and roof in XYZ, raises wheels 32 mm relative to body, keeps V5 seat records, fits front panes to crx88 extents, adds inset underside faces to painted upper panels as a shadow experiment. Local qa6.py checked three rigs, test6.ps1 ran twice with 133 compact redirects. In-game curb damage, post-impact pose, glass, stance and shadows unverified. No renderer changes or assets in Git.
+
+## Batch 161 - verify the active CR-X pack (0d702c83)
+The fbba0ffb play log coincided with V5 still installed and staged (7391ADBD). The Cars page was the only V6 hook. CrxV6.ps1 supplies the helpers for rtx3080-baseline. Local test161.ps1 twice on a V5 copy without Cars UI produced 133 compact redirects, V6 stamp 9B3E1DCD and V5 backup. Confirm-SqCrxSession rejected wrong hash. Check mods-session/cars/crx-session.log before diagnosing parking-stop damage. No new model or physics changes. In-game V6 behavior unverified.
