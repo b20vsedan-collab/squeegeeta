@@ -1949,3 +1949,10 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
 - Batch 151 (Dec 26, user: "scrap wasteland, delete the launcher"). Wasteland is out of the repo (trainer\wasteland, Wasteland*.ps1,
   its parts of Trainer.ps1, Runtime.ps1, ModPanel.ps1) and off the user's PC (Recycle Bin); two launchers are left, story mode and
   the Trainer. Batches 115 to 121 above are its history. Leonida Undead's data (trainer\undead) is not ours and was left.
+- Batch 152 (Dec 26, from the user's session). (a) All own cars: hit shape within the model's box ("just using the car makes it break"),
+  paint wear data as the game's cars have it (thought to be the chromy look in the shop, no proof), CR-X '88 driver lower, seats the shop can
+  swap, white reverse lamps. (b) The CR-X '88's SiR parts in the shop, linked as the user asked: "SiR front end" (bumper, headlights,
+  corner lamps, fenders), "SiR rear bumper and tail lights", "SiR hood", in place of `bumf_offr_04a`, `bumr_offr_02`, `bonnet_01`. The car's own
+  pieces go through the part's list of hidden bones, in a file of packs.rpf: `Set-SqOwnPacks` puts it into packs.o6tail (own-packs.bin/.txt),
+  `Set-SqCarNames` the names (own-names.txt). own-14 is on the user's PC, loader test passed (both archives active, 31 lines).
+  **Not seen in the game.** Carbon fibre on the hood: it has the hood's own paint area; whether the shop offers carbon there isn't known.

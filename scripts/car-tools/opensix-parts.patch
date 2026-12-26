@@ -1,0 +1,201 @@
+diff --git a/src/OpenSix.Cli/CommandLine.Options.cs b/src/OpenSix.Cli/CommandLine.Options.cs
+index 792ca45..93f6fe1 100644
+--- a/src/OpenSix.Cli/CommandLine.Options.cs
++++ b/src/OpenSix.Cli/CommandLine.Options.cs
+@@ -116,7 +116,7 @@ static partial class CommandLine
+         ["gta6 ttpf-read"] = "",
+         ["gta6 uninstall-ped"] = "game mods",
+         ["gta6 unpaint-parts"] = "game mods",
+-        ["gta6 vehicle-body"] = "audit game models mods obj pagemap roles shader streams values vertices",
++        ["gta6 vehicle-body"] = "audit game models mods obj pagemap rename roles shader streams values vertices",
+         ["gta6 vehicle-bounds"] = "fragment game mods pack raw",
+         ["gta6 vehicle-check"] = "",
+         ["gta6 vehicle-donors"] = "classes game mods top",
+diff --git a/src/OpenSix.Cli/Gta6Cli.cs b/src/OpenSix.Cli/Gta6Cli.cs
+index e92ae10..3a0d3da 100644
+--- a/src/OpenSix.Cli/Gta6Cli.cs
++++ b/src/OpenSix.Cli/Gta6Cli.cs
+@@ -1340,7 +1340,11 @@ static partial class Gta6Cli
+         var audit = options.ContainsKey("audit") ? new List<string>() : null;
+         var stem = partsStem;
+         var textures = OpenSix.Core.Formats.Gta6.Port.Gta6VehicleTextures.Load(Path.GetFileName(stem), stem);
+-        var result = OpenSix.Core.Formats.Gta6.Port.Gta6VehicleBody.Build(archive.Extract(entry), entry.ResourceFlags!.Value, entry.Flags & 0xFF, parts,
++        var donor = archive.Extract(entry);
++        // (Squeegeeta) --rename from=to,...: the donor's bones under other names, no longer than their own.
++        if (options.GetValueOrDefault("rename") is { Length: > 0 } names)
++            OpenSix.Core.Formats.Gta6.Gta6Skeleton.RenameBones(donor, entry.ResourceFlags!.Value, [.. names.Split(',').Select(n => n.Split('=')).Select(n => (n[0], n[1], false))], (entry.Flags & 0xFF) == OpenSix.Core.Formats.Gta6.Gta6DrawableFile.FragmentKind);
++        var result = OpenSix.Core.Formats.Gta6.Port.Gta6VehicleBody.Build(donor, entry.ResourceFlags!.Value, entry.Flags & 0xFF, parts,
+             textures: textures, modelBones: OpenSix.Core.Formats.Gta6.Port.Gta6VehicleDonors.ModelBones(stem), audit: audit);
+         if (audit != null)
+             File.WriteAllLines(options["audit"], audit);
+diff --git a/src/OpenSix.Core/Formats/Gta6/Gta6Skeleton.cs b/src/OpenSix.Core/Formats/Gta6/Gta6Skeleton.cs
+index 8455abf..5c90453 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Gta6Skeleton.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Gta6Skeleton.cs
+@@ -146,10 +146,10 @@ public sealed class Gta6Skeleton
+     /// the old one: their names, ids and tags, the skeleton's bone map and name table, its signatures, and the ids the meshes'
+     /// bone tables hold. One that <c>Moves</c> takes positions from animations besides rotations.
+     /// </summary>
+-    internal static void RenameBones(byte[] data, ulong resourceFlags, params (string From, string To, bool Moves)[] names)
++    public static void RenameBones(byte[] data, ulong resourceFlags, (string From, string To, bool Moves)[] names, bool fragment = false)
+     {
+         var resource = new Gta6Resource(data, resourceFlags);
+-        long header = resource.PointerAt(0x18);
++        long drawable = fragment ? resource.PointerAt(0x18) : 0, header = resource.PointerAt(drawable + 0x18);
+         var skeleton = Read(resource, header);
+         int bonesAt = checked((int)resource.PointerAt(header + 0x28)), localsAt = checked((int)resource.PointerAt(header + 0x38));
+         var renamed = skeleton.Bones.Select(bone => bone.Name).ToArray();
+@@ -194,7 +194,7 @@ public sealed class Gta6Skeleton
+         var ids = names.ToDictionary(name => GtaHash.Joaat(name.From), name => GtaHash.Joaat(name.To));
+         var tables = new HashSet<long>();
+         for (int lod = 0; lod < 4; lod++)
+-            foreach (long model in resource.PointerAt(0x50 + lod * 8) is >= 0 and var models ? resource.PointerArray(models) : [])
++            foreach (long model in resource.PointerAt(drawable + 0x50 + lod * 8) is >= 0 and var models ? resource.PointerArray(models) : [])
+                 if (resource.PointerAt(model + 0x28) is >= 0 and var held && tables.Add(held))
+                     for (int i = 0; i < resource.U16(model + 0x14); i++)
+                         if (ids.TryGetValue(resource.U32(held + i * 4), out uint own))
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+index b9d78f3..af24288 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -1587,6 +1587,14 @@ public static partial class Gta6VehicleBody
+         var global = skeleton.ToSkeleton();
+         var moved = new List<string>();
+         var donorDoors = plane == null && aircraft == null && !boat ? DonorDoors(resource, drawable, skeleton, global) : [];
++        // (Squeegeeta: a shop part's own lamps and number plate, "headlight_l_mod", "mod_plate_r", with what hangs on them.)
++        foreach (var bone in skeleton.Bones.Where(b => b.Parent == 0 && (b.Name.EndsWith("_mod", StringComparison.Ordinal) || b.Name.StartsWith("mod_plate_", StringComparison.Ordinal))))
++            if (modelBones.TryGetValue(bone.Name, out var place) && place - global.Bones[bone.Index].Global.Translation is var by && by.Length() > 0.001f)
++            {
++                MoveBones(resource, patch, bones, inverse, locals, skeleton, global, [bone], by);
++                result.Add(([bone], by));
++                moved.Add(FormattableString.Invariant($"{bone.Name} {by.Length() * 100:0} cm"));
++            }
+         foreach (string panel in new[] { "door_dside_f", "door_dside_r", "door_pside_f", "door_pside_r", "bonnet", "boot" })
+         {
+             var bone = skeleton.Bones.FirstOrDefault(b => string.Equals(b.Name, panel, StringComparison.OrdinalIgnoreCase));
+@@ -1888,9 +1896,12 @@ public static partial class Gta6VehicleBody
+                 result.Add((cab, delta));
+                 moved.Add(FormattableString.Invariant($"cab {delta.Length() * 100:0} cm ({string.Join("+", cab.Select(b => b.Name))})"));
+             }
+-            foreach (var other in around.Where(b => IsOccupantSeat(b.Name)))
++            foreach (var seat in around.Where(b => IsOccupantSeat(b.Name)))
+             {
+-                var by = modelBones.TryGetValue(other.Name, out var own) ? (fit?.Apply(own) ?? own) - global.Bones[other.Index].Global.Translation : delta;
++                var by = modelBones.TryGetValue(seat.Name, out var own) ? (fit?.Apply(own) ?? own) - global.Bones[seat.Index].Global.Translation : delta;
++                // (With its frame, as the driver's: the shop's seats hang from it, 2026-12-26.)
++                var other = Gta6VehiclePaintAreas.On && seat.Parent > 0 && IsSeatMover(skeleton.Bones[seat.Parent].Name)
++                    && !IsUnder(skeleton, skeleton.Bones.First(b => b.Name.Equals("seat_dside_f", StringComparison.OrdinalIgnoreCase)).Index, seat.Parent) ? skeleton.Bones[seat.Parent] : seat;
+                 if (by.Length() > CabinReach)
+                     by = delta;
+                 MoveBones(resource, patch, bones, inverse, locals, skeleton, global, [other], by);
+@@ -5204,6 +5215,25 @@ public static partial class Gta6VehicleBody
+         }
+     }
+ 
++    // (Squeegeeta.) A shop part dents with the car: each vertex takes the damage values of the car's nearest vertex, from a
++    // file of 20 bytes each (place, x y z as floats in the part's own space, then the 8 bytes).
++    static readonly byte[]? CarDamage = Environment.GetEnvironmentVariable("OPENSIX_PART_DAMAGE") is { Length: > 0 } file ? File.ReadAllBytes(file) : null;
++    static void PartDamage(Vector3[] positions, byte[] values)
++    {
++        if (CarDamage == null || values.Length != positions.Length * 8)
++            return;
++        var places = Enumerable.Range(0, CarDamage.Length / 20).Select(i => new Vector3(BitConverter.ToSingle(CarDamage, i * 20), BitConverter.ToSingle(CarDamage, i * 20 + 4), BitConverter.ToSingle(CarDamage, i * 20 + 8))).ToArray();
++        Parallel.For(0, positions.Length, v =>
++        {
++            int best = 0;
++            float near = float.MaxValue;
++            for (int i = 0; i < places.Length; i++)
++                if (Vector3.DistanceSquared(places[i], positions[v]) is var d && d < near)
++                    (near, best) = (d, i);
++            CarDamage.AsSpan(best * 20 + 12, 8).CopyTo(values.AsSpan(v * 8));
++        });
++    }
++
+     static void TransferDamage(Gta6Resource resource, Gta6GeometryWriter.Layout layout, Vector3[] positions, ushort[] bones,
+         IEnumerable<Slot> donors, Dictionary<int, byte[]> raw, int shell = -1, int chassis = -1, IReadOnlyDictionary<int, int[]>? moving = null,
+         IReadOnlyDictionary<int, int[]>? assemblies = null, bool[]? skin = null, Func<Slot, bool>? skinDonor = null, long model = -1, Gta6Skeleton? skeleton = null)
+@@ -7202,6 +7232,7 @@ public static partial class Gta6VehicleBody
+                             Array.Fill(painted, true, first, pieces[p].Positions.Length);
+                     TransferDamage(resource, slot.Layout, positions, bones, slotsByLod.SelectMany(l => l), raw, shell, BoneIndex(skeleton, "chassis"), movingBones, movingAssemblies,
+                         painted, roles.TryGetValue(Gta6VehiclePart.Paint, out int skinShader) ? s => s.Template.ShaderIndex == skinShader : null, helicopter ? slot.Model : -1, skeleton);
++                    PartDamage(positions, raw[DamageSlot]);
+                 }
+                 lapDamage += global::System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalSeconds;
+                 // The donor's own pieces moved elsewhere (the instrument cluster) keep every value of their own vertices:
+@@ -7246,6 +7277,7 @@ public static partial class Gta6VehicleBody
+                     for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
+                         for (int v = first; pieces[p].ColourId >= 0 && v < first + pieces[p].Positions.Length; v++)
+                             plainIds[(v + 1) * plainElement.Stride - 1] = (byte)pieces[p].ColourId;
++                Gta6VehiclePaintAreas.Unworn([.. pieces.Select(piece => (piece.Positions.Length, piece.Role == Gta6VehiclePart.Paint && piece.Source == null && !piece.Livery && Gta6VehiclePaintAreas.IsBody(piece.ColourId)))], slot.Layout, raw);
+                 // SECONDARY parts (see secondaryMaterial): cabin trim on the donor's nearest cabin material, at any distance
+                 // (the V 250's steering wheel, half a metre from the shuttle's, took the second paint once and would have
+                 // shown a body colour), the rest the second paint.
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
+index d94c037..0fe8be0 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
+@@ -404,6 +404,15 @@ public static class Gta6VehicleCollision
+                 continue;
+             }
+             var moved = points.Select((p, v) => p + (moves[child][v] ?? Inner(p, child))).ToArray();
++            // (No further out than the model's own box along the vehicle, up or down: corners that found no surface stood 9 to
++            // 13 cm before the CR-X's and the Type R's noses, and hung under them, where every bump met them, 2026-12-26.)
++            if (Gta6VehiclePaintAreas.On && modelBoxTriangles.Count > 0)
++            {
++                var boxLow = modelBoxTriangles.Select(t => Vector3.Min(t.Item1, Vector3.Min(t.Item2, t.Item3))).Aggregate(Vector3.Min) - new Vector3(9, 0.015f, 0.015f);
++                var boxHigh = modelBoxTriangles.Select(t => Vector3.Max(t.Item1, Vector3.Max(t.Item2, t.Item3))).Aggregate(Vector3.Max) + new Vector3(9, 0.015f, 0.015f);
++                if (boxHigh.Y - boxLow.Y > 2.5f)
++                    moved = [.. moved.Select(p => Vector3.Clamp(p, boxLow, boxHigh))];
++            }
+             flat += polygonsOf[child].Count(t => Vector3.Cross(moved[t.B] - moved[t.A], moved[t.C] - moved[t.A]).Length() < 1e-6f);
+             // The rest copy's points inside the piece move as the vertices around them do (see WriteGeometry).
+             Vector3[] inside = child.Rest is { } rest
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs
+index aa637f3..cd8358d 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehiclePaintAreas.cs
+@@ -26,6 +26,31 @@ static class Gta6VehiclePaintAreas
+             : p with { TexCoords = [.. p.Positions.Select(v => new Vector2(0.435f + 0.08f * Math.Clamp(v.Y, -2f, 2f), 0.02f))] })];
+     }
+ 
++    public static bool IsBody(int id) => id is < 6 or (>= 59 and <= 64) or 69 or 71;
++
++    /// <summary>
++    /// The paint's own data beside its ID: slot 24's first three bytes are 254 over the panels of every car of the game and
++    /// fall to 0 at worn edges, slot 25's first byte lies between 38 and 128 (0 on a lamp's bare reflector). Copied from one
++    /// donor vertex both were 0 all over a ported body: worn through everywhere (measured on blista2, 2026-12-26).
++    /// </summary>
++    public static void Unworn(IReadOnlyList<(int Count, bool Body)> pieces, Gta6GeometryWriter.Layout layout, Dictionary<int, byte[]> raw)
++    {
++        if (!On || !raw.TryGetValue(24, out var ids) || layout.Find(24)?.Stride != 4)
++            return;
++        var other = raw.TryGetValue(25, out var bytes) && layout.Find(25)?.Stride == 4 ? bytes : null;
++        int at = 0;
++        foreach (var (count, body) in pieces)
++        {
++            for (int v = at; body && v < at + count; v++)
++            {
++                ids[v * 4] = ids[v * 4 + 1] = ids[v * 4 + 2] = 254;
++                if (other != null)
++                    other[v * 4] = 64;
++            }
++            at += count;
++        }
++    }
++
+     public static IReadOnlyList<Gta6VehiclePart> Split(IReadOnlyList<Gta6VehiclePart> parts)
+     {
+         if (Environment.GetEnvironmentVariable("OPENSIX_PAINT_AREAS") is not { Length: > 0 } text)
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6WeaponModels.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6WeaponModels.cs
+index 471a6d3..c883e7e 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6WeaponModels.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6WeaponModels.cs
+@@ -147,7 +147,7 @@ public static class Gta6WeaponModels
+             if (magazine is not { } hangs)
+                 return;
+             // The template's socket for a frame, which a model in the frame's place has no use for.
+-            Gta6Skeleton.RenameBones(data, flags, ("WAP_Frame", MagazineBoneName, false));
++            Gta6Skeleton.RenameBones(data, flags, [("WAP_Frame", MagazineBoneName, false)]);
+             Gta6Skeleton.MoveBone(data, flags, MagazineBone, hangs + move);
+         }, watch: watch);
+     }

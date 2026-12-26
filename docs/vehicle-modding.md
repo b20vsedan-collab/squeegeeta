@@ -8,7 +8,7 @@ game, **built** (in the files and renders, not looked at in the game yet), **ope
 1. The model as XML (`scripts/car-tools/gtav2xml`) with its `handling.meta`, `vehicles.meta`, `carvariations.meta`,
    `carcols.meta` beside it. Ask for two photos of the real car, front and rear three-quarter.
 2. The donor: the game's vehicle it replaces. Same class, near in wheelbase and seat height.
-3. OpenSix with our patches (`opensix-materials`, `-xml`, `-cars`, `-fit`, `-paint`, in that order), `vehicle-port ... --pack-only`.
+3. OpenSix with our patches (`opensix-materials`, `-xml`, `-cars`, `-fit`, `-paint`, `-areas`, `-parts`, in that order), `vehicle-port ... --pack-only`.
    What only a person can tell goes in `squee-fix.json` beside the model (below).
 4. Render the *converted* body from front, rear, side, front lamp and tail lamp with stand-in wheels, against the photos.
 5. `squeecars build`, then load the result with the car loader on a folder of hard links before installing it.
@@ -27,7 +27,7 @@ game, **built** (in the files and renders, not looked at in the game yet), **ope
    the menu's name = what it really is.
 7. Tell the user which shop options do nothing on this model.
 
-So far (built, own-11, **not seen in the game**): paint areas on all nine models. Not on an area of their own: the Civic's
+So far (built, own-14, **not seen in the game**): paint areas on all nine models. Not on an area of their own: the Civic's
 textured interior, the SiR's fenders, the Integra's roof and fenders (they follow the main paint). Fireblade and CBR1000RR-R:
 the whole fairing is one area. Wraps: the CBR600RR and the cars, not the other bikes.
 
@@ -87,19 +87,38 @@ material of the same model) and `box` (optional, low and high corner in the *sou
 - Close, a car is `_hi`, on the street `_mid`, far off the plain name. Check a change in all three.
 - Windows (slot 24, first byte): 5D/5E windscreen, 61/62 rear screen, 65/69 front sides, 67/6B rear sides.
 
-## Mod shop parts (open, first facts)
+## Hit shapes, wear, seats (built, not seen in the game)
 
-- A vehicle's metadata has *slots* (bumper, bonnet, rims, cargo ...), each a list of parts with the model to draw and the
-  bone it hangs from; *configs* and *presets* that say which it spawns with; and a *spec* listing what the shop offers.
-- The donor's own parts were made for the donor's body: on another body they float or poke through. The converter can
-  empty those slots; OpenSix Lite, as we use it, replaces bodies only and leaves the slots as the game has them.
-- Parts are models of their own in the vehicle's archive (Blista's front bumpers `blista2_bumf_offr_04`, `_04a`, rear
-  `blista2_bumr_offr_01`, `_02`), so a part can be replaced the way a body is. Not tried.
-- A part of our own needs a model of its own, an entry in a slot, and a place in the spec. Never tried.
-- Shared parts (rims, tyres, calipers) are models one unit across, sized by the vehicle's wheel row: these suit any car.
+- Damage from ordinary use (a speed bump, a door): the donor's hit shape stood outside our smaller body. The converter now keeps the
+  hull within the model's own box, 1.5 cm to spare.
+- Paint wear data (slot 24 bytes 0-2 = 254, slot 25 byte 0 = 64) as the game's own cars have it. The chromy look in the mod shop is
+  *thought* to come from it: no proof.
+- Seats on the bones `seat_base_lf` / `_rf`: then the shop's seats replace them.
+- Reverse lamps: a white lens material of their own, or they come out as chrome.
 
-- Blista's `bumf_offr_*` and `bumr_offr_*` are strips *added to* the bumper (7 to 18 cm high, 4 to 26 cm deep), the bumper stays on the body.
-  So another bumper as such a part has to cover the body's own.
+## Mod shop parts (built for the CR-X '88, not seen in the game)
+
+- A vehicle's metadata has *slots* (bumper, bonnet, rims, cargo ...), each a list of parts; *configs* and *presets* that say which it
+  spawns with; and a *spec* listing what the shop offers. Shared parts (rims, tyres, calipers) are one unit across, sized by the wheel row.
+- A part (type 0CAEF606: name, slot, label, models) points at model items (type 77F2B89E): the bone it hangs from (079BABA7), **the
+  list of the car's bones hidden while it is fitted (2B490AB7)**, and the drawable (8605BF0E). Blista's `bumf_offr_*` hide `bumper_f`,
+  `bumr_offr_*` hide `bumper_r`, `bonnet_01/02` hide `bonnet_mesh`: they take the bumper's place, they are not strips added to it.
+- **Linked swaps** are that list made longer: the SiR front hides the bumper, plate, front lamps and both front wings and brings its own;
+  the SiR rear also the tail lamps. The body's own pieces must be on bones of their own for it (`prep/crx88.py`: wings and front lamp
+  covers on `wing_lf` / `wing_rf`, tail covers on `taillight_l` / `_r`); what is on `bodyshell` can't be hidden.
+- The game reads the lists from one file for all vehicles, `lights_and_vehicleinfo` in packs.rpf's `vehicle_metadata` (each vehicle's
+  own `<name>/vehicleinfo` is there too and isn't what is read). `squeecars` writes it with the longer lists: `own-packs.bin`.
+- Lamps in a part light when their bones are named `<lamp>_mod` (`headlight_l_mod`, `indicator_lf_mod`, `taillight_l_mod` ...). A base with them:
+  `phoenix_dmg_mod_bumper_f_001` (front) and `tulip_dmg_mod_bumper_r_001` (rear), class cars_muscle; `--rename` gives bones other names.
+  A base with a single bone ("No geometry was written") can't be used; the hood is on the Phoenix's with its lamp bones renamed.
+- A see-through cover belongs on the part's own bone; the converter gives it to the lamp behind it.
+- A part's place is measured from the bone it hangs from (`chassis`: the car's own; `bonnet`: less the bone's place). Its damage values
+  come from the car's own surface there (`OPENSIX_PART_DAMAGE`, `prep/mkdamage.py`), or it would bend as the base did.
+- Room: an entry has a fixed number of pieces. A section takes one for its 64 KB blocks and one for the rest, so padding it to whole
+  blocks makes room; the size doesn't matter. `squeecars` does it.
+- `<pack>.parts` beside the pack names the part models, the hidden bones and the names in the shop; `prep/sirparts.sh` makes all of it.
+- Names in the shop: labels through VISE (`own-names.txt`), so with no VISE mod on they are the game's own again.
+- The rest of the donor's own parts were made for the donor's body and don't fit ours.
 
 ## Wraps and liveries (open, first facts)
 

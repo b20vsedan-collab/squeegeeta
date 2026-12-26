@@ -4,7 +4,7 @@ What only a person can tell (which piece is what) is in the car's own file (fk8.
 
     blender -b -P prepcar.py -- <car.py> <model> <out.blend> [picture stem]
 """
-import bpy, sys, os, math, runpy, colorsys
+import bpy, json, sys, os, math, runpy, colorsys
 import numpy as np
 from mathutils import Matrix, Vector
 A = sys.argv[sys.argv.index('--') + 1:]
@@ -93,6 +93,8 @@ for o, T, job in old:
     me = o.data; M = T @ o.matrix_world; N = M.to_3x3().inverted().transposed(); flipped = M.determinant() < 0
     P = np.array([M @ v.co for v in me.vertices]); Q = np.array([(N @ n.vector).normalized() for n in me.corner_normals])
     P[:, 2] += named(job.get('lower', {}), o.name) or 0
+    q = named(job.get('squash', {}), o.name)            # (height, share): what lies over the height comes down to that share of it
+    if q: P[:, 2] = np.where(P[:, 2] > q[0], q[0] + (P[:, 2] - q[0]) * q[1], P[:, 2])
     faces = [list(p.vertices) for p in me.polygons]; loops = [list(p.loop_indices) for p in me.polygons]
     fn = np.array([(N @ p.normal).normalized() for p in me.polygons]); uv = me.uv_layers.active
     seg = segments(P, faces, fn, named(job['crease'], o.name))
@@ -164,7 +166,12 @@ def bound(name, bone, bm, count):
         d = o.modifiers.new('d', 'DECIMATE'); d.ratio = count / len(me.polygons); dg = bpy.context.evaluated_depsgraph_get()
         o.modifiers.clear() if False else None; m2 = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = m2
     o.sollum_type = 'sollumz_bound_geometry'; o.hide_render = True; print('BOUND', name, len(o.data.polygons)); return o
-for b in CAR['panels']:
+own = json.load(open(CAR['collision']['file']))['bounds'] if 'collision' in CAR else []
+for d in own:                                           # another model's bounds (a sister car's), moved onto this one
+    p = np.array(d['positions']).reshape(-1, 3) + np.array(CAR['collision']['move']); f, k = CAR['collision'].get('nose', (99, 1)); p[:, 1] = np.where(p[:, 1] > f, f + (p[:, 1] - f) * k, p[:, 1])
+    if d['bone'] not in bones: continue
+    me = bpy.data.meshes.new(d['bound']); me.from_pydata([tuple(q) for q in p], [], np.array(d['indices']).reshape(-1, 3).tolist()); o = add(d['bound'], d['bone'], me); o.sollum_type = d['type']; o.hide_render = True; print('BOUND', d['bone'], p.min(0).round(2), p.max(0).round(2))
+for b in () if own else CAR['panels']:
     if b not in G: continue
     bm = bmesh.new(); [bm.verts.new(p) for p in {tuple(np.round(p, 3)) for p in G[b][0]}]
     r = bmesh.ops.convex_hull(bm, input=bm.verts); bmesh.ops.delete(bm, geom=list({g for g in r['geom_interior'] + r['geom_unused'] if isinstance(g, bmesh.types.BMVert)}), context='VERTS'); bound(b, b, bm, 60)
@@ -190,7 +197,14 @@ for v in bm.verts:
             if w not in seen: seen.add(w); st.append(w)
     islands.append(isl)
 def size(i): p = np.array([v.co for v in i]); return float(np.prod(p.max(0) - p.min(0)))
-keep = set(max(islands, key=size)); bmesh.ops.delete(bm, geom=[v for v in bm.verts if v not in keep], context='VERTS'); bound('chassis', 'chassis', bm, 500)
+keep = set(max(islands, key=size)); bmesh.ops.delete(bm, geom=[v for v in bm.verts if v not in keep], context='VERTS')
+if own: bm.free()
+else:
+    bound('chassis', 'chassis', bm, 500)
+    # The vehicle's box (GTA V's chassis_dummy). Without one the donor's kept its own length: 30 cm past the CR-X's nose, and
+    # every bump, even a door shut, damaged the front (2026-12-26).
+    p = np.vstack([np.array(G[b][0]) for b in G if not b.startswith(('door', 'wheel', 'steering'))]); lo, hi = p.min(0), p.max(0); lo, hi = lo + (.015, .02, .03), hi - (.015, .02, .02)
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.scale(bm, vec=hi - lo, verts=bm.verts); bmesh.ops.translate(bm, vec=(lo + hi) / 2, verts=bm.verts); o = bound('chassis_dummy', 'chassis', bm, 99); o.sollum_type = 'sollumz_bound_box'
 bpy.ops.wm.save_as_mainfile(filepath=out, compress=True); open(out[:-6] + '.yft', 'wb').close(); print('SAVED', out)
 
 if len(A) > 3:

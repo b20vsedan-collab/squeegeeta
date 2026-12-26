@@ -4,6 +4,12 @@
 // build writes own.bin (what goes into levels.o6tail in place of its last TrailerSize bytes, the trailer again at its
 // end) and own-cars.txt (id, key, name, line of the list, tab between). The key is the pack file's name; an id may come
 // several times. An archive's shared table is there once for every mix of its models: *archive, the mix's keys with +.
+// Shop parts: a text file beside the pack, <file>.parts, one line each (paths from that file's folder):
+//   part <entry> <file> <flags>      a part's model, for the game's entry of that name in the vehicle's archive
+//   hide <part's model item> <bones> the bones that go while it is fitted, all of them, comma between
+//   label <hash> <text>              its name in the shop
+// The hidden bones are in a file of packs.rpf that holds every vehicle's information: own-packs.bin (as own.bin, for
+// packs.o6tail) and own-packs.txt (mix of keys, line); the names go in own-names.txt (key, hash, text).
 // The game's own archives are only read. Uses OpenSix (GPL-3.0-or-later), https://github.com/mybugga/OpenSix.
 using System.Buffers.Binary;
 using System.IO.Compression;
@@ -12,7 +18,7 @@ using OpenSix.Core.Archives.Rpf9;
 using OpenSix.Core.Formats.Gta6;
 using OpenSix.Core.Formats.Gta6.Port;
 
-const long PackTail = 3581246160;
+const long PackTail = 3581246160, PacksTail = 131091424;
 if (args is ["keys", var folder])
 {
     var found = Rpf9Keys.FindInExecutable(Path.Combine(folder, Rpf9Keys.ExecutableName)) ?? throw new Exception("The game's keys were not found: another build of the game.");
@@ -45,6 +51,7 @@ long Put(byte[] data)
 
 using var outer = Rpf9Archive.Open(levels, keys, Rpf9Names.Shared());
 var packs = cars.Select(c => c.Split('=', 3)).Select(p => (Id: p[0], Name: p[1], Key: Path.GetFileNameWithoutExtension(p[2]).ToLowerInvariant(), Read: Gta6VehiclePackManifest.Read(p[2]))).ToList();
+var parts = cars.Select(c => c.Split('=', 3)[2]).ToDictionary(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant(), Parts);
 if (packs.Any(p => !p.Key.All(char.IsAsciiLetterOrDigit)) || packs.DistinctBy(p => p.Key).Count() != packs.Count) throw new Exception("Each pack file needs a name of its own, letters and digits only.");
 foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
 {
@@ -64,23 +71,32 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
     foreach (var (id, name, key, (manifest, files)) in group)
     {
         if (!string.Equals(manifest.Donor, id, StringComparison.OrdinalIgnoreCase)) throw new Exception($"{manifest.Name} was made on {manifest.Donor}, not {id}.");
-        foreach (var body in manifest.Entries)
+        // (The models, then the shop parts' models.)
+        foreach (var body in manifest.Entries.Select(e => (e.Entry, Data: files[e.File], e.Flags, e.Kind, Part: false)).Concat(parts[key].Models.Select(p => (p.Entry, p.Data, p.Flags, Kind: 3u, Part: true))))
         {
             ulong hash = Rpf9Names.Hash(body.Entry);
             var model = archive.Entries.First(e => e.IsResource && e.NameHash == hash);
             var at = archive.TablePlace(model);
-            var (chain, streams) = Gta6AddonParts.Chain(files[body.File], body.Flags, true);
+            var (data, flags) = (body.Data, body.Flags);
+            var (chain, streams) = Gta6AddonParts.Chain(data, flags, true);
+            // A section takes a piece for its 64 KB blocks and one for the rest: without a rest there are fewer.
+            if (streams.Count > at.Items.Length / 8)
+            {
+                int system = (int)(flags & 0xFFFFFFF0), full = (system + 0xFFFF) & ~0xFFFF;
+                data = [.. data.AsSpan(0, system), .. new byte[full - system], .. data.AsSpan(system)];
+                (chain, streams) = Gta6AddonParts.Chain(data, flags = flags & ~0xFFFFFFF0UL | (uint)full, true);
+            }
             if (at.ChunkRowAt < 0 || streams.Count > at.Items.Length / 8) throw new Exception($"{body.Entry}: {streams.Count} pieces, room for {at.Items.Length / 8}.");
             long to = Put([.. archive.ReadStored(model.Offset - 16, 16), .. chain]);
             var record = new byte[Rpf9Archive.ResourceRecordSize];
-            BinaryPrimitives.WriteUInt64LittleEndian(record, body.Flags);
+            BinaryPrimitives.WriteUInt64LittleEndian(record, flags);
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(8), checked((uint)((16 + chain.Length) / 16)));
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(12), checked((uint)((to - start) / 16)));
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(16), body.Kind);
             var line = new Rpf9Redirect(archive.Header.ArchiveId, at.RecordAt, at.ChunkRowAt, record, at.Row[7], [.. streams.SelectMany(s => Rpf9Redirect.ChunkItem(s.Inflated, s.Stored))]);
             // The pack's own lines are the check on this: the same car's entry has the same id and places.
             var theirs = pack.FirstOrDefault(r => r.ArchiveId == line.ArchiveId && r.RecordAt == line.RecordAt);
-            log.Add($"{body.Entry}: {files[body.File].Length:N0} bytes in {streams.Count} pieces; the pack's line {(theirs == null ? "none" : theirs.ChunkRowAt == line.ChunkRowAt && theirs.RowKind == line.RowKind ? "agrees" : "DIFFERS")}");
+            log.Add($"{body.Entry}: {data.Length:N0} bytes in {streams.Count} pieces; the pack's line {(theirs == null ? "none" : theirs.ChunkRowAt == line.ChunkRowAt && theirs.RowKind == line.RowKind ? "agrees" : "DIFFERS")}");
             list.Add($"{id}\t{key}\t{name}\t{line.ToLine()}");
         }
     }
@@ -118,8 +134,82 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
     log.ForEach(Console.WriteLine);
 }
 own.Write(FromTail(tailFile.Length - trailerSize, trailerSize));
+Hidden();
 File.WriteAllLines(Path.Combine(outFolder, "own-cars.txt"), list);
 Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {trailerSize}");
+
+(List<(string Entry, byte[] Data, ulong Flags)> Models, List<(uint Part, uint[] Bones)> Hide, List<string> Labels) Parts(string pack)
+{
+    var (models, hide, labels) = (new List<(string, byte[], ulong)>(), new List<(uint, uint[])>(), new List<string>());
+    string file = Path.ChangeExtension(pack, ".parts");
+    foreach (string l in File.Exists(file) ? File.ReadAllLines(file) : [])
+        switch (l.Split(' ', 4))
+        {
+            case ["part", var entry, var model, var flags]: models.Add((entry, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, model)), Convert.ToUInt64(flags, 16))); break;
+            case ["hide", var part, var bones]: hide.Add((Convert.ToUInt32(part, 16), [.. bones.Split(',').Select(OpenSix.Core.Hashing.GtaHash.Joaat)])); break;
+            case ["label", ..]: labels.Add(l.Split(' ', 3)[1] + "\t" + l.Split(' ', 3)[2]); break;
+        }
+    return (models, hide, labels);
+}
+
+// The vehicles' information with the parts' lists of hidden bones, for every mix of the packs that have some.
+void Hidden()
+{
+    var with = packs.Where(p => parts[p.Key].Hide.Count > 0).ToList();
+    File.WriteAllLines(Path.Combine(outFolder, "own-names.txt"), packs.SelectMany(p => parts[p.Key].Labels.Select(l => $"{p.Key}\t{l}")));
+    var lines = new List<string>();
+    string packsFile = Path.Combine(game, "packs.rpf"), packsTail = Path.Combine(game, "mods", "packs.o6tail");
+    long end = Rpf9Redirect.DataEnd(packsFile), trailer = new FileInfo(packsFile).Length - end, begin = end + PacksTail - trailer;
+    using var bin = File.Create(Path.Combine(outFolder, "own-packs.bin"));
+    using var archives = Rpf9Archive.Open(packsFile, keys, Rpf9Names.Shared());
+    var nested = archives.Entries.First(e => e.IsArchive && e.NameHash == Rpf9Names.Hash(Gta6VehicleMetadata.NestedPath));
+    using var info = archives.OpenNested(nested);
+    var model = info.Entries.First(e => e.IsResource && e.NameHash == Rpf9Names.Hash("lights_and_vehicleinfo"));
+    var at = info.TablePlace(model);
+    var mixes = new List<List<string>> { new() };
+    foreach (var p in with) mixes = [.. mixes.Concat(mixes.Select(m => m.Append(p.Key).ToList()))];
+    foreach (var mix in mixes.Where(m => m.Count > 0))
+    {
+        byte[] data = info.Extract(model); ulong flags = model.ResourceFlags!.Value;
+        foreach (var (part, bones) in mix.SelectMany(k => parts[k].Hide))
+        {
+            int Record(byte[] d)
+            {
+                byte[] find = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(find, part); BinaryPrimitives.WriteUInt32LittleEndian(find.AsSpan(4), 0xD418625E);
+                int i = d.AsSpan().IndexOf(find);
+                return i >= 0 && d.AsSpan(i + 4).IndexOf(find) < 0 ? i : throw new Exception($"No one part model {part:X8} in the vehicles' information.");
+            }
+            int record = Record(data);
+            ulong pointer = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(record + 16)); int block = (int)(pointer & 0xFFFFF), was = data.Length;
+            byte[] list = [.. bones.SelectMany(BitConverter.GetBytes)];
+            var grown = Gta6Pso.AppendToResourceBlock(data, flags, block, list, 4);
+            (data, flags) = (grown.Data, grown.Flags); record = Record(data);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(record + 8), (uint)bones.Length); BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(record + 12), (uint)bones.Length);
+            BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(record + 16), pointer & 1UL << 63 | (ulong)grown.At << 20 | (uint)block);
+            var pso = Gta6Pso.LoadResource(data, flags);
+            if (!data.AsSpan(pso.Blocks[block - 1].Offset + grown.At, list.Length).SequenceEqual(list)) throw new Exception("The list of hidden bones does not read back.");
+            Console.WriteLine($"part {part:X8}: {bones.Length} bones hidden; the vehicles' information {was:N0} -> {data.Length:N0} bytes, flags {flags:X16}");
+        }
+        int size = (int)(flags & 0xFFFFFFF0), full = (size + 0xFFFF) & ~0xFFFF;
+        if (size != data.Length) throw new Exception($"The vehicles' information has {data.Length} bytes, its flags say {size}.");
+        data = [.. data, .. new byte[full - size]]; flags = flags & ~0xFFFFFFF0UL | (uint)full;
+        var (chain, streams) = Gta6AddonParts.Chain(data, flags, true);
+        if (streams.Count > at.Items.Length / 8) throw new Exception($"The vehicles' information: {streams.Count} pieces, room for {at.Items.Length / 8}.");
+        long to = begin + bin.Position;
+        bin.Write(info.ReadStored(model.Offset - 16, 16)); bin.Write(chain); bin.Write(new byte[(16 - bin.Position % 16) % 16]);
+        var record2 = new byte[Rpf9Archive.ResourceRecordSize];
+        BinaryPrimitives.WriteUInt64LittleEndian(record2, flags);
+        BinaryPrimitives.WriteUInt32LittleEndian(record2.AsSpan(8), checked((uint)((16 + chain.Length) / 16)));
+        BinaryPrimitives.WriteUInt32LittleEndian(record2.AsSpan(12), checked((uint)((to - nested.Offset) / 16)));
+        BinaryPrimitives.WriteUInt32LittleEndian(record2.AsSpan(16), model.Flags & 0xFF);
+        var line = new Rpf9Redirect(info.Header.ArchiveId, at.RecordAt, at.ChunkRowAt, record2, at.Row[7], [.. streams.SelectMany(s => Rpf9Redirect.ChunkItem(s.Inflated, s.Stored))]);
+        var theirs = pack.FirstOrDefault(r => r.ArchiveId == line.ArchiveId && r.RecordAt == line.RecordAt);
+        Console.WriteLine($"vehicles' information for {string.Join('+', mix)}: {data.Length:N0} bytes in {streams.Count} pieces; the pack's line {(theirs == null ? "none" : theirs.ChunkRowAt == line.ChunkRowAt && theirs.RowKind == line.RowKind && theirs.Record.AsSpan(16).SequenceEqual(record2.AsSpan(16)) ? "agrees" : "DIFFERS")}");
+        lines.Add($"{string.Join('+', mix)}\t{line.ToLine()}");
+    }
+    using (var f = File.OpenRead(packsFile)) { f.Position = end; f.CopyTo(bin); }
+    File.WriteAllLines(Path.Combine(outFolder, "own-packs.txt"), lines);
+}
 
 byte[] Inflate(Rpf9Redirect line, long start, bool fromOwn = false)
 {
