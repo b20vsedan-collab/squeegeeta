@@ -113,6 +113,15 @@ $script:sqKnee = @{
     Zip = 'realistic-bike-cam-knee-down*.zip'; File = 'bike_camera.luau'; Entry = 'Knee Down v1.0/scripts/bike_camera.luau'
     Sha = 'FA162791A46B5AEE17E319716696349388749F3BD5C65B5BDA9E9DC692050ADB'
 }
+# Real Florida Overhaul Lite (user 12-25: "another cool toggleable add on in story mode"; ZBGC, MIT for its scripts, its
+# edited game files are not ours to keep here). It holds all of the author's Real Brands but car badges and a radio; the
+# badges are left out of this one too ("weve already done car badges"). Shared are what edits the vehicles' pictures: with
+# Real logos on, whose own copies of those files the game then reads, those folders stay out.
+$script:sqFlorida = @{
+    Url = 'https://github.com/ZBGC/Real-Florida-Overhaul/releases/download/v2.9.6/Real-Florida-Overhaul-Lite-v2.9.6.zip'
+    Size = 517601488L; Sha = 'FE4D8385503247D59BC05E403102A72B0D215D9785B975913C84A8DEB8AD3975'
+    Shared = '^mods\\textures\\(real-brands\\vehicles|real-miami\\(plates|police|police-cars|transit|vehicles))$'
+}
 # The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
 $script:sqMods = [ordered]@{
     Wheelies = @{ Name = 'Wheelies'; Test = { param($Stage) Test-SqWheelies $Stage } }
@@ -122,11 +131,12 @@ $script:sqMods = [ordered]@{
     Homestead = @{ Name = 'Homestead'; Test = { param($Stage) Test-SqHomestead $Stage } }
     ExtendedShops = @{ Name = 'Extended shops'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqShops $Stage) } }
     BetterGps = @{ Name = 'Better GPS'; Test = { param($Stage) Test-SqGps $Stage } }
+    RealFlorida = @{ Name = 'Real Florida'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqFlorida $Stage) } }
     KneeDown = @{ Name = 'Knee Down'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqKnee $Stage) } }
     TrueKeys = @{ Name = 'Truekeys'; Test = { param($Stage) Test-SqTrueKeys $Stage } }
 }
 # These run on VISE, which is there while any of them is on.
-$script:sqViseMods = 'Wheelies', 'CustomRadio', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown'
+$script:sqViseMods = 'Wheelies', 'CustomRadio', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown', 'RealFlorida'
 function Get-SqModsOn($s) { @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' }) }
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
@@ -516,6 +526,55 @@ function Set-SqShopsSettings([string]$Stage, [string]$GameDir) {
     if ($to -cne $text) { [IO.File]::WriteAllText($ini, $to, $latin) }
 }
 
+# Real Florida: 5,000 files, 1.9 GB, that VISE loads from bin\mods and bin\scripts. They are in florida\ while off, and are moved
+# (not copied) to the session while on, by the folders and files in units.txt; what the player changed in them goes along.
+function Test-SqFlorida([string]$Stage) {
+    $dir = "$Stage\florida"; $done = "$dir\installed.txt"
+    if (-not (Test-Path -LiteralPath $done) -or [IO.File]::ReadAllText($done) -ne $script:sqFlorida.Sha) { return $false }
+    -not @([IO.File]::ReadAllLines("$dir\units.txt") | Where-Object { -not (Test-Path -LiteralPath "$dir\$_") -and -not (Test-Path -LiteralPath "$Stage\bin\$_") }).Count
+}
+function Install-SqFlorida([string]$Stage, $Shared) {
+    if (Test-SqFlorida $Stage) { return }
+    $dir = "$Stage\florida"; $zip = "$dir\florida.zip"; [void][IO.Directory]::CreateDirectory($dir)
+    $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($dir))
+    if ($drive.AvailableFreeSpace -lt 3GB) { throw "Real Florida needs 3 GB free on $($drive.Name) to install (2 GB after)." }
+    Get-SqFile $script:sqFlorida.Url $zip $script:sqFlorida.Size $script:sqFlorida.Sha 'Real Florida' $Shared
+    $units = New-Object 'Collections.Generic.SortedSet[string]'
+    Expand-SqZip $zip 'Real Florida' $Shared {
+        param($n)
+        if ($n -notmatch '^bin/((mods/(stream|textures)|scripts)/.+\.(zdr|zdd|zft|ztyp|dgtex|luau|png|wav))$' -or $n -match '/real-brands/badges/') { return }
+        $at = $Matches[1].Replace('/', '\')
+        [void]$units.Add(($at -replace '^(mods\\stream\\[^\\]+|mods\\textures\\[^\\]+\\[^\\]+|scripts\\(?!lib\\)[^\\]+)\\.*$', '$1'))
+        "$dir\$at"
+    }
+    [IO.File]::WriteAllLines("$dir\units.txt", [string[]]@($units)); [IO.File]::WriteAllText("$dir\installed.txt", $script:sqFlorida.Sha)
+    Remove-Item -LiteralPath $zip -Force
+    if (-not (Test-SqFlorida $Stage)) { throw 'Real Florida did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
+}
+function Move-SqTree([string]$From, [string]$To) {
+    if (-not (Test-Path -LiteralPath $From)) { return }
+    if (-not (Test-Path -LiteralPath $To)) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($To)); [IO.Directory]::Move($From, $To); return }
+    if (-not [IO.Directory]::Exists($From)) { return }
+    foreach ($e in [IO.Directory]::GetFileSystemEntries($From)) { Move-SqTree $e (Join-Path $To ([IO.Path]::GetFileName($e))) }
+    if (-not [IO.Directory]::GetFileSystemEntries($From)) { [IO.Directory]::Delete($From) }
+}
+function Set-SqFlorida([string]$Stage, [bool]$On, [bool]$Logos) {
+    $dir = "$Stage\florida"; $bin = "$Stage\bin"
+    if (-not (Test-Path -LiteralPath "$dir\units.txt")) { return }
+    foreach ($u in [IO.File]::ReadAllLines("$dir\units.txt")) {
+        if ($On -and -not ($Logos -and $u -match $script:sqFlorida.Shared)) { Move-SqTree "$dir\$u" "$bin\$u" } else { Move-SqTree "$bin\$u" "$dir\$u" }
+    }
+    # (Empty folders, so that VISE hooks nothing for them.)
+    foreach ($d in 'real-apps', 'real-brands', 'real-iphone', 'real-miami', 'real-south-florida', '', '..\stream') {
+        $d = "$bin\mods\textures\$d".TrimEnd('\'); if ([IO.Directory]::Exists($d) -and -not [IO.Directory]::GetFileSystemEntries($d)) { [IO.Directory]::Delete($d) }
+    }
+    # Read once, so that Windows has the pictures at hand when the game asks for its first (its author's Prepare-Pictures).
+    if ($On) {
+        $b = New-Object byte[] 4MB
+        foreach ($f in [IO.Directory]::GetFiles("$bin\mods\textures", '*.dgtex', 'AllDirectories')) { $r = [IO.File]::OpenRead($f); try { while ($r.Read($b, 0, $b.Length)) { } } finally { $r.Dispose() } }
+    }
+}
+
 # Knee Down: its script in kneedown\, from the zip the player downloaded (checked to be the version read for this).
 function Get-SqKneeFile([string]$Stage) { "$Stage\kneedown\$($script:sqKnee.File)" }
 function Test-SqKnee([string]$Stage) { Test-Path -LiteralPath (Get-SqKneeFile $Stage) }
@@ -660,6 +719,7 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
             if ($Mods -contains 'Homestead') { Install-SqHomestead $Stage $Shared }
             if ($Mods -contains 'ExtendedShops') { Install-SqShops $Stage $Shared }
             if ($Mods -contains 'BetterGps') { Install-SqGps $Stage $Shared }
+            if ($Mods -contains 'RealFlorida') { Install-SqFlorida $Stage $Shared }
             if ($Mods -contains 'KneeDown') { Install-SqKnee $Stage $Shared }
             if ($Cars -or $Logos) { Install-SqCars $GameDir $Stage $Shared }
             if ($Logos) { Install-SqLogos $GameDir $Stage $(if ($Logos -ne 'get') { $Logos }) $Shared }
@@ -747,12 +807,13 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     if ($vise) {
         $from = & $payload 'VISE' 'vise_core.dll'
         if (-not $from) { throw 'VISE is not complete. Press Install / update on the Mods tab.' }
-        # VISE without its file-override plugin (nothing here uses it, and it hooks the same reads as Real cars), its own
+        # VISE without its file-override plugin (only Real Florida uses it), its own
         # trainer menu and its keyboard setup.
         foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File) {
             $rel = $f.FullName.Substring($from.Length + 1)
             if ($rel -match '^(xinput1_4\.dll|vise_core\.dll|vise-bundle\.json|profiles\\.*|plugins\\vise-(luau|textures)\.asi|scripts\\(lib|stdlib)\\.*)$') { Copy-SqNewer $f.FullName (Join-Path $bin $rel) }
         }
+        if ($Mods -contains 'RealFlorida') { Copy-SqNewer "$from\plugins\vise-vfs.asi" (Join-Path $bin 'plugins\vise-vfs.asi') } elseif (Test-Path -LiteralPath "$bin\plugins\vise-vfs.asi") { Remove-Item -LiteralPath "$bin\plugins\vise-vfs.asi" -Force }
         # (VISE's own, for Better GPS alone.)
         if ($Mods -contains 'BetterGps') { Copy-SqNewer "$from\ViceHook.dll" (Join-Path $bin 'ViceHook.dll') } elseif (Test-Path -LiteralPath "$bin\ViceHook.dll") { Remove-Item -LiteralPath "$bin\ViceHook.dll" -Force }
         # enable_luau_watch: without it VISE loads no script at all (12-25: Wheelies never ran). enable_save_blob: VISE can keep scripts' data inside the story's saves. Only for Extended shops, which keeps there what each save bought.
@@ -760,6 +821,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     } else {
         foreach ($n in 'xinput1_4.dll', 'vise_core.dll', 'ViceHook.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
     }
+    Set-SqFlorida $stage ($Mods -contains 'RealFlorida') $Logos
     Save-SqKneeSettings $stage
     # What starts each of them: there while its switch is on. (Their data stays: nothing else reads it.)
     $starts = [ordered]@{
@@ -824,7 +886,7 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
     # What each of VISE's writes there once it runs.
-    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded' }
+    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
     foreach ($m in $ready.Keys) { if ($Run.Settings.$m -eq '1') { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { 'worked.' } else { 'did not start.' })" } }
     if ($Run.Settings.Homestead -eq '1') {
         $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue
@@ -918,6 +980,8 @@ function Add-SqModsPage($Settings) {
     Add-Section 'Better GPS' 'Shorter routes to your pin, arrows on the road to follow, and a minimap you can zoom. By Alexr03 (x3GPS 0.3.3).'
     $script:modSwitch.BetterGps = Add-Choice 'Better GPS' $offOn $Settings.BetterGps "For the pins you set, while you drive. It starts on Smart, which may send you the wrong way down a one-way street; Legal in its menu doesn't."
     & $hint 'In game' "Menu   Home (keyboard)`nMove and change   arrow keys" 38
+    Add-Section 'Real Florida' 'Real names and signs all over the state: roads, stores, gas stations, banks, billboards, police, plates, clothes, food, phone apps, places on the map, cars and guns, and The Big W bar. By ZBGC, Overhaul Lite 2.9.6, with its Real Brands; runs on VISE. A 0.5 GB download, 2 GB installed.'
+    $script:modSwitch.RealFlorida = Add-Choice 'Real Florida' $offOn $Settings.RealFlorida "Without its car badges. With Real logos on (Cars tab), its plates, police cars and vehicle stickers stay out too: both change the same pictures. It keeps up to 1 GB of pictures in memory."
     Add-Section 'Knee Down' 'The view of a rider on motorcycles in first person: looks into the turn, drops toward the tank as you lean, moves with gas, brakes, bumps and wind. By mrbobmac, 1.0; runs on VISE.'
     $script:modSwitch.KneeDown = Add-Choice 'Knee Down' $offOn $Settings.KneeDown "Download its zip yourself and leave it in your Downloads folder: libertycity.net, 'Realistic bike cam: Knee Down'. It changes nothing in third person or in cars.`nIts strength and the rest are at the top of mods-session\bin\scripts\bike_camera.luau; saving that file changes them while you ride."
     & $hint 'In game' "First person on or off   F7, on a motorcycle`nLook around   right stick" 38

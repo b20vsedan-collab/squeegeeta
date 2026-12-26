@@ -408,6 +408,7 @@ $defaults = [ordered]@{
     Homestead = '0'               # 1: seven's Homestead, homes to buy and furnish
     ExtendedShops = '0'           # 1: iMex6K's ExtendedShops: the people's styles and clothes in the shops, on VISE
     BetterGps = '0'               # 1: Alexr03's x3GPS: shorter routes, arrows on the road, minimap zoom
+    RealFlorida = '0'             # 1: ZBGC's Real Florida Overhaul Lite: real names, signs, stores and clothes, on VISE
     KneeDown = '0'                # 1: mrbobmac's Knee Down: a rider's view on motorcycles in first person, on VISE
     TrueKeys = '0'                # 1: FiveNine's truekeys in place of the engine's own keyboard and mouse (Controls tab)
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
@@ -1004,6 +1005,7 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_AUDIO_VOLUME = $s.Volume
     }
     if ($storyMods -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
+    if ($storyMods -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
     if ($storyMods -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     # Ours: the replacement shaders built with this engine. GIMZZY's package finds its own beside its larp.exe.
     if (-not $gimzzy) { $env_.LARP_SHADER_REPLACE = Get-ShaderPack $s $bin }

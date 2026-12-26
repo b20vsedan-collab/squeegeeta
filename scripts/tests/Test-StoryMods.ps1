@@ -175,6 +175,16 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
         $s.KneeDown = '0'; $s.Dashboard = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $s.Dashboard = '0'
         Check 'off again, settings kept for the next time' (-not (Test-Path $f) -and [IO.File]::ReadAllText((Get-SqKneeFile $stage)).EndsWith('-- mine'))
     } else { 'Knee Down: no zip in Downloads, its session not tried.' }
+    # Real Florida: moved in and out of the session, its badges never, the vehicles' pictures not beside Real logos.
+    $s.RealFlorida = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $tx = "$bin\mods\textures"
+    $n = @(Get-ChildItem "$bin\mods\stream", $tx -Recurse -File).Count
+    Check "Real Florida there ($n files)" ($n -gt 4900 -and (Test-Path "$bin\plugins\vise-vfs.asi") -and (Test-Path "$bin\scripts\lib\real_brands_vi_config.luau") -and (Test-Path "$tx\real-miami\plates") -and -not (Test-Path "$stage\florida\florida.zip"))
+    Check 'without its car badges' (-not (Test-Path "$tx\real-brands\badges") -and -not (Test-Path "$stage\florida\mods\textures\real-brands\badges"))
+    Set-SqFlorida $stage $true $true
+    Check 'beside Real logos: no vehicle pictures' (-not (Test-Path "$tx\real-miami\plates") -and -not (Test-Path "$tx\real-brands\vehicles") -and (Test-Path "$tx\real-miami\billboards") -and (Test-SqFlorida $stage))
+    Set-Content "$bin\mods\stream\mine.zdr" 'mine'
+    $s.RealFlorida = '0'; $s.Dashboard = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $s.Dashboard = '0'
+    Check 'off: all of it out of the session, a file of the player kept' (-not (Test-Path $tx) -and @(Get-ChildItem "$bin\mods\stream" -Recurse -File).Count -eq 1 -and -not (Test-Path "$bin\scripts\the_big_w.luau") -and -not (Test-Path "$bin\plugins\vise-vfs.asi") -and (Test-SqFlorida $stage))
     # The Controls tab's Truekeys keys, on a key file as it came.
     . "$here\scripts\TrueKeysTab.ps1"
     $keys = Read-TkLines "$t\none.ini"; $binds = @(Get-TkBinds $keys); $rows = @($script:tkGroups.Values | ForEach-Object { $_ })
