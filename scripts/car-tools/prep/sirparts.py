@@ -45,6 +45,7 @@ def back(v):
 for p, v, t in sir:
     b, m, paint = p['bone'], p['material'], p['category'] == 'paint'; c = v[t].mean(1)[:, :3] + SHIFT; ax = np.abs(c[:, 0]); dark = m.startswith(TEXT)
     lens = any(q in m for q in ('ridges_002b', 'transp', 'gls_', 'squares_0', 'clear red')); root = {'bumper_r': 'part_r'}.get(b, 'part_f')
+    if m.startswith('squares_018 tw'): take('rear', dict(p, material=m + ' [lens]'), v, t, 'part_r', **LENS, out=.002, **TAIL); continue       # (the reverse lamps' clear cover)
     if p['category'] == 'decal' or 'plate' in m: continue
     if b == 'bumper_f' and (paint or dark): take('front', p, v, t, 'part_f', layer='ID 2' if paint else 'ID 65', wide=1.012)
     elif b in ('misc_c', 'misc_f') and dark: take('front', p, v, t, 'part_f', layer='ID 65', out=.001)
@@ -66,15 +67,18 @@ for p, v, t in sir:
     elif b == 'bumper_r': take('rear', p, v, t, 'part_r', layer='ID 3' if paint else 'ID 66', wide=1.03, ahead=-.012)
     elif b == 'bonnet': take('hood', p, v, t, 'part_h', layer='ID 1' if paint else 'ID 65' if dark or 'rug' in m else 'ID 1')
     elif b in ('misc_e', 'misc_g'):
+        # Across the tail, from the middle: dark red panel (.236), grey-white reverse (.336), red brake and tail, amber turn (.615 to .72), red round the corner.
+        # ("[lens]": the port makes a cover a lens wherever it is; the panel, far from a lamp, came out as bright mesh. The dark red one is the frame, others the lamps' faces.)
+        turn = (ax >= .615) & (ax < .72); rev = (ax >= .236) & (ax < .336)
+        if lens:
+            vv, tt = cut(v, t, ax > (-1 if 't orange red' in m else .2)); take('rear', dict(p, material=m + ' [lens]'), vv, tt, 'part_r', **LENS, out=.0035 if 'orange' in m and 'red' not in m else .002, **TAIL)
+            continue
         if dark and 'rgba4d' not in m: take('rear', p, v, t, 'part_r', layer='ID 66', out=.001, **TAIL); continue
-        if not lens:
-            vv, tt = cut(v, t, ax < .236); take('rear', p, vv, tt, 'part_r', layer='ID 66', out=.001, **TAIL)
+        vv, tt = cut(v, t, ax < .236); take('rear', p, vv, tt, 'part_r', layer='ID 66', out=.001, **TAIL)
+        if 'efd3a7' in m: vv, tt = cut(v, t, rev); take('rear', p, vv, tt, 'part_r', layer='ID 136', out=.002, **TAIL)       # (a grey plastic: the part has no shader with a picture, which came out chrome)
         for s, k in halves(v, t):
-            if lens: vv, tt = cut(v, t, k & (ax < .236)); take('rear', p, vv, tt, 'part_r', **LENS, out=.002, **TAIL)
-            for name, q in (('reversinglight_%s' % s, (ax >= .236) & (ax < .336)), ('brakelight_%s' % s, (ax >= .336) & (ax < .48)), ('indicator_%sr' % s, (ax >= .615) & (ax < .72)), ('taillight_%s' % s, (ax >= .48) & (ax < .615) | (ax >= .72))):
-                vv, tt = cut(v, t, k & q); own = 'part_r' if lens else name + '_mod'
-                if not lens and name[0] in 'ri': take('rear', p, vv, tt, 'part_r', layer='ID 66' if name[0] == 'r' else 'ID 96', out=.002, **TAIL); continue       # (the game's part has four lamps: these two only look the part)
-                take('rear', p, vv, tt, own, **(LENS if lens else LAMP), out=.002, **TAIL)
+            vv, tt = cut(v, t, k & turn); take('rear', p, vv, tt, 'part_r', layer='ID 96', out=.002, **TAIL)       # (the game's part has four lamps: the turn signal only looks the part)
+            for name, q in (('brakelight_%s' % s, (ax >= .336) & (ax < .48)), ('taillight_%s' % s, (ax >= .48) & (ax < .615) | (ax >= .72))): vv, tt = cut(v, t, k & q); take('rear', p, vv, tt, name + '_mod', **LAMP, out=.002, **TAIL)
 BONES = {}
 for w, L in K.items():
     if w == 'hood': K[w] = L = [(p, np.hstack([v[:, :3] - BONNET, v[:, 3:]]), t) for p, v, t in L]

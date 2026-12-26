@@ -1962,6 +1962,12 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   "JDM SIR Conversion" (its upgrades, exhaust and wheels kept, spoiler and skirts out), names in both of VISE's stores, drivers 10 cm lower through
   VISE (`own-car-seats.luau`). Details in docs/vehicle-modding.md. **Not seen in the game.** Next: the car-conversion skill, its first test the
   R34 (Downloads) in place of the Elegy; GTA V handling only as a reference where a car feels wrong.
+- Batch 154 (Dec 26, after the user's play with own-15). User: the '88's tail lamps and shop paint are good, "the whole 88 version i think is accurate";
+  the head "a little better"; the SIR front invisible, the SIR rear's lamps wrong, names still the game's. own-16: seat mounts at the donor's place
+  (all four cars; the drivers were 6 to 18 cm off), the SIR front without dangling bone names and with its own sphere, the SIR rear's lamps in
+  the real car's order (red panel, grey-white reverse, red, amber, red), shop names by the texts' real keys and only while in that car
+  (`scripts/own-car-names.luau`, own-names.txt has a fourth column: the car's model number). `own-car-seats.luau` is gone. The hood's and full kit's
+  keys aren't known. **Not seen in the game.** Next as in batch 153.
 
 ## Story Mods UI and VISF (based on 786c4b08)
 

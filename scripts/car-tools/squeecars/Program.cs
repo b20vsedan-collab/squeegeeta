@@ -158,7 +158,7 @@ Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {
 void Hidden()
 {
     var with = packs.Where(p => parts[p.Key].Hide.Count > 0).ToList();
-    File.WriteAllLines(Path.Combine(outFolder, "own-names.txt"), packs.SelectMany(p => parts[p.Key].Labels.Select(l => $"{p.Key}\t{l}")));
+    File.WriteAllLines(Path.Combine(outFolder, "own-names.txt"), packs.SelectMany(p => parts[p.Key].Labels.Select(l => $"{p.Key}\t{l}\t{Rpf9Names.Hash(p.Id):X16}")));
     // seat <metres>: how far the people in it sit off the height of the game's clips.
     File.WriteAllLines(Path.Combine(outFolder, "own-seats.txt"), packs.SelectMany(p => parts[p.Key].Edits.Where(e => e[0] == "seat").Select(e => $"{p.Key}\t{Rpf9Names.Hash(p.Id):X16}\t{e[1]}")));
     var lines = new List<string>();

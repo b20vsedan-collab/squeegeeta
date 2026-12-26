@@ -64,7 +64,7 @@ split into bowl, lens and colour; what is inside the wheel arches stays out of t
 | Looks like a monster truck (seen) | A 1991 hatch's small wheels in tall arches, no rims, the donor's wider rear track standing out of the body | The donor's wheels (34 mm more radius, so that much less gap), each corner's bones moved to the model's track. Built |
 | Driver's head through the roof (seen) | The driver sits on the donor's *seat bone*. Moving the whole body moves the bone with it, so nothing changes (batch 146's mistake) | `MoveHinges`: seat_dside_f, steeringwheel, pedals and passenger seat to the model's own bones, from 1 cm on for a car (it was only far ones). Built |
 | No rims, or a car on stilts, on one player's car only (seen) | The game draws the rims and suspension *saved on that car*; ours was saved while the model was broken | Buy any rims and a height once in a shop. Nothing to fix in the model |
-| Head at the roof though the seat bone is the model's own (seen) | A CR-X is low: 0.60 to 0.67 m from seat bone to roof, stock Blista 0.80 | `prep/headroom.py`; bone (and cushion) lowered to about 0.73-0.76. Built |
+| Head at the roof though the seat bone is the model's own (seen) | A CR-X is low: 0.60 to 0.67 m from seat bone to roof, stock Blista 0.80 | `prep/headroom.py`; bone (and cushion) lowered to about 0.73-0.76, which alone did nothing: see *Seat mounts* below. Built |
 | Black trim in the car's colour, dark only in the paint shop (seen) | The part is GTA V's second *paint*, and GTA VI's second paint follows the first on most cars. Every colour set in `carvariations.meta` with a black second colour says it is plastic | `squee-fix.json`: that material becomes one of the model's plain blacks. Built |
 | Clear lens drawn amber (seen) | A clear cover over an indicator took the donor's amber glass | A cover's own colour wins. Built |
 | Clear corner lens on a car sold with an amber one | The model is another market's version | `squee-fix.json`. Built |
@@ -99,8 +99,11 @@ material of the same model) and `box` (optional, low and high corner in the *sou
 - Anything on a lamp's bone is drawn as that lamp's chrome reflector. A cover there has to be a lens of its own colour (`SortGlass` takes them
   now), a white panel has to hang from another bone (the reverse panels: `bumper_r`).
 - A black interior: IDs 41, 42, 46, 49 and 175 are leather and cabin plastic whose colour the game picks (tan); 113 is fixed dark plastic.
-- The driver's height comes from the game's clips, not from the model's seat bone. `seat <metres>` in the car's `.parts` file moves the
-  people in it through VISE (`scripts/own-car-seats.luau`, `Set-SqCarSeats`); its line in vise.log says what the head did.
+- **Seat mounts.** The car's rig puts each `seat_*_mover` bone at the *donor's* place, measured from its parent, whatever the model's file
+  says, and the seat and the person hang from it. The CR-X's was 15.6 cm lower than the Blista's, so seat and driver sprang up by that and
+  the head went through the roof, however far the seat bone was lowered. `HoldSeats` (`opensix-parts.patch`) now leaves every mover at the donor's
+  place, from 2 mm on, and gives the difference to the seat below it. Found in the files; built for all four cars, **not seen in the game**.
+  (An earlier theory, that the height comes from the clips, was wrong, and its VISE script `own-car-seats.luau` did nothing beside Emotes. It is gone.)
 
 ## Mod shop parts (built for the CR-X '88; its first build, seen: bumpers not for sale, bonnet invisible)
 
@@ -119,7 +122,7 @@ material of the same model) and `box` (optional, low and high corner in the *sou
   invisible in the game. Now `blista2_dmg_mod_bumper_f_003`, `_r_003` and `bonnet_01`. They have fewer lamps (front: 4, rear: 4): the names of
   their bones are changed to the lamps wanted, and what is over only looks the part.
 - **Full kits** (slot 9BBFB64C): an item with a label and one list (type F5E9D7DF) of parts and upgrades. `kit <list> <items>` in `.parts` takes items out.
-- `.parts` lines: `part`, `hide`, `label`, `attach` (a model item's bone), `model` (what a shop item shows), `kit`, `seat`.
+- `.parts` lines: `part`, `hide` (takes the place of the game's whole list), `label` (a text key, below), `attach` (a model item's bone), `model` (what a shop item shows), `kit`, `seat`.
 - The game reads the lists from one file for all vehicles, `lights_and_vehicleinfo` in packs.rpf's `vehicle_metadata` (each vehicle's
   own `<name>/vehicleinfo` is there too and isn't what is read). `squeecars` writes it with the longer lists: `own-packs.bin`.
 - Lamps in a part light when their bones are named `<lamp>_mod` (`headlight_l_mod`, `indicator_lf_mod`, `taillight_l_mod` ...). A base with them:
@@ -131,7 +134,15 @@ material of the same model) and `box` (optional, low and high corner in the *sou
 - Room: an entry has a fixed number of pieces. A section takes one for its 64 KB blocks and one for the rest, so padding it to whole
   blocks makes room; the size doesn't matter. `squeecars` does it.
 - `<pack>.parts` beside the pack names the part models, the hidden bones and the names in the shop; `prep/sirparts.sh` makes all of it.
-- Names in the shop: labels through VISE (`own-names.txt`), so with no VISE mod on they are the game's own again.
+- Names in the shop: labels through VISE (`own-names.txt`, `scripts/own-car-names.luau`), so with no VISE mod on they are the game's own again. The
+  part item's 73B59518 is *not* the text's key. The keys are the hashes in the language file of the vehicle mods (78E15E94A3DA6455 in it):
+  find the words the shop shows there. 04B3CE25 "Simple Splitter", 511F577B "Simple Diffuser". Every car shares them, so they change only
+  while the player is with that car; `_SET_TEXT_LABEL` says no until the shop has loaded its texts, so it is tried until it takes.
+- **A renamed bone must not leave its old name behind**: glass or a plate that still names a bone the file no longer has. The SIR front had two of
+  those and was invisible in the game while the rear, which had none, showed (likely the cause, not proven).
+- A part file has its own centre (+0x60) and sphere (+0x80) besides the model's: write both, or the game uses the donor part's.
+- `[lens]` in a source material's name makes the cover a lens wherever it is, not only near a lamp. A part has no shader for pictures: a
+  textured piece on it comes out as chrome (ID 11). Give it a plain ID; 136 is the Blista's one light-ish grey plastic.
 - The rest of the donor's own parts were made for the donor's body and don't fit ours.
 
 ## Wraps and liveries (open, first facts)
