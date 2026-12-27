@@ -2043,3 +2043,6 @@ No runtime workarounds. Use vehicle data only. Read docs/crx-conversion-notes.md
 
 ## Batch 177 - CR-X V22
 Vehicle data only. See docs/crx-conversion-notes.md for the offline mass checks and case fit. Local pack 34737DDB. Gameplay unverified.
+
+## Batch 178 - CR-X V23
+No runtime overrides. V22 failed in game. V23 static geometry corrections only, see docs/crx-conversion-notes.md. Pack 033FC794. Do not claim gameplay fixed.
