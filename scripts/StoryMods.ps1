@@ -154,7 +154,7 @@ function Get-SqCarTable {
 # car"; a pick of one from before counts for nothing.)
 function Resolve-SqCrxChoice([string]$Stage, [string[]]$Picks) {
     if ($Picks -match '^blista2=own\.crx(sir|88|hybrid)$' -and
-        (Get-SqOwnCars $Stage | Where-Object { $_.Key -eq 'crx91' -and $_.Name -like '*Forza V8' } | Select-Object -First 1)) {
+        (Get-SqOwnCars $Stage | Where-Object { $_.Key -eq 'crx91' -and $_.Name -like '*Forza V*' } | Select-Object -First 1)) {
         return $Picks -replace '^blista2=own\.crx(sir|88|hybrid)$', 'blista2=own.crx91'
     }
     return $Picks
@@ -285,6 +285,8 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
         $crxExpected = Update-SqCrxSession $Stage
         . (Join-Path $PSScriptRoot 'CrxV8.ps1')
         $crxExpected = Update-SqCrxV8Session $Stage $crxExpected
+        . (Join-Path $PSScriptRoot 'CrxV9.ps1')
+        $crxExpected = Update-SqCrxV9Session $Stage $crxExpected
         $Cars = @(Resolve-SqCrxChoice $Stage $Cars)
         $crxPick = $Cars | Where-Object { $_ -like 'blista2=own.crx*' } | Select-Object -First 1
     }
@@ -1156,6 +1158,10 @@ function Add-SqCarsPage($Settings) {
         . (Join-Path $here 'scripts\CrxV8.ps1')
         Install-SqCrxV8 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V8\pack8')
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V8 installation failed') }
+    try {
+        . (Join-Path $here 'scripts\CrxV9.ps1')
+        Install-SqCrxV9 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V9\pack9')
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V9 installation failed') }
     $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
     try { Install-SqCrx91 $home_ $source91 }
     catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
