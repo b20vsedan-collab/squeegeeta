@@ -317,6 +317,7 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
         $crxExpected = Update-SqCrxV26Session $Stage $crxExpected
         $crxExpected = Update-SqCrxV27Session $Stage $crxExpected
         $crxExpected = Update-SqCrxV28Session $Stage $crxExpected
+        $crxExpected = Update-SqCrxV29Session $Stage $crxExpected
         $Cars = @(Resolve-SqCrxChoice $Stage $Cars)
         $crxPick = $Cars | Where-Object { $_ -like 'blista2=own.crx*' } | Select-Object -First 1
     }
@@ -1248,7 +1249,8 @@ function Add-SqCarsPage($Settings) {
         Install-SqCrxV26 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V26\pack26')
         Install-SqCrxV27 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V27\pack27')
         Install-SqCrxV28 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V28\pack28')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20/V21/V22/V23/V24/V25/V26/V27/V28 installation failed') }
+        Install-SqCrxV29 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V29\pack29')
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20/V21/V22/V23/V24/V25/V26/V27/V28/V29 installation failed') }
     # Retire only the old CR-X callbacks left in a persistent stage.
     foreach ($version in 16..20) {
         $obsolete = Join-Path (Get-SqStage $home_) "bin\scripts\squeegta_crx$version.luau"

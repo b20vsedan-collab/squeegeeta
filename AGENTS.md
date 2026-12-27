@@ -2064,3 +2064,7 @@ User confirmed V26 CR-X shadow fixed in game. Bump damage continued. Preserve tr
 ## Batch 183 - CR-X V28 from d2e1f81c
 
 Local pack 0A4510DB. Corrected four bumper deformation cluster boxes, 1,652 engine assembly owner assignments and rigid slot 33 vehicle-space XYZ records on the body and accessories. Preserve RT triangle ownership. test28.ps1 passed all four aliases and both Double T variants. inspection/live28.py matched all 180 active model resources after decompression in the staged install. Check panel motion and actual engine health loss separately over bumps. In-game result pending. No emulator changes.
+
+## Batch 184 - CR-X V29 from 7a89f72c
+
+Local pack 6B30E7D3. Rebuilt SiR with four complete Blista suspension assemblies translated to CR-X track and wheelbase. Removed 16 mm wheel lift and preserved donor link lengths, wheel and disc offsets. verify29.py validated all 128 suspension bones and all 55 stock damage groups at three detail levels and unchanged 177 fitted parts. test29.ps1 passed V28 upgrade, four aliases and both Double T variants. inspection/live29.py matched all 180 decompressed resources. No emulator changes. Check bump damage, corner lenses and stance in game. Runtime result pending.
