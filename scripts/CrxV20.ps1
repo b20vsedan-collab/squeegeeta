@@ -445,3 +445,67 @@ function Update-SqCrxV26Session([string]$Stage, [string]$Expected) {
     if ($Expected -and (Test-Path -LiteralPath "$source\own.bin")) { throw 'CR-X V26 upgrade pending. Check for a running game or an existing V26 backup.' }
     return $Expected
 }
+
+# Local CR-X V27 pack migration. Keep the model data outside Git.
+function Install-SqCrxV27([string]$LauncherHome, [string]$Source) {
+    $ErrorActionPreference = 'Stop'
+    $live = Join-Path $LauncherHome 'own-cars'
+    $backup = Join-Path $LauncherHome 'own-cars-before-crx-v27'
+    if ((Test-Path -LiteralPath $backup) -or !(Test-Path -LiteralPath "$Source\own.bin") -or
+        !(Test-Path -LiteralPath "$live\own-cars.txt")) { return }
+    $old = @{
+        'own-cars.txt' = 'C8E57520937B9C41A951B3614D734B3DAF54023920D81AACCE6B47A498A98C76'
+        'own-names.txt' = 'DE67F5F0CC45F80FCBF4ABECE61E403EA5A41D0DB005371CB55F850BCF8E46E2'
+        'own-packs.bin' = 'D922410F9E43A439920343E1B97D9B573750B47EF9C99C52172CB404EF3AD652'
+        'own-packs.txt' = 'D8B83DA2C542E37B31B79A723BFE0DFC0E31C399960E8562C6256B6488925795'
+        'own-seats.txt' = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+        'own.bin' = '3B44DE9587CBF4CADF2CC686306B4503A3CC4769D1F0772DC4A7B94BF736D46B'
+    }
+    $new = @{
+        'own-cars.txt' = '07B4BB40EB67FF56705DD081E535A61987D81DBE4BF3F179F429C9D50168AB54'
+        'own-names.txt' = 'DE67F5F0CC45F80FCBF4ABECE61E403EA5A41D0DB005371CB55F850BCF8E46E2'
+        'own-packs.bin' = 'D922410F9E43A439920343E1B97D9B573750B47EF9C99C52172CB404EF3AD652'
+        'own-packs.txt' = 'D8B83DA2C542E37B31B79A723BFE0DFC0E31C399960E8562C6256B6488925795'
+        'own-seats.txt' = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+        'own.bin' = 'BAADD426750D13B57D34807B10C5313EB8BBF26DA608037383EBFA70EDC783F0'
+    }
+    if ((Get-FileHash -LiteralPath "$live\own-cars.txt" -Algorithm SHA256).Hash -ne $old['own-cars.txt']) { return }
+    function Confirm-SqCrxPack($dir,$expected) {
+        foreach ($file in $expected.Keys) {
+            if ((Get-FileHash -LiteralPath (Join-Path $dir $file) -Algorithm SHA256).Hash -ne $expected[$file]) {
+                throw "Unexpected $file in $dir. CR-X V27 upgrade stopped."
+            }
+        }
+    }
+    if (Get-Process squeegta,larp,game_scarlett_master -ErrorAction SilentlyContinue) { return }
+    Confirm-SqCrxPack $live $old
+    $temp = Join-Path $LauncherHome ('crx-v27-' + [guid]::NewGuid())
+    [void][IO.Directory]::CreateDirectory($temp)
+    try {
+        foreach ($file in $new.Keys) { [IO.File]::Copy((Join-Path $Source $file),(Join-Path $temp $file)) }
+        Confirm-SqCrxPack $temp $new
+        if (Get-Process squeegta,larp,game_scarlett_master -ErrorAction SilentlyContinue) { return }
+        [IO.Directory]::Move($live,$backup)
+        try { [IO.Directory]::Move($temp,$live) }
+        catch { [IO.Directory]::Move($backup,$live); throw }
+    } finally {
+        if ([IO.Directory]::Exists($temp)) {
+            foreach ($file in $new.Keys) { [IO.File]::Delete((Join-Path $temp $file)) }
+            [IO.Directory]::Delete($temp)
+        }
+    }
+}
+
+function Update-SqCrxV27Session([string]$Stage, [string]$Expected) {
+    $root = Split-Path -Parent $Stage
+    $source = Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V27\pack27'
+    if ($Expected -and (Test-Path -LiteralPath "$source\own.bin")) {
+        Install-SqCrxV27 $root $source
+    }
+    $list = Join-Path $root 'own-cars\own-cars.txt'
+    if ((Test-Path -LiteralPath $list) -and (Get-FileHash -LiteralPath $list -Algorithm SHA256).Hash -eq '07B4BB40EB67FF56705DD081E535A61987D81DBE4BF3F179F429C9D50168AB54') {
+        return 'BAADD426750D13B57D34807B10C5313EB8BBF26DA608037383EBFA70EDC783F0'
+    }
+    if ($Expected -and (Test-Path -LiteralPath "$source\own.bin")) { throw 'CR-X V27 upgrade pending. Check for a running game or an existing V27 backup.' }
+    return $Expected
+}

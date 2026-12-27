@@ -2056,3 +2056,7 @@ Local test pack E700017F. Explicitly set SQ_CRX_FLOOR=1 and SQ_UNUSED_POSE=1 bef
 ## Batch 181 - CR-X V26 from e8bb7256
 
 Local pack 3B44DE95. Triangle bits 21 through 31 must store the meshlet index for the RT decoder. Sequential decoding missed this defect. Rechecked all body levels and 177 shop resources. Rigid front indicators 128 and 132. Refit front bumper and towing 06, diffuser 08 and 25 collision bounds. fit26.py checked 249 attachment bounds at 80 mm compression and 0.035 pitch slope. test26.ps1 passed 181 redirects for all four aliases. Verify shadows and bump damage in game. No runtime correction.
+
+## Batch 182 - Double T and CR-X V27 from f57d5b64
+
+User confirmed V26 CR-X shadow fixed in game. Bump damage continued. Preserve triangle owner bits 21 through 31 on all exports. bike27.py corrected both CBR600RR variants and checked indexed triangle lookup at every level. fit27.py refit 54 skirt collision children and tested four wheel positions through 120 mm travel and 25 degrees steering. This removes a measured overlap on accessory skirts. Actual impact source unknown. test27.ps1 verified both bike choices and 181 CR-X redirects for each alias. Local pack BAADD426. Check bike shadows and front impact behavior in game.
