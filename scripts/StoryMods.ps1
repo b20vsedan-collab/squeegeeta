@@ -318,6 +318,8 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
         $crxExpected = Update-SqCrxV27Session $Stage $crxExpected
         $crxExpected = Update-SqCrxV28Session $Stage $crxExpected
         $crxExpected = Update-SqCrxV29Session $Stage $crxExpected
+        . (Join-Path $PSScriptRoot 'CrxLocal.ps1')
+        $crxExpected = Update-SqCrxLocalSession $Stage $crxExpected
         $Cars = @(Resolve-SqCrxChoice $Stage $Cars)
         $crxPick = $Cars | Where-Object { $_ -like 'blista2=own.crx*' } | Select-Object -First 1
     }
@@ -938,6 +940,10 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     }
     Set-SqFlorida $stage ($Mods -contains 'RealFlorida') $Logos
     Set-SqCarNames $stage $Cars $Logos $vise
+    # What hits the CR-X (it only reads and writes to vise.log): there while VISE runs and the CR-X is picked.
+    $hits = Join-Path $stage 'bin\scripts\squeegta_car_hits.luau'
+    if ($vise -and @($Cars -like 'blista2=own.*')) { Copy-SqNewer "$script:sqScripts\car-hit-log.luau" $hits }
+    elseif (Test-Path -LiteralPath $hits) { Remove-Item -LiteralPath $hits -Force }
     # Retire only the old CR-X callbacks left in a persistent stage.
     foreach ($version in 16..20) {
         $obsolete = Join-Path $stage "bin\scripts\squeegta_crx$version.luau"
@@ -1251,6 +1257,10 @@ function Add-SqCarsPage($Settings) {
         Install-SqCrxV28 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V28\pack28')
         Install-SqCrxV29 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V29\pack29')
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20/V21/V22/V23/V24/V25/V26/V27/V28/V29 installation failed') }
+    try {
+        . (Join-Path $here 'scripts\CrxLocal.ps1')
+        Install-SqCrxLocal $home_
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'CR-X update failed') }
     # Retire only the old CR-X callbacks left in a persistent stage.
     foreach ($version in 16..20) {
         $obsolete = Join-Path (Get-SqStage $home_) "bin\scripts\squeegta_crx$version.luau"

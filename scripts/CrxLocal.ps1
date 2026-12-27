@@ -1,0 +1,48 @@
+# The CR-X's packs after V29, which live on this PC only (no model files in git): one row each, newest last.
+# A row is put in when the pack before it is what launcher\own-cars has, by hash; the folder it replaces is kept beside it.
+$script:sqCrxLocal = @(
+    @{
+        Name = 'V30'; Folder = 'CRX-V30\pack30'; Backup = 'own-cars-before-crx-v30'
+        From = '21BAF893C6318D9CB2E05DACF653BD863D28ADB037BF36043844A6728390D606'   # own-cars.txt of V29
+        Files = [ordered]@{
+            'own-cars.txt'  = '3CC4A4E50ED539C8BCFAA3F8B83A2F092BCEB42A1069E807BF0EF0E826638800'
+            'own-names.txt' = 'DE67F5F0CC45F80FCBF4ABECE61E403EA5A41D0DB005371CB55F850BCF8E46E2'
+            'own-packs.bin' = 'D922410F9E43A439920343E1B97D9B573750B47EF9C99C52172CB404EF3AD652'
+            'own-packs.txt' = 'D8B83DA2C542E37B31B79A723BFE0DFC0E31C399960E8562C6256B6488925795'
+            'own-seats.txt' = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+            'own.bin'       = '89F713C6DC7CFD996760049750F96F377F1D375859699DB1EFCA5A3B134A89CF'
+        }
+    }
+)
+
+function Install-SqCrxLocal([string]$LauncherHome, [string]$Root = (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA')) {
+    $ErrorActionPreference = 'Stop'
+    $live = Join-Path $LauncherHome 'own-cars'; $list = Join-Path $live 'own-cars.txt'
+    foreach ($p in $script:sqCrxLocal) {
+        $source = Join-Path $Root $p.Folder; $backup = Join-Path $LauncherHome $p.Backup
+        if (-not (Test-Path -LiteralPath "$source\own.bin") -or -not (Test-Path -LiteralPath $list) -or (Test-Path -LiteralPath $backup)) { continue }
+        if ((Get-FileHash -LiteralPath $list -Algorithm SHA256).Hash -ne $p.From) { continue }
+        if (Get-Process squeegta, larp, game_scarlett_master -ErrorAction SilentlyContinue) { return }
+        $temp = Join-Path $LauncherHome ('crx-' + [guid]::NewGuid())
+        [void][IO.Directory]::CreateDirectory($temp)
+        try {
+            foreach ($file in $p.Files.Keys) {
+                [IO.File]::Copy((Join-Path $source $file), (Join-Path $temp $file))
+                if ((Get-FileHash -LiteralPath (Join-Path $temp $file) -Algorithm SHA256).Hash -ne $p.Files[$file]) { throw "CR-X $($p.Name): $file in $source is not the file this launcher knows. Nothing was changed." }
+            }
+            [IO.Directory]::Move($live, $backup)
+            try { [IO.Directory]::Move($temp, $live) } catch { [IO.Directory]::Move($backup, $live); throw }
+        } finally { if ([IO.Directory]::Exists($temp)) { [IO.Directory]::Delete($temp, $true) } }
+    }
+}
+
+# At Play: the same, and own.bin's hash for the session's check (Confirm-SqCrxSession).
+function Update-SqCrxLocalSession([string]$Stage, [string]$Expected) {
+    $home_ = Split-Path -Parent $Stage
+    if ($Expected) { Install-SqCrxLocal $home_ }
+    $list = Join-Path $home_ 'own-cars\own-cars.txt'
+    if (-not (Test-Path -LiteralPath $list)) { return $Expected }
+    $has = (Get-FileHash -LiteralPath $list -Algorithm SHA256).Hash
+    foreach ($p in $script:sqCrxLocal) { if ($p.Files['own-cars.txt'] -eq $has) { return $p.Files['own.bin'] } }
+    return $Expected
+}

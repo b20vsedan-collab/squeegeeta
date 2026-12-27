@@ -2068,3 +2068,28 @@ Local pack 0A4510DB. Corrected four bumper deformation cluster boxes, 1,652 engi
 ## Batch 184 - CR-X V29 from 7a89f72c
 
 Local pack 6B30E7D3. Rebuilt SiR with four complete Blista suspension assemblies translated to CR-X track and wheelbase. Removed 16 mm wheel lift and preserved donor link lengths, wheel and disc offsets. verify29.py validated all 128 suspension bones and all 55 stock damage groups at three detail levels and unchanged 177 fitted parts. test29.ps1 passed V28 upgrade, four aliases and both Double T variants. inspection/live29.py matched all 180 decompressed resources. No emulator changes. Check bump damage, corner lenses and stance in game. Runtime result pending.
+
+
+## Batch 185 - CR-X V30: shop parts' solid shapes, and a recorder
+
+**What the comparison of builds shows** (V29, V4, the '88 of own-12 to own-17 and stock, all three detail levels):
+
+- V4 (which took damage) has the same solid body, groups, masses, inertia and bones as own-17's '88, bar the rear plate, exhaust and lamps. The body's
+  collision is therefore not what tells them apart, and V5 to V29 mostly reworked it. Before reshaping the body again, compare with V4 and own-17.
+- The one confirmed fix (own-12 to own-13/14) was solid shape standing out past the nose: the chassis reached 2.16 m, the body 1.91.
+- Shop parts are fragments with a solid shape of their own. Most of V29's are 10 to 18 vertex stand-ins, drawn as nothing, with the donor's
+  full shape. Placed by their real mounts: splitters 02/24 18 cm past the nose and lowest at the front, splitter 33 11 cm, canards 10 cm, rear plates
+  of `bumr_offr` 35 cm behind the tail, exhausts 2 to 4 cm below the floor. The Sport and SiR bumpers' (`dmg_mod_bumper_f_002/003`) number plate shape was made
+  for the mount `bumper_f`; `attach` hung them on the chassis, so it stood behind the right front wheel, 9 cm out of the body.
+  V4 to V23 did that to splitters 24 and 33 as well (`attach CE82C05E/BC9C6687`): a 1.6 m slab from the middle of the car to 76 cm out of its right side.
+- Earlier checks (contacts.py, fit26.py) only looked at height over the ground. **Rule: a part's solid shape is checked in the car's space, by its real mount
+  after `attach`, against the body on all six sides and against the wheels, steered too.** A re-hung part needs its solid shape moved too.
+
+**V30** (own.bin 89F713C6, `fit30.py`): uniform scale and shift of 108 shapes (36 parts, three levels) so each is inside the body (x 0.76, y -1.72 to 1.76,
+z from -0.14), front ones ahead of the wheels, rear ones between them. Roof parts and spoilers as they were. The car's file is V29's byte for byte.
+`scripts/CrxLocal.ps1` puts it in (one row a version from now on). Which parts were on the car when it broke is not known (the save is encrypted), so that this
+is the cause is **not proven**; the next session's log says.
+
+**Recorder** (`scripts/car-hit-log.luau`, staged while VISE runs and the CR-X is picked): reads only. `vise.log`, `[hits]`: every loss of engine or body
+health of the car being driven, speed before and after, and the CR-X's fitted parts. Ctrl+F9 on an empty flat road: drop test of `blista2` (three, the game picks
+their parts) against stock `elegy`, `jugular`, `sugoi`, same heights and speeds. It never writes to the player's own car.

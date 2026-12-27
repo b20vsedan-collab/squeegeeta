@@ -132,3 +132,7 @@ Local pack 0A4510DB. Corrected four bumper deformation cluster boxes, 1,652 engi
 ## Batch 184 - CR-X V29 from 7a89f72c
 
 Local pack 6B30E7D3. Rebuilt SiR with four complete Blista suspension assemblies translated to CR-X track and wheelbase. Removed 16 mm wheel lift and preserved donor link lengths, wheel and disc offsets. verify29.py validated all 128 suspension bones and all 55 stock damage groups at three detail levels and unchanged 177 fitted parts. test29.ps1 passed V28 upgrade, four aliases and both Double T variants. inspection/live29.py matched all 180 decompressed resources. No emulator changes. Check bump damage, corner lenses and stance in game. Runtime result pending.
+
+## Batch 185
+
+V30 and the comparison of all builds: AGENTS.md, batch 185. The body's collision was not the difference between a build that broke and one that did not; the shop parts' own solid shapes stood outside the car.
