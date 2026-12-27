@@ -2052,3 +2052,7 @@ Local test pack D0C64BA9. V23 failed in game. Refit two front bumper variants, d
 
 ## Batch 180 - CR-X V25
 Local test pack E700017F. Explicitly set SQ_CRX_FLOOR=1 and SQ_UNUSED_POSE=1 before vehicle-port. V24 omitted both. V25 keeps V24 body geometry and shop refits. All three final rigs and child bounds match V23. Checked 8,840 lamp vertex records across detail levels against rigid bone IDs. All four launcher aliases passed 181 redirects. No emulator changes. Bump damage and shadows remain unverified in game.
+
+## Batch 181 - CR-X V26 from e8bb7256
+
+Local pack 3B44DE95. Triangle bits 21 through 31 must store the meshlet index for the RT decoder. Sequential decoding missed this defect. Rechecked all body levels and 177 shop resources. Rigid front indicators 128 and 132. Refit front bumper and towing 06, diffuser 08 and 25 collision bounds. fit26.py checked 249 attachment bounds at 80 mm compression and 0.035 pitch slope. test26.ps1 passed 181 redirects for all four aliases. Verify shadows and bump damage in game. No runtime correction.
