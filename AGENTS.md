@@ -2031,3 +2031,6 @@ Read docs/crx-conversion-notes.md. Local pack 08A5E3DA. test17.ps1, doors17.py a
 
 ## Batch 173 - Forza CR-X V18 (4600e409)
 Read docs/crx-conversion-notes.md. Local pack 340FAFB4. test18.ps1 and simulated sim18.py passed. Check door after impact, lamp appearance and [crx18] pose logs. Models remain local.
+
+## Batch 174 - Forza CR-X V19 (487cb858)
+Read docs/crx-conversion-notes.md. Local pack 82EB20F3. acceptance19.py, masks19.py, test19.ps1 passed. Check [crx19] and visible response in game. Models remain local.
