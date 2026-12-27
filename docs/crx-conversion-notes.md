@@ -124,3 +124,7 @@ Local pack 3B44DE95. Triangle bits 21 through 31 must store the meshlet index fo
 ## Batch 182 - Double T and CR-X V27 from f57d5b64
 
 User confirmed V26 CR-X shadow fixed in game. Bump damage continued. Preserve triangle owner bits 21 through 31 on all exports. bike27.py corrected both CBR600RR variants and checked indexed triangle lookup at every level. fit27.py refit 54 skirt collision children and tested four wheel positions through 120 mm travel and 25 degrees steering. This removes a measured overlap on accessory skirts. Actual impact source unknown. test27.ps1 verified both bike choices and 181 CR-X redirects for each alias. Local pack BAADD426. Check bike shadows and front impact behavior in game.
+
+## Batch 183 - CR-X V28 from d2e1f81c
+
+Local pack 0A4510DB. Corrected four bumper deformation cluster boxes, 1,652 engine assembly owner assignments and rigid slot 33 vehicle-space XYZ records on the body and accessories. Preserve RT triangle ownership. test28.ps1 passed all four aliases and both Double T variants. inspection/live28.py matched all 180 active model resources after decompression in the staged install. Check panel motion and actual engine health loss separately over bumps. In-game result pending. No emulator changes.
