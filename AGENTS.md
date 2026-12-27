@@ -2019,3 +2019,6 @@ Read docs/crx-conversion-notes.md. V13 local pack 8CAFB222. Indexed transform re
 
 ## Batch 169 - Forza CR-X V14 (cf168587)
 Read docs/crx-conversion-notes.md. Local pack D9DF9DC1. test14.ps1 passed all four choices. Check seat before and after impact, engine smoke and corners in game. Models remain local.
+
+## Batch 170 - Forza CR-X V15 (291ce09a)
+Read docs/crx-conversion-notes.md. Local pack 4AD131E1. test15.ps1 passed all four choices. Verify interior controls, body shadows, damage and driving exhaust. Do not propagate experimental geometry to other vehicles. Models remain local.
