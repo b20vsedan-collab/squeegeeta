@@ -190,3 +190,6 @@ V1 means the 1988 US base with linked SiR panels (crx88). Do not confuse with st
 
 ## Batch 163 - Forza CR-X only (3a011360)
 User direction supersedes 162. Forza crx91 is the sole CR-X base. No hybrid, new choices or merged shell. V1 (88 with linked SiR panels) supplies rig/collision reference. Local CRX-V8/pack8 from forza8, shop8, core8. Launcher on rtx3080-baseline maps previous CR-X selections to crx91 for this pack. Original backups verified. test8.ps1 ran V6 and V7 migrations, 4 keys each, 172 compact redirects, B970D02C. 168 shop resources including both Forza rear bumpers. 16 mm stance adjustment. Independent panel and exhaust deformation families, internal seat/exhaust clearance. Far blista2 still warns on seat bases, steering wheel and exhaust. Verify curb damage, doors, rear trim, lighting and traffic in game. No renderer/handling override. No models in Git.
+
+## Batch 164 - Forza CR-X V9 (471cc532)
+Read docs/crx-conversion-notes.md before vehicle conversion. V9 local upgrade 2BF0DA19. Four staged choices pass. Impact tuning and glass need game verification. Shadows unresolved. Preserve V8 rear and stance. No model files in Git.
