@@ -2013,3 +2013,6 @@ Read docs/crx-conversion-notes.md. V11 local pack 864D8743. All four selections 
 
 ## Batch 167 - Forza CR-X V12 (a5335376)
 Read docs/crx-conversion-notes.md. V12 local pack 7BD75AB0. Preserve V11 approved exterior and steering. Verify smoke, rider, lamps, flames and cabin. Models remain local.
+
+## Batch 168 - Forza CR-X V13 (6ee6b589)
+Read docs/crx-conversion-notes.md. V13 local pack 8CAFB222. Indexed transform reconciliation and exhaust addon emitter changes. Check driving separately from shop preview. Models remain local.
