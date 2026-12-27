@@ -2022,3 +2022,6 @@ Read docs/crx-conversion-notes.md. Local pack D9DF9DC1. test14.ps1 passed all fo
 
 ## Batch 170 - Forza CR-X V15 (291ce09a)
 Read docs/crx-conversion-notes.md. Local pack 4AD131E1. test15.ps1 passed all four choices. Verify interior controls, body shadows, damage and driving exhaust. Do not propagate experimental geometry to other vehicles. Models remain local.
+
+## Batch 171 - Forza CR-X V16 (d6a5a27b)
+Read docs/crx-conversion-notes.md. Local pack 5DF93990. test16.ps1 and mocked sim16.py passed. Inspect [crx16] in vise.log for pose and impact evidence before further changes. Models remain local.
