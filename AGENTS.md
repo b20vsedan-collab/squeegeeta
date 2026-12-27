@@ -2046,3 +2046,6 @@ Vehicle data only. See docs/crx-conversion-notes.md for the offline mass checks 
 
 ## Batch 178 - CR-X V23
 No runtime overrides. V22 failed in game. V23 static geometry corrections only, see docs/crx-conversion-notes.md. Pack 033FC794. Do not claim gameplay fixed.
+
+## Batch 179 - CR-X V24
+Local test pack D0C64BA9. V23 failed in game. Refit two front bumper variants, diffuser 21 and splitter 33 in three detail levels. Routed lower chassis surfaces through the existing ID 12 body material. Preserved V23 physics corrections. No runtime changes. All four aliases passed 181 redirects each. Bump damage and shadow coverage in game remain unverified.
