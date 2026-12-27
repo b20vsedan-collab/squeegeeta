@@ -2040,3 +2040,6 @@ Read docs/crx-conversion-notes.md. Local pack E386D557. Gameplay unverified. Mod
 
 ## Batch 176 - CR-X V21
 No runtime workarounds. Use vehicle data only. Read docs/crx-conversion-notes.md. Local pack 6523FBA3. Gameplay unverified.
+
+## Batch 177 - CR-X V22
+Vehicle data only. See docs/crx-conversion-notes.md for the offline mass checks and case fit. Local pack 34737DDB. Gameplay unverified.
