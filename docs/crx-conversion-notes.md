@@ -22,3 +22,13 @@ OpenSix Gta6RayTracingBvh reads drawable .zbdr (15), dictionary (16) and fragmen
 ### Release checks
 
 Pack V9 own.bin SHA256 2BF0DA1995392E6C9ACBEA16FF176F71A49E7DB8633262A86A30FB09EA1C1F86. All four saved choices resolved to 172 redirects in staged launcher tests. The installer requires the locally staged pack, verifies hashes and backs up V8. Keep model assets outside Git.
+
+## Batch 165, Forza V10
+
+- V9 failed in game on corner tint, black fender and alternate bumper inserts, window position and exhaust displacement. Preserve the approved stance, rear styling, spoilers and hoods.
+- Inspect final PART, GLASS, SLOT and ROLE rows after automatic conversion. AssignByPosition silently moved body inserts to replaceable wings and bumper. V10 explicitly keeps the five chassis honey surfaces and their clear-side reflector counterparts off those bones. The Forza sport reflector spans both bumper apertures behind their transparent covers. Check for spill with the stock bumper and floating inserts after detachment. V9 classified colored corners as light. V10 has ten lens pieces plus recessed colored backing. Verify illuminated and unlit.
+- Slot 24 last byte on native mirror shells is 69 left and 71 right. Housing mask excludes reflective glass. Exterior plastic uses candidate 6 observed across native exterior parts. Confirm the actual Trim menu and default material in game. Forza material samples informed the slate dashboard, gray cards and cloth. Values are approximations. No new cabin controls.
+- Moving the mesh alone failed. TransferGlass reassigned both panes to donor movers. Keep the original pane coordinates and window IDs 65/69 hex, pin to front doors through stillWindows. Check full opening, breakage and roll-down, which may be lost.
+- Retained six V9 group changes. Exhaust now follows exhaust_midsec_mesh upstream of exhaust_pipe_break. Added that bone to the integrated rear exhaust hide recipe. Check aftermarket overlap and curb behavior. Far damage owner warnings remain for exhaust (200), seat bases (185/151), steering (336).
+- High paint and trim use opaque bucket 0 and glass and lens use bucket 1. This does not establish shadow casting or ray tracing participation. No BVH generation or renderer change. Compare under identical sun, camera, stance and load state.
+- V10 B51C47A6. 168 shop entries with 24 changed across three levels. All four choices passed 172 redirects. Local build order uses jobs10.py, manifest10.py with the extra exhaust hide, build10.py via run10.ps1 with port10, reinforce10.py, pack10c.ps1, verify10.py and staged migration tests. Do not ship intermediate pack10.
