@@ -309,6 +309,7 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
         $crxExpected = Update-SqCrxV19Session $Stage $crxExpected
         . (Join-Path $PSScriptRoot 'CrxV20.ps1')
         $crxExpected = Update-SqCrxV20Session $Stage $crxExpected
+        $crxExpected = Update-SqCrxV21Session $Stage $crxExpected
         $Cars = @(Resolve-SqCrxChoice $Stage $Cars)
         $crxPick = $Cars | Where-Object { $_ -like 'blista2=own.crx*' } | Select-Object -First 1
     }
@@ -929,16 +930,11 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     }
     Set-SqFlorida $stage ($Mods -contains 'RealFlorida') $Logos
     Set-SqCarNames $stage $Cars $Logos $vise
-    . (Join-Path $PSScriptRoot 'CrxV16.ps1')
-    Set-SqCrxRuntime16 $stage $Cars $vise
-    . (Join-Path $PSScriptRoot 'CrxV17.ps1')
-    Set-SqCrxRuntime17 $stage $Cars $vise
-    . (Join-Path $PSScriptRoot 'CrxV18.ps1')
-    Set-SqCrxRuntime18 $stage $Cars $vise
-    . (Join-Path $PSScriptRoot 'CrxV19.ps1')
-    Set-SqCrxRuntime19 $stage $Cars $vise
-    . (Join-Path $PSScriptRoot 'CrxV20.ps1')
-    Set-SqCrxRuntime20 $stage $Cars $vise
+    # Retire only the old CR-X callbacks left in a persistent stage.
+    foreach ($version in 16..20) {
+        $obsolete = Join-Path $stage "bin\scripts\squeegta_crx$version.luau"
+        if (Test-Path -LiteralPath $obsolete -PathType Leaf) { Remove-Item -LiteralPath $obsolete -ErrorAction Stop }
+    }
     # (An older launcher's: the seats' height is the car file's own now.)
     Remove-Item -LiteralPath "$stage\bin\scripts\squeegta_car_seats.luau" -Force -ErrorAction SilentlyContinue
     Save-SqKneeSettings $stage
@@ -1237,7 +1233,13 @@ function Add-SqCarsPage($Settings) {
     try {
         . (Join-Path $here 'scripts\CrxV20.ps1')
         Install-SqCrxV20 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V20\pack20')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20 installation failed') }
+        Install-SqCrxV21 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V21\pack21')
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20/V21 installation failed') }
+    # Retire only the old CR-X callbacks left in a persistent stage.
+    foreach ($version in 16..20) {
+        $obsolete = Join-Path (Get-SqStage $home_) "bin\scripts\squeegta_crx$version.luau"
+        if (Test-Path -LiteralPath $obsolete -PathType Leaf) { Remove-Item -LiteralPath $obsolete -ErrorAction Stop }
+    }
     $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
     try { Install-SqCrx91 $home_ $source91 }
     catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
