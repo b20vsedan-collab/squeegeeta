@@ -2004,3 +2004,6 @@ User direction supersedes 162. Forza crx91 is the sole CR-X base. No hybrid, new
 
 ## Batch 164 - Forza CR-X V9 (81062c29)
 Read docs/crx-conversion-notes.md before vehicle conversion. V9 local upgrade 2BF0DA19. Four staged choices pass. Impact tuning and glass need game verification. Shadows unresolved. Preserve V8 rear and stance. No model files in Git.
+
+## Batch 165 - Forza CR-X V10 (2a711a95)
+Read docs/crx-conversion-notes.md. V10 local pack B51C47A6. Four launcher selections passed. Verify amber, mirror and trim paint, glass, exhaust and shadows in game. Keep models local.
