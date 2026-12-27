@@ -289,6 +289,8 @@ function Set-SqCarList([string]$GameDir, [string]$Stage, [string[]]$Cars, [bool]
         $crxExpected = Update-SqCrxV9Session $Stage $crxExpected
         . (Join-Path $PSScriptRoot 'CrxV10.ps1')
         $crxExpected = Update-SqCrxV10Session $Stage $crxExpected
+        . (Join-Path $PSScriptRoot 'CrxV11.ps1')
+        $crxExpected = Update-SqCrxV11Session $Stage $crxExpected
         $Cars = @(Resolve-SqCrxChoice $Stage $Cars)
         $crxPick = $Cars | Where-Object { $_ -like 'blista2=own.crx*' } | Select-Object -First 1
     }
@@ -1168,6 +1170,10 @@ function Add-SqCarsPage($Settings) {
         . (Join-Path $here 'scripts\CrxV10.ps1')
         Install-SqCrxV10 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V10\pack10')
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V10 installation failed') }
+    try {
+        . (Join-Path $here 'scripts\CrxV11.ps1')
+        Install-SqCrxV11 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V11\pack11')
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V11 installation failed') }
     $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
     try { Install-SqCrx91 $home_ $source91 }
     catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }

@@ -2007,3 +2007,6 @@ Read docs/crx-conversion-notes.md before vehicle conversion. V9 local upgrade 2B
 
 ## Batch 165 - Forza CR-X V10 (2a711a95)
 Read docs/crx-conversion-notes.md. V10 local pack B51C47A6. Four launcher selections passed. Verify amber, mirror and trim paint, glass, exhaust and shadows in game. Keep models local.
+
+## Batch 166 - Forza CR-X V11 (b1991440)
+Read docs/crx-conversion-notes.md. V11 local pack 864D8743. All four selections passed. Preserve V10 windows. Verify engine, lights, exhaust, trim and shop seating. Rider lift after damage and missing shadows remain open. Keep models local.
