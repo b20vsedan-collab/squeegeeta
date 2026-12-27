@@ -226,3 +226,6 @@ Read docs/crx-conversion-notes.md. Local pack 82EB20F3. acceptance19.py, masks19
 
 ## Batch 175 - Forza CR-X V20 (1ee8914b)
 Read docs/crx-conversion-notes.md. Local pack E386D557. Gameplay unverified. Models remain local.
+
+## Batch 176 - CR-X V21
+No runtime workarounds. Use vehicle data only. Read docs/crx-conversion-notes.md. Local pack 6523FBA3. Gameplay unverified.
