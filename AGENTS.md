@@ -2016,3 +2016,6 @@ Read docs/crx-conversion-notes.md. V12 local pack 7BD75AB0. Preserve V11 approve
 
 ## Batch 168 - Forza CR-X V13 (6ee6b589)
 Read docs/crx-conversion-notes.md. V13 local pack 8CAFB222. Indexed transform reconciliation and exhaust addon emitter changes. Check driving separately from shop preview. Models remain local.
+
+## Batch 169 - Forza CR-X V14 (cf168587)
+Read docs/crx-conversion-notes.md. Local pack D9DF9DC1. test14.ps1 passed all four choices. Check seat before and after impact, engine smoke and corners in game. Models remain local.
