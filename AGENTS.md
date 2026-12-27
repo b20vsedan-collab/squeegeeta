@@ -199,3 +199,6 @@ Read docs/crx-conversion-notes.md. V10 local pack B51C47A6. Four launcher select
 
 ## Batch 166 - Forza CR-X V11 (d69b00c2)
 Read docs/crx-conversion-notes.md. V11 local pack 864D8743. All four selections passed. Preserve V10 windows. Verify engine, lights, exhaust, trim and shop seating. Rider lift after damage and missing shadows remain open. Keep models local.
+
+## Batch 167 - Forza CR-X V12 (6f4a0570)
+Read docs/crx-conversion-notes.md. V12 local pack 7BD75AB0. Preserve V11 approved exterior and steering. Verify smoke, rider, lamps, flames and cabin. Models remain local.

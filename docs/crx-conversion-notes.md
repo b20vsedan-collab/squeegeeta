@@ -40,3 +40,11 @@ Pack V9 own.bin SHA256 2BF0DA1995392E6C9ACBEA16FF176F71A49E7DB8633262A86A30FB09E
 - SiR uses fully clear corners. Both optical layers now share each headlight case. Recessed ribbed reflectors and amber bumper covers need daylight and garage inspection. Darkened cabin palette approximates slate and charcoal.
 - Native Blista2 shader 1 stream slot 20 contains the 16-bit bone indices. Engine mesh 112, belt 111 and fan 187 were absent from replacement geometry. Fitted donor parts with scale 1.12/.84/.78 and a hood slope adjustment. Removed overlapping chassis plastic in bay. Test opening with every hood.
 - Front shop seat mounts raised 140 mm, lateral corrections +32/-18 mm. Steering pivot moved +50 mm X and -26 mm Z in vehicle space. Confirm wheel rotation and hands. Stock seat anchors unchanged. Local V11 864D8743, 177 shop entries, four staged choices each resolved 181 redirects. Use run11 to enable both collision floor and rig pass before reinforce11 and pack11.
+
+## Batch 167, Forza V12
+
+- V11 in-game feedback confirms exterior trim ID 12, lights, steering position and engine fit. Bumps still caused smoke, flattened corner lights and rider lift. Preserve normal rider anchors.
+- Check addon mod_exhaust_1 and _2 relative to mod_attach_exhaust_rr even when an option has invisible geometry. V12 shifts the mount 933 mm left. Verified assembled X between -0.534 and -0.430 m, stock X -0.481 m, in all three LODs. Validate flames at runtime.
+- Shop seat mounts only +25 mm over V11. Preserved steering and rider anchors. New fabric insets, dark bolsters, console and door finishes, static instrument markings. No live gauge integration.
+- V11 internal collision minima were below chassis (-.310 m) at gas pedal (-.322), seats and exhaust (-.315). V12 raises those surfaces inside the body to -.250 and engine minimum to -.205. Strength and transmission trial now includes engineblock, radiator and headlight cases. Far damage ownership warnings persist. Do not assume this resolves rider lift or smoke. No shadow changes.
+- V12 7BD75AB0. Local run12, reinforce12, pack12, verify12 and staged migration passed four choices with 181 redirects each.
