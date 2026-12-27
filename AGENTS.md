@@ -2049,3 +2049,6 @@ No runtime overrides. V22 failed in game. V23 static geometry corrections only, 
 
 ## Batch 179 - CR-X V24
 Local test pack D0C64BA9. V23 failed in game. Refit two front bumper variants, diffuser 21 and splitter 33 in three detail levels. Routed lower chassis surfaces through the existing ID 12 body material. Preserved V23 physics corrections. No runtime changes. All four aliases passed 181 redirects each. Bump damage and shadow coverage in game remain unverified.
+
+## Batch 180 - CR-X V25
+Local test pack E700017F. Explicitly set SQ_CRX_FLOOR=1 and SQ_UNUSED_POSE=1 before vehicle-port. V24 omitted both. V25 keeps V24 body geometry and shop refits. All three final rigs and child bounds match V23. Checked 8,840 lamp vertex records across detail levels against rigid bone IDs. All four launcher aliases passed 181 redirects. No emulator changes. Bump damage and shadows remain unverified in game.
