@@ -310,6 +310,14 @@ Built for the CBR600RR (batch 194), not seen in the game yet. "Seen" below is th
 **Hidden bones, the size of the vehicles' information.** Every list added took its block's whole size again: 39 lists made 26 MB into 47. `squeecars` adds all lists of a block at once now: 28.
 `modeldrop <item> <models> <slot>` (made for the R34) lets a shop entry show nothing of its own, so that the vehicle keeps its stock part.
 
+## R34 V2: fit the model, not the suspension (built)
+
+- Keep native wheel centres, wheel-kit and suspension anchors unchanged. Correct the body-to-wheel relationship using measured arch clearance. R34 V1 was approximately 65 mm too high; V2 moved the visual shell, associated hulls, hinges and interior together. Refit the damage cage after moving the body. Compare against donor tyre clearance and collision envelopes, not just the displayed vehicle height.
+- Seat cushion, seat-mount anchor and occupant anchor are distinct. Compare both sides independently, and measure headroom before exporting. Keep both occupant anchors and visible seat mounts aligned to the moved shell; distinguish the movable shifter head from the fixed boot/handbrake and bind doorcards to the respective door. Do not leave incompatible donor geometry on movable bones.
+- On Elegy, front full bumpers must use the native front splitter menu and rear full bumpers the rear diffuser menu. Explicitly map each **item + slot + model** and hide/drop unused alternatives rather than leaving duplicate or donor-only visible parts. V2 uses the three existing aftermarket splitter entries for three full bumpers; the extra lip has no exposed menu row. A new row would require registration and testing, not just packing a model. Four rear diffuser alternatives, four side-skirt alternatives and two spoiler alternatives are packed; unsupported entries retain the OEM appearance.
+- Verify all shop LODs and solids against the final car, not the old fit. V2 measurements: original suspension transforms unchanged, front arch rise 337–338 mm and rear 347 mm, paired seat headroom 759 mm, no sample-sign inversions in 5,346 cage samples, rigid record round-trip maximum 0.103 mm. Residual same-patch UV seams remain (569/427,938 body triangles; 523/145,105 shop triangles); this is not proof that every panel is damage-safe. Wheel-kit travel and damaged appearance require in-game verification.
+- When packaging while a separate vehicle is being worked on, byte-compare the non-target redirects, payloads, shared configurations and picture cache against the currently installed version. The launcher should require matching old hashes, back up the original, validate the new hashes, and install atomically. Never overwrite an independently updated pack.
+
 ## Bikes
 
 [motorcycle-modding.md](motorcycle-modding.md): bones for shop parts, moving the game's own parts, tail tidy, paint and liveries on two wheels.
