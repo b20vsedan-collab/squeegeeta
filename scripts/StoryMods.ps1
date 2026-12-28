@@ -818,6 +818,50 @@ function Install-SqLogos([string]$GameDir, [string]$Stage, [string]$Engine, $Sha
     Remove-Item -LiteralPath $pak -Force
 }
 # What the engine is told with the logos on: where its copies of the sticker files are (crates/larp-hle files.rs).
+# A painted design of the player's own models (the CBR600RR's, in place of the shop's Dinka Racer): own-cars\own-picture.bin says
+# which bytes of the game's sticker file change, and where. The engine opens a changed copy as it does for the real logos
+# (LARP_REAL_LOGOS): the logos' own copy when those are on, else one of ours. The game's file is only read. With $On false the
+# logos' copy gets its bytes back. Returns the folder for the engine, '' without a design.
+function Set-SqOwnPicture([string]$Stage, [string]$GameDir, [bool]$On, [bool]$Logos) {
+    $src = "$(Get-SqOwnFolder $Stage)\own-picture.bin"; $On = $On -and (Test-Path -LiteralPath $src)
+    $r = $null; $name = 'ttdb_vehicles_loose_0_1.ttpf'
+    try {
+        if ($On) {
+            $r = New-Object IO.BinaryReader ([IO.File]::OpenRead($src))
+            if ([Text.Encoding]::ASCII.GetString($r.ReadBytes(6)) -ne 'SQPIC1') { throw 'own-picture.bin is damaged.' }
+            [void]$r.ReadBytes(2); $name = [Text.Encoding]::ASCII.GetString($r.ReadBytes(64)).TrimEnd([char]0); $size = $r.ReadInt64(); $runs = $r.ReadInt64()
+            if ($name -notmatch '^\w+\.ttpf$') { throw 'own-picture.bin is damaged.' }
+        }
+        $dir = $(if ($Logos) { "$Stage\logos" } else { "$Stage\own-picture" }); $file = "$dir\data\ttdb\vehicles\$name"; $mark = "$file.own"; $old = "$file.old"
+        $want = $(if ($On) { (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash } else { '' }); $has = $(if (Test-Path -LiteralPath $mark) { [IO.File]::ReadAllText($mark) } else { '' })
+        if ($Logos -and -not (Test-Path -LiteralPath $file)) { return '' }
+        if ($has -and (Test-Path -LiteralPath $file) -and (($want -and $has -eq "$want $((Get-Item -LiteralPath $file).LastWriteTimeUtc.Ticks)") -or (-not $Logos -and -not $On))) { return $(if ($On) { $dir } else { '' }) }
+        # What stood there before goes back first: another design, or none.
+        if ($Logos -and (Test-Path -LiteralPath $old)) {
+            $b = [IO.File]::ReadAllBytes($old); $at = 0; $w = [IO.File]::OpenWrite($file)
+            try { while ($at -lt $b.Length) { $w.Position = [BitConverter]::ToInt64($b, $at); $n = [int][BitConverter]::ToInt64($b, $at + 8); $w.Write($b, $at + 16, $n); $at += 16 + $n } } finally { $w.Dispose() }
+            Remove-Item -LiteralPath $old, $mark -Force -ErrorAction SilentlyContinue
+        }
+        if (-not $On) { return '' }
+        $game = "$GameDir\data\ttdb\vehicles\$name"
+        if (-not $Logos) {
+            if ((Get-Item -LiteralPath $game).Length -ne $size) { throw "$name is not the file the design was made for." }
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file)); Remove-Item -LiteralPath $mark -Force -ErrorAction SilentlyContinue
+            [IO.File]::Copy($game, $file, $true); (Get-Item -LiteralPath $file).IsReadOnly = $false
+        } elseif ((Get-Item -LiteralPath $file).Length -ne $size) { throw "$name is not the file the design was made for." }
+        $f = [IO.File]::Open($file, 'Open', 'ReadWrite'); $keep = $(if ($Logos) { [IO.File]::Create($old) })
+        try {
+            for ($i = 0; $i -lt $runs; $i++) {
+                $at = $r.ReadInt64(); $n = $r.ReadInt64(); $b = $r.ReadBytes([int]$n)
+                if ($b.Length -ne $n -or $at -lt 0 -or $at + $n -gt $size) { throw 'own-picture.bin is damaged.' }
+                if ($keep) { $was = New-Object byte[] $n; $f.Position = $at; [void]$f.Read($was, 0, $n); foreach ($x in [BitConverter]::GetBytes($at), [BitConverter]::GetBytes($n), $was) { $keep.Write($x, 0, $x.Length) } }
+                $f.Position = $at; $f.Write($b, 0, $b.Length)
+            }
+        } finally { $f.Dispose(); if ($keep) { $keep.Dispose() } }
+        [IO.File]::WriteAllText($mark, "$want $((Get-Item -LiteralPath $file).LastWriteTimeUtc.Ticks)")
+        return $dir
+    } finally { if ($r) { $r.Dispose() } }
+}
 function Get-SqLogosEnv([string]$LauncherHome) { @{ LARP_REAL_LOGOS = Join-Path (Get-SqStage $LauncherHome) 'logos' } }
 
 # Installs what is asked for, beside the window (which stays alive). $Shared.cancel stops it. $Logos: '' without the real
