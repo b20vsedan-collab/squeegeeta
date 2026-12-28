@@ -51,13 +51,16 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 38] = [
+const RUNTIME_ONLY: [&str; 40] = [
     "LARP_DSTORAGE_FIFO",
     "LARP_SCRIPT_GUARD",
     "LARP_CARD_AWAKE",
     "LARP_DLSS_SANITIZE",
     "LARP_DLSS_SANITIZE_FILL",
     "LARP_TITLE_MIP_BIAS",
+    // Squeegeeta: samplers in the heap (`sampler.rs`), which no pipeline names.
+    "LARP_UPSCALER_MIP_BIAS",
+    "LARP_ANISO",
     // Squeegeeta (12-23): the title threads' processor time report (larp-loader driver_threads).
     "LARP_THREAD_REPORT",
     // Squeegeeta: the launcher's crowd and traffic densities (population hooks).

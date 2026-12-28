@@ -177,6 +177,7 @@ fn compile(
     heap_size: Option<u32>,
     opt_flag: &str,
     rt_counts: bool,
+    chosen: Option<&str>,
 ) -> Result<(), String> {
     let part = to.with_extension("dxil.part");
     let mut command = Command::new(dxc);
@@ -201,6 +202,9 @@ fn compile(
     if rt_counts {
         command.arg("-DLARP_RT_COUNTS=1");
     }
+    if let Some(define) = chosen {
+        command.arg(format!("-D{define}=1"));
+    }
     let run = command
         .arg(from)
         .arg("-Fo")
@@ -212,6 +216,12 @@ fn compile(
     }
     std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display()))
 }
+
+/// Squeegeeta: programs a switch of the launcher's takes in place of the ones in the folder (`shader_replace` `CHOSEN`): the
+/// folder's subdirectory and the define a source has them under. A source with [`CHOSEN_ALONE`] has no other form: without
+/// its switch the title's own program runs.
+const CHOSEN: [(&str, &str); 2] = [("sun-leaves", "LARP_SUN_LEAVES"), ("night-leaves", "LARP_NIGHT_LEAVES")];
+const CHOSEN_ALONE: &str = "LARP_CHOSEN_ALONE";
 
 /// How many dxc runs go at once. Large sources need no serial pass: dxc peaks
 /// near 260 MB on the largest (3 MiB) source and near 110 MB on
@@ -289,7 +299,8 @@ fn replacements() {
     }
     files.sort();
     std::fs::create_dir_all(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
-    for dir in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152", "rt-counts", "rt-counts/heap-2097152"] {
+    for dir in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152", "rt-counts", "rt-counts/heap-2097152",
+        "sun-leaves", "sun-leaves/heap-2097152", "night-leaves", "night-leaves/heap-2097152"] {
         drop_orphans(&sources, &out.join(dir));
     }
     let mut include = None;
@@ -301,7 +312,7 @@ fn replacements() {
     }
     include = include.max(modified(&Path::new(env!("CARGO_MANIFEST_DIR")).join("build.rs")));
     let mut failed: Vec<String> = Vec::new();
-    let mut jobs: Vec<(&Path, PathBuf, &'static str, Option<u32>, &'static str, bool)> = Vec::new();
+    let mut jobs: Vec<(&Path, PathBuf, &'static str, Option<u32>, &'static str, bool, Option<&'static str>)> = Vec::new();
     for path in &files {
         let (Some(name), Some(kind)) =
             (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
@@ -352,11 +363,11 @@ fn replacements() {
         });
         let needs_nvidia_od = name == "191ecaed66eea3b1.compute";
         let counted = out.join("rt-counts");
-        let variants: Vec<(PathBuf, Option<u32>, &str, bool)> = [
-            (out.clone(), uses_layout.then_some(1_000_000), "-O3", false),
-        ]
+        let alone = source.contains(CHOSEN_ALONE);
+        let variants: Vec<(PathBuf, Option<u32>, &str, bool)> = (!alone)
+        .then(|| (out.clone(), uses_layout.then_some(1_000_000), "-O3", false))
         .into_iter()
-        .chain(uses_layout.then(|| (out.join("heap-2097152"), Some(2_097_152), "-O3", false)))
+        .chain((uses_layout && !alone).then(|| (out.join("heap-2097152"), Some(2_097_152), "-O3", false)))
         .chain(needs_nvidia_od.then(|| (out.join("nvidia-od"), uses_layout.then_some(1_000_000), "-Od", false)))
         .chain((needs_nvidia_od && uses_layout).then(|| {
             (out.join("nvidia-od").join("heap-2097152"), Some(2_097_152), "-Od", false)
@@ -364,13 +375,21 @@ fn replacements() {
         .chain(uses_rt_counts.then(|| (counted.clone(), uses_layout.then_some(1_000_000), "-O3", true)))
         .chain((uses_rt_counts && uses_layout).then(|| (counted.join("heap-2097152"), Some(2_097_152), "-O3", true)))
         .collect();
-        for (dir, heap_size, opt_flag, rt_counts) in variants {
+        let chosen = CHOSEN.into_iter().filter(|(_, define)| source.contains(define)).flat_map(|(dir, define)| {
+            let dir = out.join(dir);
+            [
+                Some((dir.clone(), uses_layout.then_some(1_000_000), "-O3", false, Some(define))),
+                uses_layout.then(|| (dir.join("heap-2097152"), Some(2_097_152), "-O3", false, Some(define))),
+            ]
+        });
+        let variants = variants.into_iter().map(|(dir, heap, opt, counts)| (dir, heap, opt, counts, None));
+        for (dir, heap_size, opt_flag, rt_counts, define) in variants.chain(chosen.flatten()) {
             std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
             let to = dir.join(format!("{name}.dxil"));
             if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
                 continue;
             }
-            jobs.push((path.as_path(), to, profile, heap_size, opt_flag, rt_counts));
+            jobs.push((path.as_path(), to, profile, heap_size, opt_flag, rt_counts, define));
         }
     }
     if !jobs.is_empty() {
@@ -385,10 +404,10 @@ fn replacements() {
                 scope.spawn(|| {
                     loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(&(from, ref to, profile, heap_size, opt_flag, rt_counts)) = jobs.get(index) else {
+                        let Some(&(from, ref to, profile, heap_size, opt_flag, rt_counts, define)) = jobs.get(index) else {
                             break;
                         };
-                        if let Err(e) = compile(&compiler, from, to, profile, heap_size, opt_flag, rt_counts) {
+                        if let Err(e) = compile(&compiler, from, to, profile, heap_size, opt_flag, rt_counts, define) {
                             compile_failed.lock().unwrap().push((index, e));
                         }
                     }

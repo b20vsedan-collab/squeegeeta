@@ -2136,3 +2136,16 @@ User: "all of the stock interior plastics, dash, board, etc is all solid dull gr
 - Dash, doors' plastics, console and pillars no longer follow the shop's interior colour (they did through IDs 41 to 45, 49, 55); seats and the doors' cloth (46 to 48, 54) do.
 - The dials are a picture: the needles do not move. The speedometer is in km/h, as in Forza.
 - Tested: renders of the close and mid files, solids and damage cage as in V32, V32 to V33 upgrade. **Not seen in the game yet.**
+
+## Batch 189 - Darner's picture fixes, a switch each
+
+User: "ill test while you add the darner stuff". Five things from Darner (GPL-3.0-or-later), checked against our own code first:
+
+- **Texture sharpness** (`sampler.rs`, `LARP_UPSCALER_MIP_BIAS`; **on**): the sampler's second number (word 12) was never read, so under DLSS textures came up to two levels
+  too coarse. Not the same as `LARP_TITLE_MIP_BIAS` (the -1.5 by hand on Series S, still left out).
+- **Textures at an angle** (`LARP_ANISO=16`), **tree shadows** (`LARP_SUN_LEAVES`), **leaves at night** (`LARP_NIGHT_LEAVES`): **off**, so that the user looks at one at a time.
+- **Reflections' second list of tiles** (`reflection_tiles.rs`): always on. Only matters when global illumination leaves Ultra during play.
+- Shaders: the changes sit in the same sources under a define (`shaders/replace/README.md`); without it all 20 sun programs compile to the same bytes as before. The shaders
+  are all compiled once more at the update, but the normal ones do not change.
+- Left out: Darner's "Sharper textures" (ac46af5b4; more video memory, never measured by them).
+- Rows by "Distant objects" on the picture page, in both launchers (one script). Tested here: cargo check for Windows, 42 shader variants compiled, unit tests. **Not seen in the game.**

@@ -231,6 +231,10 @@ fn folder_identity(dir: &Path) -> [u8; 32] {
         "nvidia-od/heap-2097152",
         "rt-counts",
         "rt-counts/heap-2097152",
+        "sun-leaves",
+        "sun-leaves/heap-2097152",
+        "night-leaves",
+        "night-leaves/heap-2097152",
     ] {
         let at = if sub.is_empty() { dir.to_path_buf() } else { dir.join(sub) };
         let Ok(entries) = std::fs::read_dir(&at) else {
@@ -305,12 +309,49 @@ pub fn open() -> Result<(), String> {
             folder().and_then(|dir| {
                 // Before the files load: an edit while reading changes this, so it fails closed.
                 let _ = READ_IDENTITY.set(folder_identity(&dir));
-                read(&dir).map(compact)
+                read(&dir).map(|files| compact(chosen(&dir, files)))
             })
         })
         .as_ref()
         .map(|_| ())
         .map_err(Clone::clone)
+}
+
+/// Squeegeeta: the subdirectories a variable set to `1` puts in place of, or beside, the folder's programs
+/// (`apps/larp/build.rs` `CHOSEN`), each a look the player picks. Both are Darner's.
+const CHOSEN: [(&str, &str); 2] = [("LARP_SUN_LEAVES", "sun-leaves"), ("LARP_NIGHT_LEAVES", "night-leaves")];
+
+/// `files` with the programs of the subdirectories asked for. One in place of another takes that one's structure views and interface.
+fn chosen(dir: &Path, mut files: HashMap<(String, &'static str), File>) -> HashMap<(String, &'static str), File> {
+    for (variable, sub) in CHOSEN {
+        if !std::env::var(variable).is_ok_and(|v| v.trim() == "1") {
+            continue;
+        }
+        match read(&dir.join(sub)) {
+            Ok(ours) => {
+                tracing::info!("shader replacements: {variable}=1, {} programs from {sub}", ours.len());
+                put_over(&mut files, ours);
+            }
+            Err(why) => tracing::warn!("shader replacements: {variable}=1 does nothing: {why}"),
+        }
+    }
+    files
+}
+
+fn put_over(files: &mut HashMap<(String, &'static str), File>, ours: HashMap<(String, &'static str), File>) {
+    for (key, mut file) in ours {
+        if let Some(base) = files.get(&key) {
+            for one in std::iter::once(&mut file.wide).flatten().map(|w| &mut **w) {
+                one.views.clone_from(&base.views);
+                one.interface.clone_from(&base.interface);
+                one.heap = base.heap;
+            }
+            file.views.clone_from(&base.views);
+            file.interface.clone_from(&base.interface);
+            file.heap = base.heap;
+        }
+        files.insert(key, file);
+    }
 }
 
 /// `LARP_SHADER_REPLACE=0` (or `off`): no replacement is read and every

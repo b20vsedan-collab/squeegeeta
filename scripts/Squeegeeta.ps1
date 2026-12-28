@@ -414,6 +414,10 @@ $defaults = [ordered]@{
     TrueKeys = '0'                # 1: FiveNine's truekeys in place of the engine's own keyboard and mouse (Controls tab)
     RayRecon = 'off'              # off | on | raw | max: NVIDIA Ray Reconstruction (LARP_RR), raw also without the game's own reflection blur (LARP_RR_GAME_BLUR=0), max with the engine's raw reflection rays (LARP_RR_RAW_TITLE=beer)
     FullReflections = '1'         # 1: reflections traced at full size below Ultra global illumination too (LARP_FULL_REFLECTIONS)
+    TextureDetail = '1'           # 1: textures at the sharpness the game asks for under an upscaler (Darner; LARP_UPSCALER_MIP_BIAS)
+    SlantedTextures = '0'         # 1: 16 samples for every surface seen at a slant (Darner; LARP_ANISO=16)
+    SunLeaves = '0'               # 1: ray-traced sun shadows go through the gaps between leaves (Darner; LARP_SUN_LEAVES)
+    NightLeaves = '0'             # 1: steadier light on leaves at night (Darner; LARP_NIGHT_LEAVES)
     WholeFades = '1'              # 1: objects fading in or out at a distance are drawn whole, not in the game's dot pattern (LARP_WHOLE_FADES)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
@@ -1251,6 +1255,10 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.RecordSide -ne '0') { $env_.LARP_RECORD_SIDE = $s.RecordSide }
         if ($s.FullReflections -eq '1') { $env_.LARP_FULL_REFLECTIONS = '1' }
         if ($s.WholeFades -eq '1') { $env_.LARP_WHOLE_FADES = '1' }
+        if ($s.TextureDetail -eq '1') { $env_.LARP_UPSCALER_MIP_BIAS = '1' }
+        if ($s.SlantedTextures -eq '1') { $env_.LARP_ANISO = '16' }
+        if ($s.SunLeaves -eq '1') { $env_.LARP_SUN_LEAVES = '1' }
+        if ($s.NightLeaves -eq '1') { $env_.LARP_NIGHT_LEAVES = '1' }
     } elseif (-not $vodka) {
         $env_.LARP_JOIN_WAKE = $s.JoinWake
         $env_.LARP_RECORD_SIDE = @{ '0' = '0'; priority = '1'; report = 'report' }[$s.RecordSide]
@@ -1818,6 +1826,10 @@ $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality (recommended)' 'quality'), (Item 'Ultra quality (sharper)' 'ultraquality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native / DLAA (heaviest)' 'dlaa')) $settings.Quality4 "How big the game is drawn before enlarging, on each side:`nNative 100%.  Ultra quality 77%.  Quality 67%.  Balanced 58%.  Performance 50%.  Ultra performance 33%.`nThe graphics card is the limit in the city, so this is the strongest FPS setting."
 $modelRow = Add-Choice 'DLSS model' @((Item 'Automatic (recommended)' 'auto'), (Item 'M (newest, heaviest)' 'M'), (Item 'L' 'L'), (Item 'K (lighter on RTX 20 / 30)' 'K'), (Item 'NVIDIA default' '0')) $settings.DlssModel "Which DLSS version cleans up the picture. The drawing size stays the same.`nAutomatic: K on RTX 20 and 30, where M costs much more; M on RTX 40 and newer."
 $fadesRow = Add-Choice 'Distant objects' @((Item 'Clean switch (default)' '1'), (Item 'Dotted fade (the game''s own)' '0')) $settings.WholeFades "How trees, poles, wires and cars change between their near and far versions. The game fades them through a dot pattern, which DLSS turns into cross hatching.`nClean switch has no dots, but a change can be seen as a quick pop."
+$detailRow = Add-Choice 'Texture sharpness' @((Item 'What the game asks for (default)' '1'), (Item 'Softer, as before' '0')) $settings.TextureDetail 'With DLSS or FSR the game asks for sharper textures, and we used to leave that out. Also lets daylight through windows in reflections. If fences or cloth shimmer, choose Softer.'
+$slantRow = Add-Choice 'Textures seen at an angle' @((Item 'The game''s own (default)' '0'), (Item 'Sharper' '1')) $settings.SlantedTextures 'Keeps roads, signs and writing on trucks sharp when you see them from the side. Costs a little on the graphics card.'
+$sunLeavesRow = Add-Choice 'Tree shadows from the sun' @((Item 'The game''s own (default)' '0'), (Item 'Leaf shapes' '1')) $settings.SunLeaves 'Sunlight comes through the gaps between leaves, instead of each clump casting a solid block. Only does something when ray-traced sun shadows are above low. The first start after a change prepares some shaders again.'
+$nightLeavesRow = Add-Choice 'Leaves at night' @((Item 'The game''s own (default)' '0'), (Item 'Steadier light' '1')) $settings.NightLeaves 'Calms the flicker on trees and bushes lit by street lamps. New, so turn it off if light on them looks smeared. The first start after a change prepares some shaders again.'
 # Max: the engine's raw reflection rays, offered on cards with the speed and the memory for them (Get-SqMaxRays).
 $fgNames = @()
 try { $fgNames = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { }
@@ -2181,6 +2193,10 @@ function Get-Chosen {
     $s.DistanceFloor = $distanceRow.SelectedItem.Value
     $s.DlssModel = $modelRow.SelectedItem.Value
     $s.WholeFades = $fadesRow.SelectedItem.Value
+    $s.TextureDetail = $detailRow.SelectedItem.Value
+    $s.SlantedTextures = $slantRow.SelectedItem.Value
+    $s.SunLeaves = $sunLeavesRow.SelectedItem.Value
+    $s.NightLeaves = $nightLeavesRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
     if ($script:modCars) { $s.VisfSolo = $script:sqSession.SelectedItem.Value; $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.RealLogos = $script:modLogos.SelectedItem.Value; foreach ($m in $script:modSwitch.Keys) { $s.$m = $script:modSwitch[$m].SelectedItem.Value }; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
     $s.Entry101 = $entry101Row.SelectedItem.Value

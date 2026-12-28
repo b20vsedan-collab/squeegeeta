@@ -138,9 +138,17 @@ float2 spvUnpackHalf2x16(uint value)
     return f16tof32(uint2(value & 0xffff, value >> 16));
 }
 
+#ifdef LARP_SUN_LEAVES
+#include "sun_uv_alpha.hlsli"
+
+#endif /* LARP_SUN_LEAVES */
 // The candidate body of site 0 (console C 0x2804 .. J 0x2a3c): the walk's, as the translation has it,
 // with what it reads of the walk from the query (header). Arguments: a0 _164, a1 _1992, a2 _3729, a3 _1990, a4 _3728, a5 _2002, a6 _3730, a7 _64.
+#ifndef LARP_SUN_LEAVES
 bool site0_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#else /* LARP_SUN_LEAVES */
+bool site0_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint cand_primitive, float2 cand_bary, float sun_radius, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#endif /* LARP_SUN_LEAVES */
 {
     bool b0 = 0u != 1u;
     bool b1 = 1u != 0u;
@@ -171,6 +179,10 @@ bool site0_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
         b13 = (true && (true && (true && (3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0)))))))) ? 4294967295u : 0u;
+#ifdef LARP_SUN_LEAVES
+        if (b13 != 0u && !sun_uv_alpha_passes(heap_ByteAddressBuffer(b15), b16, b9, cand_primitive, cand_bary, cand_t * sun_radius, a7))
+            b13 = 0u;
+#endif /* LARP_SUN_LEAVES */
     }
     else
     {
@@ -230,7 +242,11 @@ bool site0_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
 
 // The candidate body of site 1 (console C 0x38a0 .. J 0x3acc): the walk's, as the translation has it,
 // with what it reads of the walk from the query (header). Arguments: a0 _7332, a1 _1992, a2 _7376, a3 _1990, a4 _7415, a5 _164, a6 _2002, a7 _7373, a8 _64.
+#ifndef LARP_SUN_LEAVES
 bool site1_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint a0, float a1, float a2, float a3, float a4, uint a5, float a6, float a7, SamplerState a8)
+#else /* LARP_SUN_LEAVES */
+bool site1_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint cand_primitive, float2 cand_bary, float sun_radius, uint a0, float a1, float a2, float a3, float a4, uint a5, float a6, float a7, SamplerState a8)
+#endif /* LARP_SUN_LEAVES */
 {
     bool b0 = 0u != 1u;
     bool b1 = 1u != 0u;
@@ -260,6 +276,10 @@ bool site1_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b15 = asuint(asfloat(view_shifts.Load<uint>((min((min(b13, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b16 = b8 + b15;
         b12 = (true && (true && (true && (3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b14).Load<uint>((min(((b16 < b15) ? b8 : b16), 2147483584u) >> 2u) * 4 + 0)))))))) ? 4294967295u : 0u;
+#ifdef LARP_SUN_LEAVES
+        if (b12 != 0u && !sun_uv_alpha_passes(heap_ByteAddressBuffer(b14), b15, b8, cand_primitive, cand_bary, cand_t * sun_radius, a8))
+            b12 = 0u;
+#endif /* LARP_SUN_LEAVES */
     }
     else
     {
@@ -319,7 +339,11 @@ bool site1_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
 
 // The candidate body of site 2 (console C 0x4880 .. J 0x4abc): the walk's, as the translation has it,
 // with what it reads of the walk from the query (header). Arguments: a0 _164, a1 _1992, a2 _3729, a3 _1990, a4 _3728, a5 _2002, a6 _3730, a7 _64.
+#ifndef LARP_SUN_LEAVES
 bool site2_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#else /* LARP_SUN_LEAVES */
+bool site2_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint cand_primitive, float2 cand_bary, float sun_radius, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#endif /* LARP_SUN_LEAVES */
 {
     bool b0 = 0u != 1u;
     bool b1 = 1u != 0u;
@@ -350,6 +374,10 @@ bool site2_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
         b13 = (true && (true && (true && (3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0)))))))) ? 4294967295u : 0u;
+#ifdef LARP_SUN_LEAVES
+        if (b13 != 0u && !sun_uv_alpha_passes(heap_ByteAddressBuffer(b15), b16, b9, cand_primitive, cand_bary, cand_t * sun_radius, a7))
+            b13 = 0u;
+#endif /* LARP_SUN_LEAVES */
     }
     else
     {
@@ -409,7 +437,11 @@ bool site2_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
 
 // The candidate body of site 3 (console C 0xbf8c .. J 0xc1c4): the walk's, as the translation has it,
 // with what it reads of the walk from the query (header). Arguments: a0 _164, a1 _24553, a2 _26283, a3 _24562, a4 _26282, a5 _24551, a6 _26281, a7 _64.
+#ifndef LARP_SUN_LEAVES
 bool site3_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#else /* LARP_SUN_LEAVES */
+bool site3_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint cand_primitive, float2 cand_bary, float sun_radius, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#endif /* LARP_SUN_LEAVES */
 {
     bool b0 = 0u != 1u;
     bool b1 = 1u != 0u;
@@ -440,6 +472,10 @@ bool site3_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
         b13 = (true && (true && (true && (3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0)))))))) ? 4294967295u : 0u;
+#ifdef LARP_SUN_LEAVES
+        if (b13 != 0u && !sun_uv_alpha_passes(heap_ByteAddressBuffer(b15), b16, b9, cand_primitive, cand_bary, cand_t * sun_radius, a7))
+            b13 = 0u;
+#endif /* LARP_SUN_LEAVES */
     }
     else
     {
@@ -499,7 +535,11 @@ bool site3_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
 
 // The candidate body of site 4 (console C 0xd030 .. J 0xd25c): the walk's, as the translation has it,
 // with what it reads of the walk from the query (header). Arguments: a0 _29831, a1 _24553, a2 _29872, a3 _24562, a4 _29875, a5 _24551, a6 _29914, a7 _164, a8 _64.
+#ifndef LARP_SUN_LEAVES
 bool site4_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint a0, float a1, float a2, float a3, float a4, float a5, float a6, uint a7, SamplerState a8)
+#else /* LARP_SUN_LEAVES */
+bool site4_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint cand_primitive, float2 cand_bary, float sun_radius, uint a0, float a1, float a2, float a3, float a4, float a5, float a6, uint a7, SamplerState a8)
+#endif /* LARP_SUN_LEAVES */
 {
     bool b0 = 0u != 1u;
     bool b1 = 1u != 0u;
@@ -529,6 +569,10 @@ bool site4_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b15 = asuint(asfloat(view_shifts.Load<uint>((min((min(b13, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b16 = b8 + b15;
         b12 = (true && (true && (true && (3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b14).Load<uint>((min(((b16 < b15) ? b8 : b16), 2147483584u) >> 2u) * 4 + 0)))))))) ? 4294967295u : 0u;
+#ifdef LARP_SUN_LEAVES
+        if (b12 != 0u && !sun_uv_alpha_passes(heap_ByteAddressBuffer(b14), b15, b8, cand_primitive, cand_bary, cand_t * sun_radius, a8))
+            b12 = 0u;
+#endif /* LARP_SUN_LEAVES */
     }
     else
     {
@@ -588,7 +632,11 @@ bool site4_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
 
 // The candidate body of site 5 (console C 0xe020 .. J 0xe25c): the walk's, as the translation has it,
 // with what it reads of the walk from the query (header). Arguments: a0 _164, a1 _24553, a2 _26283, a3 _24562, a4 _26282, a5 _24551, a6 _26281, a7 _64.
+#ifndef LARP_SUN_LEAVES
 bool site5_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#else /* LARP_SUN_LEAVES */
+bool site5_commits(float cand_t, uint cand_instance_id, uint cand_contribution, uint cand_geometry, uint cand_primitive, float2 cand_bary, float sun_radius, uint a0, float a1, uint a2, float a3, uint a4, float a5, uint a6, SamplerState a7)
+#endif /* LARP_SUN_LEAVES */
 {
     bool b0 = 0u != 1u;
     bool b1 = 1u != 0u;
@@ -619,6 +667,10 @@ bool site5_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
         b13 = (true && (true && (true && (3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0)))))))) ? 4294967295u : 0u;
+#ifdef LARP_SUN_LEAVES
+        if (b13 != 0u && !sun_uv_alpha_passes(heap_ByteAddressBuffer(b15), b16, b9, cand_primitive, cand_bary, cand_t * sun_radius, a7))
+            b13 = 0u;
+#endif /* LARP_SUN_LEAVES */
     }
     else
     {
@@ -2747,7 +2799,12 @@ void comp_main()
                                     rq_count = rq_count + 1u;
                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
                                     if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && site0_commits(rq.CandidateTriangleRayT(),
+#ifndef LARP_SUN_LEAVES
                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _1992, _3729, _1990, _3728, _2002, _3730, _64))
+#else /* LARP_SUN_LEAVES */
+                                        rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(),
+                                        rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), _1751, _164, _1992, _3729, _1990, _3728, _2002, _3730, _64))
+#endif /* LARP_SUN_LEAVES */
                                     {
                                         rq.CommitNonOpaqueTriangleHit();
                                         break;
@@ -2986,7 +3043,12 @@ void comp_main()
                                                     rq_count = rq_count + 1u;
                                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
                                                     if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && site1_commits(rq.CandidateTriangleRayT(),
+#ifndef LARP_SUN_LEAVES
                                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _7332, _1992, _7376, _1990, _7415, _164, _2002, _7373, _64))
+#else /* LARP_SUN_LEAVES */
+                                                        rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(),
+                                                        rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), _1751, _7332, _1992, _7376, _1990, _7415, _164, _2002, _7373, _64))
+#endif /* LARP_SUN_LEAVES */
                                                     {
                                                         rq.CommitNonOpaqueTriangleHit();
                                                         break;
@@ -3250,7 +3312,12 @@ void comp_main()
                                                 rq_count = rq_count + 1u;
                                                 // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
                                                 if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && site2_commits(rq.CandidateTriangleRayT(),
+#ifndef LARP_SUN_LEAVES
                                                     rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _1992, _3729, _1990, _3728, _2002, _3730, _64))
+#else /* LARP_SUN_LEAVES */
+                                                    rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(),
+                                                    rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), _1751, _164, _1992, _3729, _1990, _3728, _2002, _3730, _64))
+#endif /* LARP_SUN_LEAVES */
                                                 {
                                                     rq.CommitNonOpaqueTriangleHit();
                                                     break;
@@ -9208,7 +9275,12 @@ void comp_main()
                                     rq_count = rq_count + 1u;
                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
                                     if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && site3_commits(rq.CandidateTriangleRayT(),
+#ifndef LARP_SUN_LEAVES
                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _24553, _26283, _24562, _26282, _24551, _26281, _64))
+#else /* LARP_SUN_LEAVES */
+                                        rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(),
+                                        rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), _24339, _164, _24553, _26283, _24562, _26282, _24551, _26281, _64))
+#endif /* LARP_SUN_LEAVES */
                                     {
                                         rq.CommitNonOpaqueTriangleHit();
                                         break;
@@ -9439,7 +9511,12 @@ void comp_main()
                                                     rq_count = rq_count + 1u;
                                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
                                                     if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && site4_commits(rq.CandidateTriangleRayT(),
+#ifndef LARP_SUN_LEAVES
                                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _29831, _24553, _29872, _24562, _29875, _24551, _29914, _164, _64))
+#else /* LARP_SUN_LEAVES */
+                                                        rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(),
+                                                        rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), _24339, _29831, _24553, _29872, _24562, _29875, _24551, _29914, _164, _64))
+#endif /* LARP_SUN_LEAVES */
                                                     {
                                                         rq.CommitNonOpaqueTriangleHit();
                                                         break;
@@ -9690,7 +9767,12 @@ void comp_main()
                                                 rq_count = rq_count + 1u;
                                                 // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
                                                 if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && site5_commits(rq.CandidateTriangleRayT(),
+#ifndef LARP_SUN_LEAVES
                                                     rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _24553, _26283, _24562, _26282, _24551, _26281, _64))
+#else /* LARP_SUN_LEAVES */
+                                                    rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(),
+                                                    rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), _24339, _164, _24553, _26283, _24562, _26282, _24551, _26281, _64))
+#endif /* LARP_SUN_LEAVES */
                                                 {
                                                     rq.CommitNonOpaqueTriangleHit();
                                                     break;

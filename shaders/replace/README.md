@@ -25,6 +25,13 @@ the entire `target/shader-replace/` tree, including the subdirectories and the b
 Both layouts keep the layer's fixed-size slot shift and stride arrays. Their bounds are independent of
 the descriptor heap layout.
 
+## Programs a switch chooses (Squeegeeta)
+
+A source that names `LARP_SUN_LEAVES` or `LARP_NIGHT_LEAVES` is also compiled with that define, into the subdirectory of that
+name (`sun-leaves/`, `night-leaves/`); the variable of the same name set to `1` puts those programs over the folder's. A source with
+`LARP_CHOSEN_ALONE` in it has only that form: without the switch the title's own program runs. Compiled without the define, a
+source must give the same bytes as before it had one.
+
 ## The one rule: you replace the code, not the interface
 
 The translation of the program still runs, and the host builds its root signature, fills its user data and

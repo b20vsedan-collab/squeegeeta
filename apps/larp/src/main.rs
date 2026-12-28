@@ -9,6 +9,7 @@ mod census;
 mod copyback;
 mod fgtools;
 mod full_reflections;
+mod reflection_tiles;
 mod hair;
 mod header;
 mod heap_events;
