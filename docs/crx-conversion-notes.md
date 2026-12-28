@@ -140,9 +140,16 @@ V30 and the comparison of all builds: AGENTS.md, batch 185. The body's collision
 ## Batch 187 - CR-X V32
 
 The damage cage was still the Blista's: weights of all solids and bones, panel areas, spans, folds, skins. Made again for the CR-X's shape. What it is, what is proved
-and what has been ruled out: docs/vehicle-modding.md, "The damage cage". Local pack C1E1A4C1. Only the plain body file differs from V31. In-game result pending.
+and what has been ruled out: docs/vehicle-modding.md, "The damage cage". Local pack C1E1A4C1. Only the plain body file differs from V31. **Confirmed by the user in V33: no more heavy damage from curbs.**
 
 ## Batch 188 - CR-X V33
 
 The cabin in Forza's own colours, with Forza's dials, radio and switch symbols; centre stack, console, dials and pedals on the left-hand-drive side. How, and what goes for
-the next car: docs/vehicle-modding.md, "The cabin's own colours". Local pack 97897E3A. Solids and damage cage are V32's. Seats and steering wheel untouched. In-game result pending.
+the next car: docs/vehicle-modding.md, "The cabin's own colours". Local pack 97897E3A. Solids and damage cage are V32's. Seats and steering wheel untouched. **Confirmed by the user.** Found next: doors.
+
+## Batch 190 - CR-X V34
+
+Two door faults the user found in V33. Open and undamaged: Forza's door has a skin and a card and nothing between; the edge and the frame's inside are now built (`forza-doors.py`).
+After a hit: trim pulled into strips by damage coordinates that wrapped round their patch; the converter now stops at the edge and 70 shop part files were mended (`damagewrap.py`).
+Triangles spanning a patch: left door 301 to 0, close body about 5,000 to 645 (long seat and floor faces), shop parts 9,045 to 730. Damage cage as good as V33's (99 % within 9.8 mm, worst 56).
+Upgrade V33 to V34: 181 redirects, none missing. Local pack 3E3B3F9C. Rules for the next car: docs/vehicle-modding.md. In-game result pending.

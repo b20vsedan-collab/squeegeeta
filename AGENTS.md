@@ -2120,7 +2120,7 @@ User on V31: "same issue in game btw"; "when it spawns in or takes damage the ga
 
 - **Damage:** at the first damage the game rebuilds solids and bones from a cage whose numbers were still the donor's. Proof, layout, the tool
   (`scripts/car-tools/prep/damagecage.py`) and what was ruled out: `docs/vehicle-modding.md`, "The damage cage". V32 (own.bin C1E1A4C1) = V31 with it run on
-  `blista2`; `_mid` and `_hi` unchanged. **Not seen in the game yet.** Run it on the Civic and the Integra too when they are next built.
+  `blista2`; `_mid` and `_hi` unchanged. **Confirmed by the user (12-27): curbs no longer wreck it.** Run it on the Civic and the Integra too when they are next built.
 - **Freezes: our own recorder** (`car-hit-log.luau`, batch 185). Its list of fitted shop parts took 1.6 s, on entering the CR-X, on every hit and in the drop test
   (1609.7 and 1603.3 ms in the play log, at those moments). Taken out; the rest of the recorder stays.
 - Knee Down took any car for a new one every frame (3 calls and 2 log lines each). `Repair-SqKnee` puts that line right in the session's copy only; the player's file and
@@ -2135,7 +2135,7 @@ User: "all of the stock interior plastics, dash, board, etc is all solid dull gr
   solid panel over the dials gone. Rules for the next car: `docs/vehicle-modding.md`, "The cabin's own colours". V33 (own.bin 97897E3A), from V29's port input through all later steps.
 - Dash, doors' plastics, console and pillars no longer follow the shop's interior colour (they did through IDs 41 to 45, 49, 55); seats and the doors' cloth (46 to 48, 54) do.
 - The dials are a picture: the needles do not move. The speedometer is in km/h, as in Forza.
-- Tested: renders of the close and mid files, solids and damage cage as in V32, V32 to V33 upgrade. **Not seen in the game yet.**
+- Tested: renders of the close and mid files, solids and damage cage as in V32, V32 to V33 upgrade. **Confirmed by the user (12-27): "you got the car right".**
 
 ## Batch 189 - Darner's picture fixes, a switch each
 
@@ -2149,3 +2149,14 @@ User: "ill test while you add the darner stuff". Five things from Darner (GPL-3.
   are all compiled once more at the update, but the normal ones do not change.
 - Left out: Darner's "Sharper textures" (ac46af5b4; more video memory, never measured by them).
 - Rows by "Distant objects" on the picture page, in both launchers (one script). Tested here: cargo check for Windows, 42 shader variants compiled, unit tests. **Not seen in the game.**
+
+## Batch 190 - CR-X V34: doors with an inside, damage coordinates that stay on their patch
+
+User, with pictures: the inner door panel out of place with the door open on a whole car, and trim pulled into strips after a hit. "make sure youre updating the conversion markdown with new
+info ... so we can cleanly convert these forza models without 30 versions".
+
+- **Out of place:** nothing was. Forza's doors never open, so there was a skin, a card and no door between. `scripts/car-tools/prep/forza-doors.py` builds the edge and the window frame's inside.
+- **Strips:** the converter let damage coordinates run past 65535 and start at 0 again. Stopped at the edge in `scripts/car-tools/opensix-crx.patch` (which also holds all converter changes made for V17 to
+  V29, until now only on the PC); `prep/damagewrap.py` counts and mends finished files (70 of the shop parts).
+- `docs/vehicle-modding.md` now starts with a checklist with numbers, the build order and the converter's switches. **Keep it up to date with every find about vehicles** (standing wish of the user).
+- V34 = own.bin 3E3B3F9C. Tested: door rendered open and shut, cage and seats as V33, V33 to V34 upgrade with 181 redirects. **Not seen in the game yet.**

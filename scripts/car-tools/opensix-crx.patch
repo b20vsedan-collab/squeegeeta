@@ -1,0 +1,423 @@
+diff -ru a/src/OpenSix.Core/Formats/Gta6/Gta6GeometryWriter.cs b/src/OpenSix.Core/Formats/Gta6/Gta6GeometryWriter.cs
+--- a/src/OpenSix.Core/Formats/Gta6/Gta6GeometryWriter.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Gta6GeometryWriter.cs
+@@ -415,11 +415,12 @@
+                 }
+                 packed |= (uint)number << (k * 7);
+             }
+-            triangles.Add(packed);
++            // RT triangle lookup reads the owning meshlet from bits 21..31.
++            triangles.Add(packed | ((uint)meshlets.Count << 21));
+         }
+         Flush();
+-        if (meshlets.Count > 0xFFFF)
+-            throw new InvalidOperationException("The geometry needs more than 65,535 meshlets.");
++        if (meshlets.Count > 2048)
++            throw new InvalidOperationException("The geometry needs more than 2,048 meshlets (11-bit triangle owner).");
+ 
+         int size = 12 + 16 * meshlets.Count + 4 * triangles.Count + 2 * references.Count;
+         var data = new byte[(size + 15) & ~15];
+diff -ru a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -1,4 +1,4 @@
+-﻿using System.Buffers.Binary;
++using System.Buffers.Binary;
+ using System.Numerics;
+ using System.Text.Json;
+ using OpenSix.Core.Formats.Gtav;
+@@ -1842,12 +1842,12 @@
+                 if (skeleton.Bones.FirstOrDefault(b => string.Equals(b.Name, "wheel_" + corner, StringComparison.OrdinalIgnoreCase)) is not { } wheel
+                     || !modelBones.TryGetValue("wheel_" + corner, out var axle))
+                     continue;
+-                var delta = ((fit?.Apply(axle) ?? axle) - global.Bones[wheel.Index].Global.Translation) with { Z = 0 };
++                var delta = ((fit?.Apply(axle) ?? axle) - global.Bones[wheel.Index].Global.Translation) with { Z = 0f };
+                 if (delta.Length() is < 0.01f or > 0.2f)
+                     continue;
+                 bool Corner(string name) => name.ToLowerInvariant() is var n && (n.EndsWith("_" + corner, StringComparison.Ordinal) || n.Contains("_" + corner + "_", StringComparison.Ordinal))
+                     && new[] { "wheel", "hub", "susp", "brake", "caliper", "steer_male", "axle", "arm", "spring", "damper", "tyre", "rim" }.Any(w => n.StartsWith(w, StringComparison.Ordinal));
+-                var roots = skeleton.Bones.Where(b => Corner(b.Name) && b.Parent >= 0 && global.Bones[b.Parent].Global.GetRotationIdentityError() <= 1e-4f).ToList();
++                var roots = skeleton.Bones.Where(b => (Environment.GetEnvironmentVariable("SQ_CRX_RIG29") == "1" ? b.Name == "sus_mp_car_" + corner : Corner(b.Name)) && b.Parent >= 0 && global.Bones[b.Parent].Global.GetRotationIdentityError() <= 1e-4f).ToList();
+                 roots = [.. roots.Where(b => !roots.Any(up => up.Index != b.Index && IsUnder(skeleton, b.Index, up.Index)))];
+                 if (!roots.Any(r => IsUnder(skeleton, wheel.Index, r.Index)))
+                     continue;
+@@ -2665,6 +2665,28 @@
+                 MoveBones(resource, result, bones, inverse, locals, skeleton, global, [under], -by, by);
+             notes?.Add(FormattableString.Invariant($"Seats: {mover.Name} rests where the donor's rig holds it, {by.Length():F2} m from its seat, which stays."));
+         }
++        if (Environment.GetEnvironmentVariable("SQ_UNUSED_POSE") == "1")
++        {
++            result ??= (byte[])data.Clone();
++            var updated = new Gta6Resource(result, flags);
++            var rig = Gta6Skeleton.Read(updated, header);
++            var riders = rig.Bones.Where(b => b.Name is "seat_dside_f" or "seat_pside_f").ToList();
++            if (riders.Count == 2 && !rig.Bones.Any(b => riders.Any(r => r.Index == b.Parent)))
++            {
++                var output = (byte[])result.Clone();
++                MoveBones(updated, output, bones, inverse, locals, rig, rig.ToSkeleton(), riders, new Vector3(0, -.018f, -.065f));
++                result = output;
++                                foreach(var (name,offset) in new (string,Vector3)[]{
++                    ("mod_seat_dside_f_attach",new(.032f,0,.165f)),
++                    ("mod_seat_pside_f_attach",new(-.018f,0,.165f)),
++                    ("exhaust",new(.114f,-.054f,-.032f)),("steeringwheel",new(.050f,0,-.026f))})
++                {
++                    var target=rig.Bones.Single(b=>b.Name==name);
++                    MoveBones(updated,output,bones,inverse,locals,rig,rig.ToSkeleton(),[target],offset);
++                }
++                Console.WriteLine("CRX shop mounts adjusted");
++            }
++        }
+         return result ?? data;
+     }
+ 
+@@ -5494,6 +5516,15 @@
+                 fellBack[bones[v * 8]] = fellBack.GetValueOrDefault(bones[v * 8]) + 1;
+                 return fallback;
+             }
++            if (skeleton != null && bones[v*8]<skeleton.Bones.Count &&
++                skeleton.Bones[bones[v*8]].Name is "door_dside_f" or "door_pside_f" && ownNearest>=0)
++                nearest=ownNearest;
++            // The fitted Blista engine, belt and fan have dedicated damage owners.
++            // A nearby suspension or shell sample cannot replace an engine sample.
++            if (ownNearest >= 0 && skeleton != null && bones[v*8] < skeleton.Bones.Count &&
++                skeleton.Bones[bones[v*8]].Name is "engine_mesh" or "engine_belt" or "engine_fan_mesh" &&
++                Environment.GetEnvironmentVariable("SQ_SIR_DONOR") == "1")
++                nearest = ownNearest;
+             values[nearest].CopyTo(bytes, v * element.Stride);
+             if (model >= 0 && BinaryPrimitives.ReadUInt16LittleEndian(values[nearest]) is var taken && taken < 0x8000 && !usable.Contains(taken) && bones[v * 8] < 0x8000
+                 && !drawnHere.Contains(bones[v * 8]) && !patchBones[taken].Overlaps(drawnHere))
+@@ -5526,7 +5557,7 @@
+             {
+                 int at = v * element.Stride + 2 + k * 2;
+                 int value = BinaryPrimitives.ReadUInt16LittleEndian(values[nearest].AsSpan(2 + k * 2)) + (int)MathF.Round(Vector3.Dot(k == 0 ? slope.First : slope.Second, offset));
+-                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(at), (ushort)(value & 0xFFFF));
++                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(at), (ushort)Math.Clamp(value, 0, 65535));
+             }
+         }
+     }
+@@ -5816,7 +5847,7 @@
+         parts = LiftOverlays([.. parts], notes);
+         parts = LiveriesFacingOut([.. parts], notes);
+         Lap("LiftOverlays");
+-        parts = AssignByPosition([.. parts], template, skeleton, notes);
++        parts = AssignByPosition([.. parts], template, skeleton, notes).Select(p => p.Object == "chassis" && (p.Material is "honey" or "reflector") ? p with { Bone = "chassis" } : p).ToList();
+         Lap("AssignByPosition");
+         parts = Gta6VehicleLampLenses.Add([.. parts], [.. template.Model.Lods.First(l => l.Count > 0).SelectMany(VertexBones).Where(b => b >= 0 && b < skeleton.Bones.Count).Distinct()
+             .Select(b => skeleton.Bones[b].Name).Where(n => n.Contains("_glass", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal)], textures, notes);
+@@ -5884,7 +5915,7 @@
+         // (The far body's fixed panels take their windows with them.)
+         var fixedPanels = isFarBody ? FarFixedPanels(skeleton, hingeMoves, turnedDoors) : [];
+         var stillWindows = WindowsUnder(skeleton, [.. turnedDoors, .. fixedPanels]);
+-        parts = DoorGlassOnDoors([.. parts], skeleton, stillWindows, notes);
++        for (int wi=0;wi<skeleton.Bones.Count;wi++) if(skeleton.Bones[wi].Name is "window_lf" or "window_rf") stillWindows.Add(wi); parts = DoorGlassOnDoors([.. parts], skeleton, stillWindows, notes);
+         parts = PanelsOnHull([.. parts], skeleton, fixedPanels, notes);
+         Lap("shaders, hinges, plates");
+         // The collision, after the hinges (a door's piece hangs from its hinge, which MoveHinges moved): the model's own
+@@ -6042,7 +6073,12 @@
+             .Select(p => p.Positions.Aggregate(Vector3.Zero, (sum, q) => sum + q) / p.Positions.Length).ToList();
+         // The bones that move, each with the bones whose donor vertices count as its own (itself and its *_mesh child).
+         // (Bones taken off a socket or spring above are still: they hang from the body now.)
+-        var movingBones = skeleton.Bones.Where(b => IsMovingBone(skeleton, b.Index) && !steadied.Contains(b.Index)).ToDictionary(b => b.Index,
++        bool IndependentPanel(int index) {
++            for (int p=index; p>=0; p=skeleton.Bones[p].Parent)
++                if (skeleton.Bones[p].Name is "bumper_f" or "bumper_r" or "exhaust" or "exhaust_midsec_engineRev" or "wing_lf" or "wing_rf" or "seat_base_lf" or "seat_base_rf" or "seat_back_lf" or "seat_back_rf") return true;
++            return false;
++        }
++        var movingBones = skeleton.Bones.Where(b => (IsMovingBone(skeleton, b.Index) || IndependentPanel(b.Index)) && !steadied.Contains(b.Index)).ToDictionary(b => b.Index,
+             b => skeleton.Bones.Where(c => c.Index == b.Index || c.Parent == b.Index && c.Name.Equals(b.Name + "_mesh", StringComparison.OrdinalIgnoreCase))
+                 .Select(c => c.Index).ToArray());
+         // Each moving bone's assembly: everything under its topmost moving ancestor (a door and its window and mirror; the
+@@ -6314,8 +6350,33 @@
+             }
+         // The repeating materials' shaders (material -> a spare donor shader record made a copy of the textured shader).
+         var tiledShaders = new Dictionary<string, int>();
++        var sirCabin = new Dictionary<int,int>();
++        if (Environment.GetEnvironmentVariable("SQ_CABIN")=="1")
++        {
++            var hits = new Dictionary<(int id,int shader),int>();
++            foreach (var slot in slotsByLod.SelectMany(level=>level))
++            {
++                long vb = resource.PointerAt(slot.Offset+8);
++                var (el, _) = Gta6DrawableGeometry.ReadDeclaration(resource,vb);
++                if (el.FirstOrDefault(e=>e.Slot==MaterialSlot) is not {Stride:4} m) continue;
++                var buf=resource.Slice(vb,0x48);
++                var bytes=resource.Slice(resource.Pointer(buf[0x18..]),Gta6Resource.U32(buf[8..])*4L);
++                for(int v=0;v<slot.Template.VertexCount && m.Offset+4*v+3<bytes.Length;v++)
++                {
++                    int id=bytes[m.Offset+4*v+3];
++                    if(id is <41 or >55) continue;
++                    var key=(id,slot.Template.ShaderIndex);
++                    hits[key]=hits.GetValueOrDefault(key)+1;
++                }
++            }
++            foreach(var g in hits.GroupBy(x=>x.Key.id)){
++                sirCabin[g.Key]=g.OrderByDescending(x=>x.Value).First().Key.shader;
++                Console.WriteLine($"Cabin {g.Key} shader {sirCabin[g.Key]}");
++            }
++        }
+         int PartShader(Gta6VehiclePart part, int bone)
+         {
++            if(part.Category==Gta6VehiclePart.Paint && sirCabin.TryGetValue(LayerId(part.Layer),out int interior)) return interior;
+             string role = part.Category;
+             if (role == Gta6VehiclePart.Tiled)
+                 return tiledShaders.TryGetValue(part.Material, out int tiled) ? tiled : texturedShader;
+@@ -6608,7 +6669,7 @@
+             // stay. If it returns: paint only, the copies set a little in along the normal.
+             if (Environment.GetEnvironmentVariable("OPENSIX_TWOSIDED") == "on")
+             {
+-                var doubled = levelParts.Select(DoubleSided).ToList();
++                var doubled = levelParts.Select(p=>p.Category==Gta6VehiclePart.Paint && Gta6VehiclePaintAreas.IsBody(LayerId(p.Layer)) ? DoubleSided(p) : p).ToList();
+                 int before = levelParts.Sum(part => part.Indices.Length / 3), after = doubled.Sum(part => part.Indices.Length / 3);
+                 if (lod == 0 || after <= budget)
+                 {
+@@ -7251,6 +7312,18 @@
+                     TransferDamage(resource, slot.Layout, positions, bones, slotsByLod.SelectMany(l => l), raw, shell, BoneIndex(skeleton, "chassis"), movingBones, movingAssemblies,
+                         painted, roles.TryGetValue(Gta6VehiclePart.Paint, out int skinShader) ? s => s.Template.ShaderIndex == skinShader : null, helicopter ? slot.Model : -1, skeleton);
+                     PartDamage(positions, raw[DamageSlot]);
++                    if (Environment.GetEnvironmentVariable("SQ_CRX_FLOOR") == "1")
++                    {
++                        int stride14=slot.Layout.Find(DamageSlot)!.Value.Stride;
++                        int fixed14=0;
++                        for (int ix14=0; ix14<positions.Length; ix14++){
++                            int bi14=bones[8*ix14];
++                            if(bi14>=skeleton.Bones.Count || skeleton.Bones[bi14].Name is not ("headlightcase_lf" or "headlightcase_rf" or "headlight_l" or "headlight_r" or "headlight_l_glass" or "headlight_r_glass" or "indicator_lf" or "indicator_rf" or "exhaust_midsec_mesh" or "exhaust_pipe_rr")) continue;
++                            BinaryPrimitives.WriteUInt16LittleEndian(raw[DamageSlot].AsSpan(ix14*stride14),(ushort)(0x8000|bi14));
++                            fixed14++;
++                        }
++                        if(fixed14>0) Console.WriteLine($"SiR rigid assembly vertices {fixed14}");
++                    }
+                 }
+                 lapDamage += global::System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalSeconds;
+                 // The donor's own pieces moved elsewhere (the instrument cluster) keep every value of their own vertices:
+@@ -7350,6 +7423,24 @@
+                     Raw = raw,
+                     Indices = [.. indices],
+                 };
++                // Slot 33 changes layout when the owner is rigid. The remaining six bytes
++                // store XYZ in vehicle space as three UNORM16 values over [-4,4] m.
++                // Write after donor copies and explicit owner changes, before encoding.
++                if (Environment.GetEnvironmentVariable("SQ_SIR_DONOR") == "1" &&
++                    raw.TryGetValue(DamageSlot, out var damageBytes27) && slot.Layout.Find(DamageSlot)?.Stride == 8)
++                {
++                    static ushort DamageCoord27(float value) =>
++                        checked((ushort)Math.Round((value + 4.0) * (65535.0 / 8.0)));
++                    for (int v27 = 0; v27 < positions.Length; ++v27)
++                    {
++                        var dst27 = damageBytes27.AsSpan(8 * v27, 8);
++                        if ((BinaryPrimitives.ReadUInt16LittleEndian(dst27) & 0x8000) == 0) continue;
++                        var pos27 = positions[v27];
++                        BinaryPrimitives.WriteUInt16LittleEndian(dst27[2..], DamageCoord27(pos27.X));
++                        BinaryPrimitives.WriteUInt16LittleEndian(dst27[4..], DamageCoord27(pos27.Y));
++                        BinaryPrimitives.WriteUInt16LittleEndian(dst27[6..], DamageCoord27(pos27.Z));
++                    }
++                }
+                 var encoded = Gta6GeometryWriter.Encode(slot.Layout, mesh, gLow, gHigh);
+                 if (slot.Layout.Find(Gta6GeometryWriter.IndexSlot) != null)
+                     boneRecords[slot.Offset] = BoneRecord(Enumerable.Range(0, bones.Length).Where(i => weights[i] > 0).Select(i => (int)bones[i]).Distinct());
+@@ -7432,6 +7523,7 @@
+                 var second = Median(list.Select(l => l.Second));
+                 audit.Add(FormattableString.Invariant($"DAMAGESLOPE	{patchId}	{list.Count}	{first.X:0} {first.Y:0} {first.Z:0}	{second.X:0} {second.Y:0} {second.Z:0}"));
+             }
++        if (foreignPatch.Count > 0) Console.WriteLine("Damage owner warnings: "+string.Join(", ",foreignPatch.Select(f=>skeleton.Bones[f.Key].Name+"="+f.Value)));
+         if (carried.Count > 0)
+         {
+             static float P99(List<float> d) => d.Order().ElementAt(Math.Min(d.Count - 1, (int)(d.Count * 0.99)));
+@@ -8944,3 +9036,7 @@
+     /// </summary>
+     public IReadOnlyDictionary<int, byte[]> Values { get; init; } = new Dictionary<int, byte[]>();
+ }
++
++
++
++
+diff -ru a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleCollision.cs
+@@ -320,7 +320,8 @@
+         foreach (var child in children.Where(c => c.Type == BoxType))
+         {
+             var (low, high) = BoxOf(Start(child));
+-            var middle = (low + high) / 2;
++            if (child.Index == 11 && Environment.GetEnvironmentVariable("SQ_CRX_FLOOR") == "1") low.Z = MathF.Max(low.Z, -.25f);
++                var middle = (low + high) / 2;
+             var face = faces[child] = [low.X, low.Y, low.Z, high.X, high.Y, high.Z];
+             for (int f = 0; f < 6; f++)
+             {
+@@ -357,6 +358,18 @@
+ 
+         var placedBoxes = new Dictionary<int, (Vector3 Low, Vector3 High)>();
+         var shapes = new Dictionary<Child, (Vector3[] Moved, Vector3[] Local, Vector3[] Inside)>();
++        bool fitSir = Environment.GetEnvironmentVariable("SQ_SIR_DONOR")=="1" && count==58;
++        Vector3 FitSir(Vector3 p)
++        {
++            var q = new Vector3(.93f*p.X,.98f*p.Y-.05f,.79f*p.Z+.039f);
++            // Continuous arch clearance in vehicle space, shared by rest and live hulls.
++            var radial = new Vector3(0,q.Y-(q.Y>0 ? 1.162774f : -1.165226f),q.Z+.15879f);
++            float r = radial.Length();
++            float lateral = Math.Clamp((MathF.Abs(q.X)-.55f)/.095f,0f,1f);
++            float inner = q.Y>0 ? .245f : .298f;
++            float lift = (.345f-inner)*Math.Clamp((.49f-r)/(.49f-inner),0f,1f);
++            return q + radial*(lateral*lift/MathF.Max(inner,r));
++        }
+         var kept = new HashSet<Child>();
+         int movedVertices = 0, flat = 0, rests = 0;
+         foreach (var child in children)
+@@ -372,6 +385,19 @@
+                 var high = new Vector3(Face(3, oldBoxHigh.X), Face(4, oldBoxHigh.Y), Face(5, oldBoxHigh.Z));
+                 if (low.X >= high.X || low.Y >= high.Y || low.Z >= high.Z)
+                     (low, high) = (oldBoxLow, oldBoxHigh);
++                if (child.Index == 11 && Environment.GetEnvironmentVariable("SQ_CRX_FLOOR") == "1") low.Z = MathF.Max(low.Z, -.25f);
++                if(fitSir){
++                    var original = BoxOf(placed[child]);
++                    // Resize moved the box center along Y but left its local half length in donor units.
++                    if (child.Index == 11) {
++                        var center21=(original.Item1.Y+original.Item2.Y)*.5f;
++                        var half21=(original.Item2.Y-original.Item1.Y)*.5f*.84264f;
++                        original.Item1.Y=center21-half21;
++                        original.Item2.Y=center21+half21;
++                    }
++                    low=FitSir(original.Item1);
++                    high=FitSir(original.Item2);
++                }
+                 var middle = (low + high) / 2;
+                 var half = (high - low) / 2;
+                 var rotation = child.New with { M41 = 0, M42 = 0, M43 = 0 };
+@@ -389,7 +415,7 @@
+                 foreach (long table in new[] { matrices, last }.Where(t => t >= 0).Distinct())
+                     WriteVector(patch, table + child.Index * 64L + 48, middle);
+                 // The fragment's child record keeps the box's place too (+10, see the remarks).
+-                if (physics && FragmentChild(resource, child) is long record && Vector3.Distance(Vec(resource.Slice(record + 0x10, 12)), child.Old.Translation) < 1e-4f)
++                if ((physics || fitSir) && FragmentChild(resource, child) is long record && Vector3.Distance(Vec(resource.Slice(record + 0x10, 12)), child.Old.Translation) < 1e-4f)
+                     WriteVector(patch, record + 0x10, middle);
+                 placedBoxes[child.Index] = (low, high);
+                 movedVertices += 8;
+@@ -425,11 +451,53 @@
+         }
+         if (flat > 0)
+             notes.Add($"Collision: {flat} polygons came out flat (their corners met on the model's surface).");
+-        FollowPanels(children, placed, shapes, polygonsOf, info, kept, [.. starts.Keys], notes);
++        if(fitSir) {
++            kept.Clear();
++            foreach(var part in children.Where(q=>q.Type==GeometryType)){
++                if(!Matrix4x4.Invert(part.New,out var inv))throw new InvalidDataException("Singular hinge");
++                Vector3 FitPart(Vector3 point) {
++                    var fitted=FitSir(point);
++                    // Upper inside bumper corners must clear both wings.
++                    if(part.Index == 8 && fitted.Z>.15f && MathF.Abs(fitted.X)<.70f)
++                        fitted=new Vector3(MathF.CopySign(.652f,fitted.X),fitted.Y-.005f,fitted.Z-.011f);
++                    if(part.Index is not (19 or 20)) return fitted;
++                    // Eight donor vertices. Shear the housing along the SiR lens in vehicle space.
++                    float u=(MathF.Abs(fitted.X)-.39729f)/.22206f;
++                    return new Vector3(MathF.CopySign(.346f+.441f*u,fitted.X),
++                        1.811f-.162f*u+1.6f*(fitted.Y-1.712f),
++                        .110f+.72f*(fitted.Z-.1056f));
++                }
++                var world19=placed[part].Select(FitPart).ToArray();
++                var interior19=part.Rest==null ? Array.Empty<Vector3>() : part.Rest.Points.Skip(part.Vertices.Length).Select(p=>Vector3.Transform(FitPart(Vector3.Transform(p,part.Old)),inv)).ToArray();
++                shapes[part]=(world19,world19.Select(p=>Vector3.Transform(p,inv)).ToArray(),interior19);
++            }
++            Console.WriteLine($"SiR transformed {shapes.Count} donor shapes");
++        } else FollowPanels(children, placed, shapes, polygonsOf, info, kept, [.. starts.Keys], notes);
+ 
+         // What of the model's collision no piece now covers (the Sierra's bed and tailgate: the Contender's are a part of
+         // their own, 2026-12-15), added to the hull (see Shells), then what still isn't covered, for the notes.
+-        var shells = Shells(resource, model, polygonShift, children, shapes, polygonsOf, info, notes);
++        // CR-X only. Keep the seat rig in place, but bring low internal collision
++        // surfaces inside the floor. Transform the damage rest copy consistently.
++        if (!fitSir && Environment.GetEnvironmentVariable("SQ_CRX_FLOOR") == "1" && count == 58)
++        {
++            foreach (var child in children.Where(c => c.Type == GeometryType && shapes.ContainsKey(c)))
++            {
++                var (world, local, inside) = shapes[child];
++                float low = world.Min(p => p.Z), high = world.Max(p => p.Z);
++                if (child.Index is not (0 or 1 or 3 or 4 or 12 or 44 or 45 or 26 or 28 or 16 or 24 or 15 or 22 or 23)) continue; float floor = child.Index == 15 ? -.205f : -.25f;
++                if (low >= floor || high < floor + .03f) continue;
++                if (!Matrix4x4.Invert(child.New, out var inverse)) throw new InvalidDataException("Collision transform");
++                float top = MathF.Min(high, floor + .125f);
++                Vector3 Raise(Vector3 p) => p.Z >= top ? p : new Vector3(p.X,p.Y,floor+(p.Z-low)*(top-floor)/(top-low));
++                var moved = world.Select(Raise).ToArray();
++                if (kept.Remove(child) && child.Rest is {} rest)
++                    inside = rest.Points.Skip(local.Length).ToArray();
++                shapes[child] = (moved, moved.Select(p => Vector3.Transform(p,inverse)).ToArray(),
++                    inside.Select(p => Vector3.Transform(Raise(Vector3.Transform(p,child.New)),inverse)).ToArray());
++                Console.WriteLine($"CRX floor {child.Index} {info[child.Index].Group} {low} -> {floor}");
++            }
++        }
++        var shells = fitSir ? null : Shells(resource, model, polygonShift, children, shapes, polygonsOf, info, notes);
+         if (kept.Count > 0)
+             notes.Add($"Collision: {kept.Count} pieces inside the body keep the donor's shape: {string.Join(", ", kept.Select(c => info[c.Index].Group).Distinct())}.");
+         Overlaps(children.Where(c => c.Type == GeometryType).ToList(), placed, shapes, polygonsOf, info, notes);
+@@ -522,6 +590,12 @@
+         var (low, high) = BoxOf(local);
+         var (allLow, allHigh) = BoxOf(all);
+         var (codeLow, codeHigh) = inside.Length == 0 ? (allLow, allHigh) : BoxOf(all.Concat(inside));
++        if (child.Index is 21 or 23 && child.Shrunk != null && Environment.GetEnvironmentVariable("SQ_SIR_DONOR")=="1") {
++            for(int i=0;i<local.Length;i++){
++                Vector3 inner=local[i]+(child.Shrunk[i]-child.Vertices[i]);
++                codeLow=Vector3.Min(codeLow,inner);codeHigh=Vector3.Max(codeHigh,inner);
++            }
++        }
+         var origin = (codeLow + codeHigh) / 2;
+         var quantum = Vector3.Max((codeHigh - codeLow) / 2 / 32760f, new Vector3(1e-6f));
+         void EncodeInto(Span<byte> target, Vector3[] points)
+@@ -657,6 +731,7 @@
+         var boundsHigh = Vec(resource.Slice(at + 0x20, 12));
+         var newLow = Vector3.Min(low + (boundsLow - oldLow), allLow);
+         var newHigh = Vector3.Max(high + (boundsHigh - oldHigh), allHigh);
++        if (Environment.GetEnvironmentVariable("SQ_CRX_FLOOR") == "1" && child.Index == 4) newLow.Z = MathF.Max(newLow.Z, allLow.Z - .015f);
+         WriteVector(patch, at + 0x30, newLow);
+         WriteVector(patch, at + 0x20, newHigh);
+         // The centroid, centre of gravity, volume and inertia from the reshaped piece alone: the shells only stop what
+@@ -1650,3 +1725,7 @@
+     static string Box(Vector3 low, Vector3 high) => FormattableString.Invariant(
+         $"x {low.X:0.000}..{high.X:0.000} y {low.Y:0.000}..{high.Y:0.000} z {low.Z:0.000}..{high.Z:0.000}");
+ }
++
++
++
++
+diff -ru a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleResize.cs
+@@ -226,10 +226,20 @@
+         {
+             var skeleton = Gta6Skeleton.Read(resource, header);
+             var global = skeleton.ToSkeleton();
++            // Shorten the wheelbase by translating each assembly as a unit.
++            var axleMoves = new Dictionary<int,float>();
++            if (Environment.GetEnvironmentVariable("SQ_CRX_RIG29") == "1")
++                foreach (var part in skeleton.Bones)
++                    for (int root = part.Index; root >= 0; root = skeleton.Bones[root].Parent)
++                        if (skeleton.Bones[root].Name.StartsWith("sus_mp_car_", StringComparison.Ordinal))
++                        {
++                            axleMoves[part.Index] = global.Bones[root].Global.M42 * (along - 1f);
++                            break;
++                        }
+             Matrix4x4 Moved(int bone)
+             {
+                 var pose = global.Bones[bone].Global;
+-                pose.M42 *= along;
++                pose.M42 = axleMoves.TryGetValue(bone, out float dy) ? pose.M42 + dy : pose.M42 * along;
+                 return pose;
+             }
+             foreach (var bone in skeleton.Bones)
+@@ -242,7 +252,13 @@
+                     Put(inverse + bone.Index * 64L + 48, inverted.Translation);
+             }
+             foreach (long at in PlaceCopies(resource, skeleton, global, bones, inverse, locals, done))
+-                Y(at);
++            {
++                var before = At(at);
++                int found = -1;
++                foreach (int idx in axleMoves.Keys)
++                    if (Vector3.DistanceSquared(before,global.Bones[idx].Global.Translation)<1e-8f) {found=idx;break;}
++                if(found>=0) Put(at,before+new Vector3(0,axleMoves[found],0));else Y(at);
++            }
+         }
+         return result;
+ 
+@@ -967,3 +983,4 @@
+         }
+     }
+ }
++

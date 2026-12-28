@@ -1,14 +1,51 @@
-# Putting a GTA V model in place of a GTA VI vehicle: what we know
+# Putting another car in place of a GTA VI vehicle (Forza, GTA V, a downloaded model): what we know
 
 Working notes, to become a skill ("here is a model, put it on this car"). Each line says how sure it is: **seen** in the
 game, **built** (in the files and renders, not looked at in the game yet), **open** (not looked into).
+
+The CR-X SiR (Forza Motorsport 7 on the Blista) took 34 builds. Its shape was right early; nearly all of the rest went on six things that can
+be checked in the files before a car is ever put in the game. **The checklist right below is those six and the others: run all of it first.**
+
+## Checklist before a car goes in the game the first time
+
+Each has a number to reach. A car that fails one is not tried in the game "to see".
+
+| # | Check | How | Good is | What it looked like when missed |
+|---|---|---|---|---|
+| 1 | Damage cage is the car's own | `damagecage.py`, last step | 99 % of points within 1 cm; the stock file gives itself back | A curb takes half the engine, lamps fold (V1-V31) |
+| 2 | Damage coordinates don't wrap | `damagewrap.py body and every shop part` | Doors and panels 0; whole car under 5 in 1,000, only truly large faces | Trim pulled into strips across a door after a knock (V1-V33) |
+| 3 | Doors have an inside | `forza-doors.py`, before `vehicle-port`; render the door open from behind | No see-through between skin and card, frame drawn from inside | Card seems to float beside the skin (V1-V33) |
+| 4 | Every triangle names its meshlet | bits 21 to 31 of the triangle word = number of the meshlet that owns it, body and all parts | 0 wrong | No shadow, or holes in it (V1-V25) |
+| 5 | Rigid damage records are places | slot 33, first word >= 0x8000: the other three are the corner's own x, y, z | off by under 0.2 mm | Lamps go flat or fly off (V1-V27) |
+| 6 | Shop parts' solids lie inside the car | each part's solid at its real mount, in the car's space, against ground and body | none lower than the floor pan or ahead of the bumper | Bumps "hit" an invisible skirt (V1-V29) |
+| 7 | Suspension is the donor's, moved whole | four assemblies shifted to the new track and wheelbase, link lengths unchanged | link lengths equal to the donor's | Wheels poke out, car on stilts |
+| 8 | Engine bone inside the body | `engineblock` 0.75 m or more behind the nose, moved in the skeleton *and* in the cage's table | | Engine dies in light hits |
+| 9 | Head room | `headroom.py`: seat bone to roof | 0.73 to 0.76 m | Head through the roof |
+| 10 | Glass, lamps, labels | render front, rear, both sides, driver's view, night lamps; `_hi` *and* `_mid` | as the photos | Solid black glass, clear tail lamps, mirrored writing |
+| 11 | The pack loads | upgrade test: redirects found, none missing | 0 missing | Cars missing altogether |
+
+Order of the build, each step on the result of the one before:
+
+1. Source to port input (`<car>.json`, `.bin`, colour maps): `forza-dump.py`, then the cabin (`forza-cabin.py`), then the doors (`forza-doors.py`).
+2. `vehicle-port` with the switches below.
+3. Repairs on the solids (folded faces in the arch linings), bumper solids clear of the wings, masses and inertia, lamp boxes.
+4. Shop parts fitted (`.parts`), then `damagewrap.py --fix` on parts made with an older converter.
+5. Engine and suspension bones.
+6. `damagecage.py`. **Nothing that moves a solid or a bone comes after it.**
+7. `squeecars build`, the upgrade test, then the game.
+
+Converter switches used for the CR-X (`opensix-crx.patch`, after the others): `SQ_SIR_DONOR=1` (rigid records as places, engine keeps its own damage patches,
+bumper solids fitted to the wings), `SQ_CRX_FLOOR=1` (low solids brought up to the floor, lamps rigid on their own bones), `SQ_CRX_RIG29=1` (suspension moved
+whole), `SQ_UNUSED_POSE=1` (unused bones at the donor's pose), `SQ_CABIN=1` (cabin parts by their own material), `OPENSIX_COLLISION=shape`,
+`OPENSIX_TWOSIDED=on`. The names say CR-X because it was first; the bumper and floor numbers inside are the CR-X's and the Blista's (58 solids) and
+**must be looked at for another car**. The meshlet numbers and the coordinates kept on their patch are always on.
 
 ## The way through
 
 1. The model as XML (`scripts/car-tools/gtav2xml`) with its `handling.meta`, `vehicles.meta`, `carvariations.meta`,
    `carcols.meta` beside it. Ask for two photos of the real car, front and rear three-quarter.
 2. The donor: the game's vehicle it replaces. Same class, near in wheelbase and seat height.
-3. OpenSix with our patches (`opensix-materials`, `-xml`, `-cars`, `-fit`, `-paint`, `-areas`, `-parts`, in that order), `vehicle-port ... --pack-only`.
+3. OpenSix with our patches (`opensix-materials`, `-xml`, `-cars`, `-fit`, `-paint`, `-areas`, `-parts`, `-crx`, in that order), `vehicle-port ... --pack-only`.
    What only a person can tell goes in `squee-fix.json` beside the model (below).
 4. Render the *converted* body from front, rear, side, front lamp and tail lamp with stand-in wheels, against the photos.
 5. `squeecars build`, then load the result with the car loader on a folder of hard links before installing it.
@@ -26,7 +63,8 @@ game, **built** (in the files and renders, not looked at in the game yet), **ope
 6. **Shop parts are swapped only when the user says which.** Then relabel them in the game or, if that can't be done, give a list:
    the menu's name = what it really is.
 7. Tell the user which shop options do nothing on this model.
-8. The damage cage last of all (`damagecage.py`, below), then curbs, a door and one real crash in the game.
+8. The damage cage last of all (`damagecage.py`, below), then curbs, every door open, and one real crash in the game.
+9. Write what was learnt into this file while it is fresh, as a rule for any car, with how sure it is.
 
 So far (built, own-14, **not seen in the game**): paint areas on all nine models. Not on an area of their own: the Civic's
 textured interior, the SiR's fenders, the Integra's roof and fenders (they follow the main paint). Fireblade and CBR1000RR-R:
@@ -72,14 +110,47 @@ split into bowl, lens and colour; what is inside the wheel arches stays out of t
 | Rear glass stays when the hatch opens | `misc_a` to `misc_z` have no bone in GTA VI and went to the body | They go with the panel they hang from. Built |
 | Stripes, arcs and patches in the side windows (seen, crx88) | The glass has a picture (the heated screen's lines, the dark edge) laid on by the texture coordinates; the game's side windows all lie on one empty strip of it (u 0.26-0.61, v 0.02), the model's were scattered over all of it | `BlankGlass` in `opensix-areas.patch` puts all glass on that strip (no heater lines on the rear screen). Built |
 | Glass too clear | Tint goes by the window's group: 00 windscreen, 01 front sides, 02 rear screen, 03 rear sides | `"dark"` in `squee-fix.json` gives group 03. Built; it may break with the rear side window |
-| A light bump opens bonnet, hatch and door (seen) | Probably: the hull's collision, laid on the whole shell, sat 15 cm inside the bonnet and 19 in the bumper (donor 5 and 10) | The hull keeps the donor's distance behind its panels. Built, the cause **not proven** |
+| A light bump opens bonnet, hatch and door (seen) | Probably: the hull's collision, laid on the whole shell, sat 15 cm inside the bonnet and 19 in the bumper (donor 5 and 10) | The hull keeps the donor's distance behind its panels, and the damage cage is the car's own (V32, seen): the cage was the cause |
 | Pale, blotched paint (seen) | Vertex slot 24 is wear and material; the port took a panel edge's worn value | Wear 0 |
 | Car too long, wheels out of the arches (seen) | The model was stretched to the donor's axles | The donor is made the model's length |
 | Chrome tail lamps (seen) | GTA VI's lamp is a bare reflector, the colour is the lens over it | Covers become lenses |
+| Strips of trim across an open door after a hit (seen) | Damage coordinates wrapped round their patch | `opensix-crx.patch`; `damagewrap.py`. Built |
+| Open door: skin and card apart, frame gone (seen) | Forza's doors have no inside | `forza-doors.py`. Built |
 | No modded car at all (seen) | The loader refuses `levels.o6tail` past 4 GB whole | `squeegta car-files`; `opensix-mods.log` says so |
 
 `squee-fix.json`: `material` is a list of `object` (optional), `material` (both patterns for the whole name), `to` (another
 material of the same model) and `box` (optional, low and high corner in the *source* model's metres); `dark` lists glass.
+
+## Doors from a game where they never open (batch 190)
+
+Forza's doors stay shut, so a door there is two loose shells: the outer skin and the cabin's card, up to 14 cm apart, **nothing between them**. The user
+saw it as "the panel is misaligned": skin and card each in its place, with daylight between. The body's side of the opening is there in full (jambs, sill).
+
+- `scripts/car-tools/prep/forza-doors.py` builds the rest from the car's own outlines: a band of body-coloured metal from the skin's edge, in, and round
+  to the card's edge, and the window frame's faces again turned inward. Shut, none of it may show: rendered from both sides (CR-X: a few pixels).
+- **The game draws `vehicle_mesh` from its front only**; the car paint shader is seen from behind too. That is why half of the skin seemed to be missing from inside
+  and only a thin stick was left of the window frame. Anything thin that can be seen from both sides needs its faces twice.
+- The same goes for a bonnet and a hatch from Forza: open them in a render before the game does.
+- Render with the backs of faces left out, or the fault does not show at all (the port's own preview hides it).
+
+## Damage coordinates (vertex slot 33), the whole of it
+
+Eight bytes, four little-endian u16. Two layouts:
+
+- **Soft** (first word under 0x8000): number of a damage patch, two coordinates on it (0 to 65535), a depth. A patch belongs to one bone; a door's vertices take
+  the door's own patches (Blista: left 149 to 154, right 162 to 167), never a neighbour's, or the door tears open like a tent.
+- **Rigid** (0x8000 + bone): the other three words are the vertex's place in the car, x, y, z, as (value + 4) x 65535 / 8. Copying a donor's three words puts the
+  vertex where the *donor's* lamp was. Lamps are rigid on their own bones, both housings and lenses.
+- **The two coordinates do not wrap.** The converter carries them on from the nearest donor vertex, and used to let them run past 65535 and start again at 0. A
+  triangle with one corner on each side then spans the whole patch: invisible on a whole car, and after a knock its strip is pulled across the panel (the door
+  trim in the user's pictures). CR-X V33: 301 such triangles on the left door and about 5,000 on the close body, 9,045 on the shop parts; stock doors have none.
+  Now they stop at the edge (`opensix-crx.patch`), and `damagewrap.py` counts and mends them in finished files. Files: **proved**. In the game: built, not seen.
+- A triangle whose corners lie on *different* patches is normal (one in ten on stock doors).
+
+## Shadows and ray tracing (seen, V26)
+
+The low 21 bits of a triangle word are three corners within its meshlet; **bits 21 to 31 must hold the meshlet's number**. The ray tracing side looks the meshlet up there.
+A file without them draws perfectly and casts no shadow. Every tool that writes or copies triangles has to keep them.
 
 ## The damage cage: the step a reshaped car must not miss (batch 187)
 
@@ -90,7 +161,7 @@ donor's numbers springs to the donor's shape at the first curb.
 
 **Proved from the files:** on the stock Blista each of the 995 solid points and 214 tied bones lies exactly where its weights say. On the CR-X (V31)
 the points were 9 cm off (median; worst 17) and bones up to 91 cm, and the stored panel areas, spans and skins were still a car 16 % longer.
-**Not proved until seen in the game:** that this is what makes a curb cost half the engine and folds the lamps.
+**Seen in the game (V32 and V33, by the user):** with the cage made for the car's own shape, curbs no longer wreck it. This was the cause.
 
 - Last step of a conversion, after everything that moves solids or bones: `scripts/car-tools/prep/damagecage.py stock.bin converted.bin out.bin` on the
   plain body file. It says how far off the points stay (CR-X: 99 % within 1 cm, worst 5.6) and which bones the cage cannot reach (untied, as many stock ones are).
@@ -105,7 +176,7 @@ the points were 9 cm off (median; worst 17) and bones up to 91 cm, and the store
 - When something hitches with one car only, look at our own scripts first: the hit recorder asked the game for 35 shop parts at once
   (`_IS_MOD_INSTALLED_ON_VEHICLE`), 1.6 s each time, on entering, on every hit and in the drop test. The CR-X's models are also 2 to 3 times a stock car's size.
 
-## The cabin's own colours, dials and side of the road (batch 188)
+## The cabin's own colours, dials and side of the road (batch 188, seen: "you got the car right")
 
 A cabin comes out one dull gray when every trim part gets one of a few guessed flats, or a material ID whose colour the game picks. Take the source's colours instead:
 
@@ -220,4 +291,4 @@ A cabin comes out one dull gray when every trim part gets one of a few guessed f
 ## To look at in the game
 
 Rims and tyre size; driver's head and hands on the wheel, first person too; every lamp by day and lit; trim after leaving the
-paint shop and from across the street; glass from both sides; bonnet, hatch and doors open; one light bump, one hard one.
+paint shop and from across the street; glass from both sides; bonnet, hatch and both doors open on a car without a scratch, then again after a hit; a curb, one light bump, one hard one; shadow by day.
