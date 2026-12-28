@@ -187,9 +187,9 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     # Hidden pieces: the data in place of packs.o6tail's last 5 bytes, the archive's own end behind it; the line for the mix only.
     $pg = "$t\packs"; $ps = "$t\names\mods-session"; [void][IO.Directory]::CreateDirectory("$pg\mods"); [void][IO.Directory]::CreateDirectory("$ps\cars"); $pw = $script:sqCars.Files['packs.o6tail']; $script:sqCars.Files['packs.o6tail'] = 10
     [IO.File]::WriteAllText("$pg\packs.rpf", 'game PEND.'); [IO.File]::WriteAllText("$pg\mods\packs.o6tail", 'TAIL.PEND.'); [IO.File]::WriteAllText("$no\own-packs.bin", 'HIDE PEND.')
-    Set-Content "$no\own-packs.txt" "cbr`tredirect P 1 2 one 02 aa", "crx`tredirect P 1 2 two 02 aa", "cbr+crx`tredirect P 1 2 both 02 aa"
+    Set-Content "$no\own-packs.txt" "cbr`tredirect P 1 2 one 02 aa", "crx`tredirect P 1 2 two 02 aa", "cbr+crx`tredirect P 1 2 both 02 aa", "cbr+crx`tredirect P 3 4 colours 02 aa"
     $l1 = Set-SqOwnPacks $pg $ps @('crx', 'none', 'cbr'); $l2 = Set-SqOwnPacks $pg $ps @('cbr'); $l3 = Set-SqOwnPacks $pg $ps @('none'); $pt = [IO.File]::ReadAllText("$pg\mods\packs.o6tail")
-    Check 'own hidden pieces: their data, and the mix''s line' ($pt -ceq 'TAIL.HIDE PEND.' -and $l1 -match ' both ' -and $l2 -match ' one ' -and -not $l3)
+    Check 'own hidden pieces: their data, and the mix''s line' ($pt -ceq 'TAIL.HIDE PEND.' -and $l1 -match ' both ' -and $l1 -match ' colours ' -and @($l1 -split "`r`n").Count -eq 2 -and $l2 -match ' one ' -and $l2 -notmatch ' colours ' -and -not $l3)
     Remove-Item "$no\own-packs.bin"; [void](Set-SqOwnPacks $pg $ps @('cbr')); Check 'and without them the pack''s own again' ([IO.File]::ReadAllText("$pg\mods\packs.o6tail") -ceq 'TAIL.PEND.'); $script:sqCars.Files['packs.o6tail'] = $pw
     Check 'own names: with the maker, and without' ($n1.Contains('{ 0x476DDB38, "Honda CBR600RR" }') -and $n1.Contains('{ 0x9C669788, "CBR600RR" }') -and $n1.Contains('{ 0xFB64CD11, "CBR600RR" }'))
     Check 'no real logos: the game''s own car names, its clothes real' ($c1.Contains('car_makes = false,') -and $c1.Contains('vehicle_names = false,') -and $c1.Contains('clothes_and_shops = true,') -and $c1.Contains('--sq         { orig = "Double-T"') -and $c1 -match '(?m)^        \{ orig = "X"')

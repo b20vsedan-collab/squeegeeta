@@ -2197,3 +2197,9 @@ The user's three asks of batch 192, "theres only 1 double t option", and "a sepe
 - Guides: new `docs/motorcycle-modding.md`; liveries rewritten in `docs/vehicle-modding.md`.
 - Tested: renders of both sides, front and top; every moved part drawn on the bike; R34 V1 to V2 upgrade, design on, off, with and without the real logos (hashes) in a scratch folder. **Not seen in the game yet.**
 - Open: the bike's balance point still the donor's (2.7 cm low); far model without livery not looked at; livery material on the other donors.
+
+## 2026-12-28 — R34 V3 exterior detail and paint (built; not in-game tested)
+
+User feedback: solid grille and black badge, missing front-mount intercooler and street fog lamps, roof material did not work, front indicators grey, tail glow pink, rear bumper lamps should be white/red. All four front options and rear bumper alternatives rebuilt locally with correct IDs and original grille/core detail. R34 roof separated to ID 4; native Elegy-specific variation dependency patched (five tables) for six fixed paint IDs 225–230, verified by readback. StoryMods now accepts multiple redirects for the same selected mix. See docs/vehicle-modding.md.
+
+Pack `r34-v3/packs` installs only on exact V2 seven-file hashes; own.bin EE8D28C32B43D41F60426E5C4C4A4C8E26D240CF8CFFE41FDE5FF2B5EF1ACA71; launcher update makes an atomic verified backup. The CRX, CBR and other vehicles' 291 redirects/payloads, independent metadata and picture file are unchanged. 21 changed bumper resources have V2's exact collision bounds; suspension anchors unchanged; no cage inversions. Front material-ID projections checked, not yet observed in game. The shop lenses are opaque shader approximations; verify actual lamp appearance, light behavior and tail glow in game.

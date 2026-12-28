@@ -212,7 +212,7 @@ function Write-SqTail([string]$GameDir, [string]$Name, [long]$Trailer, [string]$
 # Shop parts of the player's own models that hide the car's own pieces (the CR-X's SiR bumper: also its lamps and front
 # wings): the game keeps those lists in one file of packs.rpf for all its vehicles. own-packs.bin has it with theirs, for
 # packs.o6tail as own.bin is for levels.o6tail; own-packs.txt a line for every mix of the models that have some (keys with
-# + between, tab, line). Gives the line for the chosen ones.
+# + between, tab, line). Gives every matching redirect (hidden bones and optional model-specific variation tables).
 function Set-SqOwnPacks([string]$GameDir, [string]$Stage, [string[]]$Keys) {
     $dir = Get-SqOwnFolder $Stage; $own = "$dir\own-packs.bin"; $note = "$Stage\cars\own-packs-tail.txt"; $there = (Test-Path -LiteralPath $own) -and (Test-Path -LiteralPath "$dir\own-packs.txt")
     if ($there -or (Test-Path -LiteralPath $note)) { Write-SqTail $GameDir 'packs' $script:sqCars.PacksTrailer $own $note }
@@ -220,7 +220,7 @@ function Set-SqOwnPacks([string]$GameDir, [string]$Stage, [string[]]$Keys) {
     $lines = @([IO.File]::ReadAllLines("$dir\own-packs.txt") | Where-Object { $_ -match '^[\w+]+\tredirect \w+ \w+ \w+ ' })
     $have = @($lines | ForEach-Object { $_.Split("`t")[0].Split('+') } | Sort-Object -Unique)
     $mix = @($Keys | Where-Object { $_ -in $have } | Sort-Object -Unique) -join '+'
-    if ($mix) { $lines | Where-Object { (@($_.Split("`t")[0].Split('+') | Sort-Object) -join '+') -eq $mix } | Select-Object -First 1 | ForEach-Object { $_.Split("`t")[1] } }
+    if ($mix) { @($lines | Where-Object { (@($_.Split("`t")[0].Split('+') | Sort-Object) -join '+') -eq $mix } | ForEach-Object { $_.Split("`t")[1] }) -join "`r`n" }
 }
 
 # With the real logos on: a levels.o6tail with only the data the list needs, made by the engine (squeegta car-files,
