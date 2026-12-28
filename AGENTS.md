@@ -2177,3 +2177,7 @@ Review only; the bike in the game is unchanged. Results in `docs/vehicle-modding
 2. Shop parts that swap (mirrors, exhaust, seats, screen, tank, handguards, mudguards), moved to fit the CBR; what doesn't fit looks stock; a plate option without the plate.
 3. The design only with the livery "Dinka Racer", with the black front panel, HONDA on tank and belly, and "CBR Racing" on the black panel beside the engine. Without it the bike is one colour.
    Needs: which mask value gives which paint (two pictures of that livery on the CBR in the shop would show it).
+
+## Batch 193 - Knee Down comfort preferences
+
+User requested speed wobble 0, wind pressure 0.25 and first-person vehicle FOV 105. One-time launcher settings change in both local script copies and picture INI; future edits stay. Tested exact changes using installed file copies, verified one-time behavior and parsed launcher scripts. User confirms CR-X V35 now fully works with all mods. Next conversion follows the updated guide in docs/vehicle-modding.md. No vehicle files changed.
