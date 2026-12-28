@@ -998,7 +998,10 @@ function Start-Game($s, [scriptblock]$Say) {
         $cache = Join-Path $larpRoot 'cache'; $data = Join-Path $larpRoot 'data'
     }
     New-Item -ItemType Directory -Force $cache, $data | Out-Null
-    if ($storyMods -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $engineExe = Use-SqMods $s $home_ $engineExe $game $data $Say }
+    if ($storyMods -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
+        $engineExe = Use-SqMods $s $home_ $engineExe $game $data $Say
+        if ($s.KneeDown -eq '1' -and $s.VisfSolo -ne '1') { Set-SqKneeComfortOnce (Get-SqStage $home_) $data }
+    }
 
     $env_ = @{
         LARP_GAME_DIR = Split-Path -Parent $game
