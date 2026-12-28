@@ -2169,4 +2169,3 @@ User, with pictures: "could you map the interior stock seats a little better so 
 - All three were paint areas set by place instead of by material. `scripts/car-tools/prep/forza-areas.py`; rules in `docs/vehicle-modding.md`, "Which face gets which paint".
 - V35 = own.bin 201CDCFC. Tested: renders by ID, cage and seats as V34, only six shop files differ, V34 to V35 upgrade. **Not seen in the game yet.**
 - V34's first start stayed black after loading (1 draw a frame, the title paused, 3 minutes); the next start was fine. Never seen before in 12 starts. Cause not known; look here if it comes back.
-- The user has a private CR-X pack for a friend, made on the PC only. **Never in this repository, nor a note of how to get it.**
