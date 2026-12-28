@@ -52,11 +52,14 @@ def outline(tris, mid, angles):
         f = s[k] / (s[k] - r[k])
         p = a[k] + (b[k] - a[k]) * f[:, None]
         far = (p[:, 1:] - mid) @ d
-        top = far > far.max() - .002
-        q = p[top]
+        q = p[far > far.max() - .006]
         # of a rolled edge, the inmost place
-        out.append(q[abs(q[:, 0]).argmin()])
-    return np.array(out)
+        out.append([q[abs(q[:, 0]).argmin(), 0], *(mid + d * far.max())])
+    # mouldings and pockets that reach the edge must not notch it
+    out = np.array(out)
+    near = np.stack([np.roll(out[:, 0], k) for k in range(-4, 5)])
+    out[:, 0] = np.median(near, 0)
+    return out
 
 
 def band(rings, mid, flip):
@@ -93,6 +96,8 @@ def door(b, parts, side, say=print):
     paint = [p for p in parts if p['material'].startswith('paint')]
     pv, pt = load(b, max(paint, key=lambda p: p['indices']))
     belt = pv[pt][:, :, 2].max() + .005
+    top = pv[pt].reshape(-1, 8)
+    shoulder = abs(top[top[:, 2] > belt - .03, 0]).max()
     skin, card, frame = [], [], []
     for p in parts:
         if p['category'] == 'glass':
@@ -110,8 +115,9 @@ def door(b, parts, side, say=print):
             skin.append(x[low])
         elif size > .5 and (out[low] < -.3).sum() > 20 and p['category'] in ('paint', 'textured') and low.mean() > .5:
             card.append(x[low & (out < .3)])
-        if size > .8 and low.mean() < .3 and (out > .3).mean() > .4:
-            frame.append((p, v, t[(out > .1) & (x[:, :, 2].mean(1) > belt)]))
+        if size > .8 and p['category'] != 'paint' and x[:, :, 2].max() > belt + .2:
+            # not the mirror, which stands out from the door
+            frame.append((p, v, t[(out > .1) & (x[:, :, 2].mean(1) > belt) & (abs(x[:, :, 0]).max(1) < shoulder + .03)]))
     skin, card = np.concatenate(skin), np.concatenate(card)
     both = np.concatenate([skin, card]).reshape(-1, 3)[:, 1:]
     mid = (both.min(0) + both.max(0)) / 2
