@@ -166,7 +166,8 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Check "another version refused ($said)" ($said -match 'is not version 1\.0' -and -not (Test-SqKnee $stage))
     if (Get-ChildItem -Path (Join-Path (Get-SqDownloads) $script:sqKnee.Zip) -ErrorAction SilentlyContinue) {
         $s.KneeDown = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $f = "$bin\scripts\bike_camera.luau"
-        Check 'Knee Down there, as its author made it' ((Test-SqFile $f $script:sqKnee.Sha) -and (Test-Path "$bin\plugins\vise-luau.asi"))
+        $text = [IO.File]::ReadAllText($f)
+        Check 'Knee Down there, its every-frame log lines stopped, the kept file as its author made it' ((Test-SqFile (Get-SqKneeFile $stage) $script:sqKnee.Sha) -and $text.Contains('last_veh = if vise') -and -not $text.Contains('then last_veh = nil end') -and (Test-Path "$bin\plugins\vise-luau.asi"))
         [IO.File]::AppendAllText($f, "`n-- mine"); [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
         Check 'its changed settings kept' ([IO.File]::ReadAllText($f).EndsWith('-- mine'))
         [IO.File]::WriteAllText("$bin\vise.log", "bike_camera: loaded`n")

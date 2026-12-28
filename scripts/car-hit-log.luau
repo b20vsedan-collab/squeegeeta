@@ -1,17 +1,7 @@
 -- What hits the car: written to vise.log ([hits]) whenever the car you drive loses engine or body health, with the speed just
--- before and after, and for the CR-X the shop parts on it. It only reads. Ctrl+F9, stood on an empty flat road, runs the
+-- before and after. It only reads. Ctrl+F9, stood on an empty flat road, runs the
 -- drop test: the CR-X and the game's own cars, one after another, let fall from the same heights in front of you.
-local CRX = "2C2AED8CDC208C27"
-local PARTS = {
-    {0x046856DB,"bonnet_01"}, {0xEA408FF9,"bonnet_02"}, {0x67BAE903,"canards_01"}, {0x78812D63,"canards_10"}, {0xDD611D7F,"canards_27"},
-    {0xD584913F,"bumf_offr_04"}, {0x90D2CA3B,"bumf_offr_04a"}, {0x85584332,"bumr_offr_01"}, {0xB1859966,"bumr_offr_02"},
-    {0x302FB02D,"diffuser_08"}, {0x3DBE22F7,"diffuser_21"}, {0x2911BD0B,"diffuser_25"}, {0xAA4A1D00,"bumper_f_001"}, {0xC3F85F87,"bumper_f_002"},
-    {0x0F05305E,"bumper_f_003"}, {0x4CBCC960,"bumper_r_001"}, {0xA94B2862,"bumper_r_002"}, {0xD075D6F9,"bumper_r_003"}, {0x753A3CA5,"exhaust_07"},
-    {0x08024C86,"exhaust_11"}, {0x11A33E75,"exhaust_36"}, {0xEB112889,"skirt_01"}, {0x1A493352,"skirt_04"}, {0xF3106DDB,"skirt_11"},
-    {0xF34CCC31,"skirt_15"}, {0x5CCB3D22,"skirt_16"}, {0x81F5A1C7,"splitter_02"}, {0xCE82C05E,"splitter_24"}, {0xBC9C6687,"splitter_33"},
-    {0xF174F60B,"spoiler_01"}, {0x1210300B,"spoiler_04"}, {0x126CD224,"spoiler_17"}, {0xA2CB8656,"spoiler_20"}, {0x6DAE3231,"spoiler_39"},
-    {0x019B0575,"towing_06"},
-}
+-- (No shop-part queries here: 35 of _IS_MOD_INSTALLED_ON_VEHICLE at once stop the game for 1.6 s, V31.)
 local function call(name, sig, ...)
     local ok, a, b, c = pcall(vise.native.call, name, sig, ...)
     if ok then return a, b, c end
@@ -28,14 +18,6 @@ local function model(v) return (string.gsub(string.upper(tostring(call("ENTITY::
 local function health(v)
     return call("VEHICLE::GET_VEHICLE_ENGINE_HEALTH", "h->f32", v), call("VEHICLE::GET_VEHICLE_BODY_HEALTH", "h->f32", v)
 end
-local function fitted(v, id)
-    if id ~= CRX then return "" end
-    local on = {}
-    for _, p in ipairs(PARTS) do
-        if call("VEHICLE::_IS_MOD_INSTALLED_ON_VEHICLE", "h,u32->b", v, p[1]) == true then on[#on + 1] = p[2] end
-    end
-    return " parts: " .. (#on > 0 and table.concat(on, " ") or "none")
-end
 
 -- ---------------------------------------------------------------- the car you drive
 local mine, id, last, open = nil, "", nil, nil
@@ -46,7 +28,7 @@ local function watch(dt)
     if v ~= mine then
         mine, last, open, id = v, nil, nil, model(v)
         local e, b = health(v)
-        log(string.format("driving %s engine %.3f body %.3f%s", id, num(e), num(b), fitted(v, id)))
+        log(string.format("driving %s engine %.3f body %.3f", id, num(e), num(b)))
     end
     local e, b = health(v)
     if type(e) ~= "number" or type(b) ~= "number" then return end
@@ -58,8 +40,8 @@ local function watch(dt)
             open.t = open.t + dt
             open.e, open.b = math.min(open.e, e), math.min(open.b, b)
             if open.t > 0.5 then
-                log(string.format("hit %s engine %.3f -> %.3f body %.3f -> %.3f speed %.1f -> %.1f m/s up %.2f -> %.2f turn %.2f wheels %s%s", id,
-                    open.e0, open.e, open.b0, open.b, open.s0, open.s1, open.z0, open.z1, open.d, tostring(open.w), fitted(v, id)))
+                log(string.format("hit %s engine %.3f -> %.3f body %.3f -> %.3f speed %.1f -> %.1f m/s up %.2f -> %.2f turn %.2f wheels %s", id,
+                    open.e0, open.e, open.b0, open.b, open.s0, open.s1, open.z0, open.z1, open.d, tostring(open.w)))
                 open = nil
             end
         elseif last.e - e > 0.02 or last.b - b > 0.02 then
@@ -117,12 +99,11 @@ local function step(dt)
         local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", t.v, true)
         if type(z) ~= "number" then t.at = "ask" remove(t.v) return end
         t.rx, t.ry, t.rz, t.at = x, y, z, "drop"
-        t.fit = fitted(t.v, model(t.v))
     elseif t.at == "drop" then
         t.d = t.d + 1
         local d = DROPS[t.d]
         if not d then
-            log(string.format("drop %s %s%s", t.name, table.concat(t.res, " | "), t.fit))
+            log(string.format("drop %s %s", t.name, table.concat(t.res, " | ")))
             remove(t.v) t.at, t.t = "gone", 0
             return
         end

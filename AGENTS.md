@@ -2113,3 +2113,16 @@ the donor (0.75 m or more), and check +F0 for NaN.** Not verified in the game ye
 
 **Height:** the body is not lifted. The tyres are the Blista's (0.65 m; the car's own are about 0.59) and stand 1 to 2 cm under the arches, so the body cannot go down
 before the tyres are smaller. Open. **Corner lamp flat after a hit:** owners of lens, case and lamp are right (each its own bone); not explained further.
+
+## Batch 187 - CR-X V32: the damage cage, and the 1.6 s freezes
+
+User on V31: "same issue in game btw"; "when it spawns in or takes damage the game hitches hard".
+
+- **Damage:** at the first damage the game rebuilds solids and bones from a cage whose numbers were still the donor's. Proof, layout, the tool
+  (`scripts/car-tools/prep/damagecage.py`) and what was ruled out: `docs/vehicle-modding.md`, "The damage cage". V32 (own.bin C1E1A4C1) = V31 with it run on
+  `blista2`; `_mid` and `_hi` unchanged. **Not seen in the game yet.** Run it on the Civic and the Integra too when they are next built.
+- **Freezes: our own recorder** (`car-hit-log.luau`, batch 185). Its list of fitted shop parts took 1.6 s, on entering the CR-X, on every hit and in the drop test
+  (1609.7 and 1603.3 ms in the play log, at those moments). Taken out; the rest of the recorder stays.
+- Knee Down took any car for a new one every frame (3 calls and 2 log lines each). `Repair-SqKnee` puts that line right in the session's copy only; the player's file and
+  its settings stay as they are.
+- Tested: V31 to V32 upgrade, 181 redirects; `Test-StoryMods.ps1`; the tool gives V32 back to rounding.

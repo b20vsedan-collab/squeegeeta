@@ -26,6 +26,7 @@ game, **built** (in the files and renders, not looked at in the game yet), **ope
 6. **Shop parts are swapped only when the user says which.** Then relabel them in the game or, if that can't be done, give a list:
    the menu's name = what it really is.
 7. Tell the user which shop options do nothing on this model.
+8. The damage cage last of all (`damagecage.py`, below), then curbs, a door and one real crash in the game.
 
 So far (built, own-14, **not seen in the game**): paint areas on all nine models. Not on an area of their own: the Civic's
 textured interior, the SiR's fenders, the Integra's roof and fenders (they follow the main paint). Fireblade and CBR1000RR-R:
@@ -79,6 +80,30 @@ split into bowl, lens and colour; what is inside the wheel arches stays out of t
 
 `squee-fix.json`: `material` is a list of `object` (optional), `material` (both patterns for the whole name), `to` (another
 material of the same model) and `box` (optional, low and high corner in the *source* model's metres); `dark` lists glass.
+
+## The damage cage: the step a reshaped car must not miss (batch 187)
+
+Every car's plain (far) body file has a damage model at fragment `+A0`; `_mid`, `_hi` and bikes have none. It is a coarse cage of eight-cornered
+cells. At the first damage, **however small**, the game places every solid and every tied bone from its cell and weights, and pulls the
+cage towards lengths, areas and folds stored beside it. So a body that was resized, or whose solids follow another model, but which kept the
+donor's numbers springs to the donor's shape at the first curb.
+
+**Proved from the files:** on the stock Blista each of the 995 solid points and 214 tied bones lies exactly where its weights say. On the CR-X (V31)
+the points were 9 cm off (median; worst 17) and bones up to 91 cm, and the stored panel areas, spans and skins were still a car 16 % longer.
+**Not proved until seen in the game:** that this is what makes a curb cost half the engine and folds the lamps.
+
+- Last step of a conversion, after everything that moves solids or bones: `scripts/car-tools/prep/damagecage.py stock.bin converted.bin out.bin` on the
+  plain body file. It says how far off the points stay (CR-X: 99 % within 1 cm, worst 5.6) and which bones the cage cannot reach (untied, as many stock ones are).
+  Its head has the whole layout. On the stock file it changes nothing beyond 1.4 mm. Our Civic (sugoi) and Integra (chavosxs) have a cage and **still need this**.
+- OpenSix's resize scales the cage's corners by the car's length only. It leaves the weights, and the shapes at rest in the bent solids (`+F0`: `+30`, `+70`, `+80`, `+130`).
+- The table of bones in it (`+20`) keeps each bone's place a second time. A bone moved in the skeleton alone is moved for the picture, not for damage: that is why
+  V31's engine move changed nothing. Not for `seat_*`: with those on the skeleton the driver's head goes through the roof (V13).
+- Damage rules: `data/damage/vehicle_damage_info`; the engine is hit in a box of fixed size about the bone `engineblock` (keep it 0.75 m or more behind the nose).
+- After a resize look for NaN in `+F0` of the fragment (the panes' matrices): the resize divided by zero in an empty one.
+- **Ruled out for the CR-X's curb damage**, so not to be tried again: speed of the hit, handling, group strengths and masses, wheel load and suspension (a 0.7 m drop is
+  harmless), wheels against arches, shop parts, low solids, centres of mass. A hit's loss was the same fixed amount at 12 and at 34 m/s: a sign of a snap, not of force.
+- When something hitches with one car only, look at our own scripts first: the hit recorder asked the game for 35 shop parts at once
+  (`_IS_MOD_INSTALLED_ON_VEHICLE`), 1.6 s each time, on entering, on every hit and in the drop test. The CR-X's models are also 2 to 3 times a stock car's size.
 
 ## Numbers
 

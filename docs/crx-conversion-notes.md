@@ -136,3 +136,8 @@ Local pack 6B30E7D3. Rebuilt SiR with four complete Blista suspension assemblies
 ## Batch 185
 
 V30 and the comparison of all builds: AGENTS.md, batch 185. The body's collision was not the difference between a build that broke and one that did not; the shop parts' own solid shapes stood outside the car.
+
+## Batch 187 - CR-X V32
+
+The damage cage was still the Blista's: weights of all solids and bones, panel areas, spans, folds, skins. Made again for the CR-X's shape. What it is, what is proved
+and what has been ruled out: docs/vehicle-modding.md, "The damage cage". Local pack C1E1A4C1. Only the plain body file differs from V31. In-game result pending.

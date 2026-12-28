@@ -714,6 +714,15 @@ function Save-SqKneeSettings([string]$Stage) {
     $kept = Get-Item -LiteralPath (Get-SqKneeFile $Stage) -ErrorAction SilentlyContinue
     if ($mine -and $kept -and $mine.Length -gt 0 -and $mine.LastWriteTimeUtc -gt $kept.LastWriteTimeUtc) { Copy-SqNewer $mine.FullName $kept.FullName }
 }
+# Its one slip, put right in the session's copy only: in anything but a bike it takes the vehicle for a new one every frame and
+# writes two lines to vise.log each time (7,000 in a short drive). The time stays the kept file's, so that alone is no change to keep.
+function Repair-SqKnee([string]$Stage) {
+    $file = "$Stage\bin\scripts\$($script:sqKnee.File)"; $text = [IO.File]::ReadAllText($file)
+    $fixed = $text.Replace('if not vise.native.handle_valid(veh) then last_veh = nil end', 'last_veh = if vise.native.handle_valid(veh) then veh else nil')
+    if ($fixed -ceq $text) { return }
+    $time = [IO.File]::GetLastWriteTimeUtc($file)
+    [IO.File]::WriteAllText($file, $fixed); [IO.File]::SetLastWriteTimeUtc($file, $time)
+}
 
 # Better GPS: one program file, in gps\. (Its settings, x3gps.ini, it writes beside itself in the session.)
 function Test-SqGps([string]$Stage) { Test-SqFile "$Stage\gps\x3GPS.dll" $script:sqGps.Dll }
@@ -967,6 +976,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
             if ($Mods -contains $m) { Copy-SqNewer $starts[$m][$i] $to } elseif (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Force }
         }
     }
+    if ($Mods -contains 'KneeDown') { Repair-SqKnee $stage }
     if ($Mods -contains 'ExtendedShops') { Set-SqShopsSettings $stage $GameDir }
     if ($Mods -contains 'Wheelies') {
         $from = & $payload 'Wheelies' 'TwelveOClock.luau'
