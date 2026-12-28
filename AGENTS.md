@@ -2093,3 +2093,23 @@ is the cause is **not proven**; the next session's log says.
 **Recorder** (`scripts/car-hit-log.luau`, staged while VISE runs and the CR-X is picked): reads only. `vise.log`, `[hits]`: every loss of engine or body
 health of the car being driven, speed before and after, and the CR-X's fitted parts. Ctrl+F9 on an empty flat road: drop test of `blista2` (three, the game picks
 their parts) against stock `elegy`, `jugular`, `sugoi`, same heights and speeds. It never writes to the player's own car.
+
+## Batch 186 - CR-X V31: the engine's damage point, and the first pane's invalid numbers
+
+**Recorder's first session (V30, no shop parts fitted):** a curb at 12.4 m/s, speed lost 0.5 m/s: engine 1.000 to 0.414, body 1.000 to 0.986. The
+drop test on flat ground: `blista2` as good as `elegy`, `jugular`, `sugoi`. So V30's shop parts were a real defect but not the cause, and landing hard is fine.
+
+- `data.rpf/data/damage/vehicle_damage_info` (opensix `gta6 meta-export`) holds the rules. Cars take definition `995ABCA3` ("car"): its rule `BCA5CEBE` damages
+  `engine` from hits in a box of FIXED size about the bone `engineblock`: 35 cm to each side, 40 back, 45 ahead, 25 down, 35 up. It does not scale with the car.
+- Gap from that box to the nose, 22 stock cars: 11 to 58 cm, mostly about 30, stock Blista 28. The CR-X: 8, the least of all, since the port scaled the bone's
+  place with the body (0.84) and not the box. The body was raised later and the bone was not: it stood at the floor, stock 9 cm above.
+- Compared with stock and NOT different: wheels against arches, engine solid's cover, weights, groups, records of the damage model (all only sized or moved).
+- `+F0` ("VGWH", the breakable panes' matrices): the resize divided by zero in the first pane, whose matrix is empty in the game's own file: four NaN, in every
+  build since the '88 and at all three levels.
+
+**V31** (`fit31.py`, own.bin A7769C89): bone `engineblock` 22 cm back and 10 up, `engine` 18 back (default and inverse matrices too), children and the solid shape
+compensated so nothing drawn or solid moves; the four NaN are 0 as in stock. **Rule for conversions: after a resize, put `engineblock` so that nose minus bone is as in
+the donor (0.75 m or more), and check +F0 for NaN.** Not verified in the game yet: that the box is centred on the bone is read from the rule's numbers.
+
+**Height:** the body is not lifted. The tyres are the Blista's (0.65 m; the car's own are about 0.59) and stand 1 to 2 cm under the arches, so the body cannot go down
+before the tyres are smaller. Open. **Corner lamp flat after a hit:** owners of lens, case and lamp are right (each its own bone); not explained further.

@@ -13,6 +13,18 @@ $script:sqCrxLocal = @(
             'own.bin'       = '89F713C6DC7CFD996760049750F96F377F1D375859699DB1EFCA5A3B134A89CF'
         }
     }
+    @{
+        Name = 'V31'; Folder = 'CRX-V31\pack31'; Backup = 'own-cars-before-crx-v31'
+        From = '3CC4A4E50ED539C8BCFAA3F8B83A2F092BCEB42A1069E807BF0EF0E826638800'   # own-cars.txt of V30
+        Files = [ordered]@{
+            'own-cars.txt'  = 'D8B52A110BCDE8050F5DCF238DF1297068392E870A2072CC6EA6E46B4326310A'
+            'own-names.txt' = 'DE67F5F0CC45F80FCBF4ABECE61E403EA5A41D0DB005371CB55F850BCF8E46E2'
+            'own-packs.bin' = 'D922410F9E43A439920343E1B97D9B573750B47EF9C99C52172CB404EF3AD652'
+            'own-packs.txt' = 'D8B83DA2C542E37B31B79A723BFE0DFC0E31C399960E8562C6256B6488925795'
+            'own-seats.txt' = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+            'own.bin'       = 'A7769C89D56A969297B24993F8442D84A21C73D721F8639BDAA10921EA7B6899'
+        }
+    }
 )
 
 function Install-SqCrxLocal([string]$LauncherHome, [string]$Root = (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA')) {
@@ -39,7 +51,7 @@ function Install-SqCrxLocal([string]$LauncherHome, [string]$Root = (Join-Path $e
 # At Play: the same, and own.bin's hash for the session's check (Confirm-SqCrxSession).
 function Update-SqCrxLocalSession([string]$Stage, [string]$Expected) {
     $home_ = Split-Path -Parent $Stage
-    if ($Expected) { Install-SqCrxLocal $home_ }
+    Install-SqCrxLocal $home_
     $list = Join-Path $home_ 'own-cars\own-cars.txt'
     if (-not (Test-Path -LiteralPath $list)) { return $Expected }
     $has = (Get-FileHash -LiteralPath $list -Algorithm SHA256).Hash
