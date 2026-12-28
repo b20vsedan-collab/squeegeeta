@@ -73,6 +73,23 @@ $script:sqCrxLocal = @(
             'own.bin'       = '201CDCFC96E00E00140E0904EF70A30E29365118CD804AD3059D9CFB18E8E64F'
         }
     }
+    @{
+        Name = 'R34 V1'; Folder = 'r34-v1\packs-verified'; Backup = 'own-cars-before-r34-v1'
+        From = 'AA294694FD4CCABF2C5EB38C5F6E7DA29E778ECA98C3570505FB6FC1C26F1B44'
+        # Guard actual CBR and vehicleinfo payloads as well as the redirect list.
+        FromFiles = @{
+            'own.bin' = '201CDCFC96E00E00140E0904EF70A30E29365118CD804AD3059D9CFB18E8E64F'
+            'own-packs.bin' = 'D922410F9E43A439920343E1B97D9B573750B47EF9C99C52172CB404EF3AD652'
+        }
+        Files = [ordered]@{
+            'own-cars.txt'  = 'B6117F3FFE0AB8CEB8B5C6B064E4D7522D3E3B77BD32738CAA8237CCC8E52ED4'
+            'own-names.txt' = 'DE67F5F0CC45F80FCBF4ABECE61E403EA5A41D0DB005371CB55F850BCF8E46E2'
+            'own-packs.bin' = '8DE3089862D0F090FF50E8A2CFA882EDEC1B3C9171B4C8FA30A0B627F98FBDF8'
+            'own-packs.txt' = 'FD2406BEDD2E8E7EE91E4060723873CB7B608D63EEE634D44AF71D6F724A722F'
+            'own-seats.txt' = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+            'own.bin'       = '446D20D725B7A243B6C7C36B5CAB6A2954A072D47BCCE4A9999A35FB1B263A7C'
+        }
+    }
 )
 
 function Install-SqCrxLocal([string]$LauncherHome, [string]$Root = (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA')) {
@@ -82,6 +99,14 @@ function Install-SqCrxLocal([string]$LauncherHome, [string]$Root = (Join-Path $e
         $source = Join-Path $Root $p.Folder; $backup = Join-Path $LauncherHome $p.Backup
         if (-not (Test-Path -LiteralPath "$source\own.bin") -or -not (Test-Path -LiteralPath $list) -or (Test-Path -LiteralPath $backup)) { continue }
         if ((Get-FileHash -LiteralPath $list -Algorithm SHA256).Hash -ne $p.From) { continue }
+        if ($p.FromFiles) {
+            $matchesFrom = $true
+            foreach ($file in $p.FromFiles.Keys) {
+                $oldFile = Join-Path $live $file
+                if (!(Test-Path -LiteralPath $oldFile) -or (Get-FileHash -LiteralPath $oldFile -Algorithm SHA256).Hash -ne $p.FromFiles[$file]) { $matchesFrom = $false; break }
+            }
+            if (!$matchesFrom) { continue }
+        }
         if (Get-Process squeegta, larp, game_scarlett_master -ErrorAction SilentlyContinue) { return }
         $temp = Join-Path $LauncherHome ('crx-' + [guid]::NewGuid())
         [void][IO.Directory]::CreateDirectory($temp)
@@ -89,6 +114,15 @@ function Install-SqCrxLocal([string]$LauncherHome, [string]$Root = (Join-Path $e
             foreach ($file in $p.Files.Keys) {
                 [IO.File]::Copy((Join-Path $source $file), (Join-Path $temp $file))
                 if ((Get-FileHash -LiteralPath (Join-Path $temp $file) -Algorithm SHA256).Hash -ne $p.Files[$file]) { throw "CR-X $($p.Name): $file in $source is not the file this launcher knows. Nothing was changed." }
+            }
+            if ($p.FromFiles) {
+                if ((Get-FileHash -LiteralPath $list -Algorithm SHA256).Hash -ne $p.From) { continue }
+                $matchesFrom = $true
+                foreach ($file in $p.FromFiles.Keys) {
+                    $oldFile = Join-Path $live $file
+                    if (!(Test-Path -LiteralPath $oldFile) -or (Get-FileHash -LiteralPath $oldFile -Algorithm SHA256).Hash -ne $p.FromFiles[$file]) { $matchesFrom = $false; break }
+                }
+                if (!$matchesFrom) { continue }
             }
             [IO.Directory]::Move($live, $backup)
             try { [IO.Directory]::Move($temp, $live) } catch { [IO.Directory]::Move($backup, $live); throw }
