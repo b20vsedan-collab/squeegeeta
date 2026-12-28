@@ -1,0 +1,135 @@
+diff -ru --strip-trailing-cr a/src/OpenSix.Core/Formats/Gta6/Gta6MeshReshape.cs b/src/OpenSix.Core/Formats/Gta6/Gta6MeshReshape.cs
+--- a/src/OpenSix.Core/Formats/Gta6/Gta6MeshReshape.cs	2026-12-27 22:08:20.498300500 -0800
++++ b/src/OpenSix.Core/Formats/Gta6/Gta6MeshReshape.cs	2026-12-27 22:08:20.469147200 -0800
+@@ -150,6 +150,7 @@
+         Gta6DrawableFile.DictionaryKind => resource.PointerArray(0x30) is [var only] ? only
+             : throw new InvalidDataException("The drawable dictionary must hold one drawable."),
+         Gta6DrawableFile.DrawableKind => 0,
++        Gta6DrawableFile.FragmentKind => resource.PointerAt(0x18),
+         _ => throw new InvalidDataException($"GTA VI resource type {kind} is not a drawable."),
+     };
+ 
+diff -ru --strip-trailing-cr a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs	2026-12-27 22:08:20.407297100 -0800
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs	2026-12-27 22:08:20.437309200 -0800
+@@ -1,4 +1,4 @@
+-﻿using System.Buffers.Binary;
++using System.Buffers.Binary;
+ using System.Numerics;
+ using System.Text.Json;
+ using OpenSix.Core.Formats.Gtav;
+@@ -4924,6 +4924,10 @@
+     static bool liveryRead;
+     static readonly string[] LiverySides = ["left", "right", "top", "front", "rear"];
+ 
++    // Paint IDs whose panels stand elsewhere on a slot's sheet, moved along and up the bike first: [y, z] by slot and ID (a mudguard
++    // that another panel hides from the side would share its place).
++    static readonly Dictionary<(int Slot, int Id), Vector3> liveryShifts = [];
++
+     static Dictionary<int, double[][]?[]>? LiveryLayout()
+     {
+         if (liveryRead)
+@@ -4936,6 +4940,10 @@
+         foreach (var slot in json.RootElement.EnumerateObject())
+             layout[int.Parse(slot.Name, global::System.Globalization.CultureInfo.InvariantCulture)] = [.. LiverySides.Select(side => slot.Value.TryGetProperty(side, out var view)
+                 ? view.GetProperty("m").EnumerateArray().Select(row => row.EnumerateArray().Select(x => x.GetDouble()).ToArray()).ToArray() : null)];
++        foreach (var slot in json.RootElement.EnumerateObject())
++            if (slot.Value.TryGetProperty("shift", out var shifts))
++                foreach (var id in shifts.EnumerateObject())
++                    liveryShifts[(int.Parse(slot.Name, global::System.Globalization.CultureInfo.InvariantCulture), int.Parse(id.Name, global::System.Globalization.CultureInfo.InvariantCulture))] = new(0, (float)id.Value[0].GetDouble(), (float)id.Value[1].GetDouble());
+         return liveryLayout = layout;
+     }
+ 
+@@ -4953,6 +4961,33 @@
+         return ay < -n.Z || n.Y * y <= 0 ? -1 : n.Y > 0 ? 3 : 4;
+     }
+ 
++    // The last byte of slot 25 on the livery's paint: the panel's number (the Double-T's nose 1 left and 7 right, tank 22 to 24,
++    // tail 30 and 31 ...), 63 for none. Each vertex takes the nearest one's of the donor's with its paint ID, on its side.
++    static void WriteLiveryPanels(Gta6Resource resource, IEnumerable<Slot> donor, IReadOnlyList<Piece> pieces, Gta6GeometryWriter.Layout target, Dictionary<int, byte[]> raw)
++    {
++        const int PanelSlot = 25;
++        if (!raw.TryGetValue(PanelSlot, out var bytes) || target.Find(PanelSlot) is not { Stride: 4 })
++            return;
++        var slots = donor.Where(s => s.Layout.Find(PanelSlot) != null).ToList();
++        var ids = DonorValues(resource, slots, MaterialSlot);
++        var panels = DonorValues(resource, slots, PanelSlot);
++        var known = ids.Zip(panels).Where(v => v.Second.Value[3] < 63).GroupBy(v => v.First.Value[3]).ToDictionary(g => (int)g.Key, g => g.Select(v => (v.First.Position, Panel: v.Second.Value[3])).ToList());
++        int first = 0;
++        foreach (var piece in pieces)
++        {
++            if (known.TryGetValue(piece.ColourId, out var near))
++                Parallel.For(0, piece.Positions.Length, v =>
++                {
++                    var p = piece.Positions[v];
++                    float best = float.MaxValue;
++                    foreach (var (position, panel) in near)
++                        if (Vector3.DistanceSquared(position, p) + (position.X * p.X < 0 ? 1 : 0) is var d && d < best)
++                            (best, bytes[(first + v) * 4 + 3]) = (d, panel);
++                });
++            first += piece.Positions.Length;
++        }
++    }
++
+     static void WriteLiveryLayout(IReadOnlyList<Piece> pieces, Gta6GeometryWriter.Layout target, Dictionary<int, byte[]> raw)
+     {
+         if (LiveryLayout() is not { } layout)
+@@ -4970,13 +5005,17 @@
+                         int side = LiveryView(piece.Positions, piece.Normals, piece.Indices[t], piece.Indices[t + 1], piece.Indices[t + 2]);
+                         // (Paint on an ID that isn't the body's, a frame or a seat, lies on the sheet's empty corner, as the donor's does.)
+                         bool body = Gta6VehiclePaintAreas.On ? piece.ColourId is < 6 or (>= 59 and <= 64) or 69 or 71 : piece.ColourId is < 6 or (>= 107 and <= 111);
++                        // (A layout with only a left and a right half: everything on the half it stands on, the top and the nose too, so that
++                        // no two places of the skin share one of the sheet. The model comes cut along its middle for that.)
++                        if (body && sides[2] is null && sides[3] is null && sides[4] is null)
++                            side = piece.Positions[piece.Indices[t]].X + piece.Positions[piece.Indices[t + 1]].X + piece.Positions[piece.Indices[t + 2]].X < 0 ? 0 : 1;
+                         if (body && (side < 0 || sides[side] is null))
+                             continue;
+                         double[][] view = body ? sides[side]! : [[0, 0, 0.004], [0, 0, 0.995]];
+                         for (int k = 0; k < 3; k++)
+                         {
+                             int v = piece.Indices[t + k];
+-                            var p = piece.Positions[v];
++                            var p = piece.Positions[v] + liveryShifts.GetValueOrDefault((slot, piece.ColourId));
+                             var (s, r) = side switch { 0 or 1 => (p.Y, p.Z), 2 => (p.X, p.Y), _ => (p.X, p.Z) };
+                             for (int c = 0; c < 2; c++)
+                             {
+@@ -6314,6 +6353,21 @@
+             }
+         // The repeating materials' shaders (material -> a spare donor shader record made a copy of the textured shader).
+         var tiledShaders = new Dictionary<string, int>();
++        // OPENSIX_LIVERY_PAINT=1: the body's painted panels in the donor's own livery paint. The game draws a livery only on
++        // faces of that record: the Double-T has its bodywork (IDs 0 to 5, 8, 107 to 111) in a geometry and a record of their
++        // own beside the frame's and the machine's paint, of the same program. In the machine's record no livery ever showed.
++        static bool IsLiveryId(int id) => id is >= 0 and < 6 or 8 or (>= 107 and <= 111);
++        int LiveryShaderOf(List<Slot> level)
++        {
++            if (Environment.GetEnvironmentVariable("OPENSIX_LIVERY_PAINT") != "1" || !roles.TryGetValue(Gta6VehiclePart.Paint, out int paint))
++                return -1;
++            foreach (var group in level.Where(s => s.Template.ShaderIndex != paint && template.Shaders[s.Template.ShaderIndex].NameHash == template.Shaders[paint].NameHash).GroupBy(s => s.Template.ShaderIndex))
++                if (DonorValues(resource, group, MaterialSlot) is { Count: > 500 } values && values.All(v => IsLiveryId(v.Value[3])))
++                    return group.Key;
++            return -1;
++        }
++        int LiveryShader(List<Slot> level, Gta6VehiclePart part) => part.Category == Gta6VehiclePart.Paint && !part.IsLivery
++            && IsLiveryId(LayerId(part.Layer) is >= 0 and var id ? id : part.ColourId) ? LiveryShaderOf(level) : -1;
+         int PartShader(Gta6VehiclePart part, int bone)
+         {
+             string role = part.Category;
+@@ -6717,7 +6771,7 @@
+             var byRole = levelParts.Where(part => part.Indices.Length > 0).Select(part => (part, bone: BoneIndex(skeleton, part.Bone)))
+                 .Select(x => BreakableModel(x.bone) >= 0 && x.part.Category is Gta6VehiclePart.Textured or Gta6VehiclePart.Tiled or Gta6VehiclePart.Trim or Gta6VehiclePart.Paint
+                     ? (part: x.part with { Kind = x.part.Category == Gta6VehiclePart.Paint ? Gta6VehiclePart.Paint : Gta6VehiclePart.Trim }, x.bone) : x)
+-                .GroupBy(x => (x.part.Category, Shader: LevelShader(x.part.Category, PartShader(x.part, x.bone))))
++                .GroupBy(x => (x.part.Category, Shader: LiveryShader(slots, x.part) is >= 0 and var skin ? skin : LevelShader(x.part.Category, PartShader(x.part, x.bone))))
+                 .ToDictionary(g => g.Key, g => (List<List<Piece>>)[.. g.SelectMany(x => Pieces(x.part, x.bone))
+                     .GroupBy(piece => (BreakableModel(piece.Bone), lodModels[lod].Length > 1 ? piece.PlainOf : null)).SelectMany(Pack)]);
+             if (movedRoles.Count > 0)
+@@ -7239,6 +7293,8 @@
+                             CopyVertexValues(resource, slot.Layout, machineLook.Slot, Enumerable.Repeat(machineLook.Vertex, breakablePiece.Positions.Length).ToArray(),
+                                 first, positions.Length, raw, false);
+                 WriteLiveryLayout(pieces, slot.Layout, raw);
++                if (LiveryShaderOf(slots) == shader)
++                    WriteLiveryPanels(resource, slots.Where(s => s.Template.ShaderIndex == shader), pieces, slot.Layout, raw);
+                 lapNearest += global::System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalSeconds;
+                 tick = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                 if (raw.ContainsKey(DamageSlot))

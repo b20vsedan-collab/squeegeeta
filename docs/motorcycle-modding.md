@@ -1,0 +1,89 @@
+# Putting another motorcycle in place of a GTA VI bike
+
+Read [vehicle-modding.md](vehicle-modding.md) first: the build order, meshlets, lamps, the packs and the launcher are the same. This
+file has what is different on two wheels. Example throughout: a Honda CBR600RR (a GTA V model) on the Dinka Double-T.
+**Seen** = seen by the user in the game; **files** = read from the game's files or drawn from them; everything else says so.
+
+## The short rules
+
+1. **Keep the game's own shop parts.** Motorcycle parts are close to universal. A mirror, screen, exhaust, handguard, mudguard, fork, gas cap or
+   plate mount made for the game's bike mostly fits the imported one after a move of a few centimetres. Move the part, don't model a new one.
+2. **Put every piece of the imported bike on the bone the shop hides.** Else the new part shows together with the old one.
+3. **What doesn't fit looks stock.** Never a floating or doubled part, never an entry removed: it is chosen, and the bike keeps its own piece.
+4. **Bodywork in the livery material, all other paint in the other one.** Else no livery shows, ever (see Liveries).
+5. **Decide what is fairing, frame and engine from photos of the real bike**, not from the source model's groups.
+6. A design never goes into the body. Without a livery the bike is one colour, as sprayed.
+7. One entry for each bike in the launcher.
+
+## What a bike has that a car hasn't, and the other way round (files, Double-T)
+
+- No damage cage, every slot 33 zero: the car checks for the cage, patches and damage coordinates don't apply. Meshlet numbers do.
+- No doors, cabin or glass from two sides to get right. The rider's hands follow the donor's bars and pegs, so the source
+  is moved to those, not the other way round.
+- Mount points for parts: `chassis` for most, `forks_mod_attach` (forks, brake calipers, front mudguard), `handlebars_mod_attach` (handguards),
+  `swingarm_mesh` (rear mudguard), `wheel_lr` (sprocket). A part's own zero is its mount, not the bike's: add the mount's place before comparing.
+
+## Which bone for which piece
+
+| Piece of the bike | Bone | Shop entry it answers to |
+|---|---|---|
+| mirrors, their glass | `mirror_l/_r`, `mirrorglass_l/_r` | mirrors |
+| screen | `windscreen` | windshields |
+| silencer (its rear part) | `exhaust_01_mtrbk_skinbone` | exhausts |
+| front and rear seat | `seat_dside`, `seat_pside` | seats |
+| gas cap | `fuel_cap_mesh` | the "fuel tank" entries: they are caps |
+| plate bracket, indicators, lens on it | `fairing_01_mtrbk_skinbone` | plate position (rear fairing) |
+| front mudguard | `spring_fender_f` | front mudguards |
+| rear mudguard, swingarm | `mudguard_r`, `swingarm_mesh` | rear mudguards |
+| fork legs, calipers | `forks_l`, `caliper_f` | forks |
+| lamps | left and right on their own bones | - |
+
+`scripts/car-tools/prep/bike-parts.py` does this for the CBR (cut by connected pieces, then by place). Afterwards count the triangles for
+each bone against the stock bike: a bone the shop hides must not be empty.
+
+## Moving the game's parts
+
+`prep/move-parts.cs`: shift, tilt about a point and scale, on all three details of a part (`name`, `name_mid`, `name_hi`), in place. Size and
+flags of the file stay. Shop parts are fragments (kind 3), the drawable is at +0x18; one of the Double-T's seats is a plain drawable (kind 2), so
+a part keeps the kind of the entry it replaces. Then `part`, `hide` and `label` lines in `<bike>.parts` for `squeecars`.
+
+The CBR600RR's moves (metres, y forward, z up), as a first guess for the next sport bike:
+
+| Parts | Move |
+|---|---|
+| mirrors 01, 02, 04 | 0, -.012, +.060; hide only mirror and glass, not the front indicators |
+| windshields 01, 02 | tilt -6.5 degrees at (0, .749, .348), then 0, +.035, +.016; width x .83 |
+| exhausts 03, 07, 09 | tilt -10 degrees at (0, -.36, .15), then +.03 up |
+| plate mounts 02, 03 | 0, -.02, +.100 and +.125 |
+| handguards | .044 to the middle, +.057, +.027 |
+| gas caps 03, 01, 02 | tilt +18 degrees at (0, .21, .473), then 0, -.045, +.005; x 1.22 |
+| forks, calipers, front and rear mudguards, sprockets | none |
+| seats 01, 01, 04 | don't fit: see below |
+
+- **A part that looks stock:** shrink it to 0.2 % about a point inside the bike and give it a list with one harmless empty bone (`exhaust_2`). The bike's own
+  piece stays, the shop entry still works.
+- **Tail tidy (no plate):** the number plate is a shared part of its own on the bone `plate_r`. A plate mount whose list has `plate_r` too shows none: the game does
+  it itself on the SFB1000 and the Blista. The third plate mount of the Double-T is that now, cut back to the arms that hold the tail lamp.
+
+## Paint
+
+Fairing IDs of the Double-T: 0 nose, 1 tail, 2 front mudguard, 4 tank, 110 upper side fairing, 111 lower side fairing. 6 frame, 7 subframe, 46 seat, 59 forks, 61 swingarm. Without
+a shop group, so never repainted: 112 gloss black, 126 matte black, 11, 26. Engine covers and a black frame are 126, silver metal keeps its picture or 7.
+A panel that is black only in the factory's design stays a fairing ID; the livery makes it black.
+
+## Liveries
+
+The general rules are in [vehicle-modding.md](vehicle-modding.md#wraps-and-liveries). On a bike:
+
+- The livery's bodywork is material 0 of `double_hi` and `double_mid`, with IDs 0 to 5, 8, 107 to 111 only. The frame's paint (material 1) uses the same program and never takes a livery
+  (seen: the stock bike's frame stays plain with Dinka Racer).
+- Sides, top and nose shouldn't share places on the sheet. **Cut the bodywork along its middle and give each half a side view of its own**; the top and the nose go with their half.
+  A mudguard behind another panel gets moved to an empty corner (`shift` in the layout file).
+- Draw in the bike's side view, then bake through the finished model's own coordinates (`prep/livery-bake.py`): each spot takes its colour by where it is in space, so a stripe runs from the
+  tank into the fairing without a break. On the tank keep the design below its shoulders, else it runs together around the gas cap (seen: "like a black ball").
+- **The game's other liveries** are drawn for its own bike and land where the maps put them. Expect them to look off.
+
+## In the game, once each
+
+Every mirror, screen, exhaust, cap, plate, handguard, mudguard and fork: one piece, in place, from both sides. Tail tidy: no plate. Seats: unchanged. Respray without livery: all fairings one colour,
+frame and engine not. Each livery close, at 10 m and from far. Lamps left and right. Wheelie, lean, get on and off.

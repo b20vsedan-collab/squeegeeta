@@ -8,6 +8,8 @@
 //   part <entry> <file> <flags>      a part's model, for the game's entry of that name in the vehicle's archive
 //   hide <part's model item> <bones> the bones that go while it is fitted, all of them, comma between
 //   label <hash> <text>              its name in the shop
+//   modeldrop <item> <models> <slot> a shop item without those models (the vehicle's own part shows)
+//   livery <one> <other>             two painted designs change places: each takes the other's pictures
 // The hidden bones are in a file of packs.rpf that holds every vehicle's information: own-packs.bin (as own.bin, for
 // packs.o6tail) and own-packs.txt (mix of keys, line); the names go in own-names.txt (key, hash, text).
 // The game's own archives are only read. Uses OpenSix (GPL-3.0-or-later), https://github.com/mybugga/OpenSix.
@@ -92,7 +94,7 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
             BinaryPrimitives.WriteUInt64LittleEndian(record, flags);
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(8), checked((uint)((16 + chain.Length) / 16)));
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(12), checked((uint)((to - start) / 16)));
-            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(16), body.Kind);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(16), body.Part ? (uint)model.Flags & 0xFF : body.Kind); // (A part keeps its entry's kind: one of the Double-T's seats is no fragment.)
             var line = new Rpf9Redirect(archive.Header.ArchiveId, at.RecordAt, at.ChunkRowAt, record, at.Row[7], [.. streams.SelectMany(s => Rpf9Redirect.ChunkItem(s.Inflated, s.Stored))]);
             // The pack's own lines are the check on this: the same car's entry has the same id and places.
             var theirs = pack.FirstOrDefault(r => r.ArchiveId == line.ArchiveId && r.RecordAt == line.RecordAt);
@@ -148,7 +150,7 @@ Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {
         {
             case ["part", var entry, var model, var flags]: models.Add((entry, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, model)), Convert.ToUInt64(flags, 16))); break;
             case ["hide", var part, var bones]: hide.Add((Convert.ToUInt32(part, 16), [.. bones.Split(',').Select(OpenSix.Core.Hashing.GtaHash.Joaat)])); break;
-            case ["attach" or "model" or "kit" or "seat", ..] edit: edits.Add(edit); break;
+            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "livery", ..] edit: edits.Add(edit); break;
             case ["label", ..]: labels.Add(l.Split(' ', 3)[1] + "\t" + l.Split(' ', 3)[2]); break;
         }
     return (models, hide, labels, edits);
@@ -181,11 +183,36 @@ void Hidden()
             uint H(string s) => Convert.ToUInt32(s, 16); uint U(int i) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i));
             var found = Enumerable.Range(0, data.Length / 4 - 1).Select(i => i * 4).Where(i => U(i) == H(edit[1])).ToList();
             void Put(int i, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(i), v);
-            if (edit[0] == "attach") Put(found.Single(i => U(i + 4) == H(edit[2])) + 4, H(edit[3]));
+            if (edit[0] == "livery")
+            {
+                var designs = Gta6Pso.LoadResource(data, flags).Blocks.Where(b => b.TypeHash == 0x44CC9D8C).SelectMany(b => Enumerable.Range(0, b.Length / 4 - 9).Select(k => b.Offset + k * 4)).Where(i => U(i + 4) == 0 && U(i + 8) != 0).ToList();
+                int one = designs.Single(i => U(i) == H(edit[1])), other = designs.Single(i => U(i) == H(edit[2])); var kept = data.AsSpan(one + 8, 32).ToArray();
+                data.AsSpan(other + 8, 32).CopyTo(data.AsSpan(one + 8)); kept.CopyTo(data.AsSpan(other + 8));
+            }
+            else if (edit[0] == "attach") Put(found.Single(i => U(i + 4) == H(edit[2])) + 4, H(edit[3]));
             else if (edit[0] == "model") Put(found.Single(i => U(i + 4) != H(edit[3])), H(edit[2]));
             else
             {
-                var pso = Gta6Pso.LoadResource(data, flags); var drop = edit[2].Split(',').Select(H).ToHashSet(); int done = 0;
+                var pso = Gta6Pso.LoadResource(data, flags);
+                if (edit[0] == "modeldrop")
+                {
+                    var remove = edit[2].Split(',').Select(H).ToHashSet();
+                    int i = found.Single(i => i + 40 <= data.Length && U(i + 4) == H(edit[3]) && U(i + 24) > 0 && U(i + 24) <= U(i + 28));
+                    int n = (int)U(i + 24);
+                    ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + 32));
+                    int block = (int)(p & 0xFFFFF), off = (int)((p >> 20) & 0x7FFFFFFFFFF);
+                    if (block < 1 || block > pso.Blocks.Count) throw new Exception("Bad part model array.");
+                    int a = pso.Blocks[block - 1].Offset + off;
+                    var original = Enumerable.Range(0,n).Select(k => U(a + k * 4)).ToList();
+                    if (!remove.All(original.Contains)) throw new Exception($"Model list mismatch {edit[1]}");
+                    var remaining = original.Where(x => !remove.Contains(x)).ToList();
+                    for (int k=0;k<remaining.Count;k++) Put(a+4*k,remaining[k]);
+                    Put(i+24,(uint)remaining.Count);
+                    if (remaining.Count==0) { Put(i+28,0); BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(i+32),0); }
+                    Console.WriteLine($"OEM fallback {edit[1]}: {original.Count} -> {remaining.Count} models");
+                    continue;
+                }
+                var drop = edit[2].Split(',').Select(H).ToHashSet(); int done = 0;
                 foreach (int i in found.Where(i => i + 24 <= data.Length && U(i + 8) is > 1 and < 64 && U(i + 8) <= U(i + 12)))
                 {
                     ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + 16)); int b = (int)(p & 0xFFFFF), a = (int)(p >> 20 & 0x7FFFFFFFFFF), n = (int)U(i + 8);
@@ -199,24 +226,34 @@ void Hidden()
             }
             Console.WriteLine($"part {string.Join(' ', edit)}: done");
         }
-        foreach (var (part, bones) in mix.SelectMany(k => parts[k].Hide))
+        // The lists of hidden bones, all of a block's added at once: each growth takes the block's whole size again (39 of them, one by
+        // one, made 9 MB of information 47).
+        int Record(byte[] d, uint part)
         {
-            int Record(byte[] d)
-            {
-                byte[] find = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(find, part); BinaryPrimitives.WriteUInt32LittleEndian(find.AsSpan(4), 0xD418625E);
-                int i = d.AsSpan().IndexOf(find);
-                return i >= 0 && d.AsSpan(i + 4).IndexOf(find) < 0 ? i : throw new Exception($"No one part model {part:X8} in the vehicles' information.");
-            }
-            int record = Record(data);
-            ulong pointer = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(record + 16)); int block = (int)(pointer & 0xFFFFF), was = data.Length;
-            byte[] list = [.. bones.SelectMany(BitConverter.GetBytes)];
+            byte[] find = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(find, part); BinaryPrimitives.WriteUInt32LittleEndian(find.AsSpan(4), 0xD418625E);
+            int i = d.AsSpan().IndexOf(find);
+            return i >= 0 && d.AsSpan(i + 4).IndexOf(find) < 0 ? i : throw new Exception($"No one part model {part:X8} in the vehicles' information.");
+        }
+        var hides = mix.SelectMany(k => parts[k].Hide).ToList();
+        ulong Pointer(uint part) => BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(Record(data, part) + 16));
+        // (A part that hides nothing has no list yet: it goes where the others' are.)
+        ulong template = hides.Select(h => Pointer(h.Part)).FirstOrDefault(p => p != 0);
+        foreach (var group in hides.GroupBy(h => Pointer(h.Part) is var p and not 0 ? p & 0x80000000000FFFFF : template & 0x80000000000FFFFF).ToList())
+        {
+            int block = (int)(group.Key & 0xFFFFF), was = data.Length;
+            if (block == 0) throw new Exception("No block for the lists of hidden bones.");
+            byte[] list = [.. group.SelectMany(h => h.Bones).SelectMany(BitConverter.GetBytes)];
             var grown = Gta6Pso.AppendToResourceBlock(data, flags, block, list, 4);
-            (data, flags) = (grown.Data, grown.Flags); record = Record(data);
-            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(record + 8), (uint)bones.Length); BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(record + 12), (uint)bones.Length);
-            BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(record + 16), pointer & 1UL << 63 | (ulong)grown.At << 20 | (uint)block);
+            (data, flags) = (grown.Data, grown.Flags); int next = grown.At;
+            foreach (var (part, bones) in group)
+            {
+                int record = Record(data, part);
+                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(record + 8), (uint)bones.Length); BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(record + 12), (uint)bones.Length);
+                BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(record + 16), group.Key | (ulong)next << 20); next += bones.Length * 4;
+            }
             var pso = Gta6Pso.LoadResource(data, flags);
-            if (!data.AsSpan(pso.Blocks[block - 1].Offset + grown.At, list.Length).SequenceEqual(list)) throw new Exception("The list of hidden bones does not read back.");
-            Console.WriteLine($"part {part:X8}: {bones.Length} bones hidden; the vehicles' information {was:N0} -> {data.Length:N0} bytes, flags {flags:X16}");
+            if (!data.AsSpan(pso.Blocks[block - 1].Offset + grown.At, list.Length).SequenceEqual(list)) throw new Exception("The lists of hidden bones do not read back.");
+            Console.WriteLine($"{group.Count()} parts' hidden bones; the vehicles' information {was:N0} -> {data.Length:N0} bytes, flags {flags:X16}");
         }
         int size = (int)(flags & 0xFFFFFFF0), full = (size + 0xFFFF) & ~0xFFFF;
         if (size != data.Length) throw new Exception($"The vehicles' information has {data.Length} bytes, its flags say {size}.");

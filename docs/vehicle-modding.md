@@ -283,37 +283,36 @@ A cabin comes out one dull gray when every trim part gets one of a few guessed f
   textured piece on it comes out as chrome (ID 11). Give it a plain ID; 136 is the Blista's one light-ish grey plastic.
 - The rest of the donor's own parts were made for the donor's body and don't fit ours.
 
-## Wraps and liveries (open, first facts)
+## Wraps and liveries
 
-- A livery is a slot item naming textures laid out for the *donor's* texture coordinates, so the game's own wraps land
-  wrong on another body. A wrap for our model has to be drawn on that model's layout.
-- The layout is three coordinate sets (slots 29, 30, 31). `uvfit.py` fits them on the donor by place and direction and the
-  converter writes them for our body, unpainted parts on the sheet's empty corner. **Built**, not seen in the game.
-- Until batch 192 a design of our own was built into the body instead. Which picture belongs to which livery is known now:
-- GTA V models bring theirs as `<name>_sign_1`, `_2` ...; the converter can bake one in. Choosing one in the shop: never tried.
+Built for the CBR600RR (batch 194), not seen in the game yet. "Seen" below is the stock Double-T in the user's pictures.
 
-- **From a livery to its picture (files, Double-T):** part item of slot `livery` -> its list 61E1E572 -> the item of type 44CC9D8C -> 5EB5E655, a name in the vehicle's
-  own dependency file (`double_dep_D0988680`) -> **8AA8268C (newer liveries) or 5985B36D (older): the picture's 64-bit name** in `data/ttdb/vehicles/*.ttpf`.
-  Double-T: 43AB5231 -> B6F45C5EF81AE549 ("DINKA", 36: by its lettering the shop's Dinka Racer, not confirmed), 5B8C5C14 -> 1EF27A954028F24B (Grease Nation, 7),
-  C24F5396 -> 0FE269C31FE631DA (tribal). 2048 x 2048, one flat colour per area.
-- **The picture is a mask, not a painting.** Each flat colour names one of the livery's own paint layers (entries 16 to 20 of its 32; each has three choices of paint: black
-  2A13D29A, dark reds 8A5573EA and 0036D4A5, near white D25F5DF8, blue 0488C0A1). Seen in Dinka's sheet: blue channel 8, 24, 40, 56, probably layer 16, 17, 18, 19; red
-  and green are 0, 128 or 255. **Which value picks which paint is open**: to be read off the livery on the bike in the game.
-- So a design, a panel's colour and lettering can all live in a livery and be gone without it. The way in is there: the engine opens changed copies of the
-  .ttpf files (`LARP_REAL_LOGOS`, files.rs). Not built yet.
+- **Only one material takes a livery.** The bodywork has a geometry and a shader record of its own; the frame's and the machine's paint use the same shader program with another record and
+  never show one (seen). A converter that puts all paint into one record gets no livery at all (seen: nothing changed on the CBR). The material of a geometry is the u16 at `[model + 0x20][geometry]`.
+  Switch `OPENSIX_LIVERY_PAINT=1` (`opensix-livery.patch`): painted parts with body IDs (0 to 5, 8, 107 to 111) go in the donor's record that has only those. Checked on the Double-T alone.
+  **Check every other donor (Blista, Elegy, SFB1000, Sovereign) before switching it on:** which record has the body's IDs on the stock model? No record with only those: nothing changes.
+- The last byte of slot 25 on that material is a small number for each panel (Double-T: nose 1 left, 7 right, tank 22 to 24 ...), 63 for none. The switch copies the donor's by place and side.
+- **Three coordinate sets**, slots 29, 30, 31; a livery reads one of them. The tribal one reads slot 30 (its drawing on the stock bike is the same as a public photo). `OPENSIX_LIVERY_LAYOUT` names a file with
+  the maps for left, right, top, front, rear; `uvfit.py` fits them on the donor. With `left` and `right` alone each half of the body keeps to its own view; the model has to come cut along its middle.
+  `shift` moves an ID's panel to another place on the sheet.
+- **From a livery to its picture:** shop item of slot `livery` -> list 61E1E572 -> record 44CC9D8C (40 bytes: name, 0, palette at +8, the rest alike) -> palette record B07176AB in the vehicle's own
+  dependency file -> 4363C5D0 base index picture, 8AA8268C second index picture, 5985B36D full-colour picture; 64-bit names in `data/ttdb/vehicles/*.ttpf`.
+- **Two kinds.** *Index*: flat colours that name paint layers (Double-T: Dinka Racer FA100B88 -> 43AB5231 -> B6F45C5EF81AE549; Grease 252DB801 -> 5B8C5C14 -> 1EF27A954028F24B). *Full colour*: an ordinary picture,
+  BC1 sRGB 2048 x 2048 (tribal 50476F2E -> C24F5396 -> 0FE269C31FE631DA). For a design of our own take a full-colour one: it is painted as it looks. Its colours are fixed, a respray doesn't change them.
+- **A design of our own under a shop entry we want:** `livery <one> <other>` in the `.parts` file lets two entries change places (32 bytes from +8 of their records). The CBR's Dinka Racer reads the full-colour
+  picture, which has our design now; the entry that was tribal reads Dinka's old one.
+- **The picture:** `prep/livery-picture.cs` makes the small file `own-picture.bin`, the runs of bytes that change in the player's own .ttpf (562 KB of 838 MB; it has to fit the stored blocks, flat designs
+  do). The launcher writes them into a copy (`Set-SqOwnPicture`), which the engine opens in place of the game's (`LARP_REAL_LOGOS`), with the real logos on or off. The game's file is only read. The picture
+  belongs to all vehicles that use it: take one of the donor's own.
+- Not known: which value of an index picture picks which layer (from photos: red 128, green 128, blue 24 red; blue 8 blue; 128, 255, 40 white; not certain), and whether cars take a design the same way. The records are of the same kind.
+- GTA V models bring wraps as `<name>_sign_1`, `_2` ...; the converter can bake one in. As a shop entry: the way above.
 
-## Bikes: what differs from cars (CBR600RR against the stock Double-T, batch 192, files)
+**Hidden bones, the size of the vehicles' information.** Every list added took its block's whole size again: 39 lists made 26 MB into 47. `squeecars` adds all lists of a block at once now: 28.
+`modeldrop <item> <models> <slot>` (made for the R34) lets a shop entry show nothing of its own, so that the vehicle keeps its stock part.
 
-- **No damage data.** The stock bike has no cage and every slot 33 is zero, so checks 1, 2 and 5 of the list don't apply; ours has the same. Meshlet numbers (4) do: 0 wrong.
-- **Every part on its own bone, or the shop can't swap it.** A shop part hides the bones in its list (2B490AB7). The CBR has 156,000 of its 211,000 close-up vertices on
-  `bodyshell`: exhaust, mirrors, tank, both seats, screen, rear mudguard, swingarm. So a new mirror or exhaust shows *with* the old one. Working already: the forks and front
-  mudguard, which hang on the forks' bones. The source has the pieces apart (`retrovisor` mirrors, `escape` exhaust, `banco` seats, `paralama traseiro` rear mudguard, `forks_rear` swingarm): map them to
-  `mirror_l/_r`, `exhaust_01...`, `seat_dside/_pside`, `mudguard_r`, `swingarm_mesh`. `partes` and `bodyshell` have to be cut.
-- Side effects of the same thing: the swingarm doesn't move with the wheel, chain and sprocket don't turn.
-- **Lamps go by side.** The converter put right-hand lens faces on the left lamp's bone and left `headlight_r_glass` and both `headlight_hi_r` bones empty. Count vertices left and right of the middle per lamp bone.
-- **Balance is summed again after the solids are reshaped.** The bike's file still has the donor's centre (2.7 cm lower than its own solids give) and inertia 6 to 9 % off. Small; the car had the same fault.
-- Paint: engine covers and frame are not fairing. Compare with a side photo of the real bike before giving out IDs.
-- Size: 32.6 MB close-up file against 5.6 MB stock (the car that hitched: 19). Not seen to hitch.
+## Bikes
+
+[motorcycle-modding.md](motorcycle-modding.md): bones for shop parts, moving the game's own parts, tail tidy, paint and liveries on two wheels.
 
 ## Tuning files (open, first facts)
 

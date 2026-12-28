@@ -2185,3 +2185,15 @@ Review only; the bike in the game is unchanged. Results in `docs/vehicle-modding
 ## Batch 193 - Knee Down comfort preferences
 
 User requested speed wobble 0, wind pressure 0.25 and first-person vehicle FOV 105. One-time launcher settings change in both local script copies and picture INI; future edits stay. Tested exact changes using installed file copies, verified one-time behavior and parsed launcher scripts. User confirms CR-X V35 now fully works with all mods. Next conversion follows the updated guide in docs/vehicle-modding.md. No vehicle files changed.
+
+## Batch 194 - CBR600RR V2: shop parts, one entry, Dinka Racer as its own design
+
+The user's three asks of batch 192, "theres only 1 double t option", and "a seperate vehicle conversion markdown for motorcycles". On top of ChatGPT's R34 V1 (its 60 files and every other car byte for byte the same).
+
+- **No livery ever showed on the CBR** (seen by the user): all paint was in the frame's material. Fixed in the converter, `opensix-livery.patch`, switch `OPENSIX_LIVERY_PAINT`.
+- Dinka Racer = the 600RR design (red and black, HONDA on tank and belly, CBR Racing on the black panel, 600RR on the tail). Without it one colour, the front panel too. The entry that was tribal shows Dinka's old picture.
+- The pieces are on the bones the shop hides; mirrors, screens, exhausts, caps, handguards and plate mounts moved to fit; third plate mount = tail tidy without plate; the seats look stock.
+- `CBR600RR V2` in `scripts/CrxLocal.ps1` (pack local, `cbr-v2/packs`, own.bin 63540659, goes on R34 V1); the white variant is gone. `Set-SqOwnPicture` puts the design into a copy of the sticker file at Play.
+- Guides: new `docs/motorcycle-modding.md`; liveries rewritten in `docs/vehicle-modding.md`.
+- Tested: renders of both sides, front and top; every moved part drawn on the bike; R34 V1 to V2 upgrade, design on, off, with and without the real logos (hashes) in a scratch folder. **Not seen in the game yet.**
+- Open: the bike's balance point still the donor's (2.7 cm low); far model without livery not looked at; livery material on the other donors.
