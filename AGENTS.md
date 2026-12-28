@@ -2159,4 +2159,14 @@ info ... so we can cleanly convert these forza models without 30 versions".
 - **Strips:** the converter let damage coordinates run past 65535 and start at 0 again. Stopped at the edge in `scripts/car-tools/opensix-crx.patch` (which also holds all converter changes made for V17 to
   V29, until now only on the PC); `prep/damagewrap.py` counts and mends finished files (70 of the shop parts).
 - `docs/vehicle-modding.md` now starts with a checklist with numbers, the build order and the converter's switches. **Keep it up to date with every find about vehicles** (standing wish of the user).
-- V34 = own.bin 3E3B3F9C. Tested: door rendered open and shut, cage and seats as V33, V33 to V34 upgrade with 181 redirects. **Not seen in the game yet.**
+- V34 = own.bin 3E3B3F9C. Tested: door rendered open and shut, cage and seats as V33, V33 to V34 upgrade with 181 redirects. **Confirmed by the user (12-27): "looks and feels great".**
+
+## Batch 191 - CR-X V35: seat colours, side marker, black behind the grille
+
+User, with pictures: "could you map the interior stock seats a little better so they line up"; the fender's marker "has a weird colored piece to it following 'trim'"; with the sport bumper,
+"the black behind the grill ... goes all red too"; "the back of the custom bumpers and grills should remain black whenever 'trim' is selected".
+
+- All three were paint areas set by place instead of by material. `scripts/car-tools/prep/forza-areas.py`; rules in `docs/vehicle-modding.md`, "Which face gets which paint".
+- V35 = own.bin 201CDCFC. Tested: renders by ID, cage and seats as V34, only six shop files differ, V34 to V35 upgrade. **Not seen in the game yet.**
+- V34's first start stayed black after loading (1 draw a frame, the title paused, 3 minutes); the next start was fine. Never seen before in 12 starts. Cause not known; look here if it comes back.
+- The user has a private CR-X pack for a friend, made on the PC only. **Never in this repository, nor a note of how to get it.**

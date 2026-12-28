@@ -3,8 +3,8 @@
 Working notes, to become a skill ("here is a model, put it on this car"). Each line says how sure it is: **seen** in the
 game, **built** (in the files and renders, not looked at in the game yet), **open** (not looked into).
 
-The CR-X SiR (Forza Motorsport 7 on the Blista) took 34 builds. Its shape was right early; nearly all of the rest went on six things that can
-be checked in the files before a car is ever put in the game. **The checklist right below is those six and the others: run all of it first.**
+The CR-X SiR (Forza Motorsport 7 on the Blista) took 35 builds. Its shape was right early; nearly all of the rest went on a few things that can
+be checked in the files before a car is ever put in the game. **The checklist right below is those and the others: run all of it first.**
 
 ## Checklist before a car goes in the game the first time
 
@@ -22,11 +22,12 @@ Each has a number to reach. A car that fails one is not tried in the game "to se
 | 8 | Engine bone inside the body | `engineblock` 0.75 m or more behind the nose, moved in the skeleton *and* in the cage's table | | Engine dies in light hits |
 | 9 | Head room | `headroom.py`: seat bone to roof | 0.73 to 0.76 m | Head through the roof |
 | 10 | Glass, lamps, labels | render front, rear, both sides, driver's view, night lamps; `_hi` *and* `_mid` | as the photos | Solid black glass, clear tail lamps, mirrored writing |
-| 11 | The pack loads | upgrade test: redirects found, none missing | 0 missing | Cars missing altogether |
+| 11 | Every paint area is the source's material | `forza-areas.py`; render one flat colour per ID: seats, both bumpers, side lamps, and the nose *without* its bumper | straight edges along the seams, no trim colour behind an opening or on a lens | Jagged seat colours, red behind the grille, a slab of trim over a lamp (V1-V34) |
+| 12 | The pack loads | upgrade test: redirects found, none missing | 0 missing | Cars missing altogether |
 
 Order of the build, each step on the result of the one before:
 
-1. Source to port input (`<car>.json`, `.bin`, colour maps): `forza-dump.py`, then the cabin (`forza-cabin.py`), then the doors (`forza-doors.py`).
+1. Source to port input (`<car>.json`, `.bin`, colour maps): `forza-dump.py`, then the cabin (`forza-cabin.py`), then the doors (`forza-doors.py`), then the paint areas (`forza-areas.py`).
 2. `vehicle-port` with the switches below.
 3. Repairs on the solids (folded faces in the arch linings), bumper solids clear of the wings, masses and inertia, lamp boxes.
 4. Shop parts fitted (`.parts`), then `damagewrap.py --fix` on parts made with an older converter.
@@ -114,14 +115,14 @@ split into bowl, lens and colour; what is inside the wheel arches stays out of t
 | Pale, blotched paint (seen) | Vertex slot 24 is wear and material; the port took a panel edge's worn value | Wear 0 |
 | Car too long, wheels out of the arches (seen) | The model was stretched to the donor's axles | The donor is made the model's length |
 | Chrome tail lamps (seen) | GTA VI's lamp is a bare reflector, the colour is the lens over it | Covers become lenses |
-| Strips of trim across an open door after a hit (seen) | Damage coordinates wrapped round their patch | `opensix-crx.patch`; `damagewrap.py`. Built |
-| Open door: skin and card apart, frame gone (seen) | Forza's doors have no inside | `forza-doors.py`. Built |
+| Strips of trim across an open door after a hit (seen) | Damage coordinates wrapped round their patch | `opensix-crx.patch`; `damagewrap.py`. Seen (V34) |
+| Open door: skin and card apart, frame gone (seen) | Forza's doors have no inside | `forza-doors.py`. Seen (V34) |
 | No modded car at all (seen) | The loader refuses `levels.o6tail` past 4 GB whole | `squeegta car-files`; `opensix-mods.log` says so |
 
 `squee-fix.json`: `material` is a list of `object` (optional), `material` (both patterns for the whole name), `to` (another
 material of the same model) and `box` (optional, low and high corner in the *source* model's metres); `dark` lists glass.
 
-## Doors from a game where they never open (batch 190)
+## Doors from a game where they never open (batch 190, seen in V34)
 
 Forza's doors stay shut, so a door there is two loose shells: the outer skin and the cabin's card, up to 14 cm apart, **nothing between them**. The user
 saw it as "the panel is misaligned": skin and card each in its place, with daylight between. The body's side of the opening is there in full (jambs, sill).
@@ -132,6 +133,20 @@ saw it as "the panel is misaligned": skin and card each in its place, with dayli
   and only a thin stick was left of the window frame. Anything thin that can be seen from both sides needs its faces twice.
 - The same goes for a bonnet and a hatch from Forza: open them in a render before the game does.
 - Render with the backs of faces left out, or the fault does not show at all (the port's own preview hides it).
+
+## Which face gets which paint: ask the source's material, not its place (batch 191)
+
+Splitting a painted part by bone, place or loose piece gives jagged borders, because faces do not end where a box does. The source already has the borders: each of its
+materials ends at a seam. `scripts/car-tools/prep/forza-areas.py` matches every triangle to the Forza triangle it came from (they lie within 0.1 mm) and goes by that name.
+
+- **Seats** (the shop's seat colours on the Blista: 46 to 48 together, 47 alone, 48 alone, 54 stitching): ridged centre `hon_ridges` 48, cloth sides and headrest `fabric` 47, back `blkleather` 46.
+  One texture point for all of them, or single faces come out in another shade.
+- **"Trim" is ID 12 and nothing else on the Blista.** Only what is seen as trim may have it: mouldings, lower bumper, skirts. Bumper frames, wheel arch liners, radiator background, jamb
+  rubber and grille bars go on **ID 66**: the black plastic of the game's own bumpers, in none of the Blista's shop colours (nor is 136, a grey). 113 and 115 look the same but the shop paints them.
+  Which IDs a car's shop colours hold: items of type 6225734F that its `vehicleinfo` names (its own and those of `common_vehicle`).
+- **Look behind every shop bumper too.** The car's own bumper is hidden then, and what is behind shows through the openings. And the bumper's own file has a backing: change the ID byte
+  (vertex slot 24, last byte), in all three detail files.
+- **A lamp is every face of the lamp:** lens, bulb, reflector. The marker on the wing had its bulb and half its lens left in the trim colour. It hangs on the wing's bone, not the chassis.
 
 ## Damage coordinates (vertex slot 33), the whole of it
 
@@ -144,7 +159,7 @@ Eight bytes, four little-endian u16. Two layouts:
 - **The two coordinates do not wrap.** The converter carries them on from the nearest donor vertex, and used to let them run past 65535 and start again at 0. A
   triangle with one corner on each side then spans the whole patch: invisible on a whole car, and after a knock its strip is pulled across the panel (the door
   trim in the user's pictures). CR-X V33: 301 such triangles on the left door and about 5,000 on the close body, 9,045 on the shop parts; stock doors have none.
-  Now they stop at the edge (`opensix-crx.patch`), and `damagewrap.py` counts and mends them in finished files. Files: **proved**. In the game: built, not seen.
+  Now they stop at the edge (`opensix-crx.patch`), and `damagewrap.py` counts and mends them in finished files. **Seen in the game (V34).**
 - A triangle whose corners lie on *different* patches is normal (one in ten on stock doors).
 
 ## Shadows and ray tracing (seen, V26)

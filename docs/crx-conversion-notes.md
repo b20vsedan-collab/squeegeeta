@@ -152,4 +152,10 @@ the next car: docs/vehicle-modding.md, "The cabin's own colours". Local pack 978
 Two door faults the user found in V33. Open and undamaged: Forza's door has a skin and a card and nothing between; the edge and the frame's inside are now built (`forza-doors.py`).
 After a hit: trim pulled into strips by damage coordinates that wrapped round their patch; the converter now stops at the edge and 70 shop part files were mended (`damagewrap.py`).
 Triangles spanning a patch: left door 301 to 0, close body about 5,000 to 645 (long seat and floor faces), shop parts 9,045 to 730. Damage cage as good as V33's (99 % within 9.8 mm, worst 56).
-Upgrade V33 to V34: 181 redirects, none missing. Local pack 3E3B3F9C. Rules for the next car: docs/vehicle-modding.md. In-game result pending.
+Upgrade V33 to V34: 181 redirects, none missing. Local pack 3E3B3F9C. Rules for the next car: docs/vehicle-modding.md. **Confirmed by the user: "crx looks and feels great other than those things"** (batch 191). One black screen on the first start after it was a one-off.
+
+## Batch 191 - CR-X V35
+
+Paint areas by Forza's materials (`forza-areas.py`): seat centre 48, cloth 47, back 46, made-up piping gone; side marker all amber and on the wing's bone; frames, liners and grille
+bars from ID 12 (trim) to 66 (fixed black). Sport bumper (dmg_mod_bumper_f_003): all of ID 12 is backing, to 66; bumper 002 the same except its outer strip. Only those six shop files
+changed, only ID bytes. Cage, seats and solids as V34. Upgrade: 181 redirects, none missing. Local pack 201CDCFC. In-game result pending.
