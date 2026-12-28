@@ -8,6 +8,10 @@ unresolved failures, and the next concrete step.
 
 Local pack `r34-v4/packs` follows V3 and is guarded on all seven exact input hashes in `scripts/CrxLocal.ps1`. Fixed aggressive splitter outer amber vs inner dark vents, recessed core and grille backing, centered original front badge components, rear lamp chrome trim, exact center-only roof mask, 38 covering engine-bay triangles, and collapsed hood UV streams 28–31 using native Elegy layout. Top/face renders verified center mask, exposed engine and symmetrical lamps; carbon texture still requires an in-game check. Native suspension transforms unchanged, 21 changed shop resources have unchanged collision bounds, 0/5346 sampled cage sign failures. All 291 non-R34 redirects/payloads and V3 shared configuration/picture bytes unchanged. Seven-file update/backup/repeat/session hash passed in scratch. New own.bin SHA256 `C88E8F3CA684C6DED707F11F0FE3424F75B7AD4FCDBA1D4C29394361F70DB8AF`. No model files in git, no runtime patches or gameplay scripts. See `docs/vehicle-modding.md` for exact source-face and UV analysis. Close game then normal launcher Update; confirm actual visuals/damage before claiming game-tested. CBR/CRX/wheelie untouched.
 
+### R34 V4 name-only update
+
+Added the three native Elegy label hashes to existing selected-car names (long Nissan R34 Skyline, short R34 Skyline). Scratch tests using actual installed V4 list, CBR coexistence, reverting stock selection and Real Florida suppression passed. No pack or save/vehicle ID changed. Phone appearance still to be confirmed in game.
+
 ## Desktop shortcuts (based on 829201a9)
 
 Shortcut creates SqueeGTA VI and SqueeGTA VI Trainer via local SqueegeetaTrainer\launcher\Shortcuts.ps1. InstallShortcuts.ps1 installs the companion files. Tested with disposable .lnk files. Gameplay unverified. No performance changes.

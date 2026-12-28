@@ -195,6 +195,23 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Check 'no real logos: the game''s own car names, its clothes real' ($c1.Contains('car_makes = false,') -and $c1.Contains('vehicle_names = false,') -and $c1.Contains('clothes_and_shops = true,') -and $c1.Contains('--sq         { orig = "Double-T"') -and $c1 -match '(?m)^        \{ orig = "X"')
     Set-SqCarNames $nb @() $true $true
     Check 'real logos, no own model: its list as it came' ([IO.File]::ReadAllText($nc) -ceq $was -and -not (Test-Path $nf))
+    # The R34 has a manufacturer label and two short labels (including the phone/garage label).
+    Add-Content "$no\own-cars.txt" "elegy`tr34`tNissan Skyline GT-R V-Spec II (R34) V4`tredirect AA 11 22 x"
+    $elegyNames = @(
+        '        { orig = "Annis Elegy", hashes = { 0x6C96B42C } },'
+        '        { orig = "Elegy", hashes = { 0x0BBA2261 } },'
+        '        { orig = "Elegy", hashes = { 0xF856EFDB } },'
+    ) -join "`n"
+    $allNames = $was + $elegyNames + "`n"; [IO.File]::WriteAllText($nc, $allNames)
+    Set-SqCarNames $nb @('double=own.cbr','elegy=own.r34') $true $true
+    $n3 = [IO.File]::ReadAllText($nf); $c3 = [IO.File]::ReadAllText($nc)
+    Check 'R34: all three native Elegy label hashes, existing Double-T unchanged' ($n3.Contains('{ 0x6C96B42C, "Nissan R34 Skyline" }') -and $n3.Contains('{ 0x0BBA2261, "R34 Skyline" }') -and $n3.Contains('{ 0xF856EFDB, "R34 Skyline" }') -and $n3.Contains('{ 0x9C669788, "CBR600RR" }'))
+    Check 'R34: Real Florida conflicting labels suppressed only while selected' (@($c3 -split "`n" | Where-Object { $_ -match '^--sq .*0x(6C96B42C|0BBA2261|F856EFDB)' }).Count -eq 3)
+    Set-SqCarNames $nb @('double=own.cbr') $true $true
+    Check 'stock Elegy: no R34 names when the swap is unselected' (-not [IO.File]::ReadAllText($nf).Contains('R34 Skyline') -and -not ([IO.File]::ReadAllText($nc) -match '(?m)^--sq .*0x(6C96B42C|0BBA2261|F856EFDB)'))
+    Set-SqCarNames $nb @('elegy=own.r34') $false $false
+    Check 'no VISE: the generated name override is absent' (-not (Test-Path $nf))
+
     # Real Florida: moved in and out of the session, its badges never, the vehicles' pictures not beside Real logos.
     $s.RealFlorida = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say); $tx = "$bin\mods\textures"
     $n = @(Get-ChildItem "$bin\mods\stream", $tx -Recurse -File).Count

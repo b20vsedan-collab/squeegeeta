@@ -665,12 +665,14 @@ function Set-SqFloridaCarNames([string]$File, [bool]$On, [string[]]$Taken) {
 $script:sqCarLabels = @{
     blista2 = '0x2EF0B157', '0x3DEE5EDA', '0x616AAD01'; chavosxs = '0xC089CE72', '0x16186345', '0x87A27C3B'; sugoi = '0x0F6B1440', '0x3ADB9758', '0xF0ED4BFC'
     double = '0x476DDB38', '0x9C669788', '0xFB64CD11'; sfb1000 = '0xDB32E778', '0x0881C14E'; sovereign107 = '0x0794A2F3', '0x0AAA8B43', '0xF703A778'
+    elegy = '0x6C96B42C', '0x0BBA2261', '0xF856EFDB'
 }
 function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vise) {
     $file = "$Stage\bin\scripts\squeegta_car_names.luau"; $rows = @(); $taken = @()
     foreach ($c in Get-SqOwnCars $Stage) {
         if ("$($c.Id)=own.$($c.Key)" -notin $Cars -or -not $script:sqCarLabels[$c.Id]) { continue }
         $long = $c.Name -replace '\s*[(,].*$', '' -replace '["\\]', ''; $short = $long -replace '^\S+\s+', ''
+        if ($c.Id -eq 'elegy' -and $c.Key -eq 'r34') { $long = 'Nissan R34 Skyline'; $short = 'R34 Skyline' }
         $at = $script:sqCarLabels[$c.Id]; $taken += $at
         for ($i = 0; $i -lt $at.Count; $i++) { $rows += "    { $($at[$i]), `"$(if ($i) { $short } else { $long })`" }," }
     }
