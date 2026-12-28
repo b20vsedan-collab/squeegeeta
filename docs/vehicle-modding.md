@@ -23,7 +23,8 @@ Each has a number to reach. A car that fails one is not tried in the game "to se
 | 9 | Head room | `headroom.py`: seat bone to roof | 0.73 to 0.76 m | Head through the roof |
 | 10 | Glass, lamps, labels | render front, rear, both sides, driver's view, night lamps; `_hi` *and* `_mid` | as the photos | Solid black glass, clear tail lamps, mirrored writing |
 | 11 | Every paint area is the source's material | `forza-areas.py`; render one flat colour per ID: seats, both bumpers, side lamps, and the nose *without* its bumper | straight edges along the seams, no trim colour behind an opening or on a lens | Jagged seat colours, red behind the grille, a slab of trim over a lamp (V1-V34) |
-| 12 | The pack loads | upgrade test: redirects found, none missing | 0 missing | Cars missing altogether |
+| 12 | Swappable parts are on the bones the shop hides | vertices per bone, stock against ours; every bone in the parts' hide lists has geometry | none empty that the stock one fills | Old mirror and new mirror both there (CBR600RR) |
+| 13 | The pack loads | upgrade test: redirects found, none missing | 0 missing | Cars missing altogether |
 
 Order of the build, each step on the result of the one before:
 
@@ -288,8 +289,31 @@ A cabin comes out one dull gray when every trim part gets one of a few guessed f
   wrong on another body. A wrap for our model has to be drawn on that model's layout.
 - The layout is three coordinate sets (slots 29, 30, 31). `uvfit.py` fits them on the donor by place and direction and the
   converter writes them for our body, unpainted parts on the sheet's empty corner. **Built**, not seen in the game.
-- Which picture belongs to which vinyl in the shop was not found: a design of our own is built into the body instead.
+- Until batch 192 a design of our own was built into the body instead. Which picture belongs to which livery is known now:
 - GTA V models bring theirs as `<name>_sign_1`, `_2` ...; the converter can bake one in. Choosing one in the shop: never tried.
+
+- **From a livery to its picture (files, Double-T):** part item of slot `livery` -> its list 61E1E572 -> the item of type 44CC9D8C -> 5EB5E655, a name in the vehicle's
+  own dependency file (`double_dep_D0988680`) -> **8AA8268C (newer liveries) or 5985B36D (older): the picture's 64-bit name** in `data/ttdb/vehicles/*.ttpf`.
+  Double-T: 43AB5231 -> B6F45C5EF81AE549 ("DINKA", 36: by its lettering the shop's Dinka Racer, not confirmed), 5B8C5C14 -> 1EF27A954028F24B (Grease Nation, 7),
+  C24F5396 -> 0FE269C31FE631DA (tribal). 2048 x 2048, one flat colour per area.
+- **The picture is a mask, not a painting.** Each flat colour names one of the livery's own paint layers (entries 16 to 20 of its 32; each has three choices of paint: black
+  2A13D29A, dark reds 8A5573EA and 0036D4A5, near white D25F5DF8, blue 0488C0A1). Seen in Dinka's sheet: blue channel 8, 24, 40, 56, probably layer 16, 17, 18, 19; red
+  and green are 0, 128 or 255. **Which value picks which paint is open**: to be read off the livery on the bike in the game.
+- So a design, a panel's colour and lettering can all live in a livery and be gone without it. The way in is there: the engine opens changed copies of the
+  .ttpf files (`LARP_REAL_LOGOS`, files.rs). Not built yet.
+
+## Bikes: what differs from cars (CBR600RR against the stock Double-T, batch 192, files)
+
+- **No damage data.** The stock bike has no cage and every slot 33 is zero, so checks 1, 2 and 5 of the list don't apply; ours has the same. Meshlet numbers (4) do: 0 wrong.
+- **Every part on its own bone, or the shop can't swap it.** A shop part hides the bones in its list (2B490AB7). The CBR has 156,000 of its 211,000 close-up vertices on
+  `bodyshell`: exhaust, mirrors, tank, both seats, screen, rear mudguard, swingarm. So a new mirror or exhaust shows *with* the old one. Working already: the forks and front
+  mudguard, which hang on the forks' bones. The source has the pieces apart (`retrovisor` mirrors, `escape` exhaust, `banco` seats, `paralama traseiro` rear mudguard, `forks_rear` swingarm): map them to
+  `mirror_l/_r`, `exhaust_01...`, `seat_dside/_pside`, `mudguard_r`, `swingarm_mesh`. `partes` and `bodyshell` have to be cut.
+- Side effects of the same thing: the swingarm doesn't move with the wheel, chain and sprocket don't turn.
+- **Lamps go by side.** The converter put right-hand lens faces on the left lamp's bone and left `headlight_r_glass` and both `headlight_hi_r` bones empty. Count vertices left and right of the middle per lamp bone.
+- **Balance is summed again after the solids are reshaped.** The bike's file still has the donor's centre (2.7 cm lower than its own solids give) and inertia 6 to 9 % off. Small; the car had the same fault.
+- Paint: engine covers and frame are not fairing. Compare with a side photo of the real bike before giving out IDs.
+- Size: 32.6 MB close-up file against 5.6 MB stock (the car that hitched: 19). Not seen to hitch.
 
 ## Tuning files (open, first facts)
 

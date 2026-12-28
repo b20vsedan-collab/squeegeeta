@@ -2169,3 +2169,11 @@ User, with pictures: "could you map the interior stock seats a little better so 
 - All three were paint areas set by place instead of by material. `scripts/car-tools/prep/forza-areas.py`; rules in `docs/vehicle-modding.md`, "Which face gets which paint".
 - V35 = own.bin 201CDCFC. Tested: renders by ID, cage and seats as V34, only six shop files differ, V34 to V35 upgrade. **Not seen in the game yet.**
 - V34's first start stayed black after loading (1 draw a frame, the title paused, 3 minutes); the next start was fine. Never seen before in 12 starts. Cause not known; look here if it comes back.
+
+## Batch 192 - CBR600RR reviewed against the CR-X's rules (nothing built)
+
+Review only; the bike in the game is unchanged. Results in `docs/vehicle-modding.md`, "Bikes: what differs from cars" and "Wraps and liveries". The user's three asks:
+1. Fairings and design by their photos: engine covers and frame rail are painted as fairing now; the tank's band should run into the fairing, not end in a ball at the cap.
+2. Shop parts that swap (mirrors, exhaust, seats, screen, tank, handguards, mudguards), moved to fit the CBR; what doesn't fit looks stock; a plate option without the plate.
+3. The design only with the livery "Dinka Racer", with the black front panel, HONDA on tank and belly, and "CBR Racing" on the black panel beside the engine. Without it the bike is one colour.
+   Needs: which mask value gives which paint (two pictures of that livery on the CBR in the shop would show it).
