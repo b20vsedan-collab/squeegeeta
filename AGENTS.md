@@ -2126,3 +2126,13 @@ User on V31: "same issue in game btw"; "when it spawns in or takes damage the ga
 - Knee Down took any car for a new one every frame (3 calls and 2 log lines each). `Repair-SqKnee` puts that line right in the session's copy only; the player's file and
   its settings stay as they are.
 - Tested: V31 to V32 upgrade, 181 redirects; `Test-StoryMods.ps1`; the tool gives V32 back to rounding.
+
+## Batch 188 - CR-X V33: the cabin as Forza has it
+
+User: "all of the stock interior plastics, dash, board, etc is all solid dull gray ... i just want it to look accurate color-wise"; "the center dash vent looks rhd still".
+
+- Cabin colours, dials and symbols from Forza's own materials and textures; centre stack and console turned for left-hand drive, pedals moved from the passenger's side, the
+  solid panel over the dials gone. Rules for the next car: `docs/vehicle-modding.md`, "The cabin's own colours". V33 (own.bin 97897E3A), from V29's port input through all later steps.
+- Dash, doors' plastics, console and pillars no longer follow the shop's interior colour (they did through IDs 41 to 45, 49, 55); seats and the doors' cloth (46 to 48, 54) do.
+- The dials are a picture: the needles do not move. The speedometer is in km/h, as in Forza.
+- Tested: renders of the close and mid files, solids and damage cage as in V32, V32 to V33 upgrade. **Not seen in the game yet.**

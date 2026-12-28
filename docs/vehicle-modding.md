@@ -105,6 +105,27 @@ the points were 9 cm off (median; worst 17) and bones up to 91 cm, and the store
 - When something hitches with one car only, look at our own scripts first: the hit recorder asked the game for 35 shop parts at once
   (`_IS_MOD_INSTALLED_ON_VEHICLE`), 1.6 s each time, on entering, on every hit and in the drop test. The CR-X's models are also 2 to 3 times a stock car's size.
 
+## The cabin's own colours, dials and side of the road (batch 188)
+
+A cabin comes out one dull gray when every trim part gets one of a few guessed flats, or a material ID whose colour the game picks. Take the source's colours instead:
+
+- **Match by place, not by name.** The port cuts and joins parts, but corners keep their place: each cabin triangle's middle, against the source's, gives its source part
+  and material (CR-X: all 29,000 within 0.01 mm). Try the source as it is, turned over (x to -x) *and* moved across: one right-hand-drive car had all three.
+- **Forza's colours** are linear numbers. The car's own overrides are in its `.modelbin` (`ColorColorParam`, `ColorGroupColorParam`, `DiffuseColorGroupColorParam`); without
+  one the default is in `media/base/cars/_library/materials.zip` (LZX with a 128 KB window: 34 slots, 0x20000; with 64 KB most files fail). Leather, suede and belts .007,
+  hard plastic .0015, `fabric_001` (armrest, headliner cloth) .0704, visors .305. Turn them to sRGB for the colour map. So a real cabin is nearly black, not gray.
+- **Fixed colours** are flat squares in the model's colour map (`vehicle_mesh`, with gloss in the spec map at half size). What the shop should still recolour keeps its ID:
+  seats 46 to 48, and the door cards' cloth 47, so doors follow the seats.
+- **Dials, switches, radio:** Forza's `*_gauges_diff` and `*_symbols_diff` go into the same map. Forza's texture height runs up, ours down (v = 1 - v). Blend symbols over
+  the plastic's colour first. Two things hid them: the port drops the thin label pieces (put them back 0.6 mm off the surface), and **`gls_clear` over dials and radio is
+  drawn as a solid panel** (leave it out). Drawn-on dial marks are then not needed.
+- **Right-hand-drive source:** the parts do not all turn the same way. Dash, column and stalks: turned over. Dials, needles and their housing: *moved* across, or they read
+  backwards. Pedals: moved to the driver's side. **Centre stack and console: turned over too** (a gap beside the centre vent is the sign that they were not; the user saw it).
+  Labels keep their reading direction, and rows of like buttons their order (1 2 3, not 3 2 1). Re-angling the stack instead does not fit: the opening is lopsided.
+- Look at the close file *and* `_mid` from the driver's seat. The port's `.preview.obj` has texture height running up.
+- `scripts/car-tools/prep/forza-cabin.py` does it for the CR-X; `forza-dump.py` writes the source's triangles for it. It works on the port's input, so the later steps
+  (repair, shop parts, suspension, `damagecage.py`) run again after it.
+
 ## Numbers
 
 - A wheel's row in the vehicle record, 28 bytes: bone, width, radius, width, rim radius, rim x 0.127, rim x 0.64.

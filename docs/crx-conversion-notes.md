@@ -141,3 +141,8 @@ V30 and the comparison of all builds: AGENTS.md, batch 185. The body's collision
 
 The damage cage was still the Blista's: weights of all solids and bones, panel areas, spans, folds, skins. Made again for the CR-X's shape. What it is, what is proved
 and what has been ruled out: docs/vehicle-modding.md, "The damage cage". Local pack C1E1A4C1. Only the plain body file differs from V31. In-game result pending.
+
+## Batch 188 - CR-X V33
+
+The cabin in Forza's own colours, with Forza's dials, radio and switch symbols; centre stack, console, dials and pedals on the left-hand-drive side. How, and what goes for
+the next car: docs/vehicle-modding.md, "The cabin's own colours". Local pack 97897E3A. Solids and damage cage are V32's. Seats and steering wheel untouched. In-game result pending.
