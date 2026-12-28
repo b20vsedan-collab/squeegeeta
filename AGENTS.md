@@ -4,6 +4,10 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## R34 V1 vehicle update
+
+`36329e68` registers the prepared R34 V1 combined car pack in the existing launcher updater (`scripts/CrxLocal.ps1`). The pack is local (`r34-v1/packs-verified`), not uploaded to GitHub; test the normal launcher Update path. The staged pack preserves the prior CRX/CBR resources and contains 60 R34 resources (19 modification targets / 57 shop resources). The updater checks preceding payload hashes before and after staging to avoid overwriting a separately updated CBR package. Tested `Install-SqCrxLocal` in a disposable launcher directory; installed own.bin SHA256 `446D20D725B7A243B6C7C36B5CAB6A2954A072D47BCCE4A9999A35FB1B263A7C`, with previous payload backed up. Gameplay remains unverified. If the CBR pack changes first, rebase the R34 package on it rather than bypassing the hash guard.
+
 ## Desktop shortcuts (based on 829201a9)
 
 Shortcut creates SqueeGTA VI and SqueeGTA VI Trainer via local SqueegeetaTrainer\launcher\Shortcuts.ps1. InstallShortcuts.ps1 installs the companion files. Tested with disposable .lnk files. Gameplay unverified. No performance changes.
