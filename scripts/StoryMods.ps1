@@ -1018,6 +1018,32 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
     } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods or Cars tab to play without.)" }
 }
 
+# Apply the requested camera preferences once, after the session script is staged.
+# Subsequent edits to the script or the F10 FOV setting are kept.
+function Set-SqKneeComfortOnce([string]$Stage, [string]$Data) {
+    $marker = Join-Path $Stage 'kneedown\comfort-v1.applied'
+    if (Test-Path -LiteralPath $marker) { return }
+    $files = @((Get-SqKneeFile $Stage), (Join-Path $Stage "bin\scripts\$($script:sqKnee.File)"))
+    $updates = @{}
+    foreach ($file in $files) {
+        $text = [IO.File]::ReadAllText($file)
+        foreach ($entry in @(@('SPEED_WOBBLE', '0.0'), @('WIND_PRESSURE', '0.25'))) {
+            $pattern = '(?m)^(local[ \t]+' + $entry[0] + '[ \t]*=[ \t]*)[0-9.]+'
+            if ([regex]::Matches($text, $pattern).Count -ne 1) { throw "Knee Down setting not found: $($entry[0])" }
+            $text = [regex]::Replace($text, $pattern, '${1}' + $entry[1])
+        }
+        $updates[$file] = $text
+    }
+    foreach ($file in $files) {
+        [IO.File]::WriteAllText($file, $updates[$file])
+    }
+    # Both copies have the same time so Save-SqKneeSettings will only copy future user edits.
+    $time = [DateTime]::UtcNow
+    foreach ($file in $files) { [IO.File]::SetLastWriteTimeUtc($file, $time) }
+    Set-KeyLines (Join-Path $Data '7952987A\settings.ini') 'picture' @{ fov_first_vehicle = '105' }
+    [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25, vehicle FOV 105.')
+}
+
 # After a session with mods: one line on how they did, or '' when none was on.
 function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     if ($Run.Settings.VisfSolo -eq '1') { return 'VISF standalone session. Other story mods were paused.' }
