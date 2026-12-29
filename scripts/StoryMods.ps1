@@ -1219,14 +1219,14 @@ function Set-SqKneeComfortOnce([string]$Stage, [string]$Data) {
     # Both copies have the same time so Save-SqKneeSettings will only copy future user edits.
     $time = [DateTime]::UtcNow
     foreach ($file in $files) { [IO.File]::SetLastWriteTimeUtc($file, $time) }
-    Set-KeyLines (Join-Path $Data '7952987A\settings.ini') 'picture' @{ fov_first_vehicle = '110' }
-    [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25, vehicle FOV 110.')
+    Set-KeyLines (Join-Path $Data '7952987A\settings.ini') 'picture' @{ fov_first_vehicle = '115' }
+    [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25, vehicle FOV 115.')
 }
 
 # Twelve O'Clock does not own a camera FOV: it shares the engine's first-person vehicle view
-# with Knee Down. Migrate the previous 105-degree preference once, then leave F10 choices alone.
+# with Knee Down. Migrate the previous 105/110-degree preferences once, then leave F10 choices alone.
 function Set-SqMotorcycleFovOnce([string]$Stage, [string]$Data) {
-    $marker = Join-Path $Stage 'motorcycle-fov.applied'
+    $marker = Join-Path $Stage 'motorcycle-fov-115.applied'
     if (Test-Path -LiteralPath $marker) { return }
     $file = Join-Path $Data '7952987A\settings.ini'
     $value = ''; $section = ''
@@ -1236,11 +1236,11 @@ function Set-SqMotorcycleFovOnce([string]$Stage, [string]$Data) {
             elseif ($section -eq 'picture' -and $line -match '^\s*fov_first_vehicle\s*=\s*([^;#]*?)\s*(?:[;#].*)?$') { $value = $Matches[1].Trim() }
         }
     }
-    if ($value -in '', 'default', '105') {
-        Set-KeyLines $file 'picture' @{ fov_first_vehicle = '110' }
+    if ($value -in '', 'default', '105', '110') {
+        Set-KeyLines $file 'picture' @{ fov_first_vehicle = '115' }
     }
     [void][IO.Directory]::CreateDirectory($Stage)
-    [IO.File]::WriteAllText($marker, 'Motorcycle camera preference: 110 degrees; manual F10 values preserved.')
+    [IO.File]::WriteAllText($marker, 'Motorcycle camera preference: 115 degrees; manual F10 values preserved.')
 }
 
 # After a session with mods: one line on how they did, or '' when none was on.
