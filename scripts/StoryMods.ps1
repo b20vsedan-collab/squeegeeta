@@ -818,6 +818,12 @@ local g_on = false
 -- Squeegeeta: first-person wheelie horizon
 local sq_wheelie, sq_wheelie_mix, sq_last_bike_pitch = false, 0, 0
 local sq_wheelie_reported = false
+local sq_stand_ttl,sq_stand_blend=0,0
+if vise.events and vise.events.on then
+    pcall(vise.events.on,"sq.wheelie.stand",function(on)
+        sq_stand_ttl=on==true and .45 or 0
+    end)
+end
 local function sq_game_camera_allowed(fp_mode, faded_in, blocked, nearby, already_on, fail_time, delay)
     return fp_mode == true and faded_in and not blocked and
         (nearby or (already_on and fail_time <= delay))
@@ -881,6 +887,11 @@ local bike_pitch = num(_rpitch)
         end
         local gaze_pitch
         sq_wheelie, sq_wheelie_mix, gaze_pitch = sq_wheelie_frame(sq_wheelie, sq_wheelie_mix, bike_pitch, all_wheels, in_air, dt, not g_on)
+        if not g_on then sq_stand_blend=0 end
+        sq_stand_ttl=math.max(0,sq_stand_ttl-dt)
+        local sq_target=sq_stand_ttl>0 and sq_wheelie_mix or 0
+        sq_stand_blend=sq_stand_blend+(sq_target-sq_stand_blend)*(1-math.exp(-dt/.14))
+        gaze_pitch=gaze_pitch-math.rad(2)*sq_stand_blend
         if sq_wheelie_mix > 0.2 and not sq_wheelie_reported then
             sq_wheelie_reported = true
             vise.log("bike_camera: first-person wheelie horizon active")

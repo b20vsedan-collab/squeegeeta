@@ -31,6 +31,8 @@ math.atan2=math.atan
 coroutine=nil -- match the installed VISE sandbox
 local pitch=60
 local bikeWorldZ=0
+local rootError=0
+local standSignal=false
 local onground,fp,pressed,brake=false,true,false,0
 local squarePressed=false
 local labels={}
@@ -137,7 +139,7 @@ local function call(n,sig,...)
  if n=="PAD::DISABLE_CONTROL_ACTION" then assert(b=="INPUT_DUCK" or b=="INPUT_VEH_DUCK" or b=="INPUT_RELOAD" or b=="INPUT_VEH_RELOAD" or b=="INPUT_VEH_SELECT_NEXT_WEAPON");lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
-vise={native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function()return brake end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function()return brake end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
@@ -175,7 +177,7 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
              -- reconstruct into bike coordinates.
              local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
              local a=row.pos
-             local x,y,z=a.x+pedOrigin[1],a.y+pedOrigin[2],a.z+pedOrigin[3]
+             local x,y,z=a.x+pedOrigin[1]+rootError,a.y+pedOrigin[2],a.z+pedOrigin[3]
              d=M.mul(M.sub(M.v(x,y*c+z*s,-y*s+z*c),stock.ROOT.p),op.weight)
              rootAccepted=rootAccepted+1
          end
@@ -325,6 +327,10 @@ for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.su
 assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.2,"stand not raised")
 -- The body follows the bike's actual world-space movement; a brief bump
 -- changes the relative root by a bounded amount, without breaking contacts.
+assert(standSignal,"standing camera signal missing")
+rootError=.025;step(55)
+for _,n in ipairs({"L_Foot","R_Foot"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.003,"persistent peg drift") end
+rootError=0;step(55)
 local stable=M.v(table.unpack(posed.ROOT.p))
 bikeWorldZ=.035;step(1)
 local amount=M.length(M.sub(posed.ROOT.p,stable))
@@ -355,6 +361,7 @@ for i=1,65 do
     previousRoot=(posed or stock).ROOT.p
 end
 assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and not storage.sq_wheelie_view and lowestWeight<.01,"same stance button did not ease to native seated")
+assert(not standSignal,"standing camera tilt leaked into stock seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
 squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
 local disabled=lookBehind;cinematic=true;pressed=true;step(3);assert(not label and lookBehind==disabled)

@@ -220,7 +220,7 @@ local function foldedLeg(knee,calf,pitch)
     -- The video shows the shin following the tail in BIKE space, not
     -- pointing up into the world. Keep the ankle beside the tail and the
     -- toe angled downward/outboard (rather than a high heel kick).
-    local ankle=add(knee,mul(unit(v(-.20,-.76,.61)),calf))
+    local ankle=add(knee,mul(unit(v(-.31,-.535,.785)),calf))
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
     local toe=unit(add(add(mul(vertical,-.90),mul(forward,-.25)),v(-.25,0,0)))
@@ -266,12 +266,12 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         for h=20,85,5 do angles[#angles+1]=h end
         local up=v(0,sin(rad(standPitch)),cos(rad(standPitch)))
         local fw=v(0,cos(rad(standPitch)),-sin(rad(standPitch)))
-        for h=15,90,15 do
-            for _,dz in ipairs(profile=="stand-relaxed" and {.10,.15,.20,.25} or {.16,.23,.30,.37,.44,.51}) do
+        for h=15,profile=="stand-relaxed" and 75 or 60,15 do
+            for _,dz in ipairs(profile=="stand-relaxed" and {.10,.15,.20,.25} or {.24,.30,.36,.40,.44,.48}) do
                 local shift=mul(v(0,sin(rad(h)),cos(rad(h))),dz)
                 local lk=bend(add(ref.L_Thigh.p,shift),nil,ref.L_Foot.p,ref.L_Calf.p,thigh,calf)
                 local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
-                if lk and rk then
+                if lk and rk and (profile=="stand-relaxed" or shift[3]>=.175) then
                     local lreach=length(sub(add(ref.L_Thigh.p,shift),ref.L_Foot.p))/(thigh+calf)
                     local rreach=length(sub(add(ref.R_Thigh.p,shift),ref.R_Foot.p))/(rthigh+rcalf)
                     -- Leave real joint travel for suspension and pitch response.
@@ -320,7 +320,7 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         angleScore[t]={height=torsoLen*cos(rad(t-pitch))-oldTorsoHeight,
             up=dot(sub(head,ref.Head.p),up),behind=dot(sub(head,grip),fw)}
     end
-    local clearance=profile=="stand-relaxed" and -.10 or -.23
+    local clearance=profile=="stand-relaxed" and -.16 or -.28
     for i,h in ipairs(hips) do
         local rise=dot(h.shift,vertical)
         local standRise,standBehind=dot(h.shift,up),dot(h.shift,fw)
@@ -445,7 +445,7 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     local rot=arc(torso,dir)
     local rootTarget=knock.rootBase and add(mix(knock.rootBase,add(ref.ROOT.p,knock.shift),k),bounce) or nil
     local out=body(r,shift,rot,shared,rootTarget,(knock.straight or 0)*k,dir)
-    local ankle,toeDir=foldedLeg(knock.knee,length(sub(ref.L_Foot.p,ref.L_Calf.p)),pitch)
+    local ankle,toeDir=foldedLeg(knock.knee,length(sub(ref.L_Foot.p,ref.L_Calf.p)),knock.fitPitch or 65)
     local pole=knock.knee
     if knock.kind=="stand" then ankle,pole,toeDir=ref.L_Foot.p,ref.L_Calf.p,nil
     elseif knock.kind=="blend" then
@@ -519,7 +519,7 @@ function M.solve_styles(r,root,lean,knee,stand,wk,ws,pitch,hands,brake,shared,mo
     local f=wk/total
     local blend={kind="blend",kneeShare=f,knee=knee.knee,shift=mix(stand.shift,knee.shift,f),
         angle=stand.angle+(knee.angle-stand.angle)*f,straight=(stand.straight or 0)*(1-f)+(knee.straight or 0)*f,
-        rootBase=knee.rootBase or stand.rootBase}
+        fitPitch=knee.fitPitch,rootBase=knee.rootBase or stand.rootBase}
     return M.solve(r,root,lean,blend,total,pitch,hands,brake,shared,motion)
 end
 

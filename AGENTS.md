@@ -4,6 +4,9 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Wheelie clearance and camera after 1677749
+Primary standing targets require 175 mm bike-local upward shift and limit forward travel direction to 60 degrees. Earlier fallback and coordinated prompt readiness, bounded common foot/root correction (35 mm max), higher folded shin and fixed toe orientation. Preserve single absolute batch. Standing eye translation anchored in level heading frame, optional VISE event to Knee Down for 2 degrees down with timeout. Verify event delivery, tank clearance and Square on first-person starts in game. Runtime regression includes simulated 25 mm peg drift. Two recorded geometry replays passed 900 combinations, staging and camera tests passed. Solver tests cannot verify visible contact.
+
 ## Wheelie recovery after e2790689
 Live mixed absolute body and additive neck publication produced gross limb errors (brake foot ~0.74 m, hands ~0.37 m). Restore single absolute batch including all neck joints from 354d6654. Never infer per-row modes from mock results. Abort on two major contact errors against previous full-weight pose. Keep primary first fit, reuse verified root across clean lifts, handle vendor cancellation and prevent recovery weight rebound. Runtime mock passes including corruption injection, 73800 max simulated instructions. Camera tests and Rust mailbox passed. Live verification still required, especially accessories.
 

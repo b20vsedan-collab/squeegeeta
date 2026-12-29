@@ -12,7 +12,16 @@ local smoothPitch,smoothRate,smoothRoll,reactiveRetryAt=nil,0,0,0
 local watchFit,watchSampled,watchRejected
 local lastSolved,solveFailAt,viewLogged
 local lastPoseWeight=0
+local pegBias=v(0,0,0)
 local lastCamera,lastWrite,clock,poseSent,failed= nil,-10,0,false,false
+local standEye,lastStandSignal=nil,-1
+local function signalStand(active)
+    if vise.events and vise.events.emit and (active and clock-lastStandSignal>.15 or not active and lastStandSignal>=0) then
+        pcall(vise.events.emit,"sq.wheelie.stand",active)
+        lastStandSignal=active and clock or -1
+    end
+end
+
 local poseHandle,poseMode=nil,nil
 local rootSupport,probe,settledAt=nil,nil,nil
 local contactFailures=0
@@ -163,7 +172,9 @@ local function publish(delta,force)
                 vise.log(string.format("Squeegeeta wheelie view: mailbox published %.3f,%.3f,%.3f m",delta[1],delta[2],delta[3]))
             end
         end
-    elseif lastCamera then
+    else
+        signalStand(false);standEye=nil
+        if not lastCamera then return end
         pcall(vise.storage.remove,"sq_wheelie_view")
         lastCamera=nil;lastWrite=clock
     end
@@ -283,6 +294,7 @@ local function clearPose()
             pcall(P.clear,poseHandle,"Watch_Root")
         end
     end
+    pegBias=v(0,0,0)
     poseSent=false;poseHandle=nil;poseMode=nil;gearRows=nil;gearCheck=nil;gearVerify=nil;gearRefreshPending=false
 end
 local verifiedPed,verifiedBike
@@ -468,7 +480,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- Continue the missing stand fit even if the knee button was picked
     -- first. One fitting item every fourth posed frame; never run two
     -- expensive full-body solves in one posed callback.
-    if standPending and (not kneePending or fitTurn) and (not fitWhilePosed or (fitPulse%4==0 and dt<=.05)) then
+    if standPending and (not kneePending or fitTurn) and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
         didFit=true
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
         if passenger~=0 then standDone=true
@@ -483,7 +495,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             if done and k then
                 stand=k;standJob=nil;standDone=true
                 vise.log(string.format("Squeegeeta wheelie stance: selected stand; vertical head +%.2f m hip +%.2f m",stand.headLift,stand.hipLift))
-            elseif done or (standJob.work>=120 and not standJob.validation) then
+            elseif done or (standJob.work>=(standProfile==1 and 12 or 48) and not standJob.validation) then
                 vise.log("Squeegeeta wheelie stance: "..standJob.profile.." fit exhausted; trying reduced lift")
                 standJob=nil;standProfile=standProfile+1;standDone=standProfile>2
             end
@@ -575,7 +587,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local square=pad and I.pad_just_pressed("X")
     local uiAvailable=promptReady and (not promptMenuOpen or not promptMenuOpen())
     local viewOK=pad and uiAvailable and up and pitch>=12 and (state.unlocked or state.time>=2.4) and gameplayPrompt()
-    local ready={knee=knock~=nil and rootSupport~=false,stand=stand~=nil and rootSupport~=false}
+    local ready={knee=knock~=nil and (standDone or state.time>=3.0) and rootSupport~=false,stand=stand~=nil and rootSupport~=false}
     local context=viewOK and state.unlocked and state.active and not state.landing and promptRendered
     local pressed=nil
     if context and circle and not square and promptLabel and ready.knee then pressed="knee"
@@ -657,6 +669,22 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             local actual=bonePoint(p,n,f)
             if actual and len(sub(actual,lastSolved.world[n].p))>.26 then bad=bad+1 end
         end
+        -- Correct only a persistent common shift. Never chase a single
+        -- moving limb or feed the result back into the calibrated IK pose.
+        local foot=bonePoint(p,"R_Foot",f)
+        local root=bonePoint(p,"ROOT",f)
+        if foot and root and state.k+state.s>.98 then
+            local e=sub(lastSolved.world.R_Foot.p,foot)
+            local re=sub(lastSolved.world.ROOT.p,root)
+            if state.s>.99 then
+                local other=bonePoint(p,"L_Foot",f)
+                if other then e=mul(add(e,sub(lastSolved.world.L_Foot.p,other)),.5) end
+            end
+            if len(e)<.075 and len(sub(e,re))<.025 then
+                pegBias=add(pegBias,mul(e,1-math.exp(-dt*5)))
+                pegBias=mul(pegBias,math.min(1,.035/math.max(len(pegBias),.001)))
+            else pegBias=mul(pegBias,math.exp(-dt*8)) end
+        end
         if bad>=2 then
             stopStanding("gross contact mismatch; stance released for this lift")
             publish(nil);lastSolved=nil;lastPoseWeight=0
@@ -714,7 +742,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- One absolute batch. Mixing additive neck rows with absolute body
     -- rows caused severe whole-rig distortion in the live bridge.
     for _,row in ipairs(result.bones) do rows[#rows+1]=row end
-    if not addRootRow(rows,result.rootTarget,p,f) then
+    if not addRootRow(rows,add(result.rootTarget,mul(pegBias,total)),p,f) then
         stopStanding("ped entity basis unavailable");return
     end
     local baseCount=#rows
@@ -796,7 +824,21 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             delta=add(delta,sub(M.rotate(result.world.Head.q,eye),M.rotate(stockQ,eye)))
         end
         if mode=="standing" then delta=mul(delta,poseWeight) end
-        publish(worldVector(f,delta),false)
+        local world=worldVector(f,delta)
+        local standing=state.s>.96 and not state.landing
+        signalStand(standing)
+        -- Hold the settled eye offset in a level heading frame. Retain
+        -- limited suspension travel without accumulating pitch/roll drift.
+        local dir=unit(v(f.y[1],f.y[2],0))
+        if standing and dir then
+            local right=v(dir[2],-dir[1],0)
+            local eyeNow=v(dot(world,right),dot(world,dir),world[3])
+            standEye=standEye or eyeNow
+            local d=sub(eyeNow,standEye)
+            local eyePos=add(standEye,mul(d,math.min(.25,.018/math.max(.001,len(d)))))
+            world=add(add(mul(right,eyePos[1]),mul(dir,eyePos[2])),v(0,0,eyePos[3]))
+        else standEye=nil end
+        publish(world,false)
     else publish(nil) end
 end
 -- Do not carry a previous session's head displacement into a new ride.
