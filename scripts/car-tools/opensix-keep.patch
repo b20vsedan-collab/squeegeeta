@@ -1,0 +1,193 @@
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -4305,7 +4305,22 @@
+     // left out); the model's dial backing (vehicle_dash_emissive_opaque) stays behind it.
+     // The cluster: triangles of the donor's emissive-map shaders within DashReach of dashglow (its middle, on both donors
+     // within 4 cm of the bone; the contender's centre screen, 46 cm away, is no part of it), or on the dials bone.
+-    const float DashReach = 0.2f;
++    static readonly bool DashWhole = Environment.GetEnvironmentVariable("OPENSIX_DASH") is { Length: > 0 };
++    // (OPENSIX_DASH=size,up,forward: how large against the donor's own, and how far along the model's dial plane and out of it, in metres.)
++    static readonly float[] DashFit = [.. (Environment.GetEnvironmentVariable("OPENSIX_DASH") ?? "").Split(',').Select(x => float.TryParse(x, global::System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : 0), 0, 0, 0];
++    static readonly float DashReach = DashWhole ? 0.3f : 0.2f;
++    // (Squeegeeta: donor bones, by name, that keep the donor's own geometry whatever the model has there: a motorbike's discs,
++    // sprocket and chain, which the model drew as part of its wheels. OPENSIX_KEEP=bikedisc_f,chain_no_move,...)
++    static readonly HashSet<string> KeepBones = [.. (Environment.GetEnvironmentVariable("OPENSIX_KEEP") ?? "").ToLowerInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries)];
++    // (Those of them that move, "bone:tilt:at:by:scale" with ; between: turned by tilt degrees about x at a place, sized there, then moved.)
++    static readonly Dictionary<string, (float Tilt, Vector3 At, Vector3 By, float Scale)> KeepMoves = (Environment.GetEnvironmentVariable("OPENSIX_KEEP_MOVE") ?? "")
++        .Split(';', StringSplitOptions.RemoveEmptyEntries).Select(entry => entry.Split(':')).ToDictionary(e => e[0].ToLowerInvariant(), e =>
++        {
++            float[][] n = [.. e.Skip(1).Select(x => x.Split(',').Select(y => float.Parse(y, global::System.Globalization.CultureInfo.InvariantCulture)).ToArray())];
++            return (n[0][0] * MathF.PI / 180, new Vector3(n[1]), new Vector3(n[2]), n[3][0]);
++        });
++    static Vector3 Tilted(Vector3 p, float angle) => new(p.X, p.Y * MathF.Cos(angle) - p.Z * MathF.Sin(angle), p.Y * MathF.Sin(angle) + p.Z * MathF.Cos(angle));
++    static bool Keeps(Gta6Skeleton skeleton, int bone) => bone >= 0 && bone < skeleton.Bones.Count && KeepBones.Contains(skeleton.Bones[bone].Name.ToLowerInvariant());
+ 
+     static Vector3? DashPlace(Gta6Skeleton skeleton)
+     {
+@@ -4335,7 +4350,7 @@
+                 int bone = bones[indices[t]];
+                 string name = bone >= 0 && bone < skeleton.Bones.Count ? skeleton.Bones[bone].Name.ToLowerInvariant() : "";
+                 var centre = (positions[indices[t]] + positions[indices[t + 1]] + positions[indices[t + 2]]) / 3;
+-                if (name == "dials" || Vector3.Distance(centre, place) <= DashReach && !IsLampName(name))
++                if (name == "dials" || Vector3.Distance(centre, place) <= DashReach && !IsLampName(name) && !name.StartsWith("handlebars", StringComparison.Ordinal))
+                     found.Add(t);
+             }
+             if (found.Count > 0)
+@@ -4357,7 +4372,7 @@
+     }
+ 
+     // The donor's cluster triangles as pieces (by bone; the root for geometry without bone indices), moved by offset.
+-    static List<Piece> DashPieces(Slot slot, List<int> triangles, Vector3 offset)
++    static List<Piece> DashPieces(Slot slot, List<int> triangles, Func<Vector3, Vector3> place)
+     {
+         var geometry = slot.Template;
+         var bones = VertexBones(geometry);
+@@ -4378,7 +4393,7 @@
+                     indices.Add(local);
+                 }
+             int[] order = [.. map.OrderBy(e => e.Value).Select(e => e.Key)];
+-            pieces.Add(new Piece([.. indices], [.. order.Select(v => positions[v] + offset)], [.. order.Select(v => normals[v])], [.. order.Select(v => uvs[v])],
++            pieces.Add(new Piece([.. indices], [.. order.Select(v => place(positions[v]))], [.. order.Select(v => normals[v])], [.. order.Select(v => uvs[v])],
+                 Math.Max(group.Key, 0), Kept, slot, order));
+         }
+         return pieces;
+@@ -6287,6 +6302,7 @@
+         var dashTargetSet = new HashSet<Gta6VehiclePart>(dashTarget ?? [], ReferenceEqualityComparer.Instance);
+         Vector3 dashOffset = Vector3.Zero;
+         bool dashMoves = false;
++        Func<Vector3, Vector3> placeDash = p => p + dashOffset;
+         if (dashByLod.FirstOrDefault(d => d.Count > 0) is { } dashDetailed)
+         {
+             var points = new List<Vector3>();
+@@ -6329,6 +6345,18 @@
+                     else
+                         dashOffset += facing * Lift;
+                 }
++                // (Squeegeeta: turned with the model's dials too, and made to fit them. The Double-T's cluster lies almost flat,
++                // the CBR600RR's stands at 48 degrees.)
++                if (DashWhole && facing.LengthSquared() > 1e-6f && dashTarget.SelectMany(part => part.Normals).Aggregate(Vector3.Zero, (sum, n) => sum + n) is var faces && faces.LengthSquared() > 1e-6f)
++                {
++                    faces = Vector3.Normalize(faces);
++                    var turn = LeastTurn(facing, faces, Vector3.UnitX);
++                    var (from, to) = (Middle(points), Middle(modelPoints));
++                    float Across(List<Vector3> list) => list.Max(p => p.X) - list.Min(p => p.X);
++                    float fitted = DashFit[0] is > 0.3f and < 3 and var given ? given : Math.Clamp(Across(modelPoints) / Across(points), 0.8f, 1.1f), front = modelPoints.Max(p => Vector3.Dot(p - to, faces));
++                    placeDash = p => to + Vector3.Transform(p - from, turn) * fitted + faces * (front + 3 * Lift + DashFit[2]) + Vector3.Cross(faces, Vector3.UnitX) * DashFit[1] * (Vector3.Cross(faces, Vector3.UnitX).Z < 0 ? -1 : 1);
++                    notes.Add(FormattableString.Invariant($"Instrument cluster: turned {MathF.Acos(Math.Clamp(Vector3.Dot(facing, faces), -1, 1)) * 180 / MathF.PI:0} degrees and sized {fitted:0.00}."));
++                }
+                 dashMoves = dashOffset.Length() <= 0.6f;
+                 notes.Add(dashMoves
+                     ? FormattableString.Invariant($"Instrument cluster: the donor's (shaders {string.Join(", ", dashShaders.Order())}) moved {dashOffset.Length() * 100:0.0} cm onto the model's live dials ") +
+@@ -6397,6 +6425,10 @@
+         // falls back to its material's swatch of the colour map, as before.
+         var tiledParts = parts.Where(part => part.Category == Gta6VehiclePart.Tiled).ToList();
+         var tileIndex = new Dictionary<string, int>();
++        // (Squeegeeta: the cluster's own picture is drawn with the record the textured parts take; a copy of that record, made
++        // before the model's maps go into it, stands in a record of a program the port draws nothing with.)
++        int dashFace = DashWhole && dashShaders.Contains(texturedShader) && CanClone(resource, records[texturedShader])
++            ? Enumerable.Range(0, records.Length).Where(i => template.Shaders[i].NameHash == 0x4D2B05E7).DefaultIfEmpty(-1).First() : -1;
+         // The donor's shader records nothing is drawn with, for the borrowed decal shader and the repeating materials.
+         var spare = new Queue<int>();
+         var usedPrograms = new HashSet<uint>();
+@@ -6404,6 +6436,7 @@
+         {
+             var used = new HashSet<int>(roles.Values) { texturedShader, decalShader };
+             used.UnionWith(dashShaders);
++            used.Add(dashFace);
+             foreach (var part in parts)
+                 if (part.Category != Gta6VehiclePart.Tiled)
+                     used.Add(PartShader(part, BoneIndex(skeleton, part.Bone)));
+@@ -6605,7 +6638,7 @@
+             // The donor's instrument cluster where the level has one (not on the textured parts' shader, whose maps are the
+             // model's now), and then not the model's live dial faces it replaces. Not where the level leaves the model's
+             // inside out: there (the zorrusso_mid's second level, with the AMG One) its gauges hung in an empty cab.
+-            var dashKept = dashMoves && baseParts.Any(dashTargetSet.Contains) ? dashByLod[lod].Where(d => d.Key.Template.ShaderIndex != texturedShader).ToList() : [];
++            var dashKept = dashMoves && baseParts.Any(dashTargetSet.Contains) ? dashByLod[lod].Where(d => d.Key.Template.ShaderIndex != texturedShader || dashFace >= 0).ToList() : [];
+             if (dashKept.Count > 0)
+                 baseParts = [.. baseParts.Where(part => !dashTargetSet.Contains(part))];
+             // Over the level's budget, every part reduced by the same share with Gta6MeshDecimator, which collapses onto existing
+@@ -6790,8 +6823,8 @@
+             Lap($"LOD {lod}: roles packed");
+             // (Not a plane's running gear: its struts and links are its own legs', which the model brings, and its brakes are
+             // the cockpit's pedals; lazer's strut meshes stood beside the F-22's legs, 2026-12-16.)
+-            var keptPieces = DonorPieces(slots, skeleton, bone => IsWheelBone(skeleton.Bones[bone].Name.ToLowerInvariant())
+-                || !plane && IsKeptGear(skeleton, bone) && !covered.ContainsKey(bone));
++            var keptPieces = DonorPieces(slots, skeleton, bone => !Keeps(skeleton, bone) && (IsWheelBone(skeleton.Bones[bone].Name.ToLowerInvariant())
++                || !plane && IsKeptGear(skeleton, bone) && !covered.ContainsKey(bone)));
+             // They go with their bones: bus2's brake pedal, left at the donor's place when its bone went 2.33 m back with the C2
+             // bus's driver, swung about that bone and floated beside the front bumper (2026-12-24).
+             foreach (var shader in keptPieces.Keys.ToList())
+@@ -6800,6 +6833,20 @@
+             if (lod == 0)
+                 foreach (var piece in keptPieces.Values.SelectMany(p => p))
+                     keptNames.Add(skeleton.Bones[piece.Bone].Name);
++            if (KeepBones.Count > 0)
++                foreach (var slot in slots)
++                {
++                    var own = VertexBones(slot.Template);
++                    var indices = slot.Template.Indices;
++                    var stay = Enumerable.Range(0, indices.Length / 3).Select(t => t * 3).Where(t => Keeps(skeleton, own[indices[t]]) && Keeps(skeleton, own[indices[t + 1]]) && Keeps(skeleton, own[indices[t + 2]])).ToList();
++                    if (stay.Count == 0)
++                        continue;
++                    List<Piece> whole = [.. DashPieces(slot, stay, p => p).Select(piece => !KeepMoves.TryGetValue(skeleton.Bones[piece.Bone].Name.ToLowerInvariant(), out var move) ? piece
++                        : piece with { Positions = [.. piece.Positions.Select(p => Tilted(p - move.At, move.Tilt) * move.Scale + move.At + move.By)], Normals = [.. piece.Normals.Select(n => Tilted(n, move.Tilt))] })];
++                    (keptPieces.TryGetValue(slot.Template.ShaderIndex, out var list) ? list : keptPieces[slot.Template.ShaderIndex] = []).AddRange(whole);
++                    if (lod == 0)
++                        keptNames.UnionWith(whole.Select(piece => skeleton.Bones[piece.Bone].Name));
++                }
+             // A kept sheet (an arch liner) loses the triangles that stick out of the model's skin: the donor's arch isn't the
+             // model's, and a liner poking through a fender, or lying on it, would show. A vertex sticks out when nothing of
+             // the model lies beyond it, outward from the vehicle's middle.
+@@ -6846,7 +6893,7 @@
+             foreach (var (slot, triangles) in dashKept)
+             {
+                 free.Remove(slot);
+-                filled.Add((slot, DashPieces(slot, triangles, dashOffset), slot.Template.ShaderIndex));
++                filled.Add((slot, DashPieces(slot, triangles, placeDash), slot.Template.ShaderIndex == texturedShader ? dashFace : slot.Template.ShaderIndex));
+                 if (lod == 0)
+                     foreach (int bone in triangles.Select(t => VertexBones(slot.Template)[slot.Template.Indices[t]]).Distinct())
+                         keptNames.Add(bone >= 0 && bone < skeleton.Bones.Count ? skeleton.Bones[bone].Name : $"unskinned:g{slots.IndexOf(slot)}");
+@@ -7204,6 +7251,16 @@
+                         bones[(at + v) * 8] = (ushort)pieceBone;
+                         weights[(at + v) * 8] = 255;
+                     }
++                    // (The donor's own keep how they hang between two bones: the chain bends at the sprocket.)
++                    if (piece is { Source: { Template: var worn }, SourceVertices: { } wornAt } && worn.OffsetOf(1) is >= 0 and var weightAt && worn.OffsetOf(2) is >= 0 and var slotAt && !worn.BonePalette.IsEmpty)
++                        for (int v = 0; v < wornAt.Length; v++)
++                            for (int k = 0; k < 4; k++)
++                            {
++                                byte share = worn.Vertices[wornAt[v] * worn.Stride + weightAt + k];
++                                int hung = worn.Vertices[wornAt[v] * worn.Stride + slotAt + k];
++                                weights[(at + v) * 8 + k] = share;
++                                bones[(at + v) * 8 + k] = share > 0 && hung < worn.BonePalette.Length ? checked((ushort)worn.BonePalette.Span[hung]) : (ushort)0;
++                            }
+                     at += piece.Positions.Length;
+                 }
+                 // Guard: a model part written where the geometry has no bone indices doesn't move with its bone (the donor's own
+@@ -7313,7 +7370,7 @@
+                 // by the nearest vertex at their new place they took the values of whatever lay there. A geometry of
+                 // nothing else keeps its normals, tangents and texture coordinates as stored too (decoded and written
+                 // again, the cluster's 5 normals came out as 11).
+-                bool donorOnly = pieces.All(piece => piece.Source != null);
++                bool donorOnly = pieces.All(piece => piece.Source != null) && !pieces.Any(piece => piece.Bone >= 0 && piece.Bone < skeleton.Bones.Count && KeepMoves.ContainsKey(skeleton.Bones[piece.Bone].Name.ToLowerInvariant()));
+                 for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
+                     if (pieces[p] is { Source: { } source, SourceVertices: { } sources })
+                         CopyVertexValues(resource, slot.Layout, source, sources, first, positions.Length, raw, donorOnly);
+@@ -7507,13 +7564,16 @@
+                 string.Join(", ", foreignPatch.OrderByDescending(f => f.Value).Select(f => $"{(f.Key < skeleton.Bones.Count ? skeleton.Bones[f.Key].Name : "#" + f.Key)} {f.Value:N0}")) + ".");
+         var pixels = new List<(byte[] Bytes, Action<long> Placed)>();
+         var uses = new List<TextureUse>();
++        var lateDash = new List<(byte[] Bytes, Action<long> Placed)>();
+         if (texturedShader >= 0)
+         {
+             uses.Add(new TextureUse(texturedShader, textures!.Atlas()));
++            if (dashFace >= 0)
++                CloneShader(resource, patch, records[texturedShader], records[dashFace], appended, lateDash);
+             MakeOpaque(patch, records[texturedShader]);
+         }
+         // (The copies' texture pointers, placed after every reference that writes into them: see CloneShader.)
+-        var late = new List<(byte[] Bytes, Action<long> Placed)>();
++        var late = lateDash;
+         // (The decal shader keeps its later pass. A borrowed one is copied into its record now, its slots the copy's.)
+         if (decalShader >= 0)
+             uses.Add(new TextureUse(decalShader, textures!.DecalMap()!,

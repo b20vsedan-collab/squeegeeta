@@ -285,7 +285,7 @@ A cabin comes out one dull gray when every trim part gets one of a few guessed f
 
 ## Wraps and liveries
 
-Built for the CBR600RR (batch 194), not seen in the game yet. "Seen" below is the stock Double-T in the user's pictures.
+Built for the CBR600RR (batches 194 and 195). The full-colour design showed in the game; the one over the sprayed colour (195) is not seen yet. "Seen" below is the stock Double-T in the user's pictures.
 
 - **Only one material takes a livery.** The bodywork has a geometry and a shader record of its own; the frame's and the machine's paint use the same shader program with another record and
   never show one (seen). A converter that puts all paint into one record gets no livery at all (seen: nothing changed on the CBR). The material of a geometry is the u16 at `[model + 0x20][geometry]`.
@@ -298,13 +298,17 @@ Built for the CBR600RR (batch 194), not seen in the game yet. "Seen" below is th
 - **From a livery to its picture:** shop item of slot `livery` -> list 61E1E572 -> record 44CC9D8C (40 bytes: name, 0, palette at +8, the rest alike) -> palette record B07176AB in the vehicle's own
   dependency file -> 4363C5D0 base index picture, 8AA8268C second index picture, 5985B36D full-colour picture; 64-bit names in `data/ttdb/vehicles/*.ttpf`.
 - **Two kinds.** *Index*: flat colours that name paint layers (Double-T: Dinka Racer FA100B88 -> 43AB5231 -> B6F45C5EF81AE549; Grease 252DB801 -> 5B8C5C14 -> 1EF27A954028F24B). *Full colour*: an ordinary picture,
-  BC1 sRGB 2048 x 2048 (tribal 50476F2E -> C24F5396 -> 0FE269C31FE631DA). For a design of our own take a full-colour one: it is painted as it looks. Its colours are fixed, a respray doesn't change them.
-- **A design of our own under a shop entry we want:** `livery <one> <other>` in the `.parts` file lets two entries change places (32 bytes from +8 of their records). The CBR's Dinka Racer reads the full-colour
-  picture, which has our design now; the entry that was tribal reads Dinka's old one.
-- **The picture:** `prep/livery-picture.cs` makes the small file `own-picture.bin`, the runs of bytes that change in the player's own .ttpf (562 KB of 838 MB; it has to fit the stored blocks, flat designs
-  do). The launcher writes them into a copy (`Set-SqOwnPicture`), which the engine opens in place of the game's (`LARP_REAL_LOGOS`), with the real logos on or off. The game's file is only read. The picture
+  BC1 sRGB 2048 x 2048 (tribal 50476F2E -> C24F5396 -> 0FE269C31FE631DA). With no mask its colours are fixed, a respray doesn't change them (seen: a white bike came out red).
+- **A design over the sprayed colour needs both pictures**, the full-colour one and the index picture as its mask. The mask's red value: **0 = the car's paint, 128 = palette colour, 255 = the full-colour picture**
+  (files). For a clean edge between them: green 255, blue 24. So: black and logos 255, everything else 0.
+- **The palette record (files):** 208 bytes; the name of record k at block + 8 + k x 208; from the name: +8 mask, +16 second index picture, +24 full-colour picture, then its lists. To give a shop entry a design,
+  copy the record of one that has a full-colour picture (tribal) over it, keep the entry's own name, and write the two picture names. The other entry stays the game's. `prep/livery-records.cs`; it replaces
+  the exchange of two entries (`livery <one> <other>`), which cost the tribal one.
+- **The picture:** new pictures under names of our own at the end of a .ttpf, so none of the game's changes. `prep/livery-pictures.cs` adds them and makes `own-picture.bin`, the runs of bytes that change or come
+  behind the end (1 MB for four pictures of 4096 x 4096, BC7). **Take a file with free rows in its block table:** `ttdb_vehicles_loose_1_1` has 20, `loose_0_1` had 2; with too few the whole file moves.
+  Read the pictures back with the game's names afterwards. The launcher writes them into a copy (`Set-SqOwnPicture`), which the engine opens in place of the game's (`LARP_REAL_LOGOS`), with the real logos on or off. The game's file is only read. The picture
   belongs to all vehicles that use it: take one of the donor's own.
-- Not known: which value of an index picture picks which layer (from photos: red 128, green 128, blue 24 red; blue 8 blue; 128, 255, 40 white; not certain), and whether cars take a design the same way. The records are of the same kind.
+- Not known: which blue value picks which palette colour (from photos: 24 red, 8 blue, 40 with green 255 white; not certain), and whether cars take a design the same way. The records are of the same kind.
 - GTA V models bring wraps as `<name>_sign_1`, `_2` ...; the converter can bake one in. As a shop entry: the way above.
 
 **Hidden bones, the size of the vehicles' information.** Every list added took its block's whole size again: 39 lists made 26 MB into 47. `squeecars` adds all lists of a block at once now: 28.

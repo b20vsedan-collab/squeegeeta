@@ -1,0 +1,22 @@
+using System.Runtime.InteropServices; using OpenSix.Core.Formats.Gta6;
+// pic4 <game> <out> <size> <name>=<raw rgba> ... : a design's pictures added to a copy of the sticker file, each as a colour picture and a
+// mask (R: 255 the design, 0 the bike's paint; G 255 and B 24 name the black of the palette for the edge between), 64-bit name and name+1.
+// out: SQPIC1, the file's name, its size, the runs of bytes that differ, those past its end too.
+const string file="ttdb_vehicles_loose_1_1.ttpf",other="ttdb_vehicles_loose_1_1.ttpf";
+var (game,outp,size)=(args[0],args[1],int.Parse(args[2]));string src=$"{game}/data/ttdb/vehicles/{file}",tmp=outp+".ttpf";File.Copy(src,tmp,true);File.SetAttributes(tmp,FileAttributes.Normal);
+var like=Gta6TexturePack.Open($"{game}/data/ttdb/vehicles/{other}").ShapeOf(0x13E05EA67884F5DB)!;
+Gta6TextureShape Shape(byte dxgi)=>like with{Texture=like.Texture with{DxgiFormat=dxgi},A=like.A&~(0x7FUL<<35)|(ulong)dxgi<<35};
+Console.WriteLine($"like {like.Texture} A {like.A:X16} -> {Shape(99).A:X16} {Shape(98).A:X16}");
+var add=new List<(ulong,byte[],int,int)>();var shapes=new Dictionary<ulong,Gta6TextureShape>();
+foreach(var a in args.Skip(3)){var p=a.Split('=',2);ulong id=Convert.ToUInt64(p[0],16);var s=File.ReadAllBytes(p[1]);var c=new byte[s.Length];var m=new byte[s.Length];
+ for(int i=0;i<s.Length;i+=4){c[i]=s[i+2];c[i+1]=s[i+1];c[i+2]=s[i];c[i+3]=255;m[i]=24;m[i+1]=255;m[i+2]=s[i+3];m[i+3]=255;}
+ add.Add((id,c,size,size));shapes[id]=Shape(99);add.Add((id+1,m,size,size));shapes[id+1]=Shape(98);}
+var before=Gta6TexturePack.Open(src);foreach(var (id,_,_,_) in add)if(before.Find(id)!=null)throw new Exception($"{id:X} is taken");
+foreach(var l in Gta6TexturePack.AddTextures(tmp,add,shapes:shapes))Console.WriteLine(l);
+long old=new FileInfo(src).Length,now=new FileInfo(tmp).Length;var runs=new List<(long At,long N)>();
+using(var a=File.OpenRead(src))using(var b=File.OpenRead(tmp)){var x=new byte[1<<20];var y=new byte[1<<20];for(long at=0;at<old;at+=x.Length){int n=(int)Math.Min(x.Length,old-at);a.ReadExactly(x,0,n);b.ReadExactly(y,0,n);
+ for(int i=0;i<n;i+=256){int k=Math.Min(256,n-i);if(x.AsSpan(i,k).SequenceEqual(y.AsSpan(i,k)))continue;if(runs.Count>0&&runs[^1].At+runs[^1].N==at+i)runs[^1]=(runs[^1].At,runs[^1].N+k);else runs.Add((at+i,k));}}}
+for(long at=old;at<now;at+=8<<20)runs.Add((at,Math.Min(8<<20,now-at)));
+using(var o=new BinaryWriter(File.Create(outp)))using(var n=File.OpenRead(tmp)){o.Write("SQPIC1\0\0"u8);var nm=new byte[64];System.Text.Encoding.ASCII.GetBytes(file).CopyTo(nm,0);o.Write(nm);o.Write(old);o.Write((long)runs.Count);foreach(var r in runs){o.Write(r.At);o.Write(r.N);var b=new byte[r.N];n.Position=r.At;n.ReadExactly(b);o.Write(b);}}
+var back=Gta6TexturePack.Open(tmp);foreach(var (id,_,_,_) in add){var t=back.ReadTexture(back.Find(id)!,"x",out var first);Console.WriteLine($"{id:X} {back.Find(id)} level {first} {t.Data.Length}");}
+Console.WriteLine($"{runs.Count} runs, {runs.Sum(r=>r.N):N0} bytes, {old:N0} -> {now:N0}");

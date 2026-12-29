@@ -12,8 +12,10 @@ file has what is different on two wheels. Example throughout: a Honda CBR600RR (
 3. **What doesn't fit looks stock.** Never a floating or doubled part, never an entry removed: it is chosen, and the bike keeps its own piece.
 4. **Bodywork in the livery material, all other paint in the other one.** Else no livery shows, ever (see Liveries).
 5. **Decide what is fairing, frame and engine from photos of the real bike**, not from the source model's groups.
-6. A design never goes into the body. Without a livery the bike is one colour, as sprayed.
-7. One entry for each bike in the launcher.
+6. A design never goes into the body. Without a livery the bike is one colour, as sprayed. A livery brings only its black and its logos; the rest stays the sprayed colour.
+7. Discs, chain, sprocket and a lit dash: keep the donor's (see "What the source hasn't got"). Look for them before the first build, not after.
+8. The rider's hands stay where the donor's bars are. Move the source's grips there and look at both hands.
+9. One entry for each bike in the launcher.
 
 ## What a bike has that a car hasn't, and the other way round (files, Double-T)
 
@@ -41,6 +43,9 @@ file has what is different on two wheels. Example throughout: a Honda CBR600RR (
 `scripts/car-tools/prep/bike-parts.py` does this for the CBR (cut by connected pieces, then by place). Afterwards count the triangles for
 each bone against the stock bike: a bone the shop hides must not be empty.
 
+- **Hide only what the new part replaces** (seen: the front blinkers went away with every aftermarket mirror, because they sat on the mirror's bone and list). For mirrors that is `mirrorglass_l/_r` here.
+- **`taillight_l_glass` is the tail lamp's own red lens**, not a loose cover. Hidden with a tail tidy it leaves a pale square under the lamp (seen: "weird square artifact"). Never on a list.
+
 ## Moving the game's parts
 
 `prep/move-parts.cs`: shift, tilt about a point and scale, on all three details of a part (`name`, `name_mid`, `name_hi`), in place. Size and
@@ -65,10 +70,38 @@ The CBR600RR's moves (metres, y forward, z up), as a first guess for the next sp
 - **Tail tidy (no plate):** the number plate is a shared part of its own on the bone `plate_r`. A plate mount whose list has `plate_r` too shows none: the game does
   it itself on the SFB1000 and the Blista. The third plate mount of the Double-T is that now, cut back to the arms that hold the tail lamp.
 
+- **A part has bones of its own, and they must move with it.** The exhaust's flames come out of its `mod_exhaust` bones, the plate hangs from `mod_plate_r`, lamps glow at theirs. Moving only the
+  mesh leaves the flames in the old place (seen: they came from under the tail lamp). `move-parts.cs` moves both; `flame` in its list gives the pipe's mouth for a shortened exhaust.
+
+## What the source hasn't got
+
+A GTA V bike draws its discs and sprocket into the wheel and often has no chain at all (seen: "no chain!!"). The donor's own can stay, with its animation and its wear
+(`scripts/car-tools/opensix-keep.patch`):
+
+| Switch | What it does |
+|---|---|
+| `OPENSIX_KEEP=bikedisc_f,bikedisc_r,hub_f,sprocket,chain_no_move,chain_skinbone,chain_spring,kicksstand,fuel_cap_mesh` | these bones keep the donor's pieces |
+| `OPENSIX_KEEP_MOVE=bone:tilt:at:by:scale` | the same, moved to fit (the gas cap; it looked scuffed as the source's own) |
+| `OPENSIX_DASH=size,up,forward` | the donor's working cluster, turned to the source's dials (48 degrees on the CBR) and sized |
+
+Take the source's own discs and chain out, else both show.
+
 ## Paint
 
-Fairing IDs of the Double-T: 0 nose, 1 tail, 2 front mudguard, 4 tank, 110 upper side fairing, 111 lower side fairing. 6 frame, 7 subframe, 46 seat, 59 forks, 61 swingarm. Without
-a shop group, so never repainted: 112 gloss black, 126 matte black, 11, 26. Engine covers and a black frame are 126, silver metal keeps its picture or 7.
+**What the shop paints (files).** The paint ID decides which shop entry reaches a piece, not the bone:
+
+| Shop entry | IDs | On the CBR |
+|---|---|---|
+| respray | 0 to 5, 107 to 111, 153, 154 | fairings, tank, tail; front mudguard is 108 (ID 2 stayed black in every spray) |
+| frame material | 6 | frame, subframe, swingarm, passenger pegs |
+| engine material (full, head and bolts, fins) | 13 to 22, 25 | 22 covers, 15 headers, 25 bolts and rearsets; 21 the chain, so it can be gold |
+| calipers | 32 | front calipers |
+| mirrors | 122, 123 | - |
+| nothing | 11, 26, 112, 126 | what must stay as it is |
+
+A piece of plain metal without an ID can never be painted (seen: "frame materials no longer works"). Go through every entry of the shop's paint menu once and name the piece it has to colour.
+
+Fairing IDs of the Double-T: 0 nose, 1 tail, 2 front mudguard, 4 tank, 110 upper side fairing, 111 lower side fairing. 6 frame, 7 subframe, 46 seat, 59 forks, 61 swingarm on the stock bike.
 A panel that is black only in the factory's design stays a fairing ID; the livery makes it black.
 
 ## Liveries
@@ -81,9 +114,12 @@ The general rules are in [vehicle-modding.md](vehicle-modding.md#wraps-and-liver
   A mudguard behind another panel gets moved to an empty corner (`shift` in the layout file).
 - Draw in the bike's side view, then bake through the finished model's own coordinates (`prep/livery-bake.py`): each spot takes its colour by where it is in space, so a stripe runs from the
   tank into the fairing without a break. On the tank keep the design below its shoulders, else it runs together around the gas cap (seen: "like a black ball").
+- **Logos: trace them from a picture of the real one**, not from a similar font (outline to a list of points, drawn at 4096 pixels a metre). Text reads forwards on both sides, a wing's tips point to the rear on both.
+- Keep every panel's coordinates inside 0 to 1 on the sheet. What lies outside shows plain paint. Two halves as large as they fit on one 4096 picture give sharp small text; 2048 did not (seen).
+- **Two entries for one design are cheap:** Dinka Racer with the logos, Grease Nation Racer without. Same art, two pictures.
 - **The game's other liveries** are drawn for its own bike and land where the maps put them. Expect them to look off.
 
 ## In the game, once each
 
-Every mirror, screen, exhaust, cap, plate, handguard, mudguard and fork: one piece, in place, from both sides. Tail tidy: no plate. Seats: unchanged. Respray without livery: all fairings one colour,
-frame and engine not. Each livery close, at 10 m and from far. Lamps left and right. Wheelie, lean, get on and off.
+Every mirror, screen, exhaust, cap, plate, handguard, mudguard and fork: one piece, in place, from both sides. Tail tidy: no plate, the lamp whole. Flames at the pipe's mouth of each exhaust. Blinkers with each mirror. Both hands on the grips. Discs, chain, dash lit and moving. Frame and engine material each in a loud colour. Seats: unchanged. Respray without livery: all fairings one colour,
+frame and engine not. Each livery on red and on white: only black and logos added. Each livery close, at 10 m and from far. Lamps left and right. Wheelie, lean, get on and off.
