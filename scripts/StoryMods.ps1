@@ -70,13 +70,13 @@ $script:sqRadio = @{
 }
 # The player's local Spotify App ZIP, pinned to the reviewed download. Keep VISE and shared libraries from our normal package.
 $script:sqSpotify = @{
-    Zip = 'spotify-app-mod-prilozhenie-spotify-v_1797600054_968771.zip'
-    Sha = '76F81A7F17D10B8F3305ACB4B5C87E8E795819623471A058AEF3FACC8A8D1617'
+    Zip = 'SpotifyAppMod-v1-3-0-with-VISE-0-9-8.zip'
+    Sha = 'BACAA0267072B0EDF60F053F037BB382D6A7244113367D3A3C927AD66008CB0F'
     Files = [ordered]@{
-        'plugins/spotify_phone.asi' = '00C9806E047995E5A95C2615E721F2B6E01DE8856D0B7D55F9A77CE08EF18EC5'
-        'plugins/vi_radio.asi' = '88F607EBDF4D8BC173A99FBD1A6EED24E60DF7EA2E47EE1A1A5E2043EE448FEB'
+        'plugins/spotify_phone.asi' = '9EF2276C9786436CED59D35BE1E839C8CC4D02A78601AC4BD7EAA9204326BE05'
+        'plugins/vi_radio.asi' = 'E4CCE260785C9DB285C5ADA0412C5233FA3DBD8484FA86B0DE1DA78276981E88'
         'plugins/vi_radio.toml' = '94ABAB4B813FAA538C938D06C2C0B0F6D6DB400496534A92FAD8621045A24C0A'
-        'scripts/spotify_phone.luau' = '27F46E1BF0C78D745390272C72A527A959262E5EBAEC121325CDC969E8197039'
+        'scripts/spotify_phone.luau' = '05DB664C3708F54D0FF416FD3B03C793429E9D1F4C51E4CC2703F99EA5438023'
         'scripts/spotify_phone/icon.png' = '903A713AF50FCD80C37A4EEF13E6DCE96850A7899F9F07DA63F947DAF4A86572'
     }
 }
@@ -569,23 +569,23 @@ function Install-SqSpotify([string]$Stage, $Shared) {
     }
     if (-not (Test-SqSpotify $Stage)) { throw 'Spotify App did not install completely. Check the local ZIP and antivirus, then try again.' }
 }
-# English is a deterministic display-only patch of the pinned vendor script.
-function Set-SqSpotifyEnglish([string]$Source, [string]$Target) {
+# v1.3 ships English and its own native phone renderer. Only patch duplicate-open/input lifecycle.
+function Set-SqSpotifyScript([string]$Source, [string]$Target) {
     $locale = [IO.File]::ReadAllText((Join-Path $script:sqScripts 'mods\spotify-english.json')) | ConvertFrom-Json
-    if (Test-SqFile $Target $locale.englishSha256) { return }
-    if (-not (Test-SqFile $Source $locale.sourceSha256)) { throw 'Spotify App: unrecognized source for English translation.' }
+    if (Test-SqFile $Target $locale.runtimeSha256) { return }
+    if (-not (Test-SqFile $Source $locale.sourceSha256)) { throw 'Spotify App: unrecognized v1.3 source script.' }
     $text = [IO.File]::ReadAllText($Source)
     foreach ($entry in $locale.replacements) {
-        if ([regex]::Matches($text, [regex]::Escape($entry.old)).Count -ne $entry.count) { throw 'Spotify App: English translation source no longer matches.' }
+        if ([regex]::Matches($text, [regex]::Escape($entry.old)).Count -ne $entry.count) { throw 'Spotify App: phone compatibility patch source no longer matches.' }
         $text = $text.Replace([string]$entry.old, [string]$entry.new)
     }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Target))
     [IO.File]::WriteAllText($Target, $text, [Text.UTF8Encoding]::new($false))
-    if (-not (Test-SqFile $Target $locale.englishSha256)) { throw 'Spotify App: English translation did not verify.' }
+    if (-not (Test-SqFile $Target $locale.runtimeSha256)) { throw 'Spotify App: phone compatibility script did not verify.' }
 }
 function Get-SqViseConfig([string[]]$Mods) {
     $cfg = "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = $(if ($Mods -contains 'ExtendedShops') { 'true' } else { 'false' })`r`nenable_luau_watch = true`r`nupdate_reminder = false`r`n"
-    # VISE auto-detects DLSS as FG even with the game setting Off. Spotify needs its in-process DX12 phone/HUD renderer.
+    # Keep the in-process HUD available for the Spotify fallback; v1.3 draws the real phone through its own plug-in.
     if ($Mods -contains 'SpotifyApp') { $cfg += "enable_overlay = true`r`nframe_gen_compat = off`r`n" }
     return $cfg
 }
@@ -595,7 +595,7 @@ function Set-SqSpotifySession([string]$Stage, [bool]$Enabled) {
         $to = Join-Path "$Stage\bin" $name
         if ($Enabled) {
             if ($name -eq 'scripts/spotify_phone.luau') {
-                Set-SqSpotifyEnglish (Join-Path "$Stage\spotify-app" $name) $to
+                Set-SqSpotifyScript (Join-Path "$Stage\spotify-app" $name) $to
                 continue
             }
             # Keep the author's patched radio companion and auto_update = off, even if a stale session has other files.

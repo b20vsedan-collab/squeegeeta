@@ -1,220 +1,30 @@
 {
-  "sourceSha256": "27F46E1BF0C78D745390272C72A527A959262E5EBAEC121325CDC969E8197039",
-  "englishSha256": "77C7F56D00236CE38F7989158D7BD74CD1334C5D7477BABE5B8FFBE49776F3D3",
+  "sourceSha256": "05DB664C3708F54D0FF416FD3B03C793429E9D1F4C51E4CC2703F99EA5438023",
+  "runtimeSha256": "18E789C783340532535F97D5E2ED052F24A9F0A4A1A396C23DD3991137D30E6F",
   "replacements": [
     {
-      "old": "\"Rechercher\"",
-      "new": "\"Search\"",
-      "count": 2
-    },
-    {
-      "old": "\"Un titre, un artiste\"",
-      "new": "\"Song or artist\"",
+      "old": "local opened_at = 0.0",
+      "new": "local opened_at = 0.0\nlocal open_input_ready = false\nlocal last_closed_at = -1.0",
       "count": 1
     },
     {
-      "old": "\"esp\"",
-      "new": "\"SP\"",
-      "count": 2
-    },
-    {
-      "old": "\"LECTURE EN COURS\"",
-      "new": "\"NOW PLAYING\"",
+      "old": "local function open_app()\n    visible = true",
+      "new": "local function open_app()\n    if visible then return end\n    open_input_ready = false\n    visible = true",
       "count": 1
     },
     {
-      "old": "\"Son du jeu\"",
-      "new": "\"Game audio\"",
+      "old": "local function close_now()\n    visible = false",
+      "new": "local function close_now()\n    last_closed_at = clock\n    open_input_ready = false\n    visible = false",
       "count": 1
     },
     {
-      "old": "\"Aucun son\"",
-      "new": "\"No audio\"",
+      "old": "local function open_from_tile()\n    open_app()",
+      "new": "local function open_from_tile()\n    -- VISE can report another launch while the home event is still pending.\n    -- It must not reset an active library/login page.\n    if visible or clock - last_closed_at < 0.3 then return end\n    open_app()",
       "count": 1
     },
     {
-      "old": "\"Lance Spotify sur ton PC\"",
-      "new": "\"Open Spotify on your PC\"",
-      "count": 1
-    },
-    {
-      "old": "\"Rien en lecture\"",
-      "new": "\"Nothing playing\"",
-      "count": 1
-    },
-    {
-      "old": "\"Son dans tes \u00e9couteurs / la radio\"",
-      "new": "\"Playing through earbuds / radio\"",
-      "count": 1
-    },
-    {
-      "old": "\"Mets tes \u00e9couteurs : radio > Spotify\"",
-      "new": "\"Radio wheel > Spotify\"",
-      "count": 1
-    },
-    {
-      "old": "\"vi_radio.asi manquant\"",
-      "new": "\"Radio plugin missing\"",
-      "count": 1
-    },
-    {
-      "old": "\"Chargement...\"",
-      "new": "\"Loading...\"",
-      "count": 1
-    },
-    {
-      "old": "\"Rien ici\"",
-      "new": "\"Nothing here\"",
-      "count": 1
-    },
-    {
-      "old": "\"Titre, artiste...\"",
-      "new": "\"Song, artist...\"",
-      "count": 1
-    },
-    {
-      "old": "\"A taper  X effacer  Y chercher  B retour\"",
-      "new": "\"A Type  X Delete  Y Search  B Back\"",
-      "count": 1
-    },
-    {
-      "old": "\"Ta biblioth\u00e8que\"",
-      "new": "\"Your Library\"",
-      "count": 2
-    },
-    {
-      "old": "\"Une seule fois : relie ton compte\"",
-      "new": "\"Link your account once\"",
-      "count": 1
-    },
-    {
-      "old": "\"pour tes playlists et le volume\"",
-      "new": "\"for playlists and volume\"",
-      "count": 1
-    },
-    {
-      "old": "\"Se connecter\"",
-      "new": "\"Connect account\"",
-      "count": 1
-    },
-    {
-      "old": "\"S'ouvre dans ton navigateur (Alt+Tab)\"",
-      "new": "\"Opens in your browser (Alt+Tab)\"",
-      "count": 1
-    },
-    {
-      "old": "\"erreur\"",
-      "new": "\"Error\"",
-      "count": 1
-    },
-    {
-      "old": "\"Tout lire\"",
-      "new": "\"Play all\"",
-      "count": 1
-    },
-    {
-      "old": "\"spotify_phone: \u00e9cran du t\u00e9l\u00e9phone \"",
-      "new": "\"spotify_phone: phone screen \"",
-      "count": 1
-    },
-    {
-      "old": "\"trouv\u00e9 (#\"",
-      "new": "\"found (#\"",
-      "count": 1
-    },
-    {
-      "old": "\"introuvable, overlay\"",
-      "new": "\"not found, using overlay\"",
-      "count": 1
-    },
-    {
-      "old": "\"spotify_phone: touches de l'accueil non coup\u00e9es: \"",
-      "new": "\"spotify_phone: home inputs not blocked: \"",
-      "count": 1
-    },
-    {
-      "old": "\"spotify_phone: blocage des touches du jeu indisponible\"",
-      "new": "\"spotify_phone: game key blocking unavailable\"",
-      "count": 1
-    },
-    {
-      "old": "\"Connecte-toi dans le navigateur (Alt+Tab)\"",
-      "new": "\"Connect in your browser (Alt+Tab)\"",
-      "count": 1
-    },
-    {
-      "old": "\"Volume : relie ton compte (Biblioth\u00e8que)\"",
-      "new": "\"Volume: connect your account (Library)\"",
-      "count": 1
-    },
-    {
-      "old": "\"spotify_phone: page native refus\u00e9e (\"",
-      "new": "\"spotify_phone: native page refused (\"",
-      "count": 1
-    },
-    {
-      "old": "\"), tuile simple\"",
-      "new": "\"), using overlay tile\"",
-      "count": 1
-    },
-    {
-      "old": "\"spotify_phone: tuile t\u00e9l\u00e9phone \"",
-      "new": "\"spotify_phone: phone tile \"",
-      "count": 1
-    },
-    {
-      "old": "\"ajout\u00e9e\"",
-      "new": "\"added\"",
-      "count": 1
-    },
-    {
-      "old": "\"refus\u00e9e: \"",
-      "new": "\"refused: \"",
-      "count": 1
-    },
-    {
-      "old": "\" (page native 0x%08X)\"",
-      "new": "\" (native page 0x%08X)\"",
-      "count": 1
-    },
-    {
-      "old": "\"spotify_phone: zone \u00e9cran \"",
-      "new": "\"spotify_phone: screen area \"",
-      "count": 1
-    },
-    {
-      "old": "\"cal\u00e9e\"",
-      "new": "\"calibrated\"",
-      "count": 1
-    },
-    {
-      "old": "\"non cal\u00e9e: \"",
-      "new": "\"not calibrated: \"",
-      "count": 1
-    },
-    {
-      "old": "\"\u00ab \"",
-      "new": "\"Results: \"",
-      "count": 1
-    },
-    {
-      "old": "\" \u00bb\"",
-      "new": "\"\"",
-      "count": 1
-    },
-    {
-      "old": "vise.events.on(\"spotify:error\", function(p: any)",
-      "new": "-- English display-only translations for native plugin notifications.\nlocal sq_spotify_errors = {\n    [\"erreur interne\"] = \"Internal error\",\n    [\"Compte non reli\u00e9 : Biblioth\u00e8que > Se connecter\"] = \"Account not linked: Library > Connect account\",\n    [\"Aucun appareil: ouvre Spotify sur ton PC\"] = \"No device: open Spotify on your PC\",\n    [\"Continue dans le navigateur (Alt+Tab)\"] = \"Continue in your browser (Alt+Tab)\",\n    [\"connexion refus\u00e9e\"] = \"Connection refused\",\n    [\"connexion expir\u00e9e\"] = \"Connection expired\",\n    [\"Ce n'est pas un Client ID : 32 caract\u00e8res, chiffres et lettres a \u00e0 f.\"] = \"Invalid Client ID: enter 32 hexadecimal characters.\",\n    [\"vi_radio.asi (version fournie) introuvable\"] = \"Required radio companion not found\",\n    [\"Mets tes \u00e9couteurs ou la radio sur Spotify\"] = \"Select Spotify on the radio wheel\",\n    [\"Refus\u00e9: Premium requis ou playlist d'un autre compte\"] = \"Unavailable: Premium required or playlist belongs to another account\",\n    [\"erreur\"] = \"Error\",\n}\nlocal sq_spotify_prefixes = {\n    {\"r\u00e9seau: \", \"Network: \"},\n    {\"navigateur: \", \"Browser: \"},\n    {\"commande inconnue: \", \"Unknown command: \"},\n }\nlocal function sq_spotify_english_error(msg)\n    if sq_spotify_errors[msg] then return sq_spotify_errors[msg] end\n    for _, pair in ipairs(sq_spotify_prefixes) do\n        if string.sub(msg, 1, #pair[1]) == pair[1] then\n            return pair[2] .. string.sub(msg, #pair[1] + 1)\n        end\n    end\n    return msg\nend\n\nvise.events.on(\"spotify:error\", function(p: any)",
-      "count": 1
-    },
-    {
-      "old": "local msg = tostring(p and p.message or \"Error\")",
-      "new": "local msg = sq_spotify_english_error(tostring(p and p.message or \"Error\"))",
-      "count": 1
-    },
-    {
-      "old": "table.insert(library, it)",
-      "new": "if it.uri == \"liked\" then it.name = \"Liked Songs\" end; table.insert(library, it)",
+      "old": "    if visible and closing <= 0 then\n        watch_keyboard()\n        handle_input()\n    end",
+      "new": "    -- Standalone recovery when the phone is closed; normal use is the native tile.\n    if vise.input.just_pressed(\"F8\") then\n        if visible then close_now()\n        elseif not phone_open then open_app() end\n    end\n    if visible and closing <= 0 then\n        watch_keyboard()\n        -- Do not let the Accept that opened the tile operate the first screen.\n        if open_input_ready then\n            handle_input()\n        elseif not vise.input.is_down(\"ENTER\") and not vise.input.pad_is_down(\"A\") then\n            open_input_ready = true\n        end\n    end",
       "count": 1
     }
   ]

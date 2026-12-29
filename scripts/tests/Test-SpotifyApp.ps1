@@ -8,6 +8,10 @@ try {
     $zip = Get-SqSpotifyZip
     Assert (Test-SqFile $zip $script:sqSpotify.Sha) 'Expected original ZIP in Downloads'
     Assert (-not (Test-SqSpotify $stage)) 'Empty stage reported installed'
+    [void][IO.Directory]::CreateDirectory("$stage\spotify-app\plugins")
+    [IO.File]::WriteAllText("$stage\spotify-app\plugins\spotify_phone.asi",'previous-version')
+    Assert (-not (Test-SqSpotify $stage)) 'Previous installation incorrectly considered current'
+
     Install-SqSpotify $stage $shared
     Assert (Test-SqSpotify $stage) 'Import not complete'
     $files = @(Get-ChildItem "$stage\spotify-app" -File -Recurse)
@@ -26,15 +30,17 @@ try {
     Set-SqSpotifySession $stage $true
     $locale = [IO.File]::ReadAllText((Join-Path $script:sqScripts 'mods\spotify-english.json')) | ConvertFrom-Json
     foreach ($name in $script:sqSpotify.Files.Keys) {
-        $hash = if ($name -eq 'scripts/spotify_phone.luau') { $locale.englishSha256 } else { $script:sqSpotify.Files[$name] }
+        $hash = if ($name -eq 'scripts/spotify_phone.luau') { $locale.runtimeSha256 } else { $script:sqSpotify.Files[$name] }
         Assert (Test-SqFile (Join-Path "$stage\bin" $name) $hash) "Session missing $name"
     }
     $english = [IO.File]::ReadAllText("$stage\bin\scripts\spotify_phone.luau")
-    foreach ($label in 'NOW PLAYING','Your Library','Liked Songs','Connect account','Search','Play all','Select Spotify on the radio wheel') {
+    foreach ($label in 'NOW PLAYING','Your Library','Liked Songs','Sign in','Search','Play all','Put your earbuds or the car radio on the Spotify station') {
         Assert ($english.Contains($label)) "Missing English label: $label"
     }
-    Assert ($english.Contains('sq_spotify_english_error(tostring(')) 'Native event translation missing'
-    Assert ($english.Contains('it.uri == "liked" then it.name = "Liked Songs"')) 'Generated liked playlist label not translated'
+    Assert ($english.Contains('local lang = "en"') -and $english.Contains('local function bridge_text(')) 'Official English UI/default missing'
+    Assert ($english.Contains('gameui.phone.app_add("spotify_phone", "Spotify", tile_icon, stock)') -and $english.Contains('spotify:screen') -and $english.Contains('spotify:glass')) 'Native renderer protocol or cloned phone page missing'
+    Assert ($english.Contains('if visible or clock - last_closed_at < 0.3 then return end') -and $english.Contains('open_input_ready = true')) 'Duplicate open/input-release guard missing'
+    Assert ($english.Contains('vise.input.just_pressed("F8")')) 'Standalone recovery missing' 
     Assert ((Get-SqViseConfig @('SpotifyApp','Wheelies')) -match 'frame_gen_compat = off') 'In-process overlay not forced'
     Assert ((Get-SqViseConfig @('Wheelies')) -notmatch 'frame_gen_compat') 'Other sessions affected'
     $englishTime=(Get-Item "$stage\bin\scripts\spotify_phone.luau").LastWriteTimeUtc
@@ -50,7 +56,7 @@ try {
     Assert ((Get-Content "$stage\bin\plugins\vise-luau.asi") -eq 'shared') 'VISE overwritten'
     Assert (Test-SqSpotify $stage) 'Staged download lost'
     Assert (Test-SqFile $zip $script:sqSpotify.Sha) 'Original ZIP changed'
-    'PASS: Spotify English, overlay config, import, isolation, exclusivity, re-enable, disable, original archive unchanged.'
+    'PASS: Spotify v1.3 native renderer/English, stale upgrade, input guard, overlay fallback, import, isolation, exclusivity, disable.'
 } finally {
     if (Test-Path -LiteralPath $stage) {
         $resolved = (Resolve-Path -LiteralPath $stage).Path
