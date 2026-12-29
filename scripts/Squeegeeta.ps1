@@ -21,50 +21,73 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
-# ---- Update at opening (2026-12-11, user: check on launch, update, then open the updated launcher) ----------------
-# `git fetch` with 15 s at most (offline or a slow GitHub opens what is here); when the branch is behind and can
-# fast-forward, `git pull --ff-only` and this script starts again from the updated file with -Updated; local changes
-# or a diverged branch are left alone. $script:updateNote says at the window's foot what happened.
+# ---- Update at opening ---------------------------------------------------------------
+# Start the fetch immediately, but let GUI construction proceed in parallel. The
+# headless Play shortcut still waits for its bounded update before starting the game.
 $script:updateNote = ''
 $script:runUpdated = $false
+$script:reloadAfter = $false
+$script:startupFetch = $null
+$script:startupFetchClock = $null
+$script:startupTouched = $false
+function Stop-SqStartupFetch {
+    if ($script:startupFetch) {
+        try { if (-not $script:startupFetch.HasExited) { $script:startupFetch.Kill() } } catch { }
+        $script:startupFetch.Dispose()
+        $script:startupFetch = $null
+    }
+}
+function Complete-SqStartupFetch([switch]$Wait, [switch]$AllowMerge) {
+    if (-not $script:startupFetch) { return $true }
+    $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $remaining = [Math]::Max(0, 15000 - [int]$script:startupFetchClock.ElapsedMilliseconds)
+        if ($Wait -and $remaining -gt 0) { [void]$script:startupFetch.WaitForExit($remaining) }
+        if (-not $script:startupFetch.HasExited) {
+            if (-not $Wait -and $script:startupFetchClock.ElapsedMilliseconds -lt 15000) { return $false }
+            Stop-SqStartupFetch
+            $script:updateNote = 'Update check timed out; using this build.'
+        } elseif ($script:startupFetch.ExitCode -ne 0) {
+            $script:updateNote = 'Update check failed (offline?); using this build.'
+        } else {
+            $count = & git -C $here rev-list --count 'HEAD..FETCH_HEAD' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Could not compare the fetched revision.' }
+            if ([int]$count -gt 0) {
+                if ($AllowMerge) {
+                    $out = & git -C $here merge --ff-only --quiet FETCH_HEAD 2>&1 | ForEach-Object { "$_" }
+                    if ($LASTEXITCODE -eq 0) {
+                        $script:runUpdated = $true
+                        $script:updateNote = 'Updated to the latest build.'
+                    } else {
+                        $script:updateNote = "Update not applied ($(($out | Select-Object -Last 1))); using this build."
+                    }
+                } else {
+                    $script:updateNote = 'Update available: click Update + reload.'
+                }
+            } else { $script:updateNote = 'Up to date.' }
+        }
+    } catch { $script:updateNote = "Update check failed: $($_.Exception.Message)" }
+    finally { $ErrorActionPreference = $oldEap }
+    Stop-SqStartupFetch
+    return $true
+}
 if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
     $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
         $branch = (& git -C $here rev-parse --abbrev-ref HEAD 2>$null)
         if ($branch -and $branch -ne 'HEAD') {
-            $fetch = Start-Process -FilePath 'git' -ArgumentList '-C', "`"$here`"", 'fetch', '--quiet', 'origin', 'rtx3080-baseline' `
-                -WindowStyle Hidden -PassThru
-            # (Windows PowerShell gives a -PassThru process no ExitCode unless its handle is taken while it runs:
-            # 12-11, every check read as failed.)
-            $null = $fetch.Handle
-            if (-not $fetch.WaitForExit(15000)) {
-                try { $fetch.Kill() } catch { }
-                $script:updateNote = 'Update check timed out: playing the build here.'
-            } elseif ($null -ne $fetch.ExitCode -and $fetch.ExitCode -ne 0) {
-                $script:updateNote = 'Update check failed (offline?): playing the build here.'
-            } else {
-                $behind = [int](& git -C $here rev-list --count 'HEAD..FETCH_HEAD' 2>$null)
-                if ($behind -gt 0) {
-                    $out = & git -C $here merge --ff-only --quiet FETCH_HEAD 2>&1 | ForEach-Object { "$_" }
-                    if ($LASTEXITCODE -eq 0) {
-                        # Run below, in this same process: a new powershell.exe started from here died with this one
-                        # under Windows Terminal (12-11: the shortcut's first opening showed nothing after an update).
-                        $script:runUpdated = $true
-                    }
-                    $script:updateNote = "Update not applied ($(($out | Select-Object -Last 1))): playing the build here."
-                } else {
-                    $script:updateNote = 'Up to date.'
-                }
-            }
+            $script:startupFetchClock = [Diagnostics.Stopwatch]::StartNew()
+            $script:startupFetch = Start-Process -FilePath 'git' -ArgumentList '-C', "`"$here`"", 'fetch', '--quiet', 'origin', 'rtx3080-baseline' -WindowStyle Hidden -PassThru
+            # Windows PowerShell requires taking the process handle before exit to retain ExitCode.
+            $null = $script:startupFetch.Handle
+            $script:updateNote = 'Checking for updates...'
+            if ($Play) { [void](Complete-SqStartupFetch -Wait -AllowMerge) }
         }
-    } catch { $script:updateNote = "Update check failed: $($_.Exception.Message)" }
+    } catch { Stop-SqStartupFetch; $script:updateNote = "Update check failed: $($_.Exception.Message)" }
     finally { $ErrorActionPreference = $oldEap }
-} elseif ($Updated) {
-    $script:updateNote = 'Updated to the latest build.'
-}
+} elseif ($Updated) { $script:updateNote = 'Updated to the latest build.' }
 if ($script:runUpdated) {
-    # The updated script, read anew from disk, in this process; this older one ends when it returns.
-    if ($Play) { & $PSCommandPath -Updated -Play } else { & $PSCommandPath -Updated }
+    & $PSCommandPath -Updated -Play
     exit 0
 }
 # The PC check and hardware profiles (2026-12-23): Check my PC, the Play tab's profile, and Setup-Squeegeeta.ps1 for a new PC.
@@ -1593,10 +1616,13 @@ $form.Controls.Add($tabs); $form.Controls.Add($help); $form.Controls.Add($bottom
 # A page: two columns of sections, each section put where the shorter column ends.
 $colW = 400; $labelW = 185
 $script:page = $null; $script:colY = @(12, 12); $script:col = 0
+$script:layoutPages = New-Object 'System.Collections.Generic.List[System.Windows.Forms.Control]'
 function New-Page([string]$Title) {
-    $p = New-Object System.Windows.Forms.TabPage
+    $p = [System.Windows.Forms.TabPage]::new()
     $p.Text = $Title; $p.BackColor = $pageBack; $p.AutoScroll = $true
     [void]$tabs.TabPages.Add($p)
+    # Batch row additions instead of recalculating scroll extents on every control.
+    $p.SuspendLayout(); $script:layoutPages.Add($p)
     $script:page = $p; $script:colY = @(12, 12); $script:col = 0
 }
 function Add-Section([string]$Title, [string]$Note = '', [switch]$Left) {
@@ -1604,18 +1630,18 @@ function Add-Section([string]$Title, [string]$Note = '', [switch]$Left) {
     $x = 16 + $script:col * ($colW + 20)
     $y = $script:colY[$script:col]
     if ($y -gt 12) { $y += 10 }
-    $h = New-Object System.Windows.Forms.Label
+    $h = [System.Windows.Forms.Label]::new()
     $h.Text = $Title; $h.Font = $headFont; $h.ForeColor = $accent; $h.AutoSize = $true
-    $h.Location = New-Object System.Drawing.Point($x, $y)
+    $h.Location = [System.Drawing.Point]::new($x, $y)
     $script:page.Controls.Add($h)
     $y += 26
     if ($Note) {
-        $n = New-Object System.Windows.Forms.Label
-        $n.Text = $Note; $n.ForeColor = $muted; $n.Location = New-Object System.Drawing.Point($x, $y)
+        $n = [System.Windows.Forms.Label]::new()
+        $n.Text = $Note; $n.ForeColor = $muted; $n.Location = [System.Drawing.Point]::new($x, $y)
         # As tall as its text (it was two lines at most, the rest cut off).
         $n.UseMnemonic = $false
-        $tall = [System.Windows.Forms.TextRenderer]::MeasureText($Note, $uiFont, (New-Object System.Drawing.Size(($colW - 24), 1000)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 4
-        $n.Size = New-Object System.Drawing.Size($colW, $tall)
+        $tall = [System.Windows.Forms.TextRenderer]::MeasureText($Note, $uiFont, ([System.Drawing.Size]::new(($colW - 24), 1000)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 4
+        $n.Size = [System.Drawing.Size]::new($colW, $tall)
         $script:page.Controls.Add($n); $y += $tall + 8
     }
     $script:colY[$script:col] = $y
@@ -1623,10 +1649,10 @@ function Add-Section([string]$Title, [string]$Note = '', [switch]$Left) {
 function Add-Row([string]$Label, [System.Windows.Forms.Control]$Control, [string]$About = '') {
     $x = 16 + $script:col * ($colW + 20)
     $y = $script:colY[$script:col]
-    $l = New-Object System.Windows.Forms.Label
+    $l = [System.Windows.Forms.Label]::new()
     $l.Text = $Label; $l.AutoEllipsis = $true; $l.UseMnemonic = $false
-    $l.Location = New-Object System.Drawing.Point($x, ($y + 4)); $l.Size = New-Object System.Drawing.Size($labelW, 20)
-    $Control.Location = New-Object System.Drawing.Point(($x + $labelW + 5), $y)
+    $l.Location = [System.Drawing.Point]::new($x, ($y + 4)); $l.Size = [System.Drawing.Size]::new($labelW, 20)
+    $Control.Location = [System.Drawing.Point]::new(($x + $labelW + 5), $y)
     if ($Control.Width -lt 50 -or $Control -is [System.Windows.Forms.ComboBox] -or $Control -is [System.Windows.Forms.TextBox]) {
         $Control.Width = $colW - $labelW - 5
     }
@@ -1637,10 +1663,10 @@ function Add-Row([string]$Label, [System.Windows.Forms.Control]$Control, [string
     $script:page.Controls.Add($l); $script:page.Controls.Add($Control)
     $script:colY[$script:col] = $y + [Math]::Max(30, $Control.Height + 8)
 }
-function Item([string]$Text, [string]$Value) { New-Object SqItem($Text, $Value) }
+function Item([string]$Text, [string]$Value) { [SqItem]::new($Text, $Value) }
 function New-Combo([object[]]$Items, [string]$Current) {
-    $c = New-Object SqCombo
-    foreach ($item in $Items) { [void]$c.Items.Add($item) }
+    $c = [SqCombo]::new()
+    $c.Items.AddRange($Items)
     $c.SelectedIndex = 0
     for ($i = 0; $i -lt $c.Items.Count; $i++) { if ($c.Items[$i].Value -eq $Current) { $c.SelectedIndex = $i } }
     return $c
@@ -2300,7 +2326,7 @@ function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primar
     $b.Location = New-Object System.Drawing.Point($script:buttonX, 12)
     $script:buttonX += $b.Width + 8
     if ($Primary) { $b.Font = $headFont }
-    $b.Add_Click($Click); $b.Add_MouseEnter($showButton); $b.Add_Enter($showButton)
+    $b.Add_Click({ $script:startupTouched = $true }); $b.Add_Click($Click); $b.Add_MouseEnter($showButton); $b.Add_Enter($showButton)
     $bottom.Controls.Add($b)
 }
 $script:run = $null
@@ -2513,6 +2539,9 @@ Add-Button 'Update + reload' 455 {
     # The latest from GitHub (what `git pull origin rtx3080-baseline` did by hand), the settings kept, then this
     # window opened again from the updated script; the game is not started.
     if ($script:run) { & $say 'The game is running: update after it ends.'; return }
+    if ($script:startupTimer) { $script:startupTimer.Stop() }
+    # A deliberate update may wait for the in-flight fetch, avoiding concurrent Git operations.
+    if ($script:startupFetch) { [void](Complete-SqStartupFetch -Wait) }
     Save-Settings (Get-Chosen)
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { & $say 'git is not installed: no update.'; return }
     & $say 'Updating...'
@@ -2537,7 +2566,33 @@ Add-Button 'Zip last run' 565 {
 if ($firstRun -and $script:hwRows) {
     try { Invoke-HardwareDetect; Save-Settings (Get-Chosen); & $say 'Settings picked for this PC (Play tab, Hardware profile).' } catch { & $say "This PC could not be read: $($_.Exception.Message)" }
 }
-Set-SqSkin $form; [void]$form.ShowDialog()
+foreach ($p in $script:layoutPages) { $p.ResumeLayout($true) }
+Set-SqSkin $form
+# Do not reload out from under someone editing or playing. A late update is offered
+# through the existing Update button once the user has interacted with the window.
+$script:startupTimer = $null
+if ($script:startupFetch) {
+    $form.KeyPreview = $true
+    $form.Add_KeyDown({ $script:startupTouched = $true })
+    $touch = { $script:startupTouched = $true }
+    function Register-SqStartupTouch($control) {
+        $control.Add_MouseDown($touch); $control.Add_MouseWheel($touch)
+        foreach ($child in $control.Controls) { Register-SqStartupTouch $child }
+    }
+    Register-SqStartupTouch $form
+    $script:startupTimer = New-Object System.Windows.Forms.Timer
+    $script:startupTimer.Interval = 250
+    $script:startupTimer.Add_Tick({
+        if (-not (Complete-SqStartupFetch -AllowMerge:(-not $script:startupTouched -and -not $script:run -and -not $script:sqSetup))) { return }
+        $script:startupTimer.Stop()
+        if ($script:runUpdated) { $script:reloadAfter = $true; $form.Close(); return }
+        if (-not $script:run) { $status.Text = $script:updateNote }
+    })
+    $form.Add_Shown({ $script:startupTimer.Start() })
+}
+[void]$form.ShowDialog()
+if ($script:startupTimer) { $script:startupTimer.Stop(); $script:startupTimer.Dispose(); $script:startupTimer = $null }
+Stop-SqStartupFetch
 
 # The window was closed while the game still runs: wait for it, then the note and the ZIP all the same.
 if ($script:run -and -not $script:run.Done) {

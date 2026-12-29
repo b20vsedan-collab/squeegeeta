@@ -1283,83 +1283,100 @@ function Install-SqCrx91([string]$LauncherHome, [string]$Source) {
 }
 
 function Add-SqCarsPage($Settings) {
+    # Exact manifest recognition: a known V29-or-newer pack cannot need V3-V29 migrations.
+    # Unknown/older installs retain the full existing migration path.
+    $knownNewerPack = $false
     try {
-        . (Join-Path $here 'scripts\CrxV3.ps1')
-        Install-SqCrxV3 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V3\pack3')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V3 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV4.ps1')
-        Install-SqCrxV4 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V4\pack4')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V4 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV5.ps1')
-        Install-SqCrxV5 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V5\pack5')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V5 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV6.ps1')
-        Install-SqCrxV6 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V6\pack6')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V6 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV8.ps1')
-        Install-SqCrxV8 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V8\pack8')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V8 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV9.ps1')
-        Install-SqCrxV9 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V9\pack9')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V9 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV10.ps1')
-        Install-SqCrxV10 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V10\pack10')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V10 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV11.ps1')
-        Install-SqCrxV11 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V11\pack11')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V11 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV12.ps1')
-        Install-SqCrxV12 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V12\pack12')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V12 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV13.ps1')
-        Install-SqCrxV13 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V13\pack13')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V13 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV14.ps1')
-        Install-SqCrxV14 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V14\pack14')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V14 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV15.ps1')
-        Install-SqCrxV15 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V15\pack15')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V15 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV16.ps1')
-        Install-SqCrxV16 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V16\pack16')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V16 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV17.ps1')
-        Install-SqCrxV17 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V17\pack17')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V17 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV18.ps1')
-        Install-SqCrxV18 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V18\pack18')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V18 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV19.ps1')
-        Install-SqCrxV19 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V19\pack19')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V19 installation failed') }
-    try {
-        . (Join-Path $here 'scripts\CrxV20.ps1')
-        Install-SqCrxV20 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V20\pack20')
-        Install-SqCrxV21 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V21\pack21')
-        Install-SqCrxV22 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V22\pack22')
-        Install-SqCrxV23 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V23\pack23')
-        Install-SqCrxV24 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V24\pack24')
-        Install-SqCrxV25 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V25\pack25')
-        Install-SqCrxV26 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V26\pack26')
-        Install-SqCrxV27 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V27\pack27')
-        Install-SqCrxV28 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V28\pack28')
-        Install-SqCrxV29 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V29\pack29')
-    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20/V21/V22/V23/V24/V25/V26/V27/V28/V29 installation failed') }
+        . (Join-Path $here 'scripts\CrxLocal.ps1')
+        $installedManifest = Join-Path $home_ 'own-cars\own-cars.txt'
+        if (Test-Path -LiteralPath $installedManifest -PathType Leaf) {
+            $installedHash = (Get-FileHash -LiteralPath $installedManifest -Algorithm SHA256).Hash
+            foreach ($p in $script:sqCrxLocal) {
+                if ($installedHash -eq $p.From -or $installedHash -eq $p.Files['own-cars.txt']) {
+                    $knownNewerPack = $true; break
+                }
+            }
+        }
+    } catch { $knownNewerPack = $false }
+    if (-not $knownNewerPack) {
+        try {
+            . (Join-Path $here 'scripts\CrxV3.ps1')
+            Install-SqCrxV3 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V3\pack3')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V3 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV4.ps1')
+            Install-SqCrxV4 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V4\pack4')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V4 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV5.ps1')
+            Install-SqCrxV5 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V5\pack5')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V5 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV6.ps1')
+            Install-SqCrxV6 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V6\pack6')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V6 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV8.ps1')
+            Install-SqCrxV8 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V8\pack8')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V8 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV9.ps1')
+            Install-SqCrxV9 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V9\pack9')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V9 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV10.ps1')
+            Install-SqCrxV10 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V10\pack10')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V10 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV11.ps1')
+            Install-SqCrxV11 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V11\pack11')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V11 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV12.ps1')
+            Install-SqCrxV12 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V12\pack12')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V12 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV13.ps1')
+            Install-SqCrxV13 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V13\pack13')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V13 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV14.ps1')
+            Install-SqCrxV14 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V14\pack14')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V14 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV15.ps1')
+            Install-SqCrxV15 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V15\pack15')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V15 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV16.ps1')
+            Install-SqCrxV16 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V16\pack16')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V16 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV17.ps1')
+            Install-SqCrxV17 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V17\pack17')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V17 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV18.ps1')
+            Install-SqCrxV18 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V18\pack18')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V18 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV19.ps1')
+            Install-SqCrxV19 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V19\pack19')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V19 installation failed') }
+        try {
+            . (Join-Path $here 'scripts\CrxV20.ps1')
+            Install-SqCrxV20 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V20\pack20')
+            Install-SqCrxV21 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V21\pack21')
+            Install-SqCrxV22 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V22\pack22')
+            Install-SqCrxV23 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V23\pack23')
+            Install-SqCrxV24 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V24\pack24')
+            Install-SqCrxV25 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V25\pack25')
+            Install-SqCrxV26 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V26\pack26')
+            Install-SqCrxV27 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V27\pack27')
+            Install-SqCrxV28 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V28\pack28')
+            Install-SqCrxV29 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V29\pack29')
+        } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20/V21/V22/V23/V24/V25/V26/V27/V28/V29 installation failed') }
+    }
     try {
         . (Join-Path $here 'scripts\CrxLocal.ps1')
         Install-SqCrxLocal $home_
@@ -1369,9 +1386,11 @@ function Add-SqCarsPage($Settings) {
         $obsolete = Join-Path (Get-SqStage $home_) "bin\scripts\squeegta_crx$version.luau"
         if (Test-Path -LiteralPath $obsolete -PathType Leaf) { Remove-Item -LiteralPath $obsolete -ErrorAction Stop }
     }
-    $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
-    try { Install-SqCrx91 $home_ $source91 }
-    catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
+    if (-not $knownNewerPack) {
+        $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
+        try { Install-SqCrx91 $home_ $source91 }
+        catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
+    }
 
     $outer = $script:page; $outer.AutoScroll = $false
     $labelW = 150   # (Add-Row's, narrower here: the real cars' names are long.)
@@ -1408,6 +1427,7 @@ function Add-SqCarsPage($Settings) {
         $p = New-Object System.Windows.Forms.TabPage
         $p.Text = $kind; $p.BackColor = $pageBack; $p.AutoScroll = $true
         [void]$kinds.TabPages.Add($p)
+        $p.SuspendLayout()
         $script:page = $p; $script:colY = @(14, 14)
         $cars = @($table | Where-Object Kind -eq $kind); $half = [Math]::Ceiling($cars.Count / 2)
         for ($i = 0; $i -lt $cars.Count; $i++) {
@@ -1419,6 +1439,7 @@ function Add-SqCarsPage($Settings) {
             if ($now -like 'own.*' -and $now -notin @($items | ForEach-Object Value)) { $now = '' }
             $script:modCarPicks[$c.Id] = Add-Choice $c.Name $items "$now" "Default is the game's own $($c.Name).$more The choice changes every one of them in the city, from the next Play."
         }
+        $p.ResumeLayout($true)
     }
     $script:page = $outer
     foreach ($c in $script:modCarPicks.Values) {
