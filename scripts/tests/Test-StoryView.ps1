@@ -25,7 +25,7 @@ function Capture-ModPage($name) {
     $image.Save((Join-Path $Out "$name.png"))
     $image.Dispose()
 }
-if ($help.Visible -or $script:sqTitles.Count -ne 9 -or $script:sqSession.SelectedIndex -ne 0) { throw 'Initial view' }
+if ($help.Visible -or $script:sqTitles.Count -ne 10 -or $script:sqSession.SelectedIndex -ne 0) { throw 'Initial view' }
 foreach ($id in $script:sqTitles.Keys) {
     $script:sqTitles[$id].PerformClick()
     if ($script:sqTitle.Text -ne $script:sqCards[$id][0]) { throw "Wrong help for $id" }
@@ -33,6 +33,14 @@ foreach ($id in $script:sqTitles.Keys) {
     if ((Get-Chosen).$id -ne '1') { throw "Readback failed for $id" }
     $script:modSwitch[$id].SelectedIndex=0
 }
+$keys=@($script:sqCards.Keys)
+if ([array]::IndexOf($keys,'SpotifyApp') -ne ([array]::IndexOf($keys,'CustomRadio') + 1)) { throw 'Spotify card order' }
+$script:modSwitch.CustomRadio.SelectedIndex=1
+$script:modSwitch.SpotifyApp.SelectedIndex=1
+if ((Get-Chosen).CustomRadio -ne '0' -or (Get-Chosen).SpotifyApp -ne '1' -or $script:sqTitle.Text -ne 'Spotify App') { throw 'Spotify must turn Custom Radio off' }
+$script:modSwitch.CustomRadio.SelectedIndex=1
+if ((Get-Chosen).CustomRadio -ne '1' -or (Get-Chosen).SpotifyApp -ne '0') { throw 'Custom Radio must turn Spotify off' }
+$script:modSwitch.CustomRadio.SelectedIndex=0
 foreach ($id in 'CustomRadio','Homestead','RealFlorida','KneeDown','BetterGps','Emotes') { $script:modSwitch[$id].SelectedIndex=1 }
 $script:sqTitles.CustomRadio.PerformClick()
 if (!$script:sqMusic.Visible) { throw 'Music folder missing' }

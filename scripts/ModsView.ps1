@@ -31,7 +31,7 @@ function Update-SqModSummary {
         $script:sqTitles[$key].Visible=!$solo
         $script:sqPaused[$key].Visible=$solo
     }
-    $script:sqSummary.Text=if ($solo) { 'VISF only   /   Other mods paused' } else { "$active of 9 extras on   /   Select a name for controls" }
+    $script:sqSummary.Text=if ($solo) { 'VISF only   /   Other mods paused' } else { "$active of $($script:sqCards.Count) extras on   /   Select a name for controls" }
     $script:sqInfo.Visible=!$solo
     $script:sqVisfBox.Visible=$solo
     $script:sqCarsLink.Visible=!$solo
@@ -47,21 +47,22 @@ function Add-SqModLibrary($Settings) {
     if (!$script:modSwitch) { $script:modSwitch=@{} }
     $script:sqTitles=@{}; $script:sqBadges=@{}; $script:sqPaused=@{}
     $script:sqCards=[ordered]@{
-        Wheelies=@('Wheelies','Balance a bike, quad or bicycle on one wheel. Invite a crew to ride with you.','Lift   Stick back + gas or Ctrl + W|Swerve   Hold horn and flick the stick|Crew   Hold D-pad right and tap L1|Settings   F12 or D-pad down + L1','Twelve O''Clock by ywsav. Uses VISE. Avoid running a second wheelie mod.')
+        Wheelies=@('Wheelies','Balance a bike, quad or bicycle on one wheel. Invite a crew to ride with you.','Lift   Stick back + gas or Ctrl + W|Swerve   Hold horn and flick the stick|Crew   Hold D-pad right and tap L1|Settings   F12 or D-pad down + L1','After 2.5 s up, Circle / B toggles seated and knee-knocker when the hint appears. R3 still looks back. By ywsav; uses VISE.')
         KneeDown=@('Knee Down','A first-person motorcycle camera that follows turns, braking, bumps and lean.','F7   Switch first and third person|Right stick   Look around','Manual download. Leave the Knee Down ZIP from libertycity.net in Downloads. Tune bike_camera.luau in mods-session\bin\scripts. By mrbobmac.')
         BetterGps=@('Better GPS','Route guidance with road arrows, shorter routes and minimap zoom.','Home   Open navigation settings|Arrow keys   Move and adjust','Smart routing can send you against one-way traffic. Choose Legal to follow road rules. x3GPS by Alexr03.')
         Dashboard=@('Dashboard','Speed, revs, fuel and warning lights for the vehicle you are driving.','\   Edit or save layout|Arrows and J / K   Move and resize|L   Switch units in edit mode|J / K   Indicators    L   Lights    ]   Lock','Seat belt is apostrophe. Unbuckle before exiting. Semicolon turns on hazards. US keyboard bindings. By Valenza.dev.')
         Homestead=@('Homestead','Buy, furnish and sell homes and garages using story money. Save manually after buying.','H on foot   Open menu|Hold H or L3 + R3   Open wheel','Keep Large vehicle collection off. Loading without Homestead can lose cars beyond 38. Furnished homes add CPU work. By seven, 93 MB.')
         ExtendedShops=@('Extended shops','Adds clothes, hair, tattoos and more to existing shops. Purchases spend story money.','R3 + D-pad right or Ctrl + M   Menu|R3 + D-pad up   Random look|View or V   Next color|D-pad or arrows   Navigate','Before disabling permanently, remove all mod styles for both characters in Styles and save. Added outfits need this mod. By iMex6K, 20 MB.')
         RealFlorida=@('Real Florida','Replaces signs, stores, locations, phone apps and brands throughout the world.','Automatic in game|Cars tab   Set real vehicle logos separately','Vehicle names follow Real logos. Overlapping graphics are skipped. Uses up to 1 GB of memory. By ZBGC, 0.5 GB download and 2 GB installed.')
-        CustomRadio=@('Custom radio','Play local music, public or unlisted links, or Spotify with the desktop app open.','Radio wheel   Choose Custom|D-pad up / down   Change track|X / Square   Next source','Add links in Pause > Custom Radio Settings > Sources. First link downloads about 150 MB of tools. By kunaiss.')
+        CustomRadio=@('Custom radio','Play local music, public or unlisted links, or Spotify. Only one music mod can be active.','Radio wheel   Choose Custom|D-pad up / down   Change track|X / Square   Next source','Add links in Pause > Custom Radio Settings > Sources. First link downloads about 150 MB of tools. By kunaiss.')
+        SpotifyApp=@('Spotify App','Spotify on the in-game phone. Only one music mod can be active: enabling this turns Custom Radio off.','Phone tile or F8   Open Spotify|Radio wheel   Choose Spotify','Leave the Spotify App ZIP in Downloads. Open desktop Spotify first; Premium needed. Optional account link for library/search. App in French. By LimPack.')
         Emotes=@('Emotes','Pick a dance or emote on foot. Nearby people can join in party mode.','Hold B or D-pad left + R3   Wheel|L1 / R1   Change page|Y / Triangle   Party mode|Move   Stop','Party mode is capped at 40 people. Music may be muted on streams. By VI Emotes contributors, 0.6 GB.')
     }
     $outer=$script:page
     $script:sqModsPage=$outer
     $tabs.Add_SelectedIndexChanged({ $help.Visible=($tabs.SelectedTab -ne $script:sqModsPage) })
     $outer.AutoScroll=$true
-    $box=New-SqModWidget $outer Panel '' 12 8 834 565
+    $box=New-SqModWidget $outer Panel '' 12 8 834 601
     $sessionLabel=New-SqModWidget $box Label 'Play with' 0 0 76 30
     $sessionLabel.Font=$headFont
     $script:sqSession=New-Combo @((Item 'Story mods' '0'),(Item 'VISF only' '1')) $Settings.VisfSolo
@@ -72,7 +73,7 @@ function Add-SqModLibrary($Settings) {
     $script:sqSummary.ForeColor=[SqSkin]::Teal
     $y=41
     foreach ($key in $script:sqCards.Keys) {
-        $group=switch ($key) { 'Wheelies' {'DRIVING'} 'Homestead' {'WORLD AND SHOPS'} 'CustomRadio' {'MUSIC AND EMOTES'} default {''} }
+        $group=switch ($key) { 'Wheelies' {'DRIVING'} 'Homestead' {'WORLD AND SHOPS'} 'CustomRadio' {'MUSIC AND EMOTES / ONE MUSIC MOD AT A TIME'} default {''} }
         if ($group) {
             $heading=New-SqModWidget $box Label $group 0 $y 400 26
             $heading.ForeColor=[SqSkin]::Pink
@@ -90,7 +91,17 @@ function Add-SqModLibrary($Settings) {
         $box.Controls.Add($c)
         $script:modSwitch[$key]=$c
         $c.Add_Enter({ Show-SqModDetails $this.Tag })
-        $c.Add_SelectedIndexChanged({ Show-SqModDetails $this.Tag; Update-SqModSummary })
+        $c.Add_SelectedIndexChanged({
+            $id=$this.Tag
+            if ($this.SelectedIndex -eq 1) {
+                $other=if ($id -eq 'SpotifyApp') {'CustomRadio'} elseif ($id -eq 'CustomRadio') {'SpotifyApp'}
+                if ($other -and $script:modSwitch.ContainsKey($other) -and $script:modSwitch[$other].SelectedIndex -eq 1) {
+                    $script:modSwitch[$other].SelectedIndex=0
+                }
+            }
+            Show-SqModDetails $id
+            Update-SqModSummary
+        })
         $y+=36
     }
     $script:sqInfo=New-SqModWidget $box Panel '' 409 46 421 326
@@ -135,15 +146,18 @@ function Add-SqModLibrary($Settings) {
         $c.SetBounds(($x+91),430,112,26); $c.AccessibleName=$label; $box.Controls.Add($c)
         if ($k -eq 'Vignette') { $script:modEdges=$c } else { $script:modTint=$c }
     }
-    $script:modState=New-SqModWidget $box Label '' 0 451 397 46
+    $script:modState=New-SqModWidget $box Label '' 0 487 397 46
     $script:modState.ForeColor=[SqSkin]::Muted
-    $script:sqNote=New-SqModWidget $box Label '' 0 498 828 25
+    $script:sqNote=New-SqModWidget $box Label '' 0 534 828 25
     $script:sqNote.ForeColor=[SqSkin]::Muted
-    $script:modInstall=New-SqModWidget $box Button 'Install / update' 0 528 172 33
+    $script:modInstall=New-SqModWidget $box Button 'Install / update' 0 564 172 33
     $script:modInstall.Tag='primary'
-    $script:sqRemove=New-SqModWidget $box Button 'Uninstall all mods...' 650 528 180 33
+    $script:sqRemove=New-SqModWidget $box Button 'Uninstall all mods...' 650 564 180 33
     $script:sqSession.Add_SelectedIndexChanged({ Update-SqModSummary })
     $form.Add_Shown({ Show-SqModDetails 'Wheelies' })
+    if ($script:modSwitch.SpotifyApp.SelectedIndex -eq 1 -and $script:modSwitch.CustomRadio.SelectedIndex -eq 1) {
+        $script:modSwitch.CustomRadio.SelectedIndex=0
+    }
     Show-SqModDetails 'Wheelies'
     Update-SqModSummary
 }

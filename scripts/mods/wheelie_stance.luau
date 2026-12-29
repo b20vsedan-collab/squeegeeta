@@ -9,11 +9,24 @@ local ped0,bike0,rig,rear,knock,oldpitch,seatGrip,gripIds
 local lastCamera,lastWrite,clock,poseSent,failed= nil,-10,0,false,false
 local poseHandle=nil
 local fitJob,blockedBike,loggedPose,unavailable
-local ZERO=v(0,0,0)
-local LOOK_BEHIND=0x9959A6F0
+local promptLabel,promptHud,promptPlayStation,poseReadback,promptMenuOpen,promptRendered
+local promptReady=false
+local promptGateLogged=false
+-- Default controller scheme's Circle/B action is duck/crouch. Do not touch
+-- R3 (look behind), L3, or any frontend/back action.
+local CIRCLE_DRIVING={vise.joaat("INPUT_VEH_DUCK"),vise.joaat("INPUT_DUCK")}
 local function num(x) return type(x)=="number" and x==x and math.abs(x)<1e7 end
 local function native(name,sig,...)
     return N.call(name,sig,...)
+end
+local function gameplayPrompt()
+    -- A missing optional camera/UI native must never disable the rider pose.
+    local ok1,game=pcall(native,"CAMERA::IS_GAMEPLAY_CAM_RENDERING","->b")
+    local ok2,cinematic=pcall(native,"CAMERA::IS_CINEMATIC_CAM_RENDERING","->b")
+    if (not ok1 or not ok2 or type(game)~="boolean" or type(cinematic)~="boolean") and not promptGateLogged then
+        promptGateLogged=true;vise.log("Squeegeeta wheelie stance: contextual camera gate unavailable; automatic stance remains active")
+    end
+    return ok1 and game==true and ok2 and cinematic==false
 end
 local function vec(name,sig,...)
     local x,y,z=native(name,sig,...)
@@ -131,6 +144,7 @@ local function reset()
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
     ped0,bike0=nil,nil
     fitJob=nil
+    promptLabel=nil;poseReadback=nil;promptRendered=false
     state=M.new_state()
 end
 local function fail(reason)
@@ -186,31 +200,41 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
         -- If a passenger is on the rear seat, don't put the rider's knee there.
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
         if type(passenger)=="number" and passenger==0 then
-            if not fitJob then
-                fitJob=coroutine.create(function()
-                    local k=M.fit_knocker(rig,rear,pitch,hands,coroutine.yield)
-                    if k then -- Validate the full blend before enabling R3.
-                        for j=0,10 do if not M.solve(rig,rig.ref.ROOT,1,k,j/10,pitch,hands,0) then return nil end end
-                    end
-                    return k
-                end)
-            end
-            for _=1,2 do
-                local ok,k=coroutine.resume(fitJob)
-                if not ok or coroutine.status(fitJob)=="dead" then
-                    knock=ok and k or nil;fitJob=nil
-                    if not knock then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only") end
-                    break
+            if not fitJob then fitJob=M.begin_fit(rig,rear,pitch,hands) end
+            local done,k=M.advance_fit(fitJob,2)
+            if done then
+                if k then -- Validate the full blend before enabling Circle/B.
+                    for j=0,10 do if not M.solve(rig,rig.ref.ROOT,1,k,j/10,pitch,hands,0) then k=nil;break end end
                 end
+                knock=k;fitJob=nil
+                if not knock then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only")
+                else vise.log("Squeegeeta wheelie stance: rear seat fit validated") end
             end
         else rear=nil;fitJob=nil;vise.log("Squeegeeta wheelie stance: rear passenger; seated only") end
     end
-    local pressed=I.pad_connected() and I.pad_just_pressed("R3")
+    local pad=I.pad_connected()
+    -- Consume the raw edge even before unlock so a held button cannot toggle
+    -- when the hint first appears. A fresh press is required after 2.5 s.
+    local circle=pad and I.pad_just_pressed("B")
+    local uiAvailable=promptReady and (not promptMenuOpen or not promptMenuOpen())
+    local viewOK=pad and uiAvailable and up and pitch>=12 and (state.unlocked or state.time>=2.4) and gameplayPrompt()
+    local context=viewOK and state.unlocked and state.active and not state.landing
+    local pressed=context and promptLabel~=nil and promptRendered and circle
+    local wasStanding,wasUnlocked=state.standing,state.unlocked
     state=M.step(state,dt,true,up,pitch,rate,pressed,knock~=nil)
-    if state.unlocked and I.pad_connected() then
-        -- Only the look-behind action (not either analog axis, nitrous, or
-        -- steering), and only after the automatic 2.5-second transition.
-        native("PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,LOOK_BEHIND,false)
+    local eligible=viewOK and state.unlocked and state.active and not state.landing
+    if eligible then
+        local family=I.pad_type and I.pad_type() or "xbox"
+        promptPlayStation=family=="dualshock" or family=="dualsense"
+        promptLabel=state.standing and "SIT DOWN" or "KNEE-KNOCKER"
+        if promptRendered then
+            for _,action in ipairs(CIRCLE_DRIVING) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
+        end
+    else promptLabel=nil;promptRendered=false end
+    if state.unlocked and not wasUnlocked then
+        vise.log("Squeegeeta wheelie stance: 2.5s reached; automatic knee-knocker, Circle/B changes stance")
+    elseif pressed and state.standing~=wasStanding then
+        vise.log("Squeegeeta wheelie stance: Circle/B -> "..(state.standing and "knee-knocker" or "seated"))
     end
     if not state.active and not state.landing then reset();return end
     local root=boneFrame(p,"ROOT",f,false)
@@ -225,7 +249,18 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
     local ok,err=P.set_many(p,result.bones,{weight=1,additive=false,ttl=130})
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent=p,true
-    if not loggedPose then vise.log("Squeegeeta wheelie stance: live rig accepted by VISE; R3 after 2.5 seconds if rear seat fits");loggedPose=true end
+    if not loggedPose then vise.log("Squeegeeta wheelie stance: live rig accepted by VISE; contextual Circle/B after 2.5 seconds");loggedPose=true end
+    -- A batch accepted by the service is not proof of visible movement.
+    -- Sample native bone coordinates at settled endpoints once per lift.
+    local settled=state.lean>=0.99 and not state.landing and ((state.k==1 and "knee-knocker") or (state.k==0 and "seated"))
+    if settled and poseReadback~=settled then
+        local actual=vec("PED::GET_PED_BONE_COORDS","h,i32,v3->v3",p,TAG.Head,0,0,0)
+        if actual then
+            local measured=sub(localPoint(f,actual),rig.ref.Head.p)
+            vise.log(string.format("Squeegeeta wheelie stance readback %s: head target %.2f,%.2f,%.2f m; measured %.2f,%.2f,%.2f m",settled,result.head[1],result.head[2],result.head[3],measured[1],measured[2],measured[3]))
+            poseReadback=settled
+        end
+    end
     if cameraEnabled and native("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE","->b")==true then
         publish(worldVector(f,result.head),false)
     else publish(nil) end
@@ -233,6 +268,40 @@ end
 -- Do not carry a previous session's head displacement into a new ride.
 pcall(vise.storage.remove,"sq_wheelie_view")
 local R={}
+-- Reuse the installed UI kit's native game-frame HUD layer; its vendor tick
+-- already draws this, so no extra UI thread, asset pack or game interaction.
+function R.bind_ui(UI,menuOpen)
+    if not (UI and UI.hud and UI.hints and UI.draw and UI.look) then return end
+    if promptHud then return end
+    local D,H=UI.draw,UI.look.hints
+    promptMenuOpen=menuOpen
+    local ok,h=pcall(UI.hud,function()
+        promptRendered=false
+        if not promptLabel or (menuOpen and menuOpen()) then return end
+        local x,capY=D.width()-H.right,H.cap_top
+        if not promptPlayStation then
+            UI.hints({{"btn_b",promptLabel}},x,capY)
+            promptRendered=true
+            return
+        end
+        -- Native UI-kit shapes draw the PS Circle symbol (the installed kit
+        -- only has Xbox lettered face buttons). Scale with its HUD metrics.
+        local b=H.button;local y=capY-(H.cap_top-H.button_top)
+        local ink,white={22,22,25,1},{249,249,249,1}
+        D.shape("circle",x-b,y,b,b,ink)
+        D.shape("circle",x-b+b*.10,y+b*.10,b*.80,b*.80,white)
+        D.shape("circle",x-b+b*.25,y+b*.25,b*.50,b*.50,ink)
+        local size=D.cap_size(H.cap,"heavy");local right=x-b-H.word_gap
+        for _,dx in ipairs({-H.outline,H.outline}) do
+            for _,dy in ipairs({-H.outline,H.outline}) do
+                D.text(promptLabel,right+dx,capY+dy,{size=size,face="heavy",color=ink,align="right",capline=true,tracking=H.tracking})
+            end
+        end
+        D.text(promptLabel,right,capY,{size=size,face="heavy",color=white,align="right",capline=true,tracking=H.tracking})
+        promptRendered=true
+    end)
+    if ok and h then promptHud=h;promptReady=true else vise.log("Squeegeeta wheelie stance: contextual HUD unavailable") end
+end
 function R.tick(...)
     local ok,err=pcall(tick,...)
     if not ok then fail(err) end

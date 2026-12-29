@@ -426,6 +426,7 @@ $defaults = [ordered]@{
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
     Vignette = 'default'          # default | off: the game's dark edges (Mods tab)
     ColorTint = 'default'         # default | off: the game's yellow-green tint (Mods tab)
+    SpotifyApp = '0'              # Local Spotify phone mod; mutually exclusive with Custom Radio
     CustomRadio = '0'             # 1: kunaiss's Custom Radio: YouTube and SoundCloud links, own songs, Spotify, on VISE
     Dashboard = '0'               # 1: Valenza.dev's car dashboard on screen, on VISE
     Emotes = '0'                  # 1: VI Emotes' emote wheel, on VISE

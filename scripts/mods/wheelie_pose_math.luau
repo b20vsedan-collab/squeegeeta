@@ -185,7 +185,7 @@ local function arms(r,out,hands)
 end
 -- Find a real reachable knee contact near the rear seat. Choose hip/torso
 -- angles by solving both arms and the brake-side leg across a small search.
-function M.fit_knocker(r,rear,pitch,hands,yieldStep)
+function M.begin_fit(r,rear,pitch,hands)
     if not rear then return nil end
     local ref=r.ref
     local knee=add(rear,v(-0.07,0,0.06))
@@ -193,8 +193,17 @@ function M.fit_knocker(r,rear,pitch,hands,yieldStep)
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
     local oldtorso=sub(ref.Head.p,ref.Spine_Root.p)
-    local want=clamp(pitch+5,25,85); local best,bestcost
-    for h=10,85,5 do
+    return {rig=r,ref=ref,knee=knee,thigh=thigh,calf=calf,oldtorso=oldtorso,want=clamp(pitch+5,25,85),hands=hands,next_h=10}
+end
+-- VISE's restricted Luau runtime does not expose coroutine. Advance an
+-- explicit, bounded search cursor each tick; no yielding/scheduler needed.
+function M.advance_fit(job,budget)
+    if not job then return true,nil end
+    local r,ref,knee,thigh,calf,oldtorso,want,hands=job.rig,job.ref,job.knee,job.thigh,job.calf,job.oldtorso,job.want,job.hands
+    for _=1,budget do
+        local h=job.next_h
+        if h>85 then return true,job.best end
+        job.next_h=h+5
         local dir=unit(v(0.12,sin(rad(h)),cos(rad(h))))
         local hip=add(knee,mul(dir,thigh))
         local shift=sub(hip,ref.L_Thigh.p)
@@ -210,15 +219,16 @@ function M.fit_knocker(r,rear,pitch,hands,yieldStep)
                    and arms(r,out,hands) then
                     local rise=out.Head.p[3]-ref.Head.p[3]
                     local cost=abs(t-want)*0.015+abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5-rise*0.8
-                    if rise>0.08 and (not bestcost or cost<bestcost) then best,bestcost={shift=shift,angle=t,knee=knee,ankle=ankle},cost end
+                    if rise>0.08 and (not job.bestcost or cost<job.bestcost) then job.best,job.bestcost={shift=shift,angle=t,knee=knee,ankle=ankle},cost end
                 end
             end
         end
-        -- Runtime splits the bounded fit search across frames, rather than
-        -- running the whole search on the game thread on the 2.5-second mark.
-        if yieldStep then yieldStep() end
     end
-    return best
+    return job.next_h>85,job.best
+end
+function M.fit_knocker(r,rear,pitch,hands)
+    local done,best=M.advance_fit(M.begin_fit(r,rear,pitch,hands),16)
+    return done and best or nil
 end
 -- Solve an arbitrary blend, pin hands and brake foot throughout instead of
 -- interpolating pre-baked bone rotations (which makes endpoints drift).

@@ -68,6 +68,18 @@ $script:sqRadio = @{
     Size = 1934366L; Sha = '6820D2230ACFD2649D3EE6687D415E18FB4AB9A56B3579170AAF3ED2AA0F1172'
     Asi = 'E54E7C130ECE9FA7D21E4E050F05D009131A9F4C3C150023DC95A1BCC82B9AAE'
 }
+# The player's local Spotify App ZIP, pinned to the reviewed download. Keep VISE and shared libraries from our normal package.
+$script:sqSpotify = @{
+    Zip = 'spotify-app-mod-prilozhenie-spotify-v_1797600054_968771.zip'
+    Sha = '76F81A7F17D10B8F3305ACB4B5C87E8E795819623471A058AEF3FACC8A8D1617'
+    Files = [ordered]@{
+        'plugins/spotify_phone.asi' = '00C9806E047995E5A95C2615E721F2B6E01DE8856D0B7D55F9A77CE08EF18EC5'
+        'plugins/vi_radio.asi' = '88F607EBDF4D8BC173A99FBD1A6EED24E60DF7EA2E47EE1A1A5E2043EE448FEB'
+        'plugins/vi_radio.toml' = '94ABAB4B813FAA538C938D06C2C0B0F6D6DB400496534A92FAD8621045A24C0A'
+        'scripts/spotify_phone.luau' = '27F46E1BF0C78D745390272C72A527A959262E5EBAEC121325CDC969E8197039'
+        'scripts/spotify_phone/icon.png' = '903A713AF50FCD80C37A4EEF13E6DCE96850A7899F9F07DA63F947DAF4A86572'
+    }
+}
 $script:sqEmotes = @{
     Url = 'https://github.com/skicarver522/VI-Emotes/releases/download/v2.0.1/VI-Emotes-v2.0.1.zip'
     Size = 594091764L; Sha = '7812E1754D6A95B3B2E4D2173A0CD0E122DEA43DD109E8DB102C2D680005C652'
@@ -128,6 +140,7 @@ $script:sqFlorida = @{
 $script:sqMods = [ordered]@{
     Wheelies = @{ Name = 'Wheelies'; Test = { param($Stage) Test-SqWheelies $Stage } }
     CustomRadio = @{ Name = 'Custom radio'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqRadio $Stage) } }
+    SpotifyApp = @{ Name = 'Spotify App'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqSpotify $Stage) } }
     Dashboard = @{ Name = 'Dashboard'; Test = { param($Stage) Test-SqPackage $Stage 'VISE' } }
     Emotes = @{ Name = 'Emotes'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqEmotes $Stage) } }
     Homestead = @{ Name = 'Homestead'; Test = { param($Stage) Test-SqHomestead $Stage } }
@@ -138,8 +151,11 @@ $script:sqMods = [ordered]@{
     TrueKeys = @{ Name = 'Truekeys'; Test = { param($Stage) Test-SqTrueKeys $Stage } }
 }
 # These run on VISE, which is there while any of them is on.
-$script:sqViseMods = 'Wheelies', 'CustomRadio', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown', 'RealFlorida'
-function Get-SqModsOn($s) { @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' }) }
+$script:sqViseMods = 'Wheelies', 'CustomRadio', 'SpotifyApp', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown', 'RealFlorida'
+function Get-SqModsOn($s) {
+    # Also enforce exclusion for settings saved outside the UI (Spotify wins if both are on).
+    @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' -and ($_ -ne 'CustomRadio' -or $s.SpotifyApp -ne '1') })
+}
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
 # The Cars tab's table: each car of the game that can be modded, its kinds, and its lines of the pack's list.
@@ -523,6 +539,52 @@ function Install-SqRadio([string]$Stage, $Shared) {
     if (-not (Test-SqRadio $Stage)) { throw 'Custom radio did not install completely. An antivirus may have removed it: add the exceptions (Check my PC), then try again.' }
 }
 
+# Spotify App is imported locally, not redistributed. Only its own five runtime files are allowed.
+function Get-SqSpotifyZip { Join-Path $env:USERPROFILE ("Downloads\" + $script:sqSpotify.Zip) }
+function Test-SqSpotify([string]$Stage) {
+    foreach ($name in $script:sqSpotify.Files.Keys) {
+        if (-not (Test-SqFile (Join-Path "$Stage\spotify-app" $name) $script:sqSpotify.Files[$name])) { return $false }
+    }
+    return $true
+}
+function Install-SqSpotify([string]$Stage, $Shared) {
+    if (Test-SqSpotify $Stage) { return }
+    $zip = Get-SqSpotifyZip
+    $Shared.message = 'Spotify App: checking your downloaded ZIP...'
+    if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { throw "Spotify App: leave $($script:sqSpotify.Zip) in Downloads, then try again." }
+    if (-not (Test-SqFile $zip $script:sqSpotify.Sha)) { throw 'Spotify App: the downloaded ZIP does not match the reviewed package.' }
+    $dir = "$Stage\spotify-app"
+    Expand-SqZip $zip 'Spotify App' $Shared {
+        param($n)
+        $n = $n.Replace('\','/')
+        $prefix = 'SpotifyAppMod/mod-files/'
+        if ($n.StartsWith($prefix, [StringComparison]::Ordinal)) {
+            $name = $n.Substring($prefix.Length)
+            if ($script:sqSpotify.Files.Contains($name) -or $name -match '^licenses/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$') {
+                Join-Path $dir $name
+            }
+        } elseif ($n -match '^SpotifyAppMod/(README\.md|LICENSE|THIRD-PARTY-NOTICES(?:\.md|\.txt)?)$') {
+            Join-Path "$dir\notices" $Matches[1]
+        }
+    }
+    if (-not (Test-SqSpotify $Stage)) { throw 'Spotify App did not install completely. Check the local ZIP and antivirus, then try again.' }
+}
+function Set-SqSpotifySession([string]$Stage, [bool]$Enabled) {
+    if ($Enabled -and -not (Test-SqSpotify $Stage)) { throw 'Spotify App is not complete. Press Install / update on the Mods tab.' }
+    foreach ($name in $script:sqSpotify.Files.Keys) {
+        $to = Join-Path "$Stage\bin" $name
+        if ($Enabled) {
+            # Keep the author's patched radio companion and auto_update = off, even if a stale session has other files.
+            if (-not (Test-SqFile $to $script:sqSpotify.Files[$name])) {
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+                Copy-Item -LiteralPath (Join-Path "$Stage\spotify-app" $name) -Destination $to -Force
+            }
+        } elseif (Test-Path -LiteralPath $to -PathType Leaf) {
+            Remove-Item -LiteralPath $to -Force
+        }
+    }
+}
+
 # VI Emotes: its plugin and script in emotes\, its 600 MB of animations straight where the session has them (nothing reads
 # them without the script). installed.txt comes last.
 function Test-SqEmotes([string]$Stage) {
@@ -859,6 +921,7 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
 -- sq-wheelie-stance begin
 local sqPoseOK, sqPose = pcall(require, "wheelie_stance")
 if sqPoseOK and type(sqPose) == "table" then
+    sqPose.bind_ui(UI, function() return not UI or (page and page.is_open) end)
     vise.on_tick(function(dt)
         sqPose.tick(dt, bike, kind, dial.on and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__)
     end)
@@ -1053,7 +1116,8 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
             . "$Scripts\StoryMods.ps1"
             if ($Mods | Where-Object { $_ -in $script:sqViseMods }) { Install-SqPackage $Stage 'VISE' @('vise_core.dll', 'xinput1_4.dll', 'vise-luau.asi') 'Getting VISE, which runs these mods' $Refresh $Shared }
             if ($Mods -contains 'Wheelies') { Install-SqPackage $Stage 'Wheelies' @('TwelveOClock.luau') 'Wheelies: getting Twelve O''Clock' $Refresh $Shared }
-            if ($Mods -contains 'CustomRadio') { Install-SqRadio $Stage $Shared }
+            if ($Mods -contains 'SpotifyApp') { Install-SqSpotify $Stage $Shared }
+            elseif ($Mods -contains 'CustomRadio') { Install-SqRadio $Stage $Shared }
             if ($Mods -contains 'Emotes') { Install-SqEmotes $Stage $Shared }
             if ($Mods -contains 'TrueKeys') { Install-SqTrueKeys $Stage $Shared }
             if ($Mods -contains 'Homestead') { Install-SqHomestead $Stage $Shared }
@@ -1095,6 +1159,7 @@ function Backup-SqSaves([string]$Data, [string]$LauncherHome) {
 
 # The engine's folder for a session with mods, holding only what is switched on; returns the program to start.
 function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [string[]]$Mods, [bool]$Logos) {
+    if ($Mods -contains 'SpotifyApp') { $Mods = @($Mods | Where-Object { $_ -ne 'CustomRadio' }) }
     $stage = Get-SqStage $LauncherHome; $bin = Join-Path $stage 'bin'; $source = Split-Path -Parent $Engine
     [void][IO.Directory]::CreateDirectory($bin)
     # (The same program name: NVIDIA's shader heap setting goes by it.)
@@ -1193,6 +1258,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
             if ($Mods -contains $m) { Copy-SqNewer $starts[$m][$i] $to } elseif (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Force }
         }
     }
+    Set-SqSpotifySession $stage ($Mods -contains 'SpotifyApp')
     if ($Mods -contains 'KneeDown') { Repair-SqKnee $stage }
     if ($Mods -contains 'ExtendedShops') { Set-SqShopsSettings $stage $GameDir }
     if ($Mods -contains 'Wheelies') {
@@ -1299,8 +1365,8 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
     # What each of VISE's writes there once it runs.
-    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
-    foreach ($m in $ready.Keys) { if ($Run.Settings.$m -eq '1') { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { 'worked.' } else { 'did not start.' })" } }
+    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; SpotifyApp = "(?s)(?=.*loaded plugin 'spotify_phone\.asi')(?=.*loaded plugin 'vi_radio\.asi')"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
+    foreach ($m in $ready.Keys) { if ($m -in (Get-SqModsOn $Run.Settings)) { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { if ($m -eq 'SpotifyApp') {'plugins loaded.'} else {'worked.'} } else { 'did not start.' })" } }
     if ($Run.Settings.Homestead -eq '1') {
         $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue
         $text = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { (Get-Content -LiteralPath $log.FullName -Raw) -replace '(?s)^.*(?=loaded into process )' })
@@ -1643,7 +1709,7 @@ function Show-SqModState {
         $there=$false
         try { $there=& $script:sqMods[$id].Test (Get-SqStage $home_) } catch {}
         $badge=$script:sqBadges[$id]
-        $badge.Text=if ($there) {'Installed'} elseif ($id -eq 'KneeDown') {'Local ZIP'} else {'Not installed'}
+        $badge.Text=if ($there) {'Installed'} elseif ($id -in 'KneeDown', 'SpotifyApp') {'Local ZIP'} else {'Not installed'}
         $badge.ForeColor=if ($there) {[SqSkin]::Teal} else {[SqSkin]::Muted}
     }
     $tk=$false
