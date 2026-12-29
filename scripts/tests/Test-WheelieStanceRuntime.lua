@@ -56,6 +56,9 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
      local n=row.bone:sub(6)
      out[n]=M.worldof(out[M.parent[n]],{p={row.pos.x,row.pos.y,row.pos.z},q={row.rot.x,row.rot.y,row.rot.z,row.rot.w}})
  end
+ local a,b=out.Head.q,ref.Head.q
+ local similarity=math.abs(a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4])
+ assert(similarity>0.93,"head rotated away from sampled orientation")
  posed=out;return true end,clear_all=function()cleared=cleared+1;posed=nil;return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not s:find("native riding unchanged",1,true),s);print(s) end}
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
@@ -64,7 +67,20 @@ local R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
 R.bind_ui({hud=function(fn)hud=fn;return {} end,hints=function(rows)assert(rows[1][1]=="btn_b");label=rows[1][2] end,
  draw={width=function()return 1920 end,shape=function(n)assert(n=="circle");shapes=shapes+1 end,cap_size=function()return 22 end,text=function(s)label=s end},
  look={hints={right=40,cap_top=991,cap=17,button=30,button_top=985,word_gap=10,outline=1,tracking=1}}},function()return menu end)
-local function step(n) for i=1,n do label=nil;hud();R.tick(1/60,"bike","street",true,menu,not onground,true) end end
+local maxSteps=0
+local function step(n,dt)
+    for i=1,n do
+        label=nil;hud()
+        local count=0
+        debug.sethook(function() count=count+100 end,"",100)
+        R.tick(dt or 1/60,"bike","street",true,menu,not onground,true)
+        debug.sethook()
+        maxSteps=math.max(maxSteps,count)
+        -- Includes expensive mock-native bone reconstruction; retain headroom
+        -- below VISE's 120k Luau budget. PUC Lua counts are a proxy, not VISE itself.
+        assert(count<90000,"unbounded wheelie callback: "..count)
+    end
+end
 step(119); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not label and storage.sq_wheelie_view)
 local a=storage.sq_wheelie_view
 step(90);assert(lookBehind>0 and storage.sq_wheelie_view~=a and label=="SIT DOWN" and shapes>0)
@@ -78,4 +94,10 @@ fp=false;step(2);assert(not storage.sq_wheelie_view and label=="SIT DOWN")
 fp=true;step(20);assert(storage.sq_wheelie_view)
 pitch=9;onground=true;step(40);assert(cleared>0 and not storage.sq_wheelie_view and not label)
 disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not label)
+-- Reuse the same controller after landing at the actual live test framerate.
+pitch=60;onground=false;family="dualshock";step(74,1/30)
+assert(not label,"unlocked before 2.5 s")
+step(7,1/30);assert(label=="SIT DOWN","auto stance not reached at 30 Hz")
+pitch=9;onground=true;step(24,1/30);assert(not label)
+print("Maximum mocked callback instructions: "..maxSteps)
 print("PASS: mocked VISE with coroutine=nil, incremental fit, Circle and B HUD, early press ignored, toggle, cinematic guard, camera switch, landing")

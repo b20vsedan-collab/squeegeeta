@@ -185,6 +185,8 @@ local function arms(r,out,hands)
 end
 -- Find a real reachable knee contact near the rear seat. Choose hip/torso
 -- angles by solving both arms and the brake-side leg across a small search.
+-- A fitting job first rejects hip positions that cannot preserve both leg lengths.
+-- Search toward the desired pose first, then validate one blend sample per work item.
 function M.begin_fit(r,rear,pitch,hands)
     if not rear then return nil end
     local ref=r.ref
@@ -192,43 +194,75 @@ function M.begin_fit(r,rear,pitch,hands)
     if knee[2]>ref.Pelvis.p[2]+0.03 or length(sub(knee,ref.Pelvis.p))>0.75 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
+    local ankle=add(knee,mul(unit(v(-0.06,-0.95,-0.28)),calf))
+    local rthigh=length(sub(ref.R_Calf.p,ref.R_Thigh.p))
+    local rcalf=length(sub(ref.R_Foot.p,ref.R_Calf.p))
     local oldtorso=sub(ref.Head.p,ref.Spine_Root.p)
-    return {rig=r,ref=ref,knee=knee,thigh=thigh,calf=calf,oldtorso=oldtorso,want=clamp(pitch+5,25,85),hands=hands,next_h=10}
+    local want=clamp(pitch+5,25,85)
+    local hips,angles={},{}
+    for h=10,85,5 do
+        local hip=add(knee,mul(unit(v(0.12,sin(rad(h)),cos(rad(h)))),thigh))
+        local shift=sub(hip,ref.L_Thigh.p)
+        if shift[3]>0.08 and shift[3]<0.55 and length(shift)<0.65 then
+            local lk=bend(hip,nil,ankle,knee,thigh,calf)
+            local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
+            if lk and rk and length(sub(lk,knee))<0.006 then
+                hips[#hips+1]={shift=shift,cost=abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5}
+            end
+        end
+        angles[#angles+1]=h
+    end
+    table.sort(hips,function(a,b) return a.cost<b.cost end)
+    table.sort(angles,function(a,b) return abs(a-want)<abs(b-want) end)
+    -- A cheap priority ordering, not an exhaustive IK pass in the tick callback.
+    local candidates={}
+    for i,h in ipairs(hips) do
+        for _,t in ipairs(angles) do
+            candidates[#candidates+1]={i=i,angle=t,cost=h.cost+abs(t-want)*0.015}
+        end
+    end
+    table.sort(candidates,function(a,b) return a.cost<b.cost end)
+    return {rig=r,ref=ref,knee=knee,ankle=ankle,oldtorso=oldtorso,hands=hands,pitch=pitch,
+        hips=hips,candidates=candidates,next_candidate=1}
 end
--- VISE's restricted Luau runtime does not expose coroutine. Advance an
--- explicit, bounded search cursor each tick; no yielding/scheduler needed.
+-- A work item is ONE candidate arm solve or ONE validation pose, never a full
+-- row of 16 candidates or 11 simultaneous solve calls. VISE limits callbacks
+-- to 120000 VM steps, including the vendor wheelie controller.
 function M.advance_fit(job,budget)
     if not job then return true,nil end
-    local r,ref,knee,thigh,calf,oldtorso,want,hands=job.rig,job.ref,job.knee,job.thigh,job.calf,job.oldtorso,job.want,job.hands
+    local r,ref=job.rig,job.ref
     for _=1,budget do
-        local h=job.next_h
-        if h>85 then return true,job.best end
-        job.next_h=h+5
-        local dir=unit(v(0.12,sin(rad(h)),cos(rad(h))))
-        local hip=add(knee,mul(dir,thigh))
-        local shift=sub(hip,ref.L_Thigh.p)
-        -- Hip must rise, left shin trails rearward, never stretch.
-        if shift[3]>0.08 and shift[3]<0.55 and length(shift)<0.65 then
-            for t=10,85,5 do
-                local rot=arc(oldtorso,v(0,sin(rad(t)),cos(rad(t))))
-                local out=body(r,shift,rot)
-                local ankle=add(knee,mul(unit(v(-0.06,-0.95,-0.28)),calf))
-                if chain(r,out,"L_Thigh","L_Calf","L_Foot",ankle,knee,nil)
-                   and length(sub(out.L_Calf.p,knee))<0.006
-                   and chain(r,out,"R_Thigh","R_Calf","R_Foot",ref.R_Foot.p,ref.R_Calf.p,ref.R_Foot.q)
-                   and arms(r,out,hands) then
-                    local rise=out.Head.p[3]-ref.Head.p[3]
-                    local cost=abs(t-want)*0.015+abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5-rise*0.8
-                    if rise>0.08 and (not job.bestcost or cost<job.bestcost) then job.best,job.bestcost={shift=shift,angle=t,knee=knee,ankle=ankle},cost end
-                end
+        if job.validation then
+            local k,j=job.validation,job.blend
+            local pose=M.solve(r,ref.ROOT,1,k,j/10,job.pitch,job.hands,0)
+            if not pose or (j==10 and length(sub(pose.world.L_Calf.p,k.knee))>=0.006) then
+                job.validation=nil
+            elseif j==10 then
+                return true,k
+            else
+                job.blend=j+1
+            end
+        else
+            local c=job.candidates[job.next_candidate]
+            if not c then return true,nil end
+            job.next_candidate=job.next_candidate+1
+            local shift=job.hips[c.i].shift
+            local rot=arc(job.oldtorso,v(0,sin(rad(c.angle)),cos(rad(c.angle))))
+            local out=body(r,shift,rot)
+            if out.Head.p[3]-ref.Head.p[3]>0.08 and arms(r,out,job.hands) then
+                job.validation={shift=shift,angle=c.angle,knee=job.knee,ankle=job.ankle}
+                job.blend=0
             end
         end
     end
-    return job.next_h>85,job.best
+    return false,nil
 end
 function M.fit_knocker(r,rear,pitch,hands)
-    local done,best=M.advance_fit(M.begin_fit(r,rear,pitch,hands),16)
-    return done and best or nil
+    local job=M.begin_fit(r,rear,pitch,hands)
+    while true do
+        local done,best=M.advance_fit(job,32)
+        if done then return best end
+    end
 end
 -- Solve an arbitrary blend, pin hands and brake foot throughout instead of
 -- interpolating pre-baked bone rotations (which makes endpoints drift).
@@ -248,14 +282,13 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake)
     if not chain(r,out,"L_Thigh","L_Calf","L_Foot",lefttip,leftpole,k<=0 and ref.L_Foot.q or nil)
        or not chain(r,out,"R_Thigh","R_Calf","R_Foot",ref.R_Foot.p,ref.R_Calf.p,rq)
        or not arms(r,out,hands) then return nil end
-    -- Actual male/female bind rigs: head +X is up, -Y is forward.
-    -- Counter the bike pitch in the rider's head, not the vehicle orientation.
-    local p=rad(pitch)
-    local forward=v(0,cos(p),-sin(p))
-    local up=v(0,sin(p),cos(p))
-    up=rotate(axisq(forward,rad(-6*lean*(1-k))),up)
-    local back=mul(forward,-1)
-    local gaze=qbasis(up,back,cross(up,back))
+    -- The live native bone frame is the reference, not a guessed bind-axis
+    -- orientation. Counter pitch *relative to calibration*, capped at 32 deg;
+    -- never drive a head toward an unrelated absolute 180-degree quaternion.
+    local delta=rad(clamp((r.samplePitch or pitch)-pitch,-32,32))
+    local pitchq=axisq(v(1,0,0),delta)
+    local rollq=axisq(v(0,1,0),rad(-6*lean*(1-k)))
+    local gaze=normq(qmul(rollq,qmul(pitchq,ref.Head.q)))
     out.Head.q=blendq(ref.Head.q,gaze,clamp(math.max(lean,k),0,1))
     local bones={}
     out.ROOT=root or ref.ROOT

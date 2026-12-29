@@ -194,21 +194,28 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
         ped0,bike0=p,b
         rig,rear,gripIds,seatGrip=sample(p,b,f)
         if not rig then reset();blockedBike=b;vise.log("Squeegeeta wheelie stance: rider calibration unavailable for this lift");return end
+        rig.samplePitch=pitch
+        -- Keep the entire sampled skeleton coherent, but do not run IK in
+        -- the same callback as this one-time native readback.
+        state=M.step(state,dt,true,up,pitch,rate,false,false)
+        return
     end
     local hands=getHands(b,f)
-    if state.time>=1.6 and not knock and rear and not state.landing then
-        -- If a passenger is on the rear seat, don't put the rider's knee there.
+    if not knock and rear and not state.landing then
+        -- Start fitting as soon as the native ride is calibrated. Each tick
+        -- performs at most one expensive work item, including blend validation.
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
         if type(passenger)=="number" and passenger==0 then
-            if not fitJob then fitJob=M.begin_fit(rig,rear,pitch,hands) end
-            local done,k=M.advance_fit(fitJob,2)
-            if done then
-                if k then -- Validate the full blend before enabling Circle/B.
-                    for j=0,10 do if not M.solve(rig,rig.ref.ROOT,1,k,j/10,pitch,hands,0) then k=nil;break end end
+            if not fitJob then
+                fitJob=M.begin_fit(rig,rear,math.max(pitch,55),hands)
+                if not fitJob then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only") end
+            else
+                local done,k=M.advance_fit(fitJob,1)
+                if done then
+                    knock=k;fitJob=nil
+                    if not knock then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only")
+                    else vise.log("Squeegeeta wheelie stance: rear seat fit and full blend validated") end
                 end
-                knock=k;fitJob=nil
-                if not knock then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only")
-                else vise.log("Squeegeeta wheelie stance: rear seat fit validated") end
             end
         else rear=nil;fitJob=nil;vise.log("Squeegeeta wheelie stance: rear passenger; seated only") end
     end

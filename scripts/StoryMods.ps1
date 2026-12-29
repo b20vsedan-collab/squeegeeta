@@ -569,11 +569,35 @@ function Install-SqSpotify([string]$Stage, $Shared) {
     }
     if (-not (Test-SqSpotify $Stage)) { throw 'Spotify App did not install completely. Check the local ZIP and antivirus, then try again.' }
 }
+# English is a deterministic display-only patch of the pinned vendor script.
+function Set-SqSpotifyEnglish([string]$Source, [string]$Target) {
+    $locale = [IO.File]::ReadAllText((Join-Path $script:sqScripts 'mods\spotify-english.json')) | ConvertFrom-Json
+    if (Test-SqFile $Target $locale.englishSha256) { return }
+    if (-not (Test-SqFile $Source $locale.sourceSha256)) { throw 'Spotify App: unrecognized source for English translation.' }
+    $text = [IO.File]::ReadAllText($Source)
+    foreach ($entry in $locale.replacements) {
+        if ([regex]::Matches($text, [regex]::Escape($entry.old)).Count -ne $entry.count) { throw 'Spotify App: English translation source no longer matches.' }
+        $text = $text.Replace([string]$entry.old, [string]$entry.new)
+    }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Target))
+    [IO.File]::WriteAllText($Target, $text, [Text.UTF8Encoding]::new($false))
+    if (-not (Test-SqFile $Target $locale.englishSha256)) { throw 'Spotify App: English translation did not verify.' }
+}
+function Get-SqViseConfig([string[]]$Mods) {
+    $cfg = "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = $(if ($Mods -contains 'ExtendedShops') { 'true' } else { 'false' })`r`nenable_luau_watch = true`r`nupdate_reminder = false`r`n"
+    # VISE auto-detects DLSS as FG even with the game setting Off. Spotify needs its in-process DX12 phone/HUD renderer.
+    if ($Mods -contains 'SpotifyApp') { $cfg += "enable_overlay = true`r`nframe_gen_compat = off`r`n" }
+    return $cfg
+}
 function Set-SqSpotifySession([string]$Stage, [bool]$Enabled) {
     if ($Enabled -and -not (Test-SqSpotify $Stage)) { throw 'Spotify App is not complete. Press Install / update on the Mods tab.' }
     foreach ($name in $script:sqSpotify.Files.Keys) {
         $to = Join-Path "$Stage\bin" $name
         if ($Enabled) {
+            if ($name -eq 'scripts/spotify_phone.luau') {
+                Set-SqSpotifyEnglish (Join-Path "$Stage\spotify-app" $name) $to
+                continue
+            }
             # Keep the author's patched radio companion and auto_update = off, even if a stale session has other files.
             if (-not (Test-SqFile $to $script:sqSpotify.Files[$name])) {
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
@@ -1225,7 +1249,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         # (VISE's own, for Better GPS alone.)
         if ($Mods -contains 'BetterGps') { Copy-SqNewer "$from\ViceHook.dll" (Join-Path $bin 'ViceHook.dll') } elseif (Test-Path -LiteralPath "$bin\ViceHook.dll") { Remove-Item -LiteralPath "$bin\ViceHook.dll" -Force }
         # enable_luau_watch: without it VISE loads no script at all (12-25: Wheelies never ran). enable_save_blob: VISE can keep scripts' data inside the story's saves. Only for Extended shops, which keeps there what each save bought.
-        [IO.File]::WriteAllText((Join-Path $bin 'vise.ini'), "[vise]`r`ntick_hz = 60`r`ngame_tick = frame`r`nlog_level = info`r`nenable_save_blob = $(if ($Mods -contains 'ExtendedShops') { 'true' } else { 'false' })`r`nenable_luau_watch = true`r`nupdate_reminder = false`r`n", [Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText((Join-Path $bin 'vise.ini'), (Get-SqViseConfig $Mods), [Text.Encoding]::ASCII)
     } else {
         foreach ($n in 'xinput1_4.dll', 'vise_core.dll', 'ViceHook.dll') { if (Test-Path -LiteralPath "$bin\$n") { Remove-Item -LiteralPath "$bin\$n" -Force } }
     }
@@ -1284,6 +1308,9 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
     }
     $cars = Test-SqCarsOn $s; $logos = Test-SqLogosOn $s; $mods = @(Get-SqModsOn $s)
     if (-not $cars -and -not $logos -and -not $mods) { return $Engine }
+    if ($mods -contains 'SpotifyApp' -and (($s.FrameGen2 -and $s.FrameGen2 -ne 'off') -or $s.Trial104 -eq '1')) {
+        throw 'Spotify App needs the in-process phone overlay. Turn Frame generation and its one-shot trial off, or disable Spotify App.'
+    }
     $gameDir = Split-Path -Parent $Game; $stage = Get-SqStage $LauncherHome
     try {
         $needCars = ($cars -or $logos) -and -not (Test-SqCars $gameDir $stage)
@@ -1365,7 +1392,7 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
     # What each of VISE's writes there once it runs.
-    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; SpotifyApp = "(?s)(?=.*loaded plugin 'spotify_phone\.asi')(?=.*loaded plugin 'vi_radio\.asi')"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
+    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; SpotifyApp = "(?s)(?=.*loaded plugin 'spotify_phone\.asi')(?=.*loaded (?:plugin|plain ASI) 'vi_radio\.asi')"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
     foreach ($m in $ready.Keys) { if ($m -in (Get-SqModsOn $Run.Settings)) { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { if ($m -eq 'SpotifyApp') {'plugins loaded.'} else {'worked.'} } else { 'did not start.' })" } }
     if ($Run.Settings.Homestead -eq '1') {
         $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue
