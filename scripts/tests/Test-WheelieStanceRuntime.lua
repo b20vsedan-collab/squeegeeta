@@ -115,6 +115,7 @@ local function transform(x,y,z)
  local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
  return x,y*c-z*s,y*s+z*c+bikeWorldZ
 end
+local lowFoot,contextB=false,0
 local boneCoordCalls=0
 local function call(n,sig,...)
  local h,b,x,y,z=...
@@ -132,11 +133,11 @@ local function call(n,sig,...)
    return transform(b,x,y)
  end
  if n=="PED::GET_PED_BONE_INDEX" then return tags[b] and b or -1 end
- if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));return transform(table.unpack(q)) end
+ if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));if lowFoot and tags[b]=="L_Foot" then q[3]=q[3]-.20 end;return transform(table.unpack(q)) end
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
- if n=="PAD::DISABLE_CONTROL_ACTION" then assert(b=="INPUT_DUCK" or b=="INPUT_VEH_DUCK" or b=="INPUT_RELOAD" or b=="INPUT_VEH_RELOAD" or b=="INPUT_VEH_SELECT_NEXT_WEAPON");lookBehind=lookBehind+1;return end
+ if n=="PAD::DISABLE_CONTROL_ACTION" then if b=="INPUT_CONTEXT_B" then contextB=contextB+1 end;assert(b=="INPUT_CONTEXT_B" or b=="INPUT_DUCK" or b=="INPUT_VEH_DUCK" or b=="INPUT_RELOAD" or b=="INPUT_VEH_RELOAD" or b=="INPUT_VEH_SELECT_NEXT_WEAPON");lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
 vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function()return brake end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
@@ -236,7 +237,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  -- helper recovery may require a one-time explicit refresh.
  if not freezeHelper or not activeRows.ROOT or activeRows.BM_Head then hatWorld=out.PH_Hat_loc.p end
  return true
- end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
+ end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not lowFoot or not s:find("reference refreshed",1,true),"captured dangling launch foot");assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
@@ -264,9 +265,14 @@ end
 pitch=0;onground=true;step(15);assert(warmCount==1 and standingBatches==0 and not label and not storage.sq_wheelie_view,"grounded warmup not invisible or not one-shot")
 posed=nil;activeRows={} -- native TTL expires the grounded identity
 pitch=60;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
-step(118); pressed=true;step(1);assert(poseCount==warmCount and lookBehind==0 and not label and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
+lowFoot=true;step(44)
+lowFoot=false;step(74); pressed=true;step(1);assert(poseCount==warmCount and lookBehind==0 and not label and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
 local a=storage.sq_wheelie_view
-step(60);assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and shapes>0,"both contextual prompts must unlock while seated")
+for i=1,60 do
+    step(1)
+    if has("KNEE-KNOCKER") then assert(contextB>=5,"Circle not reserved before first HUD frame") end
+end
+assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and shapes>0,"both contextual prompts must unlock while seated")
 assert(standFallbacks==0,"first lift incorrectly skipped primary stand fit")
 assert(standingBatches==0 and rootAccepted==0,"automatic stance or root probe happened without a selection")
 pressed=true;step(120)

@@ -4,6 +4,9 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Wheelie first lift after 27efeebf
+First recorded lift had 200 mm ankle height mismatch and 230 mm fitted head lift vs 380 mm later. Retry before capture above 90 mm bike-space mismatch. Reserve INPUT_CONTEXT_B plus duck at 2.4 seconds when knee ready, still require visible prompt to select. Lua runtime mock covers launch foot and first HUD frame. Verify real Circle kick and dash clearance in game.
+
 ## Wheelie support after e4739b1
 Knee fit favors hips over the pillion at riding pitch, earlier leg plant, and reactive pivot. Gaze correction shared across three neck joints and skull. Single absolute batch preserved. Lua Test-WheelieStanceRuntime and Test-WheelieStance passed, two local recorded rigs solved 900/900 samples including reach fallback. Verify neck, seat alignment and transitions in game. Camera unchanged.
 

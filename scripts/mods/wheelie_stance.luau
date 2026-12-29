@@ -40,7 +40,7 @@ local promptReady=false
 local promptGateLogged=false
 -- Default controller scheme's Circle/B action is duck/crouch. Do not touch
 -- R3 (look behind), L3, or any frontend/back action.
-local CIRCLE_DRIVING={vise.joaat("INPUT_VEH_DUCK"),vise.joaat("INPUT_DUCK")}
+local CIRCLE_DRIVING={vise.joaat("INPUT_VEH_DUCK"),vise.joaat("INPUT_DUCK"),vise.joaat("INPUT_CONTEXT_B")}
 local SQUARE_DRIVING={vise.joaat("INPUT_RELOAD"),vise.joaat("INPUT_VEH_RELOAD"),vise.joaat("INPUT_VEH_SELECT_NEXT_WEAPON")}
 local function num(x) return type(x)=="number" and x==x and math.abs(x)<1e7 end
 local function native(name,sig,...)
@@ -450,6 +450,15 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         balanced=false;fitIndex=1;fitRetry=fitRetry+1;fitRetryAt=nil;fitJob=nil;stand=nil;standJob=nil;standDone=false;standProfile=1
     end
     if not balanced and up and not state.landing and (not nextSampleAt or clock>=nextSampleAt) and state.time>=0.45 and (pitch>=42 or state.time>=1.1) then
+        -- A launch with one leg still dropping to the road creates a false
+        -- peg anchor for the entire lift. Compare in bike space (roll safe).
+        local left,right=bonePoint(p,"L_Foot",f),bonePoint(p,"R_Foot",f)
+        if not left or not right or math.abs(left[3]-right[3])>.09 then
+            if not nextSampleAt then vise.log("Squeegeeta wheelie stance: waiting for level rider pegs") end
+            nextSampleAt=clock+.12
+            state=M.step(state,dt,true,up,pitch,rate,false,false)
+            return
+        end
         local fresh,back,ids,gs=sample(p,b,f)
         balanced=false
         if fresh then
@@ -588,6 +597,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local uiAvailable=promptReady and (not promptMenuOpen or not promptMenuOpen())
     local viewOK=pad and uiAvailable and up and pitch>=12 and (state.unlocked or state.time>=2.4) and gameplayPrompt()
     local ready={knee=knock~=nil and (standDone or state.time>=3.0) and rootSupport~=false,stand=stand~=nil and rootSupport~=false}
+    -- Reserve Circle during the 100 ms lead-in before the HUD unlock.
+    if viewOK and state.active and not state.landing and ready.knee then
+        for _,action in ipairs(CIRCLE_DRIVING) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
+    end
     local context=viewOK and state.unlocked and state.active and not state.landing and promptRendered
     local pressed=nil
     if context and circle and not square and promptLabel and ready.knee then pressed="knee"
@@ -598,9 +611,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if eligible then
         promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or "KNEE-KNOCKER") or nil
         promptStandLabel=ready.stand and (state.target=="stand" and "SIT DOWN" or "STAND UP") or nil
-        if promptRendered then
-            if promptLabel then for _,action in ipairs(CIRCLE_DRIVING) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end end
-            if promptStandLabel then for _,action in ipairs(SQUARE_DRIVING) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end end
+        if promptRendered and promptStandLabel then
+            for _,action in ipairs(SQUARE_DRIVING) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
         end
     else promptLabel=nil;promptStandLabel=nil;promptRendered=false end
     if state.unlocked and not wasUnlocked then
