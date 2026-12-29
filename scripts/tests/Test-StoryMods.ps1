@@ -191,6 +191,17 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $l1 = Set-SqOwnPacks $pg $ps @('crx', 'none', 'cbr'); $l2 = Set-SqOwnPacks $pg $ps @('cbr'); $l3 = Set-SqOwnPacks $pg $ps @('none'); $pt = [IO.File]::ReadAllText("$pg\mods\packs.o6tail")
     Check 'own hidden pieces: their data, and the mix''s line' ($pt -ceq 'TAIL.HIDE PEND.' -and $l1 -match ' both ' -and $l1 -match ' colours ' -and @($l1 -split "`r`n").Count -eq 2 -and $l2 -match ' one ' -and $l2 -notmatch ' colours ' -and -not $l3)
     Remove-Item "$no\own-packs.bin"; [void](Set-SqOwnPacks $pg $ps @('cbr')); Check 'and without them the pack''s own again' ([IO.File]::ReadAllText("$pg\mods\packs.o6tail") -ceq 'TAIL.PEND.'); $script:sqCars.Files['packs.o6tail'] = $pw
+    # Painted designs: the game's sticker file with some bytes changed and some added; the logos' copy gets its own back, its length too.
+    function Pic([string]$Name, [int]$Size, [object[]]$Runs) {
+        $w = New-Object IO.BinaryWriter ([IO.File]::Create("$no\own-picture.bin")); $w.Write([Text.Encoding]::ASCII.GetBytes("SQPIC1`0`0" + $Name.PadRight(64, [char]0))); $w.Write([long]$Size); $w.Write([long]$Runs.Count)
+        foreach ($x in $Runs) { $w.Write([long]$x[0]); $w.Write([long]$x[1].Length); $w.Write([Text.Encoding]::ASCII.GetBytes($x[1])) }; $w.Dispose()
+    }
+    $pv = 'data\ttdb\vehicles'; foreach ($d in "$pg\$pv", "$ps\logos\$pv") { [void][IO.Directory]::CreateDirectory($d); [IO.File]::WriteAllText("$d\a.ttpf", '0123456789'); [IO.File]::WriteAllText("$d\b.ttpf", 'abcdefghij') }
+    Pic 'a.ttpf' 10 @(, @(2, 'XY')); [void](Set-SqOwnPicture $ps $pg $true $true); $p1 = [IO.File]::ReadAllText("$ps\logos\$pv\a.ttpf"); $d1 = Set-SqOwnPicture $ps $pg $true $false; $p2 = [IO.File]::ReadAllText("$ps\own-picture\$pv\a.ttpf")
+    Pic 'b.ttpf' 10 @(@(0, 'ZZ'), @(10, 'more')); [void](Set-SqOwnPicture $ps $pg $true $true); $p3 = [IO.File]::ReadAllText("$ps\logos\$pv\a.ttpf") + [IO.File]::ReadAllText("$ps\logos\$pv\b.ttpf")
+    [void](Set-SqOwnPicture $ps $pg $true $false); $p4 = [IO.File]::ReadAllText("$ps\own-picture\$pv\b.ttpf"); $gone = -not (Test-Path "$ps\own-picture\$pv\a.ttpf"); $off = Set-SqOwnPicture $ps $pg $false $true; $p5 = [IO.File]::ReadAllText("$ps\logos\$pv\b.ttpf")
+    Check 'own designs: changed bytes, added ones, another file, and the logos'' own again' ($p1 -ceq '01XY456789' -and $p2 -ceq $p1 -and $d1 -ceq "$ps\own-picture" -and $p3 -ceq '0123456789ZZcdefghijmore' -and $p4 -ceq 'ZZcdefghijmore' -and $gone -and -not $off -and $p5 -ceq 'abcdefghij' -and [IO.File]::ReadAllText("$pg\$pv\b.ttpf") -ceq 'abcdefghij')
+    Remove-Item "$no\own-picture.bin", "$ps\logos", "$ps\own-picture" -Recurse
     Check 'own names: with the maker, and without' ($n1.Contains('{ 0x476DDB38, "Honda CBR600RR" }') -and $n1.Contains('{ 0x9C669788, "CBR600RR" }') -and $n1.Contains('{ 0xFB64CD11, "CBR600RR" }'))
     Check 'no real logos: the game''s own car names, its clothes real' ($c1.Contains('car_makes = false,') -and $c1.Contains('vehicle_names = false,') -and $c1.Contains('clothes_and_shops = true,') -and $c1.Contains('--sq         { orig = "Double-T"') -and $c1 -match '(?m)^        \{ orig = "X"')
     Set-SqCarNames $nb @() $true $true
