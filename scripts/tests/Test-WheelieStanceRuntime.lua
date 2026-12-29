@@ -15,6 +15,11 @@ for _,side in ipairs({"L","R"}) do
  p(side.."_Thigh",s*.11,0,.23);p(side.."_Calf",s*.23,.35,.13);p(side.."_Foot",s*.20,.07,-.20)
 end
 p("L_Toe0",-.20,.17,-.26)
+local gearNames={"BM_Head","PH_Head","PH_Hat","PH_Hat_loc"}
+local gearParents={BM_Head="Head",PH_Head="BM_Head",PH_Hat="BM_Head",PH_Hat_loc="PH_Hat"}
+local gearLoc={BM_Head={p={0,0,0},q={0,0,0,1}},PH_Head={p={.089,.014,0},q={0,0,0,1}},
+ PH_Hat={p={0,0,0},q={0,0,0,1}},PH_Hat_loc={p={.135,-.04,0},q={0,0,0,1}}}
+for _,n in ipairs(gearNames) do ref[n]=M.worldof(ref[gearParents[n]],gearLoc[n]) end
 local rear={0,-.42,.24}
 local code=assert(io.open("scripts/mods/wheelie_stance.luau")):read("*a")
 local tags={}
@@ -33,6 +38,9 @@ local rootWritable=true
 local activeRows={}
 local rig=assert(M.prepare(ref))
 local rootAccepted,standingBatches=0,0
+local gearRepairs,attachmentUpdates=0,0
+local hatWorld=ref.PH_Hat_loc.p
+local designPitch=78
 local pedOrigin={.04,-.08,.12}
 local drift={0,0,0}
 local sharedAngle=0
@@ -48,6 +56,7 @@ local function updateStock()
    end
  end
  out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ for _,n in ipairs(gearNames) do out[n]=M.worldof(out[gearParents[n]],gearLoc[n]) end
  stock=out
 end
 local function transform(x,y,z)
@@ -62,6 +71,7 @@ local function call(n,sig,...)
  if n=="CAMERA::IS_GAMEPLAY_CAM_RENDERING" then return not cinematic end
  if n=="CAMERA::IS_CINEMATIC_CAM_RENDERING" then return cinematic end
  if n=="CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE" then return fp end
+ if n=="ENTITY::PROCESS_ENTITY_ATTACHMENTS" then assert(h=="ped" and sig=="h->");hatWorld=(posed or stock).PH_Hat_loc.p;attachmentUpdates=attachmentUpdates+1;return end
  if n=="ENTITY::GET_ENTITY_FORWARD_VECTOR" then return transform(0,1,0) end
  if n=="VEHICLE::IS_VEHICLE_ON_ALL_WHEELS" then return onground end
  if n=="ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS" then
@@ -80,14 +90,21 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
  assert(p=="ped" and o.ttl==130)
  pose=b;poseCount=poseCount+1
  local count=#b
- assert(count==4 or count==1 or count==26,"unexpected pose channel count "..count)
- assert(o.additive==(count==4),"seated must be additive, root/standing absolute")
- if count==26 then standingBatches=standingBatches+1 end
+ local gearOnly=gearLoc[b[1].bone]~=nil
+ assert(gearOnly or count==4 or count==1 or (count>=26 and count<=30),"unexpected pose channel count "..count)
+ assert(o.additive==(count==4 and not gearOnly),"seated must be additive, root/standing absolute")
+ if count>=26 then standingBatches=standingBatches+1 end
  for _,row in ipairs(b) do
-     local n=row.bone:sub(6)
-     assert(n~="Pelvis" and n~="Spine_Root","shared stand-in channel written")
-     assert((row.pos~=nil)==(n=="ROOT"),"non-root translation or missing root position")
-     if count<=4 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
+     local n=row.bone
+     if gearLoc[n] then
+         assert(not o.additive and row.pos and row.rot,"gear restore must be original local frame")
+         gearRepairs=gearRepairs+1
+     else
+         n=n:sub(6)
+         assert(n~="Pelvis" and n~="Spine_Root","shared stand-in channel written")
+         assert((row.pos~=nil)==(n=="ROOT"),"non-root translation or missing root position")
+         if count<=4 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
+     end
      activeRows[n]={row=row,additive=o.additive} -- set_many MERGES
  end
  local out={}
@@ -115,10 +132,21 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
      end
  end
  out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ for _,n in ipairs(gearNames) do
+   local op=activeRows[n]
+   local l=gearLoc[n]
+   if op then
+     local a,q=op.row.pos,op.row.rot
+     l={p={a.x,a.y,a.z},q={q.x,q.y,q.z,q.w}}
+   end
+   out[n]=M.worldof(out[gearParents[n]],l)
+   -- Reproduce a secondary head helper held in native position during pose.
+   if n=="BM_Head" and activeRows.Spine0 and not op then out[n]=stock[n] end
+ end
  local a,b=out.Head.q,stock.Head.q
  local similarity=math.abs(a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4])
- assert(similarity>0.90,"head rotated away from sampled orientation")
- if count==4 and not activeRows.ROOT then
+ assert(similarity>0.55,"head flipped away from sampled orientation")
+ if count==4 and not gearOnly and not activeRows.ROOT then
    for _,n in ipairs(M.names) do
      if not n:match("^Neck") and n~="Head" then
        assert(M.length(M.sub(out[n].p,stock[n].p))<0.0001,"seated non-neck bone moved: "..n)
@@ -142,7 +170,7 @@ local function step(n,dt)
         label=nil;hud()
         local count=0
         debug.sethook(function() count=count+100 end,"",100)
-        R.tick(dt or 1/60,"bike","street",enabled,menu,not onground,true)
+        R.tick(dt or 1/60,"bike","street",enabled,menu,not onground,true,designPitch)
         debug.sethook()
         maxSteps=math.max(maxSteps,count)
         -- Includes expensive mock-native bone reconstruction; retain headroom
@@ -154,7 +182,10 @@ step(119); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not l
 local a=storage.sq_wheelie_view
 step(90);assert(lookBehind>0 and storage.sq_wheelie_view~=a and label=="SIT DOWN" and shapes>0)
 assert(rootAccepted>0 and standingBatches>0)
-assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.015,.07))))<.006,"left knee misses rear seat")
+assert(gearRepairs>0 and attachmentUpdates>0,"native headgear helper not restored or attachments not refreshed")
+assert(M.length(M.sub(hatWorld,posed.PH_Hat_loc.p))<.0001,"external hat not attached to posed locator")
+assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
+assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.12,.07))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
 local knee=posed.L_Calf.p
@@ -173,10 +204,15 @@ assert(M.length(M.sub(posed.L_Calf.p,knee))<.006,"knee drifted")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." clip drift lost contact") end
 drift={0,0,0};sharedAngle=0;step(12)
 -- Higher wheelie pitch does not turn the folded calf into a toe drag.
-pitch=75;step(18)
+pitch=78;step(18)
 assert(label=="SIT DOWN" and M.length(M.sub(posed.L_Calf.p,knee))<.006)
 assert(worldHeight(posed.L_Foot.p)>=worldHeight(posed.L_Calf.p)-.025)
 assert(worldHeight(posed.L_Toe0.p)>=worldHeight(posed.L_Foot.p)-.025)
+assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.20,"head not rising in world space at 78 degrees")
+assert(worldHeight(posed.Pelvis.p)-worldHeight(ref.Pelvis.p)>.08,"hip not rising in world space")
+local forward=M.v(0,math.cos(math.rad(pitch)),-math.sin(math.rad(pitch)))
+local face=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)))
+assert(M.dot(face,forward)>.75,"head not facing the world horizon")
 pitch=60;step(18)
 local b=storage.sq_wheelie_view
 pressed=true;step(45);assert(storage.sq_wheelie_view~=b and label=="KNEE-KNOCKER")
@@ -210,7 +246,7 @@ rootWritable=false
 local prev=standingBatches
 pitch=60;onground=false
 step(150,1/30)
-assert(standingBatches==prev and not label and #pose==4,"shared root produced a distorted stance")
+assert(standingBatches==prev and not label and not activeRows.ROOT,"shared root produced a distorted stance")
 assert(M.length(M.sub(posed.L_Foot.p,ref.L_Foot.p))<.0001)
 assert(storage.sq_wheelie_view,"seated camera should still work")
 -- Failure must affect one lift only. After touching down, the next lift
@@ -219,4 +255,4 @@ pitch=9;onground=true;step(1,1/30)
 rootWritable=true;pitch=60;onground=false;step(95,1/30)
 assert(standingBatches>prev and label=="SIT DOWN","failed lift prevented next automatic stance")
 print("Maximum mocked callback instructions: "..maxSteps)
-print("PASS: native seated pose unchanged, writable and shared-root branches, absolute root origin/basis, folded ankle and toe, dynamic clip drift, repeated landing/rearm, Circle/B, camera")
+print("PASS: native headgear locals and attachment refresh, seated pose unchanged, writable and shared-root branches, absolute root origin/basis, folded ankle and toe, dynamic clip drift, repeated landing/rearm, Circle/B, camera")

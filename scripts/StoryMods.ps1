@@ -961,7 +961,7 @@ local sqPoseOK, sqPose = pcall(require, "wheelie_stance")
 if sqPoseOK and type(sqPose) == "table" then
     sqPose.bind_ui(UI, function() return not UI or (page and page.is_open) end)
     vise.on_tick(function(dt)
-        sqPose.tick(dt, bike, kind, dial.on and dial.stances == true and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__)
+        sqPose.tick(dt, bike, kind, dial.on and dial.stances == true and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__, dial.height)
     end)
     if vise.on_unload then pcall(vise.on_unload, function() sqPose.reset() end) end
 else

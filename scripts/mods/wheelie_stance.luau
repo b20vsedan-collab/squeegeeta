@@ -10,6 +10,8 @@ local lastCamera,lastWrite,clock,poseSent,failed= nil,-10,0,false,false
 local poseHandle,poseMode=nil,nil
 local rootSupport,probe,settledAt=nil,nil,nil
 local contactFailures=0
+local attachmentFault=false
+local gearLocal,gearRows,gearCheck,gearVerify
 local fitJob,blockedBike,loggedPose,unavailable,balanced
 local promptLabel,promptHud,promptPlayStation,poseReadback,promptMenuOpen,promptRendered
 local promptReady=false
@@ -40,7 +42,7 @@ end
 local TAG={ROOT=0,Pelvis=56200,Spine_Root=11569,Spine0=14410,Spine1=14411,Spine2=14412,Spine3=14413,Spine4=14414,
     Spine5=14415,Spine6=14416,L_Clavicle=30226,L_UpperArm=37873,L_Forearm=53675,L_Hand=34606,
     R_Clavicle=54802,R_UpperArm=46065,R_Forearm=54187,R_Hand=22798,Neck0=14283,Neck1=14284,Neck2=14285,Head=21030,
-    L_Thigh=65478,L_Calf=55120,L_Foot=45454,L_Toe0=53081,R_Thigh=6884,R_Calf=43312,R_Foot=33646}
+    L_Thigh=65478,L_Calf=55120,L_Foot=45454,L_Toe0=53081,BM_Head=15074,PH_Head=57278,PH_Hat=60761,PH_Hat_loc=37762,R_Thigh=6884,R_Calf=43312,R_Foot=33646}
 local function basis(origin,x,y,z)
     if not (origin and x and y and z) then return nil end
     x,y,z=sub(x,origin),sub(y,origin),sub(z,origin)
@@ -93,6 +95,7 @@ local function sample(p,b,f)
     -- Rear seat anchors in the stock Double T and Sanchez are both ~0.42 m
     -- behind the driver. Unknown/invalid rear anchors mean seated only.
     if not front or (back and (front[2]-back[2]<0.12 or front[2]-back[2]>0.85 or math.abs(front[3]-back[3])>0.45)) then back=nil end
+    if back and front then r.seatSpan=front[2]-back[2] end
     local ids={L=findBone(b,{"hbgrip_l","handlebar_l","grip_l"}),R=findBone(b,{"hbgrip_r","handlebar_r","grip_r"})}
     local gs={L=vehicleBone(b,ids.L,f),R=vehicleBone(b,ids.R,f)}
     return r,back,ids,gs
@@ -131,22 +134,86 @@ local function publish(delta,force)
         lastCamera=nil;lastWrite=clock
     end
 end
+-- The rig owns PH_Hat under BM_Head and PH_Hat_loc under PH_Hat.
+-- Record their native LOCAL transforms before moving the head. If a native
+-- animation leaves an attachment helper in its old position, only restore
+-- that measured local relationship, never detach or teleport an accessory.
+local gearNames={"BM_Head","PH_Head","PH_Hat","PH_Hat_loc"}
+local gearParents={BM_Head="Head",PH_Head="BM_Head",PH_Hat="BM_Head",PH_Hat_loc="PH_Hat"}
+local function gearFrames(p,f,validate)
+    local frames={Head=boneFrame(p,"Head",f,false)}
+    if not frames.Head then return nil end
+    for _,n in ipairs(gearNames) do
+        if frames[gearParents[n]] then frames[n]=boneFrame(p,n,f,validate) end
+    end
+    return frames
+end
+local function sampleGear(p,f)
+    local frames=gearFrames(p,f,true)
+    local locals={}
+    if frames then
+        for _,n in ipairs(gearNames) do
+            local parent=frames[gearParents[n]]
+            if frames[n] and parent then locals[n]=M.localof(parent,frames[n]) end
+        end
+    end
+    return locals
+end
+local function checkGear(p,f,verify)
+    if not gearLocal or not next(gearLocal) then return end
+    local frames=gearFrames(p,f,true)
+    if not frames then return end
+    local rows={}
+    local worst,angular=0,0
+    for _,n in ipairs(gearNames) do
+        local l=gearLocal[n];local parent=frames[gearParents[n]]
+        if l and frames[n] and parent then
+            local now=M.localof(parent,frames[n])
+            local d=len(sub(now.p,l.p))
+            local q=math.abs(now.q[1]*l.q[1]+now.q[2]*l.q[2]+now.q[3]*l.q[3]+now.q[4]*l.q[4])
+            local angle=math.deg(2*math.acos(M.clamp(q,0,1)))
+            worst=math.max(worst,d);angular=math.max(angular,angle)
+            if d>.035 or angle>12 then
+                rows[#rows+1]={bone=n,rot={x=l.q[1],y=l.q[2],z=l.q[3],w=l.q[4]},
+                    pos={x=l.p[1],y=l.p[2],z=l.p[3]}}
+            end
+        end
+    end
+    vise.log(string.format("Squeegeeta wheelie stance: headgear%s local drift %.3f m / %.1f deg; %d helpers need native locals",verify and " verification" or "",worst,angular,#rows))
+    if #rows>0 and not verify then
+        gearRows=rows
+        gearVerify=true;gearCheck=clock+.23
+    end
+end
+local function refreshAttachments(p)
+    if not p or attachmentFault or not N.handle_valid(p) then return end
+    -- Verified 1.0.2.1 native PROCESS_ENTITY_ATTACHMENTS(Entity) updates
+    -- the attached entities using the current evaluated skeleton. Do not
+    -- remove, respawn or reattach the rider's hat/helmet.
+    local ok=pcall(native,"ENTITY::PROCESS_ENTITY_ATTACHMENTS","h->",p)
+    if not ok then
+        attachmentFault=true
+        vise.log("Squeegeeta wheelie stance: attachment refresh native unavailable")
+    end
+end
 local function clearPose()
     if poseSent and poseHandle and P then
         -- Verified SDK: clear_all drops overrides published by THIS script,
         -- not the other mods'. TTL is independent protection on interruption.
         if P.clear_all then pcall(P.clear_all) else
             for _,name in ipairs(M.names) do pcall(P.clear,poseHandle,"SKEL_"..name) end
+            for _,name in ipairs(gearNames) do pcall(P.clear,poseHandle,name) end
         end
     end
-    poseSent=false;poseHandle=nil;poseMode=nil
+    refreshAttachments(poseHandle)
+    poseSent=false;poseHandle=nil;poseMode=nil;gearRows=nil;gearCheck=nil;gearVerify=nil
 end
 local function reset()
     clearPose()
     publish(nil)
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
     ped0,bike0=nil,nil
-    fitJob=nil;rootSupport=nil;probe=nil;settledAt=nil;balanced=nil;contactFailures=0
+    fitJob=nil;rootSupport=nil;probe=nil;settledAt=nil;balanced=nil;contactFailures=0;gearLocal=nil;gearRows=nil;gearCheck=nil
     promptLabel=nil;poseReadback=nil;promptRendered=false
     state=M.new_state()
 end
@@ -188,7 +255,7 @@ local function stopStanding(reason)
     promptLabel=nil;promptRendered=false
     vise.log("Squeegeeta wheelie stance: "..reason.."; stock seated body retained")
 end
-local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
+local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     clock=clock+M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     dt=M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     if failed then return end
@@ -200,6 +267,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
     local fw=vec("ENTITY::GET_ENTITY_FORWARD_VECTOR","h->v3",b)
     if not fw then reset();return end
     local pitch=math.deg(math.atan2(fw[3],math.sqrt(fw[1]^2+fw[2]^2)))
+    local designPitch=M.clamp(num(targetPitch) and targetPitch or math.max(pitch,60),50,82)
     local rate=oldpitch and (pitch-oldpitch)/math.max(dt,0.005) or 0
     oldpitch=pitch
     if blockedBike then
@@ -227,10 +295,16 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
         state=M.step(state,dt,true,up,pitch,rate,false,false)
         return
     end
+    if not gearLocal then
+        local ok,g=pcall(sampleGear,p,f)
+        gearLocal=ok and g or {}
+        state=M.step(state,dt,true,up,pitch,rate,false,false)
+        return
+    end
     -- Refresh the rig after the wheel is up and the stock riding clip has
     -- settled. The early 15-degree calibration is only for seated head lean.
     -- Keep native neck geometry, not our previously applied additive lean.
-    if not balanced and up and not state.landing and state.time>=0.35 and (pitch>=42 or state.time>=1.1) then
+    if not balanced and up and not state.landing and state.time>=0.35 and (pitch>=designPitch-12 or state.time>=1.25) then
         local fresh,back,ids,gs=sample(p,b,f)
         balanced=true
         if fresh then
@@ -238,14 +312,24 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
             for _,n in ipairs({"Neck0","Neck1","Neck2","Head"}) do
                 stock=M.worldof(stock,rig.loc[n]);fresh.ref[n]=stock
             end
+            local span=fresh.seatSpan
             fresh=M.prepare(fresh.ref)
             if fresh then
+                fresh.seatSpan=span
                 fresh.samplePitch=pitch
                 rig,rear,gripIds,seatGrip=fresh,back,ids,gs
                 vise.log("Squeegeeta wheelie stance: reference refreshed at wheel-up pitch "..string.format("%.1f",pitch))
             end
         end
         state=M.step(state,dt,true,up,pitch,rate,false,false)
+        return
+    end
+    if gearCheck and clock>=gearCheck and up and not state.landing then
+        -- Deliberately separate these native frame reads from the solve.
+        local verify=gearVerify
+        gearCheck=nil;gearVerify=nil
+        pcall(checkGear,p,f,verify)
+        refreshAttachments(p)
         return
     end
     local hands=getHands(b,f)
@@ -255,14 +339,16 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
         if type(passenger)=="number" and passenger==0 then
             if not fitJob then
-                fitJob=M.begin_fit(rig,rear,math.max(pitch,55),hands)
+                fitJob=M.begin_fit(rig,rear,designPitch,hands)
                 if not fitJob then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only") end
             else
                 local done,k=M.advance_fit(fitJob,1)
                 if done then
                     knock=k;fitJob=nil
                     if not knock then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only")
-                    else vise.log("Squeegeeta wheelie stance: rear seat fit and full blend validated") end
+                    else
+                        vise.log(string.format("Squeegeeta wheelie stance: fit at configured %.1f degrees, vertical head +%.2f m hip +%.2f m",designPitch,knock.headLift,knock.hipLift))
+                    end
                 end
             end
         else rear=nil;fitJob=nil;vise.log("Squeegeeta wheelie stance: rear passenger; seated only") end
@@ -349,9 +435,23 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
     if mode=="standing" and not addRootRow(result.bones,result.rootTarget,p,f) then
         stopStanding("ped entity basis unavailable");return
     end
+    if mode=="standing" and gearRows then
+        for _,row in ipairs(gearRows) do result.bones[#result.bones+1]=row end
+    end
     -- Only neck rows are additive. Standing uses absolute local rotations
     -- and one absolute root target; no stale deltas from the initial clip.
-    local ok,err=P.set_many(p,result.bones,{weight=1,additive=mode~="standing",ttl=130})
+    local ok,err
+    if mode=="standing" and gearRows then
+        local called,accepted,detail=pcall(P.set_many,p,result.bones,{weight=1,additive=false,ttl=130})
+        ok,err=called and accepted,called and detail or accepted
+        if not ok then
+            for _=1,#gearRows do table.remove(result.bones) end
+            gearRows=nil
+            ok,err=P.set_many(p,result.bones,{weight=1,additive=false,ttl=130})
+        end
+    else
+        ok,err=P.set_many(p,result.bones,{weight=1,additive=mode~="standing",ttl=130})
+    end
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent,poseMode=p,true,mode
     if mode=="probe" then
@@ -362,6 +462,14 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
         local rootOK,rootErr=P.set_many(p,rows,{weight=1,additive=false,ttl=130})
         if not rootOK then stopStanding(rootErr or "absolute ROOT channel rejected");return end
     end
+    if gearRows and mode~="standing" then
+        local gearOK,gerr=pcall(P.set_many,p,gearRows,{weight=1,additive=false,ttl=130})
+        if not gearOK or not gerr then gearRows=nil end
+    end
+    -- FK consumes the pose asynchronously. Refresh attachments against the
+    -- current evaluated frame on each active tick, including the next tick
+    -- after a stance transition; no new accessory/attachment objects.
+    refreshAttachments(p)
     if not loggedPose then vise.log("Squeegeeta wheelie stance: native seated body preserved; additive neck-only pose");loggedPose=true end
     -- Read the actual rendered joint positions, not just the requested batch.
     -- Allow animation frames to consume a settled pose before checking.
@@ -374,9 +482,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
             if actual then
                 local baseline=result.stockHead or rig.ref.Head.p
                 local measured=sub(actual,baseline)
-                vise.log(string.format("Squeegeeta wheelie stance readback %s: head target %.2f,%.2f,%.2f m; measured %.2f,%.2f,%.2f m",settled,result.head[1],result.head[2],result.head[3],measured[1],measured[2],measured[3]))
+                vise.log(string.format("Squeegeeta wheelie stance readback %s: head target %.2f,%.2f,%.2f m; measured %.2f,%.2f,%.2f m; WORLD vertical target %.2f measured %.2f m at %.1f deg",settled,result.head[1],result.head[2],result.head[3],measured[1],measured[2],measured[3],worldVector(f,result.head)[3],worldVector(f,measured)[3],pitch))
             end
-            poseReadback=settled;settledAt=nil
+            poseReadback=settled;settledAt=nil;gearCheck=clock;gearVerify=nil
             if settled=="knee-knocker" then
                 local errors={}
                 local worst=0

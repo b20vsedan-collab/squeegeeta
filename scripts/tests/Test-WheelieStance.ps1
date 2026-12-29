@@ -26,11 +26,11 @@ $vendorPart = [regex]::Replace($vendorPart, '?
 ]+\),', '')
 Check ($vendorPart -ceq $original.TrimEnd()) 'Vendor physics and settings unchanged except stance toggle'
 Check ($text.Contains('stances = true') -and $text.Contains('toggle("Rider Stances", "stances",') -and $text.Contains('dial.on and dial.stances == true and not fault')) 'Rider Stances persists in vendor settings and gates all pose updates'
-Check ($text.Contains('up ~= nil, true)')) 'Camera enabled only at requested patch site'
+Check ($text.Contains('up ~= nil, true, dial.height)')) 'Camera enabled only at requested patch site'
 Check ($text.Contains('sqPose.bind_ui(UI, function()')) 'Contextual HUD registered through existing vendor UI tick'
 Check ((Set-SqTwelveStance $text $true) -ceq $text) 'Patch is idempotent'
 $off=Set-SqTwelveStance $text $false
-Check ($off.Contains('up ~= nil, false)') -and ([regex]::Matches($off,'-- sq-wheelie-stance begin').Count -eq 1)) 'Knee Down disabled: no camera offset; one stance controller'
+Check ($off.Contains('up ~= nil, false, dial.height)') -and ([regex]::Matches($off,'-- sq-wheelie-stance begin').Count -eq 1)) 'Knee Down disabled: no camera offset; one stance controller'
 $rejected=$false; try { Set-SqTwelveStance 'unknown' $true } catch { $rejected=$true }
 Check $rejected 'Unknown vendor revision rejected'
 $stance=[IO.File]::ReadAllText((Join-Path $root 'mods\wheelie_stance.luau'))

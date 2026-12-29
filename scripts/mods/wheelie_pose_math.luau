@@ -207,7 +207,9 @@ end
 function M.begin_fit(r,rear,pitch,hands)
     if not rear then return nil end
     local ref=r.ref
-    local knee=add(rear,v(-0.07,0.015,0.07))
+    -- Aim the knee at the leading portion of the actual pillion, not the
+    -- rear tip. Scale to the vehicle seat-anchor separation.
+    local knee=add(rear,v(-0.07,clamp((r.seatSpan or .42)*.29,.035,.12),0.07))
     if knee[2]>ref.Pelvis.p[2]+0.03 or length(sub(knee,ref.Pelvis.p))>0.75 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
@@ -219,15 +221,18 @@ function M.begin_fit(r,rear,pitch,hands)
     local rcalf=length(sub(ref.R_Foot.p,ref.R_Calf.p))
     local oldtorso=sub(ref.Head.p,ref.Spine0.p)
     local want=clamp(pitch+5,25,85)
+    local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
+    local oldTorsoHeight=dot(oldtorso,vertical)
     local hips,angles={},{}
-    for h=10,85,5 do
+    for h=10,90,5 do
         local hip=add(knee,mul(unit(v(0.12,sin(rad(h)),cos(rad(h)))),thigh))
         local shift=sub(hip,ref.L_Thigh.p)
         if shift[3]>0.08 and shift[3]<0.55 and length(shift)<0.65 then
             local lk=bend(hip,nil,ankle,knee,thigh,calf)
             local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
             if lk and rk and length(sub(lk,knee))<0.006 then
-                hips[#hips+1]={shift=shift,cost=abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5}
+                local hipLift=dot(shift,vertical)
+                hips[#hips+1]={shift=shift,cost=-hipLift*2+abs(shift[1])*0.4+abs(h-want)*0.001}
             end
         end
         angles[#angles+1]=h
@@ -238,7 +243,9 @@ function M.begin_fit(r,rear,pitch,hands)
     local candidates={}
     for i,h in ipairs(hips) do
         for _,t in ipairs(angles) do
-            candidates[#candidates+1]={i=i,angle=t,cost=h.cost+abs(t-want)*0.015}
+            local torsoHeight=length(oldtorso)*cos(rad(t-pitch))
+            local headLift=dot(h.shift,vertical)+torsoHeight-oldTorsoHeight
+            candidates[#candidates+1]={i=i,angle=t,cost=h.cost-headLift*5+abs(t-want)*0.001}
         end
     end
     table.sort(candidates,function(a,b) return a.cost<b.cost end)
@@ -258,6 +265,8 @@ function M.advance_fit(job,budget)
             if not pose or (j==10 and length(sub(pose.world.L_Calf.p,k.knee))>=0.006) then
                 job.validation=nil
             elseif j==10 then
+                local vertical=v(0,sin(rad(job.pitch)),cos(rad(job.pitch)))
+                k.headLift=dot(pose.head,vertical);k.hipLift=dot(k.shift,vertical)
                 return true,k
             else
                 job.blend=j+1
@@ -269,7 +278,7 @@ function M.advance_fit(job,budget)
             local shift=job.hips[c.i].shift
             local rot=arc(job.oldtorso,v(0,sin(rad(c.angle)),cos(rad(c.angle))))
             local out=body(r,shift,rot)
-            if out.Head.p[3]-ref.Head.p[3]>0.08 and arms(r,out,job.hands) then
+            if dot(sub(out.Head.p,ref.Head.p),v(0,sin(rad(job.pitch)),cos(rad(job.pitch))))>0.08 and arms(r,out,job.hands) then
                 job.validation={shift=shift,angle=c.angle,knee=job.knee,ankle=job.ankle,toeDir=job.toeDir}
                 job.blend=0
             end
@@ -346,9 +355,26 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared)
         local q=seated.bones[i].rot
         out[n]=worldof(out[par[n]],frame(r.loc[n].p,normq(qmul(r.loc[n].q,{q.x,q.y,q.z,q.w}))))
     end
-    local delta=rad(clamp((r.samplePitch or pitch)-pitch,-32,32))
-    local gaze=normq(qmul(axisq(v(1,0,0),delta),ref.Head.q))
-    out.Head.q=blendq(out.Head.q,gaze,k)
+    -- Straighten the neck toward real vertical as the hips lift. This is
+    -- a bounded real neck rotation, not a translation or a bone stretch.
+    local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
+    local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
+    local nd=unit(sub(out.Head.p,out.Neck0.p))
+    if nd then
+        local desired=unit(add(vertical,mul(forward,.12)))
+        local angle=math.acos(clamp(dot(nd,desired),-1,1))
+        local q=blendq({0,0,0,1},arc(nd,desired),k*math.min(1,rad(22)/math.max(angle,1e-6)))
+        local pivot=out.Neck0.p
+        for _,n in ipairs(necks) do out[n]=rigid(out,pivot,v(0,0,0),q,n) end
+    end
+    -- Both shipped skeletons use this exact SKEL_Head -> PH_Look axis.
+    -- Align the face towards the actual horizontal heading, relative to the
+    -- newly posed neck; cap the correction instead of flipping the head.
+    local look=unit(v(.055267,.278055,-.000191))
+    local face=unit(rotate(out.Head.q,look))
+    local angle=math.acos(clamp(dot(face,forward),-1,1))
+    local correction=blendq({0,0,0,1},arc(face,forward),k*math.min(1,rad(42)/math.max(angle,1e-6)))
+    out.Head.q=normq(qmul(correction,out.Head.q))
     local bones={}
     for _,n in ipairs(names) do
         if n~="ROOT" then
