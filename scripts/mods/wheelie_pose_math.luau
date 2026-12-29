@@ -267,15 +267,23 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         local up=v(0,sin(rad(standPitch)),cos(rad(standPitch)))
         local fw=v(0,cos(rad(standPitch)),-sin(rad(standPitch)))
         for h=15,90,15 do
-            for _,dz in ipairs(profile=="stand-relaxed" and {.10,.15,.20,.25} or {.16,.23,.30}) do
+            for _,dz in ipairs(profile=="stand-relaxed" and {.10,.15,.20,.25} or {.16,.23,.30,.37,.44,.51}) do
                 local shift=mul(v(0,sin(rad(h)),cos(rad(h))),dz)
                 local lk=bend(add(ref.L_Thigh.p,shift),nil,ref.L_Foot.p,ref.L_Calf.p,thigh,calf)
                 local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
-                if lk and rk then hips[#hips+1]={shift=shift,cost=-dot(shift,up)*2+math.max(0,dot(shift,fw))*3} end
+                if lk and rk then
+                    local lreach=length(sub(add(ref.L_Thigh.p,shift),ref.L_Foot.p))/(thigh+calf)
+                    local rreach=length(sub(add(ref.R_Thigh.p,shift),ref.R_Foot.p))/(rthigh+rcalf)
+                    -- Leave real joint travel for suspension and pitch response.
+                    local reach=(lreach+rreach)*.5
+                    if math.max(lreach,rreach)<.965 then
+                        hips[#hips+1]={shift=shift,cost=-dot(shift,up)*2+math.max(0,dot(shift,fw))*3+abs(reach-.87)*4}
+                    end
+                end
             end
         end
         table.sort(hips,function(a,b) return a.cost<b.cost end)
-        while #hips>14 do table.remove(hips) end
+        while #hips>20 do table.remove(hips) end
     else
     for h=10,legacy and 85 or 110,5 do
         local lateral=profile=="middle" and 0.04 or 0.12
@@ -320,7 +328,7 @@ function M.begin_fit(r,rear,pitch,hands,profile)
             local a=angleScore[t]
             local cost=legacy and (h.cost+abs(t-want)*.015) or (h.cost-(rise+a.height)*5+abs(t-want)*.001)
             if isStand then
-                cost=h.cost-2*(a.up+standRise)+abs(a.behind+standBehind-clearance)*7+abs(t-want)*.018
+                cost=h.cost-2*(a.up+standRise)+abs(a.behind+standBehind-clearance)*8+abs(t-want)*.018
             end
             candidates[#candidates+1]={i=i,angle=t,cost=cost}
         end
@@ -377,76 +385,49 @@ function M.fit_knocker(r,rear,pitch,hands)
         if done then return best end
     end
 end
--- Seated is the native pose, including the original hands, legs and pelvis.
--- A local additive delta only affects each neck joint, without overwriting
--- the current animation. These axes come from the sampled player bone frames.
+-- Zero stance weight means no owned pose channels, not a second sitting clip.
 local necks={"Neck0","Neck1","Neck2","Head"}
 local function rotrow(n,q)
     return {bone="SKEL_"..n,rot={x=q[1],y=q[2],z=q[3],w=q[4]}}
 end
-function M.seated(r,lean,pitch,liveSpine)
-    local ref=r.ref
-    local out={}
-    for _,n in ipairs(names) do out[n]=ref[n] end
-    out.Spine6=liveSpine or ref.Spine6
-    local stock=out.Spine6
-    local bones={}
-    local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
-    local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
-    local stockHead=stock
-    for _,n in ipairs(necks) do stockHead=worldof(stockHead,r.loc[n]) end
-    local neckStart=worldof(stock,r.loc.Neck0).p
-    local neckDir=unit(sub(stockHead.p,neckStart)) or vertical
-    local desired=unit(add(add(mul(vertical,.78),mul(forward,-.20)),v(-.90,0,0)))
-    local delta=arc(neckDir,desired)
-    local angle=math.acos(clamp(dot(neckDir,desired),-1,1))
-    delta=blendq({0,0,0,1},delta,lean*math.min(1,rad(48)/math.max(angle,1e-6)))
-    for i,n in ipairs(necks) do
-        local l=r.loc[n]
-        local base=worldof(out[par[n]],l)
-        local worldDelta=blendq({0,0,0,1},delta,i==1 and .58 or (i==2 and .28 or (i==3 and .14 or 0)))
-        if i==4 then
-            -- Keep the face down the road instead of rotating it with the
-            -- complete lateral neck bend. Cap the independent gaze correction.
-            local face=unit(rotate(base.q,unit(v(.055267,.278055,-.000191))))
-            local want=unit(add(forward,v(-.10,0,0)))
-            local a=math.acos(clamp(dot(face,want),-1,1))
-            worldDelta=blendq({0,0,0,1},arc(face,want),lean*math.min(1,rad(38)/math.max(a,1e-6)))
-        end
-        local q=normq(qmul(inv(base.q),qmul(worldDelta,base.q)))
-        bones[#bones+1]=rotrow(n,q)
-        out[n]=worldof(out[par[n]],frame(l.p,normq(qmul(l.q,q))))
-        stock=worldof(stock,l)
-    end
-    return {bones=bones,head=sub(out.Head.p,stock.p),world=out,stockHead=stock.p,stockQ=stock.q,shift=v(0,0,0)}
+function M.seated(r)
+    return {bones={},head=v(0,0,0),world=r.ref,stockHead=r.ref.Head.p,stockQ=r.ref.Head.q,shift=v(0,0,0)}
 end
--- Seated relaxed upper body: keep the native hips, feet and leg animation;
--- pull the shoulders a little away from the tank and toward the peek side.
--- Only publish this if the actual arm chains close on both moving grips.
-function M.seated_upper(r,lean,pitch,shared,hands,amount)
-    local ref=r.ref
-    local torso=sub(ref.Head.p,ref.Spine0.p)
-    local up=v(0,sin(rad(pitch)),cos(rad(pitch)))
-    local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
-    local want=unit(add(add(up,mul(forward,-.22)),v(-.35,0,0)))
-    local dir=mix(torso,mul(want,length(torso)),.32*amount)
-    local rot=arc(torso,dir)
-    local out=body(r,v(0,0,0),rot,shared,shared.ROOT.p,.20*amount,dir)
-    if not arms(r,out,hands) then return nil end
-    local neck=M.seated(r,lean,pitch,out.Spine6)
-    for _,n in ipairs(necks) do out[n]=neck.world[n] end
-    local baseline=shared.Spine_Root
-    for i=0,6 do baseline=worldof(baseline,r.loc["Spine"..i]) end
-    for _,n in ipairs(necks) do baseline=worldof(baseline,r.loc[n]) end
-    local rows={}
-    for _,n in ipairs(names) do
-        if n~="ROOT" and n~="Pelvis" and n~="Spine_Root" and not n:find("_Thigh") and not n:find("_Calf") and not n:find("_Foot") then
-            local l=localof(out[par[n]],out[n])
-            if length(sub(l.p,r.loc[n].p))>.001 then return nil end
-            rows[#rows+1]=rotrow(n,l.q)
-        end
+
+-- Pose response is driven by actual bike movement. No authored oscillation.
+-- All displacement stays within measured reach and is solved back to the
+-- same contacts. A knee-on-seat rider pivots the hip around the knee rather
+-- than sliding the knee along the seat.
+function M.reactive(r,knock,motion)
+    if type(motion)~="table" then return knock end
+    local p=M.clamp(motion.pitch or 60,28,82)
+    local change=clamp(p-58,-25,22)
+    local bob=clamp(motion.bob or 0,-.018,.018)
+    local rate=clamp(motion.rate or 0,-45,45)
+    local share=knock.kind=="stand" and 0 or (knock.kneeShare or 1)
+    local shift=knock.shift
+    local up=v(0,sin(rad(p)),cos(rad(p)))
+    if share<1 then
+        -- Rising wheelie: extend legs progressively; dip: absorb with knees.
+        local amount=clamp(change*.0017+bob,-.043,.043)*(1-share)
+        shift=add(shift,mul(unit(knock.shift) or up,amount))
     end
-    return {bones=rows,head=sub(out.Head.p,baseline.p),world=out,stockHead=baseline.p,stockQ=baseline.q,shift=v(0,0,0)}
+    if share>0 then
+        local hip=add(r.ref.L_Thigh.p,knock.shift)
+        local rel=sub(hip,knock.knee)
+        local turn=rad(clamp(change*.13+rate*.05+bob*130,-5,5)*share)
+        shift=add(shift,sub(rotate(axisq(v(1,0,0),turn),rel),rel))
+    end
+    local out={}
+    for key,value in pairs(knock) do out[key]=value end
+    out.shift=shift
+    -- Upper body subtly shifts relative to the seat as pitch changes;
+    -- wrists and feet remain constrained by the IK.
+    out.angle=knock.angle+clamp(change*.27-rate*.065+bob*105,-8,8)
+    out.gazePitch=p
+    out.gazeRate=rate
+    out.gazeRoll=clamp(motion.roll or 0,-14,14)
+    return out
 end
 
 -- Standing: solve with a SINGLE displaced root; all descendant offsets must
@@ -456,8 +437,8 @@ end
 -- contact against the current shared-parent orientations, not stale deltas.
 function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     if not knock or k<=0 then return M.seated(r,lean,pitch) end
-    local ref=r.ref; local shift=mul(knock.shift,k)
-    local bounce=mul(v(0,sin(rad(pitch)),cos(rad(pitch))),clamp(motion or 0,-.018,.018)*k)
+    local ref=r.ref; knock=M.reactive(r,knock,motion); local shift=mul(knock.shift,k)
+    local bounce=mul(v(0,sin(rad(pitch)),cos(rad(pitch))),clamp(type(motion)=="number" and motion or 0,-.018,.018)*k)
     shift=add(shift,bounce)
     local torso=sub(ref.Head.p,ref.Spine0.p)
     local dir=mix(torso,mul(v(0,sin(rad(knock.angle)),cos(rad(knock.angle))),length(torso)),k)
@@ -486,32 +467,35 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
         local target=normq(qmul(arc(rotate(q,toeLocal),toeDir),q))
         out.L_Foot.q=blendq(ref.L_Foot.q,target,k*(knock.kneeShare or 1))
     end
-    -- Blend the seated neck correction away as the body rises, keep gaze
-    -- bounded relative to the actual sampled head orientation.
-    local seated=M.seated(r,lean*(1-k),pitch)
-    for i,n in ipairs(necks) do
-        local q=seated.bones[i].rot
-        out[n]=worldof(out[par[n]],frame(r.loc[n].p,normq(qmul(r.loc[n].q,{q.x,q.y,q.z,q.w}))))
-    end
-    -- Straighten the neck toward real vertical as the hips lift. This is
-    -- a bounded real neck rotation, not a translation or a bone stretch.
-    local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
-    local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
+    -- Build the neck from its native local joint frames. Use a compliant
+    -- distributed correction, not a rigid neck block aimed at a fixed point.
+    for _,n in ipairs(necks) do out[n]=worldof(out[par[n]],r.loc[n]) end
+    local gaze=knock.gazePitch or pitch
+    local vertical=v(0,sin(rad(gaze)),cos(rad(gaze)))
+    local forward=v(0,cos(rad(gaze)),-sin(rad(gaze)))
     local nd=unit(sub(out.Head.p,out.Neck0.p))
+    local roll=knock.gazeRoll or 0
+    local lag=knock.gazeRate or 0
     if nd then
-        local desired=unit(add(vertical,mul(forward,.12)))
+        local desired=unit(add(add(vertical,mul(forward,.14)),v(-roll*.012,0,0)))
         local angle=math.acos(clamp(dot(nd,desired),-1,1))
-        local q=blendq({0,0,0,1},arc(nd,desired),k*math.min(1,rad(22)/math.max(angle,1e-6)))
-        local pivot=out.Neck0.p
-        for _,n in ipairs(necks) do out[n]=rigid(out,pivot,v(0,0,0),q,n) end
+        local q=blendq({0,0,0,1},arc(nd,desired),k*math.min(.72,rad(18)/math.max(angle,1e-6)))
+        for i,n in ipairs(necks) do
+            local base=worldof(out[par[n]],r.loc[n])
+            if i<4 then
+                local part=blendq({0,0,0,1},q,i==1 and .52 or (i==2 and .31 or .17))
+                base.q=normq(qmul(part,base.q))
+            end
+            out[n]=base
+        end
     end
-    -- Both shipped skeletons use this exact SKEL_Head -> PH_Look axis.
-    -- Align the face towards the actual horizontal heading, relative to the
-    -- newly posed neck; cap the correction instead of flipping the head.
+    -- Allow the head to lag a little behind balance corrections rather than
+    -- pinning it to one world heading. Keep the correction bounded.
     local look=unit(v(.055267,.278055,-.000191))
     local face=unit(rotate(out.Head.q,look))
-    local angle=math.acos(clamp(dot(face,forward),-1,1))
-    local correction=blendq({0,0,0,1},arc(face,forward),k*math.min(1,rad(42)/math.max(angle,1e-6)))
+    local wanted=unit(add(add(forward,mul(vertical,clamp(-lag*.003,-.12,.12))),v(-roll*.008,0,0)))
+    local angle=math.acos(clamp(dot(face,wanted),-1,1))
+    local correction=blendq({0,0,0,1},arc(face,wanted),k*math.min(.9,rad(38)/math.max(angle,1e-6)))
     out.Head.q=normq(qmul(correction,out.Head.q))
     local bones={}
     for _,n in ipairs(names) do

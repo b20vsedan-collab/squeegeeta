@@ -20,6 +20,9 @@ local gearParents={BM_Head="Head",PH_Head="BM_Head",PH_Hat="BM_Head",PH_Hat_loc=
 local gearLoc={BM_Head={p={0,0,0},q={0,0,0,1}},PH_Head={p={.089,.014,0},q={0,0,0,1}},
  PH_Hat={p={0,0,0},q={0,0,0,1}},PH_Hat_loc={p={.135,-.04,0},q={0,0,0,1}},OH_Head={p={0,0,0},q={0,0,0,1}},Ponytail_Root={p={.15,-.06,0},q={0,0,0,1}}}
 for _,n in ipairs(gearNames) do ref[n]=M.worldof(ref[gearParents[n]],gearLoc[n]) end
+local watchOffset={p={0,.245,.008},q={0,0,0,1}}
+ref.Watch_Root=M.worldof(ref.L_Forearm,watchOffset)
+local watchParked=false
 local rear={0,-.42,.24}
 local code=assert(io.open("scripts/mods/wheelie_stance.luau")):read("*a")
 local tags={}
@@ -99,6 +102,7 @@ local function updateStock()
  end
  out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
  for _,n in ipairs(gearNames) do out[n]=M.worldof(out[gearParents[n]],gearLoc[n]) end
+ out.Watch_Root=watchParked and {p={0,0,-.97},q={0,0,1,0}} or M.worldof(out.L_Forearm,watchOffset)
  stock=out
 end
 local function transform(x,y,z)
@@ -134,15 +138,17 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
  pose=b;poseCount=poseCount+1
  local count=#b
  local gearOnly=gearLoc[b[1].bone]~=nil
- local seatedUpper=count==19
+ local seatedUpper=false
  local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
- assert(gearOnly or count==4 or count==1 or seatedUpper or (count>=26 and count<=32),"unexpected pose channel count "..count)
- assert(o.additive==((count==4 and not gearOnly) or warm),"seated must be additive, root/standing absolute")
+ assert(count==1 or (count>=26 and count<=33),"unexpected pose channel count "..count)
+ assert(o.additive==warm,"only grounded warmup may be additive")
  if count>=26 then standingBatches=standingBatches+1;lowestWeight=math.min(lowestWeight,o.weight) end
  for _,row in ipairs(b) do
      local n=row.bone
-     if gearLoc[n] then
+     if n=="Watch_Root" then
+         assert(not watchParked and row.pos and row.rot,"watch not worn or missing frame")
+     elseif gearLoc[n] then
          assert(not o.additive and row.pos and (row.rot or n=="Ponytail_Root"),"gear restore must be original local frame")
          if n=="Ponytail_Root" then assert(not row.rot,"hair rotation must remain native") end
          gearRepairs=gearRepairs+1
@@ -200,6 +206,11 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
  local a,b=out.Head.q,stock.Head.q
  local similarity=math.abs(a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4])
  assert(similarity>0.55,"head flipped away from sampled orientation")
+ local watch=activeRows.Watch_Root
+ if watch then
+   local a,q=watch.row.pos,watch.row.rot
+   out.Watch_Root=M.worldof(out.ROOT,{p={a.x,a.y,a.z},q={q.x,q.y,q.z,q.w}})
+ else out.Watch_Root=stock.Watch_Root end
  if count==4 and not gearOnly and not activeRows.ROOT then
    for _,n in ipairs(M.names) do
      if not n:match("^Neck") and n~="Head" then
@@ -215,7 +226,7 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
  posed=out
  -- Native attachment passes follow already-correct locators; only frozen
  -- helper recovery may require a one-time explicit refresh.
- if not freezeHelper or not activeRows.ROOT then hatWorld=out.PH_Hat_loc.p end
+ if not freezeHelper or not activeRows.ROOT or activeRows.BM_Head then hatWorld=out.PH_Hat_loc.p end
  return true
  end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
 local oldRequire=require
@@ -243,8 +254,9 @@ end
 -- A lift starts with five neck frames rather than the prior 28-bone
 -- whole-body native capture. This is the actual synchronous native cost.
 pitch=0;onground=true;step(15);assert(warmCount==1 and standingBatches==0 and not label and not storage.sq_wheelie_view,"grounded warmup not invisible or not one-shot")
+posed=nil;activeRows={} -- native TTL expires the grounded identity
 pitch=60;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
-step(118); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not label and storage.sq_wheelie_view)
+step(118); pressed=true;step(1);assert(poseCount==warmCount and lookBehind==0 and not label and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
 local a=storage.sq_wheelie_view
 step(60);assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and shapes>0,"both contextual prompts must unlock while seated")
 assert(standingBatches==0 and rootAccepted==0,"automatic stance or root probe happened without a selection")
@@ -254,7 +266,8 @@ assert(rootAccepted>0 and standingBatches>0)
 assert(gearRepairs>0 and attachmentUpdates==1,"helper correction should refresh only once, not every tick")
 assert(M.length(M.sub(hatWorld,posed.PH_Hat_loc.p))<.0001,"external hat not attached to posed locator")
 assert(calibrationLines>=10,"calibration not stored in short log lines")
-assert(activeRows.Ponytail_Root and not activeRows.Ponytail_Root.row.rot,"hair root repair missing or froze dynamics")
+assert(activeRows.Ponytail_Root and not activeRows.Ponytail_Root.row.rot,"hair root repair missing or froze normal rotation")
+assert(activeRows.Watch_Root and M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch did not follow wrist")
 assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
 assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.46,.09))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
@@ -312,6 +325,19 @@ assert(amount>.001 and amount<.025,"body bob didn't react to bike bounce or was 
 for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." contact lost over bump") end
 bikeWorldZ=0;step(45)
 assert(M.length(M.sub(posed.ROOT.p,stable))<.003,"body bob did not settle")
+local function reach(side)
+ return M.length(M.sub(posed[side.."_Thigh"].p,posed[side.."_Foot"].p))
+end
+for i=1,30 do pitch=60-i*.4;step(1) end
+step(35);local lowReach=reach("R");local lowHead=posed.Head.p
+for i=1,60 do pitch=48+i*.4;step(1) end
+step(35)
+assert(has("SIT DOWN") and reach("R")>lowReach+.012,"stand leg did not extend with rising pitch")
+assert(M.length(M.sub(posed.Head.p,lowHead))>.02,"head/upper body locked as pitch changed")
+for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." reactive contact lost") end
+assert(M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch motion lost")
+for i=1,30 do pitch=72-i*.4;step(1) end;step(45)
+
 
 pressed=true;step(65);assert(has("SIT DOWN") and has("STAND UP") and M.length(M.sub(posed.L_Calf.p,knee))<.006,"direct stand->knee failed")
 pressed=true
@@ -321,7 +347,7 @@ for i=1,65 do
     assert(M.length(M.sub((posed or stock).ROOT.p,previousRoot))<.045,"seat transition root snapped")
     previousRoot=(posed or stock).ROOT.p
 end
-assert(has("KNEE-KNOCKER") and has("STAND UP") and not activeRows.ROOT and lowestWeight<.01,"same stance button did not ease to native seated")
+assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and not storage.sq_wheelie_view and lowestWeight<.01,"same stance button did not ease to native seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
 squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
 local disabled=lookBehind;cinematic=true;pressed=true;step(3);assert(not label and lookBehind==disabled)
@@ -333,7 +359,7 @@ local beforeOff=poseCount
 enabled=false;step(2)
 assert(not posed and not storage.sq_wheelie_view and not label and poseCount==beforeOff)
 step(90);assert(not posed and poseCount==beforeOff and not label)
-enabled=true;step(20);assert(poseCount>beforeOff)
+enabled=true;step(20);assert(poseCount==beforeOff and not next(activeRows),"seated should have no override after enable")
 pitch=9;onground=true;step(40);assert(cleared>0 and not storage.sq_wheelie_view and not label)
 disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not label)
 -- Reuse the same controller after landing at the actual live test framerate.
@@ -348,8 +374,8 @@ pitch=60;onground=false;step(90,1/30)
 assert(has("KNEE-KNOCKER") and has("STAND UP"),"rapid touchdown did not rearm stance prompts")
 squarePressed=true;step(45,1/30);assert(has("SIT DOWN"))
 pitch=9;onground=true;step(24,1/30);assert(not label)
-freezeHelper=false;freezeHair=false;local prevRefresh=attachmentUpdates;pitch=60;onground=false;step(90,1/30);squarePressed=true;step(40,1/30);assert(has("SIT DOWN") and attachmentUpdates==prevRefresh,"intact headgear locator was forcibly refreshed")
-pitch=9;onground=true;step(24,1/30);freezeHelper=true;freezeHair=true
+freezeHelper=false;freezeHair=false;watchParked=true;local prevRefresh=attachmentUpdates;pitch=60;onground=false;step(90,1/30);squarePressed=true;step(55,1/30);assert(has("SIT DOWN") and attachmentUpdates==prevRefresh+1 and not activeRows.Watch_Root,"one settled attachment update or parked watch guard failed")
+pitch=9;onground=true;step(24,1/30);freezeHelper=true;freezeHair=true;watchParked=false
 -- Simulate the actual VISE shared-channel behavior: the ROOT row may
 -- be accepted but ignored. No body overrides or misleading prompt may follow.
 rootWritable=false
@@ -357,8 +383,8 @@ local prev=standingBatches
 pitch=60;onground=false
 step(90,1/30);pressed=true;step(60,1/30)
 assert(standingBatches==prev and not label and not activeRows.ROOT,"shared root produced a distorted stance")
-assert(M.length(M.sub(posed.L_Foot.p,ref.L_Foot.p))<.0001)
-assert(storage.sq_wheelie_view,"seated camera should still work")
+assert(not posed and not next(activeRows),"failed root should release all pose rows")
+assert(not storage.sq_wheelie_view,"native seated should not send a pose offset")
 -- Failure must affect one lift only. After touching down, the next lift
 -- with a writable channel must automatically stand again.
 pitch=9;onground=true;step(1,1/30)
@@ -393,4 +419,5 @@ for i=1,22 do
 end
 forceSolveFailure=false;step(65);assert(has("STAND UP"),"failed live frame did not rearm stand")
 print("Maximum mocked callback instructions: "..maxSteps)
-print("PASS: PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
+print("PASS: stock seated without overrides, watch follows wrist, PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
+
