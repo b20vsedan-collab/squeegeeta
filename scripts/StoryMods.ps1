@@ -763,11 +763,16 @@ function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vi
         $at = $script:sqCarLabels[$c.Id]; $taken += $at
         for ($i = 0; $i -lt $at.Count; $i++) { $rows += "    { $($at[$i]), `"$(if ($i) { $short } else { $long })`" }," }
     }
-    # (And their shop parts' names, own-names.txt: key, label, name, the vehicle's model number, tab between.)
+    # (And their shop parts' names, own-names.txt: key, label, name, the vehicle's model number, tab between. @ before the label: it is
+    # the part's item number, and the script asks the running game for its label.)
     $names = "$(Get-SqOwnFolder $Stage)\own-names.txt"
     if (Test-Path -LiteralPath $names) {
         foreach ($l in [IO.File]::ReadAllLines($names)) {
-            if ($l -match '^(\w+)\t([0-9A-F]{8})\t([^"\\\t]+)(?:\t([0-9A-F]{16}))?$' -and @($Cars -like "*=own.$($Matches[1])")) { $rows += '    {{ 0x{0}, "{1}"{2} }},' -f $Matches[2], $Matches[3], $(if ($Matches[4]) { ', "' + $Matches[4] + '"' }) }
+            if ($l -match '^(\w+)\t(@?)([0-9A-F]{8})\t([^"\\\t]+)(?:\t([0-9A-F]{16}))?$' -and @($Cars -like "*=own.$($Matches[1])")) {
+                $m = $Matches; $only = if ($m[5]) { ', "' + $m[5] + '"' }
+                if (-not $m[2]) { $rows += '    {{ 0x{0}, "{1}"{2} }},' -f $m[3], $m[4], $only }
+                elseif ($only) { $rows += '    {{ false, "{1}"{2}, 0x{0} }},' -f $m[3], $m[4], $only }
+            }
         }
     }
     Set-SqFloridaCarNames "$Stage\bin\scripts\lib\real_brands_vi_config.luau" $Logos @($taken | Select-Object -Unique)

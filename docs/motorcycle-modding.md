@@ -16,6 +16,8 @@ file has what is different on two wheels. Example throughout: a Honda CBR600RR (
 7. Discs, chain, sprocket and a lit dash: keep the donor's (see "What the source hasn't got"). Look for them before the first build, not after.
 8. The rider's hands stay where the donor's bars are. Move the source's grips there and look at both hands.
 9. One entry for each bike in the launcher.
+10. **Check every piece on `_mid` too.** Close up, with a rider on it, the game shows the `_mid` body, not `_hi`.
+11. Say which shop entry is which: name it in the shop itself, or tell the player (see Names in the shop).
 
 ## What a bike has that a car hasn't, and the other way round (files, Double-T)
 
@@ -73,6 +75,11 @@ The CBR600RR's moves (metres, y forward, z up), as a first guess for the next sp
 - **A part has bones of its own, and they must move with it.** The exhaust's flames come out of its `mod_exhaust` bones, the plate hangs from `mod_plate_r`, lamps glow at theirs. Moving only the
   mesh leaves the flames in the old place (seen: they came from under the tail lamp). `move-parts.cs` moves both; `flame` in its list gives the pipe's mouth for a shortened exhaust.
 
+- **An exhaust under the seat** needs three things at once: the pipe parallel to the underside of the tail, the muffler thin enough for the room there, and its mouth in the opening. Measure the tail's ceiling in slices
+  (y, height, width) and compare it with the pipe's own slices. `slim`, `thin` and `drop` in `move-parts.cs` narrow the muffler round its own middle line and lower it, the joint in front stays. A turn and a shift alone left it
+  either hanging low or in the tail lamp (seen in V3).
+- **A "delete" entry** (no mirrors): the part shrunk to .1 % inside the fairing, and its list still hides the bike's own mirror.
+
 ## What the source hasn't got
 
 A GTA V bike draws its discs and sprocket into the wheel and often has no chain at all (seen: "no chain!!"). The donor's own can stay, with its animation and its wear
@@ -85,6 +92,10 @@ A GTA V bike draws its discs and sprocket into the wheel and often has no chain 
 | `OPENSIX_DASH=size,up,forward` | the donor's working cluster, turned to the source's dials (48 degrees on the CBR) and sized |
 
 Take the source's own discs and chain out, else both show.
+
+- **The live dash has to be on every detail level.** It was on `_hi` only, and the rider sat before a dead, painted one (seen in V3: "gauge cluster doesnt function"). With `OPENSIX_DASH` the converter
+  now puts it on each level and finds the painted dials there by name. The coarser level also carries a few loose backing triangles; sized up they lie across the bodywork, so they are left out.
+  Take the source's painted digits out too, or they show through the live ones. (V4: files and renders, not seen in the game yet.)
 
 ## Paint
 
@@ -115,9 +126,23 @@ The general rules are in [vehicle-modding.md](vehicle-modding.md#wraps-and-liver
 - Draw in the bike's side view, then bake through the finished model's own coordinates (`prep/livery-bake.py`): each spot takes its colour by where it is in space, so a stripe runs from the
   tank into the fairing without a break. On the tank keep the design below its shoulders, else it runs together around the gas cap (seen: "like a black ball").
 - **Logos: trace them from a picture of the real one**, not from a similar font (outline to a list of points, drawn at 4096 pixels a metre). Text reads forwards on both sides, a wing's tips point to the rear on both.
+- **One piece of vinyl over two panels:** first measure where the panels meet in the side view and give the bake that line as a curve, not one height. A straight line left strips of the other panel's colour along the seam (seen: a white spike
+  between tank and fairing). Then let both polygons run on a few centimetres under the seam and cross it at the same two places. Zoom in on the seam from both sides, on white paint.
+- **Flat tops and the sheet:** in a side projection the top of the tank is a few rows of the sheet, shared with whatever lies at the same height. Black for the side came out as specks round the fuel cap (seen). Pieces round the cap get an
+  ID with an empty place of its own on the sheet (108 here, painted like the rest), and the last rows below the flat stay without a design, so a wedge ends in a clean line.
+- **A logo on a patch** stays inside it with a border all round. Judge that on the finished model: the tail is slanted, and it looks larger there than in the drawing.
+- Two pieces at the same depth (belly fairing and engine cover) make a ragged edge that changes with the camera. Move the outer one out by 2 mm.
 - Keep every panel's coordinates inside 0 to 1 on the sheet. What lies outside shows plain paint. Two halves as large as they fit on one 4096 picture give sharp small text; 2048 did not (seen).
 - **Two entries for one design are cheap:** Dinka Racer with the logos, Grease Nation Racer without. Same art, two pictures.
 - **The game's other liveries** are drawn for its own bike and land where the maps put them. Expect them to look off.
+
+## Names in the shop
+
+The shop's words are looked up by a text key. `own-names.txt` (key of the bike, text key, words, the vehicle's number) changes them for that bike only. Two ways to know the key:
+
+- It is known: "Stock Mirrors" is `9919D7E9` (now "OEM").
+- It isn't: write `@` and the **item's** number instead (`@3E8D7A0A`, the pointed mirrors, "Mirror Delete"). `scripts/own-car-names.luau` asks the running game's item list for that part's own text, so the words follow the part.
+  It takes only keys from its list of mirror texts; for another kind of part add those. If the game gives no answer, the shop keeps its own name and the log says `no text of its own found`. **Not seen in the game yet.**
 
 ## In the game, once each
 

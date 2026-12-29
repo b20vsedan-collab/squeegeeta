@@ -2327,3 +2327,16 @@ On top of ChatGPT's R34 V5 (its 255 entries of other vehicles compared one by on
   earlier design's copy when it was another file. `Test-StoryMods.ps1` covers that and has the wheelie scripts in its made-up launcher again.
 - Tools: `opensix-keep.patch`, `prep/bike-parts.py`, `move-parts.cs`, `livery-pictures.cs`, `livery-records.cs`, `livery-bake.py`, `livery-double.json`.
 - Tested: renders on red, white and blue; pictures and records read back; all launcher tests; R34 V5 to V3 upgrade in a scratch folder, the sticker file as made. **Not seen in the game yet.**
+
+## Batch 196 - CBR600RR V4: dash, exhausts, one-piece vinyl, mirror names
+
+The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, not touched.
+
+- **Dash:** live on every detail level (V3 had it on `_hi` alone, the rider is shown `_mid`). `opensix-keep.patch`: `DashPart` by name, stray backing triangles left out.
+- **Exhausts 03, 07, 09:** parallel to the tail's underside, the muffler narrowed (.9, .8, .85) and lowered, mouth in the opening.
+- **Livery sides** redrawn after the user's own bike, both sides, with and without logos: one red band from the nose, split by a black wedge, running up the tank; black patch of the fairing and the tank's wedge meet as
+  one piece (seam measured, `SEAM` in `livery-bake.py`); 600RR inside its patch; nothing black round the fuel cap (its collar is ID 108); flash on the mudguard; belly fairing 2 mm in front of the engine cover.
+- **Mirrors:** the pointed ones (`double_mirror_*_sprtbk_02`) are shrunk away and named "Mirror Delete", "Stock Mirrors" is "OEM", on this bike only. New `@item` rows in `own-names.txt`: the script asks the game for the
+  part's text key. Which of the game's names that entry had is not known; the log line `shop part 3E8D7A0A` tells after the first run.
+- `CBR600RR V4` in `scripts/CrxLocal.ps1` (pack local, `cbr-v4/packs`, own.bin 0CDC523D). The 255 entries of other vehicles are the same.
+- Tested: renders, parts and pictures read back, naming script against a made-up game, launcher tests, V3 to V4 in a scratch folder. **Not seen in the game yet.**

@@ -4,9 +4,31 @@
 local clock, look, again, said = 0, 0, 0, false
 local car = ""
 
+-- A row with an item's number instead of a text key ({ false, words, car, item }): the shop's text key of that part, asked of the
+-- game's item list. Only a text known to be a mirror's is taken, so a wrong answer never renames something else.
+local MIRRORS = {}
+for _, k in ipairs({ 0x66732EEF, 0x00E59EF7, 0x047836EC, 0x066A584F, 0x1A22FFC0, 0x544C99A9, 0x581C1241, 0x67ECF184,
+    0x7CBD17E0, 0x7D00780D, 0x87C6F196, 0xCE5E5C42, 0xD2CB538F, 0xE3889254, 0xEA6C9907 }) do MIRRORS[k] = true end
+
 local function call(name: string, sig: string, ...): any
     local ok, res = pcall(vise.native.call, name, sig, ...)
     return if ok then res else nil
+end
+
+local function item_text(item: number): any
+    local function ask(what: string, sig: string, ...): number
+        return tonumber(call("ITEMDATABASE::_ITEMDATABASE_LOCALIZATION_GET_" .. what, sig, item, 0, ...)) or 0
+    end
+    local seen = ""
+    for t = 0, math.min(ask("NUM_LABEL_TYPES", "u32,u32->u32"), 16) - 1 do
+        local kind = ask("TYPE", "u32,u32,u32->u32", t)
+        for v = 0, math.min(ask("NUM_VALUES", "u32,u32,u32->u32", kind), 8) - 1 do
+            local key = ask("VALUE", "u32,u32,u32,u32->u32", kind, v)
+            if MIRRORS[key] then return key, seen end
+            seen ..= string.format(" %08X=%08X", kind, key)
+        end
+    end
+    return nil, seen
 end
 
 local function find_car()
@@ -29,7 +51,15 @@ vise.on_tick(function(dt)
     for _, n in ipairs(NAMES) do
         if not n[3] or n[3] == car then
             wanted += 1
-            if all or not n.on then
+            if not n[1] and all then
+                local key, seen = item_text(n[4])
+                n[1] = key or false
+                if key or not n.told then
+                    vise.log(string.format("[squeegta] shop part %08X (%s): ", n[4], n[2]) .. (if key then string.format("text %08X", key) else "no text of its own found," .. seen))
+                end
+                n.told = true
+            end
+            if n[1] and (all or not n.on) then
                 if all or not n.tried then
                     local ok, res = pcall(vise.gameui.text_override, n[1], n[2])
                     if ok and res ~= false then texts += 1 end

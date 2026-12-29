@@ -271,6 +271,8 @@ A cabin comes out one dull gray when every trim part gets one of a few guessed f
   part item's 73B59518 is *not* the text's key. The keys are the hashes in the language file of the vehicle mods (78E15E94A3DA6455 in it):
   find the words the shop shows there. 04B3CE25 "Simple Splitter", 511F577B "Simple Diffuser". Every car shares them, so they change only
   while the player is with that car; `_SET_TEXT_LABEL` says no until the shop has loaded its texts, so it is tried until it takes.
+  A line with `@` and an item's number in place of the text key lets the running game say which text that part has (see [motorcycle-modding.md](motorcycle-modding.md#names-in-the-shop)).
+- Whatever must be seen by the driver (dash, seat, mirrors) has to be right on `_mid` as well as `_hi`: on the Double-T the rider is shown `_mid`.
 - **A renamed bone must not leave its old name behind**: glass or a plate that still names a bone the file no longer has. The SIR front had two of
   those and was invisible in the game while the rear, which had none, showed (likely the cause, not proven).
 - A part file has its own centre (+0x60) and sphere (+0x80) besides the model's: write both, or the game uses the donor part's.
