@@ -9,7 +9,8 @@ local ped0,bike0,rig,rear,knock,oldpitch,seatGrip,gripIds
 local lastCamera,lastWrite,clock,poseSent,failed= nil,-10,0,false,false
 local poseHandle,poseMode=nil,nil
 local rootSupport,probe,settledAt=nil,nil,nil
-local fitJob,blockedBike,loggedPose,unavailable
+local contactFailures=0
+local fitJob,blockedBike,loggedPose,unavailable,balanced
 local promptLabel,promptHud,promptPlayStation,poseReadback,promptMenuOpen,promptRendered
 local promptReady=false
 local promptGateLogged=false
@@ -39,7 +40,7 @@ end
 local TAG={ROOT=0,Pelvis=56200,Spine_Root=11569,Spine0=14410,Spine1=14411,Spine2=14412,Spine3=14413,Spine4=14414,
     Spine5=14415,Spine6=14416,L_Clavicle=30226,L_UpperArm=37873,L_Forearm=53675,L_Hand=34606,
     R_Clavicle=54802,R_UpperArm=46065,R_Forearm=54187,R_Hand=22798,Neck0=14283,Neck1=14284,Neck2=14285,Head=21030,
-    L_Thigh=65478,L_Calf=55120,L_Foot=45454,R_Thigh=6884,R_Calf=43312,R_Foot=33646}
+    L_Thigh=65478,L_Calf=55120,L_Foot=45454,L_Toe0=53081,R_Thigh=6884,R_Calf=43312,R_Foot=33646}
 local function basis(origin,x,y,z)
     if not (origin and x and y and z) then return nil end
     x,y,z=sub(x,origin),sub(y,origin),sub(z,origin)
@@ -84,6 +85,7 @@ local function sample(p,b,f)
         ref[n]=boneFrame(p,n,f,true)
         if not ref[n] then return nil end
     end
+    ref.L_Toe0=boneFrame(p,"L_Toe0",f,true)
     local r=M.prepare(ref)
     if not r then return nil end
     local back=vehicleBone(b,findBone(b,{"seat_r","seat_pside_f","seat_dside_r"}),f)
@@ -144,7 +146,7 @@ local function reset()
     publish(nil)
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
     ped0,bike0=nil,nil
-    fitJob=nil;rootSupport=nil;probe=nil;settledAt=nil
+    fitJob=nil;rootSupport=nil;probe=nil;settledAt=nil;balanced=nil;contactFailures=0
     promptLabel=nil;poseReadback=nil;promptRendered=false
     state=M.new_state()
 end
@@ -165,13 +167,13 @@ local function canUse(p,b)
         and native("ENTITY::IS_ENTITY_IN_WATER","h->b",b)==false
         and native("CAMERA::IS_SCREEN_FADED_IN","->b")~=false
 end
--- Root translations are LOCAL to the ped entity. Transform from the bike
--- basis, not the ped's current root-bone orientation; otherwise the requested
--- lift will be turned into an unrelated sideways offset.
-local function addRootRow(bones,shift,p,f)
+-- Absolute root position in the ped entity's local frame. Convert the
+-- complete target point, including origins. A small additive shift based
+-- on an EARLY clip pose left 8-11 cm of live root error at balance.
+local function addRootRow(bones,target,p,f)
     local pedBasis=vehicleBasis(p)
     if not pedBasis then return false end
-    local t=localVector(pedBasis,worldVector(f,shift))
+    local t=localPoint(pedBasis,add(f.p,worldVector(f,target)))
     bones[#bones+1]={bone="SKEL_ROOT",pos={x=t[1],y=t[2],z=t[3]}}
     return true
 end
@@ -182,7 +184,7 @@ end
 local function stopStanding(reason)
     clearPose()
     rootSupport=false;probe=nil;knock=nil;fitJob=nil;rear=nil;settledAt=nil
-    state.unlocked=false;state.standing=false;state.k=0
+    state.unlocked=false;state.standing=false;state.k=0;contactFailures=0
     promptLabel=nil;promptRendered=false
     vise.log("Squeegeeta wheelie stance: "..reason.."; stock seated body retained")
 end
@@ -208,6 +210,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
         up=native("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS","h->b",b)==false
         if native("ENTITY::IS_ENTITY_IN_AIR","h->b",b)==true then reset();return end
     end
+    -- A released vendor lift at road-level pitch is also a touchdown:
+    -- the all-wheels native may briefly report false on a bumpy surface.
+    if pitch<10 and not assistUp then up=false end
     if not state.active and not (assistUp and up and pitch>=15) then return end
     if pitch>89 then reset();return end
     local f=vehicleBasis(b)
@@ -222,8 +227,29 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
         state=M.step(state,dt,true,up,pitch,rate,false,false)
         return
     end
+    -- Refresh the rig after the wheel is up and the stock riding clip has
+    -- settled. The early 15-degree calibration is only for seated head lean.
+    -- Keep native neck geometry, not our previously applied additive lean.
+    if not balanced and up and not state.landing and state.time>=0.35 and (pitch>=42 or state.time>=1.1) then
+        local fresh,back,ids,gs=sample(p,b,f)
+        balanced=true
+        if fresh then
+            local stock=fresh.ref.Spine6
+            for _,n in ipairs({"Neck0","Neck1","Neck2","Head"}) do
+                stock=M.worldof(stock,rig.loc[n]);fresh.ref[n]=stock
+            end
+            fresh=M.prepare(fresh.ref)
+            if fresh then
+                fresh.samplePitch=pitch
+                rig,rear,gripIds,seatGrip=fresh,back,ids,gs
+                vise.log("Squeegeeta wheelie stance: reference refreshed at wheel-up pitch "..string.format("%.1f",pitch))
+            end
+        end
+        state=M.step(state,dt,true,up,pitch,rate,false,false)
+        return
+    end
     local hands=getHands(b,f)
-    if not knock and rear and not state.landing then
+    if balanced and not knock and rear and not state.landing then
         -- Start fitting as soon as the native ride is calibrated. Each tick
         -- performs at most one expensive work item, including blend validation.
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
@@ -264,6 +290,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
             else probe.hits=0 end
             if probe.hits>=2 then
                 rootSupport=true
+                knock.rootBase=probe.base
                 vise.log(string.format("Squeegeeta wheelie stance: ROOT lift verified %.3f m (requested %.3f m)",travel,len(probe.delta)))
                 probe=nil;clearPose()
             elseif clock-probe.start>=0.23 then
@@ -293,6 +320,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
     if state.unlocked and not wasUnlocked then
         vise.log("Squeegeeta wheelie stance: 2.5s reached; automatic knee-knocker, Circle/B changes stance")
     elseif pressed and state.standing~=wasStanding then
+        if state.standing and knock then knock.rootBase=bonePoint(p,"ROOT",f) or knock.rootBase end
         vise.log("Squeegeeta wheelie stance: Circle/B -> "..(state.standing and "knee-knocker" or "seated"))
     end
     if not state.active and not state.landing then reset();return end
@@ -301,7 +329,11 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
     local brake=I.pad_connected() and I.pad_axis("LT") or 0
     local result
     if mode=="standing" then
-        result=M.solve(rig,rig.ref.ROOT,state.lean,knock,state.k,pitch,hands,brake)
+        local shared={}
+        for _,n in ipairs({"ROOT","Pelvis","Spine_Root"}) do shared[n]=boneFrame(p,n,f,false) end
+        if shared.ROOT and shared.Pelvis and shared.Spine_Root then
+            result=M.solve(rig,shared.ROOT,state.lean,knock,state.k,pitch,hands,brake,shared)
+        end
         if not result then
             stopStanding("grips or brake foot moved outside the valid fit")
             mode="seated"
@@ -314,19 +346,27 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
     -- set_many MERGES by bone rather than replacing the previous batch.
     -- Release owned body/root channels once when returning to a seated pose.
     if poseMode~=mode then clearPose() end
-    local shift=mode=="standing" and result.shift or (probe and probe.delta)
-    if shift and not addRootRow(result.bones,shift,p,f) then
-        stopStanding("ped entity basis unavailable")
-        return
+    if mode=="standing" and not addRootRow(result.bones,result.rootTarget,p,f) then
+        stopStanding("ped entity basis unavailable");return
     end
-    local ok,err=P.set_many(p,result.bones,{weight=1,additive=true,ttl=130})
+    -- Only neck rows are additive. Standing uses absolute local rotations
+    -- and one absolute root target; no stale deltas from the initial clip.
+    local ok,err=P.set_many(p,result.bones,{weight=1,additive=mode~="standing",ttl=130})
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent,poseMode=p,true,mode
+    if mode=="probe" then
+        local rows={}
+        if not addRootRow(rows,add(probe.base,probe.delta),p,f) then
+            stopStanding("ped entity basis unavailable");return
+        end
+        local rootOK,rootErr=P.set_many(p,rows,{weight=1,additive=false,ttl=130})
+        if not rootOK then stopStanding(rootErr or "absolute ROOT channel rejected");return end
+    end
     if not loggedPose then vise.log("Squeegeeta wheelie stance: native seated body preserved; additive neck-only pose");loggedPose=true end
     -- Read the actual rendered joint positions, not just the requested batch.
     -- Allow animation frames to consume a settled pose before checking.
     local settled=state.lean>=0.99 and not state.landing and ((state.k==1 and "knee-knocker") or (mode=="seated" and "seated"))
-    if not settled then settledAt=nil;poseReadback=nil
+    if not settled then settledAt=nil;poseReadback=nil;contactFailures=0
     elseif poseReadback~=settled then
         settledAt=settledAt or clock
         if clock-settledAt>=0.16 then
@@ -340,7 +380,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
             if settled=="knee-knocker" then
                 local errors={}
                 local worst=0
-                for _,n in ipairs({"ROOT","Pelvis","L_Calf","R_Foot","L_Hand","R_Hand"}) do
+                for _,n in ipairs({"ROOT","Pelvis","L_Calf","L_Foot","R_Foot","L_Hand","R_Hand"}) do
                     local a=bonePoint(p,n,f)
                     local e=a and len(sub(a,result.world[n].p)) or 999
                     errors[#errors+1]=string.format("%s=%.3f",n,e)
@@ -348,9 +388,15 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled)
                 end
                 vise.log("Squeegeeta wheelie stance contact errors (m): "..table.concat(errors,", "))
                 if worst>0.12 then
-                    stopStanding("native knee/hip/grip contact did not match the solved stance")
-                    publish(nil);return
-                end
+                    contactFailures=contactFailures+1
+                    if contactFailures>=3 then
+                        stopStanding("native knee/hip/grip contact repeatedly did not match the solved stance")
+                        publish(nil);return
+                    end
+                    -- A single animation/steering frame must not permanently
+                    -- cancel this wheelie. Verify persistent disruption.
+                    poseReadback=nil;settledAt=clock
+                else contactFailures=0 end
             end
         end
     end

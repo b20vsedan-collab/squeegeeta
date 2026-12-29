@@ -14,6 +14,7 @@ for _,side in ipairs({"L","R"}) do
  p(side.."_Forearm",s*.34,.28,.37);p(side.."_Hand",s*.30,.55,.36)
  p(side.."_Thigh",s*.11,0,.23);p(side.."_Calf",s*.23,.35,.13);p(side.."_Foot",s*.20,.07,-.20)
 end
+p("L_Toe0",-.20,.17,-.26)
 local rear={0,-.42,.24}
 local code=assert(io.open("scripts/mods/wheelie_stance.luau")):read("*a")
 local tags={}
@@ -32,6 +33,23 @@ local rootWritable=true
 local activeRows={}
 local rig=assert(M.prepare(ref))
 local rootAccepted,standingBatches=0,0
+local pedOrigin={.04,-.08,.12}
+local drift={0,0,0}
+local sharedAngle=0
+local stock=ref
+local toeLocal=M.localof(ref.L_Foot,ref.L_Toe0)
+local function updateStock()
+ local out={ROOT={p=M.add(ref.ROOT.p,drift),q=ref.ROOT.q}}
+ for _,n in ipairs(M.names) do
+   if n~="ROOT" then
+     local l=rig.loc[n];local q=l.q
+     if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
+     out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
+   end
+ end
+ out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ stock=out
+end
 local function transform(x,y,z)
  local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
  return x,y*c-z*s,y*s+z*c
@@ -47,11 +65,11 @@ local function call(n,sig,...)
  if n=="ENTITY::GET_ENTITY_FORWARD_VECTOR" then return transform(0,1,0) end
  if n=="VEHICLE::IS_VEHICLE_ON_ALL_WHEELS" then return onground end
  if n=="ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS" then
-   if h=="ped" then return b,x,y end -- deliberately different ped entity basis
+   if h=="ped" then return b+pedOrigin[1],x+pedOrigin[2],y+pedOrigin[3] end -- different origin/basis
    return transform(b,x,y)
  end
  if n=="PED::GET_PED_BONE_INDEX" then return tags[b] and b or -1 end
- if n=="PED::GET_PED_BONE_COORDS" then local f=(posed or ref)[tags[b]]; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));return transform(table.unpack(q)) end
+ if n=="PED::GET_PED_BONE_COORDS" then local f=(posed or stock)[tags[b]]; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));return transform(table.unpack(q)) end
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
@@ -59,21 +77,22 @@ local function call(n,sig,...)
  error("unmocked "..n)
 end
 vise={native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function()return brake end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
- assert(p=="ped" and o.ttl==130 and o.additive==true)
+ assert(p=="ped" and o.ttl==130)
  pose=b;poseCount=poseCount+1
  local count=#b
- assert(count==4 or count==5 or count==26,"unexpected pose channel count "..count)
+ assert(count==4 or count==1 or count==26,"unexpected pose channel count "..count)
+ assert(o.additive==(count==4),"seated must be additive, root/standing absolute")
  if count==26 then standingBatches=standingBatches+1 end
  for _,row in ipairs(b) do
      local n=row.bone:sub(6)
      assert(n~="Pelvis" and n~="Spine_Root","shared stand-in channel written")
      assert((row.pos~=nil)==(n=="ROOT"),"non-root translation or missing root position")
-     if count<=5 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
-     activeRows[n]=row -- set_many MERGES
+     if count<=4 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
+     activeRows[n]={row=row,additive=o.additive} -- set_many MERGES
  end
  local out={}
  for _,n in ipairs(M.names) do
-     local row=activeRows[n]
+     local op=activeRows[n];local row=op and op.row
      if n=="ROOT" then
          local d=M.v(0,0,0)
          if row and rootWritable then
@@ -81,26 +100,29 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
              -- reconstruct into bike coordinates.
              local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
              local a=row.pos
-             d=M.v(a.x,a.y*c+a.z*s,-a.y*s+a.z*c)
+             local x,y,z=a.x+pedOrigin[1],a.y+pedOrigin[2],a.z+pedOrigin[3]
+             d=M.sub(M.v(x,y*c+z*s,-y*s+z*c),stock.ROOT.p)
              rootAccepted=rootAccepted+1
          end
-         out[n]={p=M.add(ref.ROOT.p,d),q=ref.ROOT.q}
+         out[n]={p=M.add(stock.ROOT.p,d),q=stock.ROOT.q}
      else
          local l=rig.loc[n];local q=l.q
+         if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
          if row and row.rot then
-             local a=row.rot;q=M.qmul(q,{a.x,a.y,a.z,a.w})
+             local a=row.rot;local rq={a.x,a.y,a.z,a.w};q=op.additive and M.qmul(q,rq) or rq
          end
          out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
      end
  end
- local a,b=out.Head.q,ref.Head.q
+ out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ local a,b=out.Head.q,stock.Head.q
  local similarity=math.abs(a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4])
  assert(similarity>0.90,"head rotated away from sampled orientation")
- if count==4 then
+ if count==4 and not activeRows.ROOT then
    for _,n in ipairs(M.names) do
      if not n:match("^Neck") and n~="Head" then
-       assert(M.length(M.sub(out[n].p,ref[n].p))<0.0001,"seated non-neck bone moved: "..n)
-       for j=1,4 do assert(math.abs(out[n].q[j]-ref[n].q[j])<0.0001,"seated non-neck bone rotated: "..n) end
+       assert(M.length(M.sub(out[n].p,stock[n].p))<0.0001,"seated non-neck bone moved: "..n)
+       for j=1,4 do assert(math.abs(out[n].q[j]-stock[n].q[j])<0.0001,"seated non-neck bone rotated: "..n) end
      end
    end
  end
@@ -116,6 +138,7 @@ R.bind_ui({hud=function(fn)hud=fn;return {} end,hints=function(rows)assert(rows[
 local maxSteps=0
 local function step(n,dt)
     for i=1,n do
+        updateStock()
         label=nil;hud()
         local count=0
         debug.sethook(function() count=count+100 end,"",100)
@@ -131,9 +154,30 @@ step(119); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not l
 local a=storage.sq_wheelie_view
 step(90);assert(lookBehind>0 and storage.sq_wheelie_view~=a and label=="SIT DOWN" and shapes>0)
 assert(rootAccepted>0 and standingBatches>0)
-assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,0,.06))))<.006,"left knee misses rear seat")
+assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.015,.07))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
+local knee=posed.L_Calf.p
+local ankle=posed.L_Foot.p
+local toe=posed.L_Toe0.p
+local function worldHeight(p) local _,_,z=transform(table.unpack(p));return z end
+assert(worldHeight(ankle)>worldHeight(knee)-.03,"ankle trails downward like a toe drag")
+assert(worldHeight(toe)>worldHeight(ankle)-.02,"toe points at ground")
+-- Reproduce the live issue: native root drifts by ~10 cm and the shared
+-- pelvis/spine rotate as the stock wheelie clip changes. Unlike additive
+-- pose deltas, absolute targets must still hit the knee and grip contacts.
+drift={.06,.05,-.06};sharedAngle=8
+step(12)
+assert(label=="SIT DOWN","native clip drift canceled stance")
+assert(M.length(M.sub(posed.L_Calf.p,knee))<.006,"knee drifted")
+for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." clip drift lost contact") end
+drift={0,0,0};sharedAngle=0;step(12)
+-- Higher wheelie pitch does not turn the folded calf into a toe drag.
+pitch=75;step(18)
+assert(label=="SIT DOWN" and M.length(M.sub(posed.L_Calf.p,knee))<.006)
+assert(worldHeight(posed.L_Foot.p)>=worldHeight(posed.L_Calf.p)-.025)
+assert(worldHeight(posed.L_Toe0.p)>=worldHeight(posed.L_Foot.p)-.025)
+pitch=60;step(18)
 local b=storage.sq_wheelie_view
 pressed=true;step(45);assert(storage.sq_wheelie_view~=b and label=="KNEE-KNOCKER")
 family="xbox";step(3);assert(label=="KNEE-KNOCKER")
@@ -154,6 +198,11 @@ disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not la
 pitch=60;onground=false;family="dualshock";step(74,1/30)
 assert(not label,"unlocked before 2.5 s")
 step(7,1/30);assert(label=="SIT DOWN","auto stance not reached at 30 Hz")
+-- One-frame touchdown and immediate next wheelie used to leave landing
+-- latched. New lift must rearm without requiring a longer ground wait.
+pitch=9;onground=true;step(1,1/30)
+pitch=60;onground=false;step(90,1/30)
+assert(label=="SIT DOWN","rapid touchdown did not rearm auto stance")
 pitch=9;onground=true;step(24,1/30);assert(not label)
 -- Simulate the actual VISE shared-channel behavior: the ROOT row may
 -- be accepted but ignored. No body overrides or misleading prompt may follow.
@@ -164,5 +213,10 @@ step(150,1/30)
 assert(standingBatches==prev and not label and #pose==4,"shared root produced a distorted stance")
 assert(M.length(M.sub(posed.L_Foot.p,ref.L_Foot.p))<.0001)
 assert(storage.sq_wheelie_view,"seated camera should still work")
+-- Failure must affect one lift only. After touching down, the next lift
+-- with a writable channel must automatically stand again.
+pitch=9;onground=true;step(1,1/30)
+rootWritable=true;pitch=60;onground=false;step(95,1/30)
+assert(standingBatches>prev and label=="SIT DOWN","failed lift prevented next automatic stance")
 print("Maximum mocked callback instructions: "..maxSteps)
-print("PASS: native seated pose unchanged, writable and shared-root branches, correct root basis, knee/brake/grip contacts, Circle/B, camera, landing")
+print("PASS: native seated pose unchanged, writable and shared-root branches, absolute root origin/basis, folded ankle and toe, dynamic clip drift, repeated landing/rearm, Circle/B, camera")
