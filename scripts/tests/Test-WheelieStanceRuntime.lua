@@ -42,6 +42,8 @@ local storage={}
 local pose,poseCount,cleared,lookBehind=0,0,0,0
 local posed
 local rootWritable=true
+local probeCount=0
+local vendorEnded=false
 local activeRows={}
 local rig=assert(M.prepare(ref))
 local rootAccepted,standingBatches=0,0
@@ -89,7 +91,7 @@ end
 local pedOrigin={.04,-.08,.12}
 local drift={0,0,0}
 local sharedAngle=0
-local liveLook=0
+local corruptRig=false
 local stock=ref
 local toeLocal=M.localof(ref.L_Foot,ref.L_Toe0)
 local function updateStock()
@@ -97,7 +99,7 @@ local function updateStock()
  for _,n in ipairs(M.names) do
    if n~="ROOT" then
      local l=rig.loc[n];local q=l.q
-     if n=="Head" then q=M.qmul(q,M.axisq(M.v(0,0,1),math.rad(liveLook))) end
+     
      if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
      out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
    end
@@ -128,7 +130,7 @@ local function call(n,sig,...)
    return transform(b,x,y)
  end
  if n=="PED::GET_PED_BONE_INDEX" then return tags[b] and b or -1 end
- if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;local f=(posed or stock)[tags[b]]; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));return transform(table.unpack(q)) end
+ if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));return transform(table.unpack(q)) end
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
@@ -142,10 +144,11 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
  local gearOnly=gearLoc[b[1].bone]~=nil
  local seatedUpper=false
  local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
+ if count==1 and not warm then probeCount=probeCount+1 end
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
- assert(count==1 or count==4 or (count>=22 and count<=33),"unexpected pose channel count "..count)
- assert(o.additive==(warm or count==4),"only neck overlay or warmup may be additive")
- if count>=22 then standingBatches=standingBatches+1;lowestWeight=math.min(lowestWeight,o.weight) end
+ assert(count==1 or (count>=26 and count<=33),"unexpected pose channel count "..count)
+ assert(o.additive==warm,"mixed additive and absolute batches can corrupt the live rig")
+ if count>=26 then standingBatches=standingBatches+1;lowestWeight=math.min(lowestWeight,o.weight) end
  for _,row in ipairs(b) do
      local n=row.bone
      if n=="Watch_Root" then
@@ -179,7 +182,7 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
          out[n]={p=M.add(stock.ROOT.p,d),q=stock.ROOT.q}
      else
          local l=rig.loc[n];local q=l.q
-         if n=="Head" then q=M.qmul(q,M.axisq(M.v(0,0,1),math.rad(liveLook))) end
+         
      if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
          if row and row.rot then
              local a=row.rot;local rq={a.x,a.y,a.z,a.w}
@@ -246,7 +249,7 @@ local function step(n,dt)
         label=nil;labels={};hud()
         local count=0
         debug.sethook(function() count=count+100 end,"",100)
-        R.tick(dt or 1/60,"bike","street",enabled,menu,not onground,true,designPitch)
+        R.tick(dt or 1/60,"bike","street",enabled,menu,not onground and not vendorEnded,true,designPitch)
         debug.sethook()
         maxSteps=math.max(maxSteps,count)
         -- Includes expensive mock-native bone reconstruction; retain headroom
@@ -276,11 +279,6 @@ assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed o
 assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.46,.09))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
-local headBefore=posed.Head.q
-liveLook=9;step(3)
-local delta=M.qmul(posed.Head.q,M.inv(headBefore))
-assert(math.abs(delta[4])<.999,"native head turn suppressed")
-liveLook=0;step(3)
 local knee=posed.L_Calf.p
 local ankle=posed.L_Foot.p
 local toe=posed.L_Toe0.p
@@ -372,21 +370,29 @@ enabled=true;step(20);assert(poseCount==beforeOff and not next(activeRows),"seat
 pitch=9;onground=true;step(40);assert(cleared>0 and not storage.sq_wheelie_view and not label)
 disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not label)
 -- Reuse the same controller after landing at the actual live test framerate.
+pitch=60;onground=false;step(3,1/30)
+pitch=5;onground=true;step(15,1/30)
 pitch=60;onground=false;family="dualshock";step(74,1/30)
 assert(not label,"unlocked before 2.5 s")
 step(8,1/30);assert(has("KNEE-KNOCKER") and has("STAND UP"),"manual stance prompts not reached at 30 Hz")
 pressed=true;step(45,1/30);assert(has("SIT DOWN"))
 -- One-frame touchdown and immediate next wheelie used to leave landing
 -- latched. New lift must rearm without requiring a longer ground wait.
+local probesBefore=probeCount
 pitch=9;onground=true;step(1,1/30)
 pitch=60;onground=false;step(90,1/30)
 assert(has("KNEE-KNOCKER") and has("STAND UP"),"rapid touchdown did not rearm stance prompts")
 squarePressed=true;step(45,1/30);assert(has("SIT DOWN"))
+assert(probeCount==probesBefore,"repeat wheelie bounced through another probe")
+vendorEnded=true;step(25,1/30)
+assert(not label and not next(activeRows) and not storage.sq_wheelie_view,"vendor cancellation left active pose")
+vendorEnded=false
 pitch=9;onground=true;step(24,1/30);assert(not label)
 freezeHelper=false;freezeHair=false;watchParked=true;local prevRefresh=attachmentUpdates;pitch=60;onground=false;step(90,1/30);squarePressed=true;step(55,1/30);assert(has("SIT DOWN") and attachmentUpdates==prevRefresh+1 and not activeRows.Watch_Root,"one settled attachment update or parked watch guard failed")
 pitch=9;onground=true;step(24,1/30);freezeHelper=true;freezeHair=true;watchParked=false
 -- Simulate the actual VISE shared-channel behavior: the ROOT row may
 -- be accepted but ignored. No body overrides or misleading prompt may follow.
+R.reset() -- new mount, require fresh capability check
 rootWritable=false
 local prev=standingBatches
 pitch=60;onground=false
@@ -426,7 +432,20 @@ for i=1,22 do
     assert(M.length(M.sub((posed or stock).ROOT.p,prior))<.049,"transient solve failure snapped root")
     prior=(posed or stock).ROOT.p
 end
-forceSolveFailure=false;step(65);assert(has("STAND UP"),"failed live frame did not rearm stand")
+forceSolveFailure=false
+local limit=activeRows.ROOT.weight
+for i=1,65 do
+ step(1)
+ local weight=activeRows.ROOT and activeRows.ROOT.weight or 0
+ assert(weight<=limit+.0001,"pose regained weight during failed return")
+ limit=weight
+end
+assert(has("STAND UP"),"failed live frame did not rearm stand")
+squarePressed=true;step(80)
+assert(activeRows.ROOT and activeRows.ROOT.weight>.99)
+corruptRig=true;step(1)
+assert(not next(activeRows) and not storage.sq_wheelie_view,"gross mismatch did not release immediately")
+corruptRig=false;step(15);assert(not next(activeRows) and not label,"corrupt stance reactivated")
 print("Maximum mocked callback instructions: "..maxSteps)
 print("PASS: stock seated without overrides, watch follows wrist, PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
 

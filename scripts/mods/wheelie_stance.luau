@@ -285,7 +285,13 @@ local function clearPose()
     end
     poseSent=false;poseHandle=nil;poseMode=nil;gearRows=nil;gearCheck=nil;gearVerify=nil;gearRefreshPending=false
 end
-local function reset()
+local verifiedPed,verifiedBike
+local function reset(cleanLanding)
+    -- A successful root probe describes the current mounted rig. Keep it
+    -- across ordinary touchdowns only, never across a change of rider/bike.
+    if cleanLanding and rootSupport and ped0 and bike0 then
+        verifiedPed,verifiedBike=ped0,bike0
+    else verifiedPed,verifiedBike=nil,nil end
     clearPose()
     publish(nil)
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
@@ -344,10 +350,11 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     dt=M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     if failed then return end
     if #calibrationQueue>0 then vise.log(table.remove(calibrationQueue,1)) end
-    if not enabled or uiOpen or not b or (kind~="street" and kind~="dirt") then if rig or state.active then reset() end; blockedBike=nil;return end
+    if not enabled or uiOpen or not b or (kind~="street" and kind~="dirt") then if rig or state.active or verifiedBike then reset() end; blockedBike=nil;return end
     -- The FK bridge is lazily installed on the first set_many call. An
     -- additive identity on the grounded rider is invisible, expires quickly
     -- and initializes it BEFORE the first assisted lift.
+    if verifiedBike and verifiedBike~=b then reset() end
     if not assistUp and not state.active and not blockedBike then
         if not bridgeWarm and clock>=warmRetryAt and P and P.set_many and P.is_available and P.is_available() then
             warmRetryAt=clock+.5
@@ -363,7 +370,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         return
     end
     local p=native("PLAYER::PLAYER_PED_ID","->h")
-    if not canUse(p,b) then if rig or state.active then reset() end;return end
+    if not canUse(p,b) then if rig or state.active or verifiedBike then reset() end;return end
     if ped0 and (p~=ped0 or b~=bike0) then reset() end
     local fw=vec("ENTITY::GET_ENTITY_FORWARD_VECTOR","h->v3",b)
     if not fw then reset();return end
@@ -379,9 +386,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         up=native("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS","h->b",b)==false
         if native("ENTITY::IS_ENTITY_IN_AIR","h->b",b)==true then reset();return end
     end
-    -- A released vendor lift at road-level pitch is also a touchdown:
-    -- the all-wheels native may briefly report false on a bumpy surface.
-    if pitch<10 and not assistUp then up=false end
+    -- Respect vendor cancellation even at a high pitch. M.step debounces brief gaps.
+    if not assistUp then up=false end
     if not state.active and not (assistUp and up and pitch>=15) then return end
     if pitch>89 then reset();return end
     local f=vehicleBasis(b)
@@ -407,11 +413,16 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     smoothRoll=smoothRoll+(roll-smoothRoll)*alpha
     if not rig then
         ped0,bike0=p,b
+        if verifiedPed==p and verifiedBike==b then rootSupport=true end
+        verifiedPed,verifiedBike=nil,nil
         -- No expensive skeletal native reads on the first lift frame.
         rig={samplePitch=pitch}
         state=M.step(state,dt,true,up,pitch,rate,false,false)
         return
     end
+    -- A short aborted lift can land before calibration. Finish its state
+    -- here even though no full skeleton has been captured yet.
+    if not balanced and state.active and not up and pitch<12 then reset();return end
     if not gearLocal then
         if state.time<.25 then state=M.step(state,dt,true,up,pitch,rate,false,false);return end
         local ok,g=pcall(sampleGear,p,f)
@@ -583,15 +594,16 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if state.unlocked and not wasUnlocked then
         vise.log("Squeegeeta wheelie stance: controls unlocked; seated until Circle/B or Square/X")
     elseif pressed and state.target~=wasTarget then
-        if wasTarget=="seated" and state.k+state.s<=.06 and rootSupport==true then
+        if wasTarget=="seated" and state.k+state.s<=.06 and rootSupport==true and not poseSent then
             local base=bonePoint(p,"ROOT",f)
             if base then if knock then knock.rootBase=base end;if stand then stand.rootBase=base end end
         end
         vise.log("Squeegeeta wheelie stance: "..pressed.." button -> "..state.target)
     end
-    if not state.active and not state.landing then reset();return end
+    if not state.active and not state.landing then reset(true);return end
     if state.k+state.s<=0 then
         publish(nil)
+        state.recoveryLimit=nil
         lastSolved=nil;solveFailAt=nil;lastPoseWeight=0;settledAt=nil;poseReadback=nil;contactFailures=0
         if not probe then clearPose();return end
         if poseMode~="probe" then clearPose() end
@@ -637,12 +649,33 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         return
     end
     if didFit and fitWhilePosed then return end
+    -- Compare the evaluated rider to the PREVIOUS published solution.
+    -- During partial weight the native clip still contributes to the limbs.
+    if lastSolved and lastPoseWeight>=.99 and poseSent and not state.landing then
+        local bad=0
+        for _,n in ipairs({"L_Hand","R_Hand","R_Foot"}) do
+            local actual=bonePoint(p,n,f)
+            if actual and len(sub(actual,lastSolved.world[n].p))>.26 then bad=bad+1 end
+        end
+        if bad>=2 then
+            stopStanding("gross contact mismatch; stance released for this lift")
+            publish(nil);lastSolved=nil;lastPoseWeight=0
+            state.fromK,state.fromS,state.tk,state.ts=0,0,0,0
+            return
+        end
+    end
     local mode="standing"
     local brake=I.pad_connected() and I.pad_axis("LT") or 0
     local result
     local total=state.k+state.s
     local blend=M.clamp(total/.22,0,1)
     local poseWeight=blend*blend*(3-2*blend)
+    -- Once a persistent failure has committed to sitting, do not revive
+    -- a stale elevated target at full weight on the first good frame.
+    if solveFailAt and state.target=="seated" then
+        state.recoveryLimit=lastPoseWeight
+    elseif state.target~="seated" then state.recoveryLimit=nil end
+    if state.recoveryLimit then poseWeight=math.min(poseWeight,state.recoveryLimit) end
     if mode=="standing" then
         local shared={}
         for _,n in ipairs({"ROOT","Pelvis","Spine_Root"}) do shared[n]=boneFrame(p,n,f,false) end
@@ -678,18 +711,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if poseMode~=mode then clearPose() end
     -- Cached solution remains immutable, even when a transient frame failed.
     local rows={}
-    -- Keep native look animation underneath the pose. Convert the four
-    -- absolute neck targets to local deltas against the unposed sample.
-    -- Never derive these deltas from last frame's already posed skeleton.
-    local neckRows={}
-    for _,row in ipairs(result.bones) do
-        local name=row.bone:sub(6)
-        if name=="Head" or name:sub(1,4)=="Neck" then
-            local a=row.rot
-            local q=M.qmul(M.inv(rig.loc[name].q),{a.x,a.y,a.z,a.w})
-            neckRows[#neckRows+1]={bone=row.bone,rot={x=q[1],y=q[2],z=q[3],w=q[4]}}
-        else rows[#rows+1]=row end
-    end
+    -- One absolute batch. Mixing additive neck rows with absolute body
+    -- rows caused severe whole-rig distortion in the live bridge.
+    for _,row in ipairs(result.bones) do rows[#rows+1]=row end
     if not addRootRow(rows,result.rootTarget,p,f) then
         stopStanding("ped entity basis unavailable");return
     end
@@ -710,8 +734,6 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     else ok,err=P.set_many(p,rows,opts) end
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent,poseMode=p,true,mode
-    local neckOK,neckErr=P.set_many(p,neckRows,{weight=poseWeight,additive=true,ttl=130})
-    if not neckOK then fail(neckErr or "neck overlay rejected");return end
     lastPoseWeight=poseWeight
     bridgeWarm=true
     -- Only one refresh after the settled pose's helper check has evaluated.
