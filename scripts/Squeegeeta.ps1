@@ -1001,6 +1001,7 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($storyMods -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
         $engineExe = Use-SqMods $s $home_ $engineExe $game $data $Say
         if ($s.KneeDown -eq '1' -and $s.VisfSolo -ne '1') { Set-SqKneeComfortOnce (Get-SqStage $home_) $data }
+        if (($s.Wheelies -eq '1' -or $s.KneeDown -eq '1') -and $s.VisfSolo -ne '1') { Set-SqMotorcycleFovOnce (Get-SqStage $home_) $data }
     }
 
     $env_ = @{
