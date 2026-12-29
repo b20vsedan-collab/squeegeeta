@@ -1,0 +1,290 @@
+-- Original Squeegeeta wheelie stance math. No engine calls in this module.
+-- Coordinates: bike right +X, forward +Y, up +Z; quaternions XYZW.
+local M = {}
+local sqrt,abs,sin,cos,rad=math.sqrt,math.abs,math.sin,math.cos,math.rad
+local atan2=math.atan2 or math.atan
+local function clamp(x,a,b) return math.max(a, math.min(b,x)) end
+local function v(x,y,z) return {x,y,z} end
+local function add(a,b) return v(a[1]+b[1],a[2]+b[2],a[3]+b[3]) end
+local function sub(a,b) return v(a[1]-b[1],a[2]-b[2],a[3]-b[3]) end
+local function mul(a,s) return v(a[1]*s,a[2]*s,a[3]*s) end
+local function dot(a,b) return a[1]*b[1]+a[2]*b[2]+a[3]*b[3] end
+local function cross(a,b) return v(a[2]*b[3]-a[3]*b[2],a[3]*b[1]-a[1]*b[3],a[1]*b[2]-a[2]*b[1]) end
+local function length(a) return sqrt(dot(a,a)) end
+local function unit(a) local l=length(a); if l<1e-7 then return nil end; return mul(a,1/l) end
+local function mix(a,b,t) return add(a,mul(sub(b,a),t)) end
+local function normq(q)
+    local n=sqrt(q[1]^2+q[2]^2+q[3]^2+q[4]^2)
+    if n<1e-7 then return {0,0,0,1} end
+    return {q[1]/n,q[2]/n,q[3]/n,q[4]/n}
+end
+local function qmul(a,b)
+    local x,y,z,w=a[1],a[2],a[3],a[4]
+    local X,Y,Z,W=b[1],b[2],b[3],b[4]
+    return {w*X+x*W+y*Z-z*Y,w*Y-x*Z+y*W+z*X,w*Z+x*Y-y*X+z*W,w*W-x*X-y*Y-z*Z}
+end
+local function inv(q) return {-q[1],-q[2],-q[3],q[4]} end
+local function rotate(q,p)
+    local a=v(q[1],q[2],q[3]); local t=mul(cross(a,p),2)
+    return add(add(p,mul(t,q[4])),cross(a,t))
+end
+local function arc(a,b)
+    a,b=unit(a),unit(b)
+    if not a or not b then return {0,0,0,1} end
+    local d=clamp(dot(a,b),-1,1)
+    if d < -0.99999 then
+        local axis=unit(cross(a,abs(a[1])<0.8 and v(1,0,0) or v(0,1,0)))
+        return {axis[1],axis[2],axis[3],0}
+    end
+    local c=cross(a,b); return normq({c[1],c[2],c[3],1+d})
+end
+local function blendq(a,b,t)
+    local d=a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4]
+    if d<0 then b={-b[1],-b[2],-b[3],-b[4]} end
+    return normq({a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t,a[3]+(b[3]-a[3])*t,a[4]+(b[4]-a[4])*t})
+end
+local function axisq(axis,angle)
+    local a=unit(axis); local h=angle/2
+    return {a[1]*sin(h),a[2]*sin(h),a[3]*sin(h),cos(h)}
+end
+local function qbasis(x,y,z)
+    -- Column axes of a proper, orthonormal frame.
+    local a,b,c=x[1],y[1],z[1]
+    local d,e,f=x[2],y[2],z[2]
+    local g,h,i=x[3],y[3],z[3]
+    local t=a+e+i; local q
+    if t>0 then local s=sqrt(t+1)*2; q={(h-f)/s,(c-g)/s,(d-b)/s,s/4}
+    elseif a>e and a>i then local s=sqrt(1+a-e-i)*2; q={s/4,(b+d)/s,(c+g)/s,(h-f)/s}
+    elseif e>i then local s=sqrt(1+e-a-i)*2; q={(b+d)/s,s/4,(f+h)/s,(c-g)/s}
+    else local s=sqrt(1+i-a-e)*2; q={(c+g)/s,(f+h)/s,s/4,(d-b)/s} end
+    return normq(q)
+end
+local function frame(p,q) return {p=p,q=q} end
+local function localof(parent,child)
+    local r=inv(parent.q)
+    return frame(rotate(r,sub(child.p,parent.p)),normq(qmul(r,child.q)))
+end
+local function worldof(parent,child)
+    return frame(add(parent.p,rotate(parent.q,child.p)),normq(qmul(parent.q,child.q)))
+end
+-- Use an elbow/knee plane, not just aim a bone, to avoid axial twisting.
+local function segmentq(ref,a,b,c,ta,tb,tc)
+    local old=unit(sub(b,a)); local new=unit(sub(tb,ta))
+    if not old or not new then return ref end
+    local q=arc(old,new)
+    local n1=unit(cross(sub(b,a),sub(c,b))); local n2=unit(cross(sub(tb,ta),sub(tc,tb)))
+    if n1 and n2 then
+        local r=rotate(q,n1)
+        local angle=atan2(dot(new,cross(r,n2)),clamp(dot(r,n2),-1,1))
+        q=qmul(axisq(new,angle),q)
+    end
+    return normq(qmul(q,ref))
+end
+-- Two-bone geometric IK: preserve both real segment lengths, no bone stretching.
+local function bend(a,b,tip,pole,l1,l2)
+    local delta=sub(tip,a); local d=length(delta)
+    if d<0.001 or d>l1+l2+0.001 or d<abs(l1-l2)-0.001 then return nil end
+    local u=unit(delta)
+    local x=clamp((l1*l1-l2*l2+d*d)/(2*d),-l1,l1)
+    local base=add(a,mul(u,x))
+    local p=sub(sub(pole,a),mul(u,dot(sub(pole,a),u)))
+    p=unit(p) or unit(cross(u,v(1,0,0))) or unit(cross(u,v(0,1,0)))
+    return add(base,mul(p,sqrt(math.max(0,l1*l1-x*x))))
+end
+M.v,M.add,M.sub,M.mul,M.dot,M.cross,M.length,M.unit,M.mix=v,add,sub,mul,dot,cross,length,unit,mix
+M.qmul,M.inv,M.rotate,M.arc,M.axisq,M.qbasis,M.localof,M.worldof=qmul,inv,rotate,arc,axisq,qbasis,localof,worldof
+M.clamp,M.bend=clamp,bend
+
+-- Both locally inspected player rigs have this hierarchy, including the two roots
+-- which are siblings under SKEL_ROOT, and Spine6 / Neck2 (not V-era Spine3).
+local names={"ROOT","Pelvis","Spine_Root","Spine0","Spine1","Spine2","Spine3","Spine4","Spine5","Spine6",
+    "L_Clavicle","L_UpperArm","L_Forearm","L_Hand","R_Clavicle","R_UpperArm","R_Forearm","R_Hand",
+    "Neck0","Neck1","Neck2","Head","L_Thigh","L_Calf","L_Foot","R_Thigh","R_Calf","R_Foot"}
+local par={Pelvis="ROOT",Spine_Root="ROOT",Spine0="Spine_Root",Spine1="Spine0",Spine2="Spine1",
+    Spine3="Spine2",Spine4="Spine3",Spine5="Spine4",Spine6="Spine5",Neck0="Spine6",Neck1="Neck0",Neck2="Neck1",Head="Neck2"}
+for _,s in ipairs({"L","R"}) do
+    par[s.."_Clavicle"]="Spine6"; par[s.."_UpperArm"]=s.."_Clavicle"
+    par[s.."_Forearm"]=s.."_UpperArm"; par[s.."_Hand"]=s.."_Forearm"
+    par[s.."_Thigh"]="Pelvis"; par[s.."_Calf"]=s.."_Thigh"; par[s.."_Foot"]=s.."_Calf"
+end
+M.names,M.parent=names,par
+function M.prepare(ref)
+    for _,name in ipairs(names) do if not ref[name] then return nil end end
+    local r={ref=ref,loc={}}
+    for _,name in ipairs(names) do if par[name] then r.loc[name]=localof(ref[par[name]],ref[name]) end end
+    for _,s in ipairs({"L","R"}) do
+        for _,pair in ipairs({{"Thigh","Calf"},{"Calf","Foot"},{"UpperArm","Forearm"},{"Forearm","Hand"}}) do
+            local l=length(sub(ref[s.."_"..pair[1]].p,ref[s.."_"..pair[2]].p))
+            if l<0.12 or l>0.65 then return nil end
+        end
+    end
+    if length(sub(ref.Head.p,ref.Pelvis.p))<0.3 or length(sub(ref.Head.p,ref.Pelvis.p))>0.95 then return nil end
+    return r
+end
+local function rigid(ref,pivot,shift,rot,name)
+    local a=ref[name]; return frame(add(add(pivot,shift),rotate(rot,sub(a.p,pivot))),qmul(rot,a.q))
+end
+local function body(r,shift,rot)
+    local out={}
+    local p=r.ref.Spine_Root.p
+    for _,n in ipairs(names) do
+        if n~="ROOT" and not n:find("_Thigh") and not n:find("_Calf") and not n:find("_Foot") and n~="Pelvis" then
+            out[n]=rigid(r.ref,p,shift,rot,n)
+        end
+    end
+    out.Pelvis=frame(add(r.ref.Pelvis.p,shift),r.ref.Pelvis.q)
+    for _,s in ipairs({"L","R"}) do
+        out[s.."_Thigh"]=worldof(out.Pelvis,r.loc[s.."_Thigh"])
+    end
+    return out
+end
+local function chain(r,out,a,b,c,tip,pole,tipq)
+    local ref=r.ref; local pa=out[a].p
+    local l1,l2=length(sub(ref[b].p,ref[a].p)),length(sub(ref[c].p,ref[b].p))
+    local pb=bend(pa,nil,tip,pole,l1,l2)
+    if not pb then return false end
+    out[a]=frame(pa,segmentq(ref[a].q,ref[a].p,ref[b].p,ref[c].p,pa,pb,tip))
+    -- Calf/forearm uses the same plane correction but aligns its own primary segment.
+    local old=unit(sub(ref[c].p,ref[b].p)); local new=unit(sub(tip,pb))
+    local q=arc(old,new)
+    local n1=unit(cross(sub(ref[b].p,ref[a].p),sub(ref[c].p,ref[b].p)))
+    local n2=unit(cross(sub(pb,pa),sub(tip,pb)))
+    if n1 and n2 then local rr=rotate(q,n1); q=qmul(axisq(new,atan2(dot(new,cross(rr,n2)),clamp(dot(rr,n2),-1,1))),q) end
+    out[b]=frame(pb,normq(qmul(q,ref[b].q)))
+    out[c]=frame(tip,tipq or qmul(out[b].q,r.loc[c].q))
+    return true
+end
+local function arms(r,out,hands)
+    for _,s in ipairs({"L","R"}) do
+        local a,b,c,cl=s.."_UpperArm",s.."_Forearm",s.."_Hand",s.."_Clavicle"
+        local h=hands and hands[s] or r.ref[c]
+        local old=out[a]
+        if not chain(r,out,a,b,c,h.p,r.ref[b].p,h.q) then
+            -- The clavicle is a real extra joint, not a stretched arm. Move the
+            -- shoulder towards its grip by the least feasible amount.
+            local cp=out[cl].p
+            local d0=sub(old.p,cp)
+            local len=length(d0)
+            local toward=unit(sub(h.p,cp))
+            local found=false
+            if toward and len>0.06 and len<0.25 then
+                for i=1,10 do
+                    local dir=unit(mix(unit(d0),toward,i/10))
+                    local sp=add(cp,mul(dir,len))
+                    out[a]=frame(sp,old.q)
+                    if chain(r,out,a,b,c,h.p,r.ref[b].p,h.q) then
+                        out[cl].q=normq(qmul(arc(d0,sub(sp,cp)),out[cl].q))
+                        found=true;break
+                    end
+                end
+            end
+            if not found then return false end
+        end
+    end
+    return true
+end
+-- Find a real reachable knee contact near the rear seat. Choose hip/torso
+-- angles by solving both arms and the brake-side leg across a small search.
+function M.fit_knocker(r,rear,pitch,hands,yieldStep)
+    if not rear then return nil end
+    local ref=r.ref
+    local knee=add(rear,v(-0.07,0,0.06))
+    if knee[2]>ref.Pelvis.p[2]+0.03 or length(sub(knee,ref.Pelvis.p))>0.75 then return nil end
+    local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
+    local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
+    local oldtorso=sub(ref.Head.p,ref.Spine_Root.p)
+    local want=clamp(pitch+5,25,85); local best,bestcost
+    for h=10,85,5 do
+        local dir=unit(v(0.12,sin(rad(h)),cos(rad(h))))
+        local hip=add(knee,mul(dir,thigh))
+        local shift=sub(hip,ref.L_Thigh.p)
+        -- Hip must rise, left shin trails rearward, never stretch.
+        if shift[3]>0.08 and shift[3]<0.55 and length(shift)<0.65 then
+            for t=10,85,5 do
+                local rot=arc(oldtorso,v(0,sin(rad(t)),cos(rad(t))))
+                local out=body(r,shift,rot)
+                local ankle=add(knee,mul(unit(v(-0.06,-0.95,-0.28)),calf))
+                if chain(r,out,"L_Thigh","L_Calf","L_Foot",ankle,knee,nil)
+                   and length(sub(out.L_Calf.p,knee))<0.006
+                   and chain(r,out,"R_Thigh","R_Calf","R_Foot",ref.R_Foot.p,ref.R_Calf.p,ref.R_Foot.q)
+                   and arms(r,out,hands) then
+                    local rise=out.Head.p[3]-ref.Head.p[3]
+                    local cost=abs(t-want)*0.015+abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5-rise*0.8
+                    if rise>0.08 and (not bestcost or cost<bestcost) then best,bestcost={shift=shift,angle=t,knee=knee,ankle=ankle},cost end
+                end
+            end
+        end
+        -- Runtime splits the bounded fit search across frames, rather than
+        -- running the whole search on the game thread on the 2.5-second mark.
+        if yieldStep then yieldStep() end
+    end
+    return best
+end
+-- Solve an arbitrary blend, pin hands and brake foot throughout instead of
+-- interpolating pre-baked bone rotations (which makes endpoints drift).
+function M.solve(r,root,lean,knock,k,pitch,hands,brake)
+    local ref=r.ref; local shift=v(0,0,0); local torso=sub(ref.Head.p,ref.Spine_Root.p)
+    local seatdir=add(torso,v(-0.22*lean,0.04*lean,0))
+    local dir=seatdir
+    if knock and k>0 then
+        shift=mul(knock.shift,k)
+        dir=mix(seatdir,mul(v(0,sin(rad(knock.angle)),cos(rad(knock.angle))),length(torso)),k)
+    end
+    local rot=arc(torso,dir)
+    local out=body(r,shift,rot)
+    local lefttip,leftpole=ref.L_Foot.p,ref.L_Calf.p
+    if knock and k>0 then lefttip=mix(lefttip,knock.ankle,k); leftpole=mix(leftpole,knock.knee,k) end
+    local rq=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1))),ref.R_Foot.q))
+    if not chain(r,out,"L_Thigh","L_Calf","L_Foot",lefttip,leftpole,k<=0 and ref.L_Foot.q or nil)
+       or not chain(r,out,"R_Thigh","R_Calf","R_Foot",ref.R_Foot.p,ref.R_Calf.p,rq)
+       or not arms(r,out,hands) then return nil end
+    -- Actual male/female bind rigs: head +X is up, -Y is forward.
+    -- Counter the bike pitch in the rider's head, not the vehicle orientation.
+    local p=rad(pitch)
+    local forward=v(0,cos(p),-sin(p))
+    local up=v(0,sin(p),cos(p))
+    up=rotate(axisq(forward,rad(-6*lean*(1-k))),up)
+    local back=mul(forward,-1)
+    local gaze=qbasis(up,back,cross(up,back))
+    out.Head.q=blendq(ref.Head.q,gaze,clamp(math.max(lean,k),0,1))
+    local bones={}
+    out.ROOT=root or ref.ROOT
+    for _,n in ipairs(names) do
+        if n~="ROOT" then
+            local l=localof(out[par[n]],out[n])
+            bones[#bones+1]={bone="SKEL_"..n,rot={x=l.q[1],y=l.q[2],z=l.q[3],w=l.q[4]},
+                pos={x=l.p[1],y=l.p[2],z=l.p[3]}}
+        end
+    end
+    return {bones=bones,head=sub(out.Head.p,ref.Head.p),world=out}
+end
+
+-- State separate from the physics controller. Landing is latched until contact.
+function M.new_state() return {active=false,time=0,unlocked=false,standing=false,landing=false,down=0,contact=0,lean=0,k=0} end
+local function approach(a,b,dt,duration)
+    local step=dt/duration
+    if a<b then return math.min(b,a+step) end
+    return math.max(b,a-step)
+end
+function M.step(s,dt,eligible,up,pitch,rate,toggle,canstand)
+    dt=clamp(dt,0,0.1)
+    if not eligible then return M.new_state() end
+    if up and pitch>=12 then s.contact=0 else s.contact=s.contact+dt end
+    if not s.active and not s.landing and up and pitch>=15 then s.active=true end
+    if s.active and not s.landing then
+        if up then s.time=s.time+dt end
+        if not up and s.contact>0.07 then s.landing=true end
+        if pitch<12 then s.landing=true end
+        if pitch<29 and rate< -4 then s.down=s.down+dt else s.down=math.max(0,s.down-dt*2) end
+        if s.down>=0.16 then s.landing=true end
+        if not s.landing and s.time>=2.5 and not s.unlocked and canstand then
+            s.unlocked=true; s.standing=true
+        elseif s.unlocked and not s.landing and toggle then s.standing=not s.standing end
+    end
+    if s.landing then s.unlocked=false; s.standing=false end
+    s.k=approach(s.k,s.standing and 1 or 0,dt,0.42)
+    s.lean=approach(s.lean,s.active and not s.landing and 1 or 0,dt,0.30)
+    if s.landing and s.contact>=0.13 and s.k<=0 and s.lean<=0 then return M.new_state() end
+    return s
+end
+return M

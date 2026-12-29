@@ -33,6 +33,8 @@ const VIEWPORT_CALL_SITE: usize = 0x04a2_4896;
 const VIEWPORT_FROM_FRAME: usize = 0x0087_4e80;
 /// The vertical field of view in a camera frame, degrees (`f32`).
 const FRAME_FOV: usize = 0x50;
+/// The translation column of the local viewport camera matrix.
+const FRAME_POSITION: usize = 0x30;
 
 /// The title's normal gameplay field of view, vertical degrees: third person
 /// on foot (49.6 read in play). First person reads about 54 on foot and 43 in
@@ -157,6 +159,26 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
         // SAFETY: as above.
         unsafe { at.write_unaligned(made) };
     }
+    // The pose exports the solved head displacement, not a camera angle.
+    // Preserve the native camera and existing horizon correction.
+    if crate::wheelie_view::enabled() {
+        let _ = std::panic::catch_unwind(|| {
+            let delta = crate::wheelie_view::offset(|| {
+                crate::firstperson::on()
+                    && vehicle::playing()
+                    && !vehicle::is_cinematic_camera_active()
+                    && vehicle::seat() == Seat::Driver
+            });
+            if delta != [0.0; 3] {
+                // SAFETY: the verified title build's local camera frame.
+                let pos = (frame + FRAME_POSITION) as *mut [f32; 3];
+                let before = unsafe { pos.read_unaligned() };
+                if before.iter().all(|v| v.is_finite()) {
+                    unsafe { pos.write_unaligned(std::array::from_fn(|i| before[i] + delta[i])) };
+                }
+            }
+        });
+    }
 }
 
 /// Redirects the call that makes the main viewport, if the image is build
@@ -174,6 +196,7 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
         Ok(()) => {
             // SAFETY: the caller's image, of the build checked above.
             unsafe { vehicle::know_image(base) };
+            crate::wheelie_view::start();
             tracing::info!("field of view: hook installed (F10, the four FOV rows)");
         }
         Err(e) => tracing::warn!(error = %e, "field of view: not hooked, the FOV options do nothing"),

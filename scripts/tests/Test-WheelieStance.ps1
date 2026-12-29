@@ -1,0 +1,50 @@
+# Verifies the original installed script in a disposable staging directory.
+param([Parameter(Mandatory)][string]$TwelveSource)
+$ErrorActionPreference = 'Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$script:sqScripts=$root
+function Check([bool]$ok,[string]$what) { if (-not $ok) { throw "FAIL: $what" }; "PASS: $what" }
+foreach ($file in 'StoryMods.ps1','Squeegeeta.ps1') {
+    $tokens=$null; $errors=$null
+    $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $file),[ref]$tokens,[ref]$errors)
+    Check ($errors.Count -eq 0) "$file parses"
+    if ($file -eq 'StoryMods.ps1') {
+        foreach ($name in 'Set-SqTwelveStance','Repair-SqTwelveStance','Copy-SqNewer') {
+            $fn=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+    }
+}
+$source=(Resolve-Path -LiteralPath $TwelveSource).Path
+$original=[IO.File]::ReadAllText($source)
+$hash=(Get-FileHash -LiteralPath $source).Hash
+$text=Set-SqTwelveStance $original $true
+Check ($text.StartsWith($original.TrimEnd())) 'Vendor physics and settings unchanged'
+Check ($text.Contains('up ~= nil, true)')) 'Camera enabled only at requested patch site'
+Check ((Set-SqTwelveStance $text $true) -ceq $text) 'Patch is idempotent'
+$off=Set-SqTwelveStance $text $false
+Check ($off.Contains('up ~= nil, false)') -and ([regex]::Matches($off,'-- sq-wheelie-stance begin').Count -eq 1)) 'Knee Down disabled: no camera offset; one stance controller'
+$rejected=$false; try { Set-SqTwelveStance 'unknown' $true } catch { $rejected=$true }
+Check $rejected 'Unknown vendor revision rejected'
+$tmp=[IO.Path]::GetTempPath()
+$stage=Join-Path $tmp ('sq-wheelie-stance-'+[guid]::NewGuid())
+try {
+    $file=Join-Path $stage 'bin\scripts\TwelveOClock.luau'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+    [IO.File]::WriteAllText($file,$original)
+    $time=[DateTime]::UtcNow.AddDays(-1); [IO.File]::SetLastWriteTimeUtc($file,$time)
+    Repair-SqTwelveStance $stage $true
+    Check ([IO.File]::ReadAllText($file) -ceq $text) 'Session staged correctly'
+    Check ([IO.File]::GetLastWriteTimeUtc($file) -eq $time) 'Vendor timestamp preserved'
+    foreach ($name in 'wheelie_pose_math.luau','wheelie_stance.luau') {
+        Check ((Get-FileHash (Join-Path $stage "bin\scripts\lib\$name")).Hash -eq (Get-FileHash (Join-Path $root "mods\$name")).Hash) "$name staged through existing launcher"
+    }
+    Repair-SqTwelveStance $stage $true
+    Check ([IO.File]::ReadAllText($file) -ceq $text) 'Repeated Play does not duplicate callbacks'
+    Check ((Get-FileHash -LiteralPath $source).Hash -eq $hash) 'Installed source untouched'
+} finally {
+    if (Test-Path -LiteralPath $stage) {
+        $resolved=(Resolve-Path -LiteralPath $stage).Path
+        if ($resolved.StartsWith($tmp,[StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $resolved) -like 'sq-wheelie-stance-*') { Remove-Item -LiteralPath $resolved -Recurse -Force }
+    }
+}

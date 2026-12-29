@@ -846,6 +846,44 @@ have_last, have_offset, last_veh = false, false, veh
     }
     return $fixed
 }
+# Append our original pose controller to the checked local Twelve O'Clock
+# session. The vendor download, wheelie physics and settings are not edited.
+function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
+    $marker = '-- sq-wheelie-stance begin'
+    $at = $Text.IndexOf($marker, [StringComparison]::Ordinal)
+    if ($at -ge 0) { $Text = $Text.Substring(0, $at).TrimEnd() + "`n" }
+    foreach ($anchor in 'Twelve O''Clock 1.1.0', 'local up = nil', 'local bike, kind', 'vise.on_tick(function(dt)', 'if not bike or not dial.on') {
+        if (-not $Text.Contains($anchor)) { throw "Twelve O'Clock stance: unrecognized script ($anchor); leaving native mod unchanged" }
+    }
+    $added = @'
+-- sq-wheelie-stance begin
+local sqPoseOK, sqPose = pcall(require, "wheelie_stance")
+if sqPoseOK and type(sqPose) == "table" then
+    vise.on_tick(function(dt)
+        sqPose.tick(dt, bike, kind, dial.on and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__)
+    end)
+    if vise.on_unload then pcall(vise.on_unload, function() sqPose.reset() end) end
+else
+    vise.log("Squeegeeta wheelie stance unavailable: " .. tostring(sqPose))
+end
+-- sq-wheelie-stance end
+'@
+    return $Text.TrimEnd() + "`n`n" + $added.Replace('__SQ_CAMERA__', $(if ($Camera) { 'true' } else { 'false' })) + "`n"
+}
+function Repair-SqTwelveStance([string]$Stage, [bool]$Camera) {
+    $file = Join-Path $Stage 'bin\scripts\TwelveOClock.luau'
+    $original = [IO.File]::ReadAllText($file)
+    try { $fixed = Set-SqTwelveStance $original $Camera }
+    catch { Write-Warning $_.Exception.Message; return }
+    foreach ($name in 'wheelie_pose_math.luau', 'wheelie_stance.luau') {
+        Copy-SqNewer (Join-Path $script:sqScripts "mods\$name") (Join-Path $Stage "bin\scripts\lib\$name")
+    }
+    if ($fixed -ceq $original) { return }
+    $time = [IO.File]::GetLastWriteTimeUtc($file)
+    [IO.File]::WriteAllText($file, $fixed)
+    [IO.File]::SetLastWriteTimeUtc($file, $time)
+}
+
 # Session-only repairs. Preserve its timestamp so Save-SqKneeSettings does not
 # mistake these changes for an in-game user customization and copy it back.
 function Repair-SqKnee([string]$Stage) {
@@ -1160,6 +1198,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     if ($Mods -contains 'Wheelies') {
         $from = & $payload 'Wheelies' 'TwelveOClock.luau'
         foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File -Filter *.luau) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\$($f.FullName.Substring($from.Length + 1))") }
+        Repair-SqTwelveStance $stage ($Mods -contains 'KneeDown')
     }
     if ($Mods -contains 'Dashboard') { foreach ($f in Get-ChildItem -LiteralPath "$script:sqScripts\dashboard\painel_carro" -File) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\painel_carro\$($f.Name)") } }
     if ($Mods -contains 'Emotes') {
