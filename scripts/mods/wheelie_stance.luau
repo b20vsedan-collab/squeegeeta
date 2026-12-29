@@ -11,6 +11,10 @@ local poseHandle,poseMode=nil,nil
 local rootSupport,probe,settledAt=nil,nil,nil
 local contactFailures=0
 local attachmentFault=false
+local bridgeWarm=false
+local warmRetryAt=0
+local gearRefreshPending=false
+local calibrationQueue,calibrationKey={},nil
 local gearLocal,gearRows,gearCheck,gearVerify
 local fitJob,blockedBike,loggedPose,unavailable,balanced,nextSampleAt,calibrationLogged
 local fitIndex,fitRetry,fitRetryAt=1,0,nil
@@ -203,6 +207,7 @@ local function checkGear(p,f,verify)
     vise.log(string.format("Squeegeeta wheelie stance: headgear%s local drift %.3f m / %.1f deg; %d helpers need native locals",verify and " verification" or "",worst,angular,#rows))
     if #rows>0 and not verify then
         gearRows=rows
+        gearRefreshPending=true
         gearVerify=true;gearCheck=clock+.23
     end
 end
@@ -226,8 +231,7 @@ local function clearPose()
             for _,name in ipairs(gearNames) do pcall(P.clear,poseHandle,name) end
         end
     end
-    refreshAttachments(poseHandle)
-    poseSent=false;poseHandle=nil;poseMode=nil;gearRows=nil;gearCheck=nil;gearVerify=nil
+    poseSent=false;poseHandle=nil;poseMode=nil;gearRows=nil;gearCheck=nil;gearVerify=nil;gearRefreshPending=false
 end
 local function reset()
     clearPose()
@@ -283,8 +287,25 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     clock=clock+M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     dt=M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     if failed then return end
+    if #calibrationQueue>0 then vise.log(table.remove(calibrationQueue,1)) end
     if not enabled or uiOpen or not b or (kind~="street" and kind~="dirt") then if rig or state.active then reset() end; blockedBike=nil;return end
-    if not assistUp and not state.active and not blockedBike then return end
+    -- The FK bridge is lazily installed on the first set_many call. An
+    -- additive identity on the grounded rider is invisible, expires quickly
+    -- and initializes it BEFORE the first assisted lift.
+    if not assistUp and not state.active and not blockedBike then
+        if not bridgeWarm and clock>=warmRetryAt and P and P.set_many and P.is_available and P.is_available() then
+            warmRetryAt=clock+.5
+            local rider=native("PLAYER::PLAYER_PED_ID","->h")
+            if canUse(rider,b) and native("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS","h->b",b)==true then
+                local ok,accepted=pcall(P.set_many,rider,{{bone="SKEL_Head",rot={x=0,y=0,z=0,w=1}}},{weight=1,additive=true,ttl=130})
+                if ok and accepted then
+                    bridgeWarm=true
+                    vise.log("Squeegeeta wheelie stance: FK bridge warmed on grounded bike")
+                end
+            end
+        end
+        return
+    end
     local p=native("PLAYER::PLAYER_PED_ID","->h")
     if not canUse(p,b) then if rig or state.active then reset() end;return end
     if ped0 and (p~=ped0 or b~=bike0) then reset() end
@@ -359,7 +380,6 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local verify=gearVerify
         gearCheck=nil;gearVerify=nil
         pcall(checkGear,p,f,verify)
-        refreshAttachments(p)
         return
     end
     local hands=getHands(b,f)
@@ -507,6 +527,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     end
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent,poseMode=p,true,mode
+    bridgeWarm=true
     if mode=="probe" then
         local rows={}
         if not addRootRow(rows,add(probe.base,probe.delta),p,f) then
@@ -519,10 +540,13 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local gearOK,gerr=pcall(P.set_many,p,gearRows,{weight=1,additive=false,ttl=130})
         if not gearOK or not gerr then gearRows=nil end
     end
-    -- FK consumes the pose asynchronously. Refresh attachments against the
-    -- current evaluated frame on each active tick, including the next tick
-    -- after a stance transition; no new accessory/attachment objects.
-    refreshAttachments(p)
+    -- Native FK/attachment processing normally owns the hat, helmet and
+    -- hair. The previous per-tick forced refresh could race the evaluated
+    -- pose even when every attachment locator already followed the head.
+    -- Only request ONE refresh on the frame AFTER an actual measured repair.
+    if gearRows and gearRefreshPending=="applied" then
+        refreshAttachments(p);gearRefreshPending=false
+    elseif gearRows and gearRefreshPending==true then gearRefreshPending="applied" end
     if not loggedPose then vise.log("Squeegeeta wheelie stance: native seated body preserved; additive neck-only pose");loggedPose=true end
     -- Read the actual rendered joint positions, not just the requested batch.
     -- Allow animation frames to consume a settled pose before checking.
@@ -539,8 +563,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
             poseReadback=settled;settledAt=nil;gearCheck=clock;gearVerify=nil
             if settled=="knee-knocker" then
-                if not calibrationLogged and rear then
-                    calibrationLogged=true
+                local key=tostring(p)..":"..tostring(b)
+                if not calibrationLogged and rear and calibrationKey~=key then
+                    calibrationLogged=true;calibrationKey=key
+                    calibrationQueue[#calibrationQueue+1]=string.format("SQ wheelie ref sample=%.2f pitch=%.2f rear=%.5f,%.5f,%.5f span=%.5f",rig.samplePitch,pitch,rear[1],rear[2],rear[3],rig.seatSpan or .42)
                     local rows={}
                     for _,n in ipairs(M.names) do
                         local a=rig.ref[n];local x,q=a.p,a.q
@@ -548,7 +574,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                     end
                     local toe=rig.ref.L_Toe0
                     if toe then rows[#rows+1]=string.format("L_Toe0=%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f",toe.p[1],toe.p[2],toe.p[3],toe.q[1],toe.q[2],toe.q[3],toe.q[4]) end
-                    vise.log(string.format("Squeegeeta wheelie calibration: sample=%.2f pitch=%.2f rear=%.5f,%.5f,%.5f span=%.5f; ",rig.samplePitch,pitch,rear[1],rear[2],rear[3],rig.seatSpan or .42)..table.concat(rows,"; "))
+                    for i=1,#rows,2 do
+                        calibrationQueue[#calibrationQueue+1]="SQ wheelie ref "..rows[i]..(rows[i+1] and "; "..rows[i+1] or "")
+                    end
                 end
                 local knee,ankle=result.world.L_Calf.p,result.world.L_Foot.p
                 local hip,head=result.world.Pelvis.p,result.world.Head.p

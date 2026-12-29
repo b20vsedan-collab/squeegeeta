@@ -38,8 +38,10 @@ local rootWritable=true
 local activeRows={}
 local rig=assert(M.prepare(ref))
 local rootAccepted,standingBatches=0,0
-local gearRepairs,attachmentUpdates=0,0
+local gearRepairs,attachmentUpdates,warmCount=0,0,0
 local hatWorld=ref.PH_Hat_loc.p
+local freezeHelper=true
+local calibrationLines=0
 local designPitch=78
 local rejectPreferred=false
 local slowPreferred=false
@@ -115,8 +117,10 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
  pose=b;poseCount=poseCount+1
  local count=#b
  local gearOnly=gearLoc[b[1].bone]~=nil
+ local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
+ if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
  assert(gearOnly or count==4 or count==1 or (count>=26 and count<=30),"unexpected pose channel count "..count)
- assert(o.additive==(count==4 and not gearOnly),"seated must be additive, root/standing absolute")
+ assert(o.additive==((count==4 and not gearOnly) or warm),"seated must be additive, root/standing absolute")
  if count>=26 then standingBatches=standingBatches+1 end
  for _,row in ipairs(b) do
      local n=row.bone
@@ -165,7 +169,7 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
    end
    out[n]=M.worldof(out[gearParents[n]],l)
    -- Reproduce a secondary head helper held in native position during pose.
-   if n=="BM_Head" and activeRows.Spine0 and not op then out[n]=stock[n] end
+   if freezeHelper and n=="BM_Head" and activeRows.Spine0 and not op then out[n]=stock[n] end
  end
  local a,b=out.Head.q,stock.Head.q
  local similarity=math.abs(a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4])
@@ -178,8 +182,12 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
      end
    end
  end
- posed=out;return true
- end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not s:find("native riding unchanged",1,true),s);print(s) end}
+ posed=out
+ -- Native attachment passes follow already-correct locators; only frozen
+ -- helper recovery may require a one-time explicit refresh.
+ if not freezeHelper or not activeRows.Spine0 then hatWorld=out.PH_Hat_loc.p end
+ return true
+ end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
@@ -204,13 +212,15 @@ local function step(n,dt)
 end
 -- A lift starts with five neck frames rather than the prior 28-bone
 -- whole-body native capture. This is the actual synchronous native cost.
-step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
+pitch=0;onground=true;step(15);assert(warmCount==1 and standingBatches==0 and not label and not storage.sq_wheelie_view,"grounded warmup not invisible or not one-shot")
+pitch=60;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
 step(118); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not label and storage.sq_wheelie_view)
 local a=storage.sq_wheelie_view
 step(90);assert(lookBehind>0 and storage.sq_wheelie_view~=a and label=="SIT DOWN" and shapes>0)
 assert(rootAccepted>0 and standingBatches>0)
-assert(gearRepairs>0 and attachmentUpdates>0,"native headgear helper not restored or attachments not refreshed")
+assert(gearRepairs>0 and attachmentUpdates==1,"helper correction should refresh only once, not every tick")
 assert(M.length(M.sub(hatWorld,posed.PH_Hat_loc.p))<.0001,"external hat not attached to posed locator")
+assert(calibrationLines>=10,"calibration not stored in short log lines")
 assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
 assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.46,.09))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
@@ -270,6 +280,8 @@ pitch=9;onground=true;step(1,1/30)
 pitch=60;onground=false;step(90,1/30)
 assert(label=="SIT DOWN","rapid touchdown did not rearm auto stance")
 pitch=9;onground=true;step(24,1/30);assert(not label)
+freezeHelper=false;local prevRefresh=attachmentUpdates;pitch=60;onground=false;step(100,1/30);assert(label=="SIT DOWN" and attachmentUpdates==prevRefresh,"intact headgear locator was forcibly refreshed")
+pitch=9;onground=true;step(24,1/30);freezeHelper=true
 -- Simulate the actual VISE shared-channel behavior: the ROOT row may
 -- be accepted but ignored. No body overrides or misleading prompt may follow.
 rootWritable=false
