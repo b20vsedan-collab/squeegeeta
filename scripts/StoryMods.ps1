@@ -946,9 +946,10 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
     $defaultOld = 'local STANDARD = { on = true, height ='
     $defaultNew = 'local STANDARD = { on = true, stances = true, height ='
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
-    $menuRow = 'toggle("Rider Stances", "stances", "Enables seated head lean and automatic knee-knocker. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuRow = 'toggle("Rider Stances", "stances", "Enables seated wheelie pose and manual Circle/B knee-knocker or Square/X stand-up. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
     $menuNewLF = $menuOld + "`n                " + $menuRow
     $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
+    $Text = $Text.Replace('Enables seated head lean and automatic knee-knocker. Off leaves stock riding animations, wheelie assistance and camera settings unchanged.', 'Enables seated wheelie pose and manual Circle/B knee-knocker or Square/X stand-up. Off leaves stock riding animations, wheelie assistance and camera settings unchanged.')
     $Text = $Text.Replace($defaultNew, $defaultOld).Replace($menuNewCRLF, $menuOld).Replace($menuNewLF, $menuOld)
     foreach ($anchor in $defaultOld, $menuOld) {
         if ([regex]::Matches($Text, [regex]::Escape($anchor)).Count -ne 1) { throw "Twelve O'Clock stance: settings anchors changed; leaving native mod unchanged" }
