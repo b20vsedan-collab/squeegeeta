@@ -459,6 +459,12 @@ local function trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     -- Bring the leg under the rider before the pelvis finishes rising.
     local plant=k+.65*k*(1-k)*(knock.kind=="stand" and 0 or (knock.kneeShare or 1))
     local lefttip,leftpole=mix(ref.L_Foot.p,ankle,plant),mix(ref.L_Calf.p,pole,plant)
+    -- Sweep around the left edge of the pillion before folding inward.
+    -- Use the same arc for stand-to-knee and for the reverse transition.
+    local phase=k*(knock.kind=="stand" and 0 or (knock.kneeShare or 1))
+    local sweep=4*phase*(1-phase)
+    lefttip=add(lefttip,v(-.065*sweep,0,.045*sweep))
+    leftpole=add(leftpole,v(-.15*sweep*phase*phase,0,.11*sweep*phase))
     local rq=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1)*k)),ref.R_Foot.q))
     if not chain(r,out,"L_Thigh","L_Calf","L_Foot",lefttip,leftpole,nil)
        or not chain(r,out,"R_Thigh","R_Calf","R_Foot",ref.R_Foot.p,ref.R_Calf.p,rq)

@@ -40,7 +40,7 @@ local promptReady=false
 local promptGateLogged=false
 -- Default controller scheme's Circle/B action is duck/crouch. Do not touch
 -- R3 (look behind), L3, or any frontend/back action.
-local CIRCLE_DRIVING={vise.joaat("INPUT_VEH_DUCK"),vise.joaat("INPUT_DUCK"),vise.joaat("INPUT_CONTEXT_B")}
+local CIRCLE_DRIVING={vise.joaat("INPUT_VEH_DUCK"),vise.joaat("INPUT_DUCK"),vise.joaat("INPUT_CONTEXT_B"),vise.joaat("INPUT_MELEE_ATTACK")}
 local SQUARE_DRIVING={vise.joaat("INPUT_RELOAD"),vise.joaat("INPUT_VEH_RELOAD"),vise.joaat("INPUT_VEH_SELECT_NEXT_WEAPON")}
 local function num(x) return type(x)=="number" and x==x and math.abs(x)<1e7 end
 local function native(name,sig,...)
@@ -449,7 +449,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if fitRetryAt and clock>=fitRetryAt and math.abs(pitch-(rig.samplePitch or pitch))>=8 and fitRetry<2 and not state.landing and up and state.target=="seated" and state.k+state.s==0 then
         balanced=false;fitIndex=1;fitRetry=fitRetry+1;fitRetryAt=nil;fitJob=nil;stand=nil;standJob=nil;standDone=false;standProfile=1
     end
-    if not balanced and up and not state.landing and (not nextSampleAt or clock>=nextSampleAt) and state.time>=0.45 and (pitch>=42 or state.time>=1.1) then
+    if not balanced and up and not state.landing and (not nextSampleAt or clock>=nextSampleAt) and state.time>=0.45 and (pitch>=42 or (state.time>=1.1 and pitch>=35)) then
         -- A launch with one leg still dropping to the road creates a false
         -- peg anchor for the entire lift. Compare in bike space (roll safe).
         local left,right=bonePoint(p,"L_Foot",f),bonePoint(p,"R_Foot",f)

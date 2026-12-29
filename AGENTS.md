@@ -4,6 +4,9 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Wheelie launch after 8be40b19
+Staged Lua matched. Log sampled 18.98 degrees after timeout. Require 42 degrees or 35 after 1.1s, block INPUT_MELEE_ATTACK during Circle reservation, sweep boot around pillion. Test-WheelieStanceRuntime covers low pitch, low foot, melee timing and sweep. Both Lua tests and 900 geometry cases passed. Verify actual kick and rendered clearance in game. Camera unchanged.
+
 ## Wheelie first lift after 27efeebf
 First recorded lift had 200 mm ankle height mismatch and 230 mm fitted head lift vs 380 mm later. Retry before capture above 90 mm bike-space mismatch. Reserve INPUT_CONTEXT_B plus duck at 2.4 seconds when knee ready, still require visible prompt to select. Lua runtime mock covers launch foot and first HUD frame. Verify real Circle kick and dash clearance in game.
 
