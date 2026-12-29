@@ -15,7 +15,7 @@
 //! has zoomed in (none from [`ZOOM_VERTICAL`] down, a weapon's scope). A
 //! choice never narrows the title's view.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
@@ -175,6 +175,12 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
                 let before = unsafe { pos.read_unaligned() };
                 if before.iter().all(|v| v.is_finite()) {
                     unsafe { pos.write_unaligned(std::array::from_fn(|i| before[i] + delta[i])) };
+                    // One per run, not per frame. Distinguishes a script
+                    // publication from actual consumption by the viewport.
+                    static REPORTED: AtomicBool = AtomicBool::new(false);
+                    if !REPORTED.swap(true, Ordering::Relaxed) {
+                        tracing::info!(?delta, "wheelie view: rider eye offset applied to first-person viewport");
+                    }
                 }
             }
         });

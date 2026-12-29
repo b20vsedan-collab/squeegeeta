@@ -10,7 +10,7 @@ type Vec3 = [f32; 3];
 const ZERO: Vec3 = [0.0; 3];
 const EXPIRES: Duration = Duration::from_millis(700);
 const POLL: Duration = Duration::from_millis(50);
-const EASE_SECONDS: f32 = 0.07;
+const EASE_SECONDS: f32 = 0.10;
 
 #[derive(Clone, Copy)]
 struct Sample {
@@ -40,6 +40,11 @@ fn parse(text: &str) -> Option<Vec3> {
         items.next()?.parse::<f32>().ok()?,
         items.next()?.parse::<f32>().ok()?,
     ];
+    // A heartbeat marker forces the producer's storage API to write even
+    // if a perfectly balanced pose has not moved. Keep old triples valid.
+    if let Some(heartbeat) = items.next() {
+        heartbeat.strip_prefix('@')?.parse::<u64>().ok()?;
+    }
     if items.next().is_some()
         || !v.iter().all(|x| x.is_finite())
         || v.iter().map(|x| x * x).sum::<f32>() > 0.601_f32.powi(2)
@@ -93,8 +98,11 @@ pub(crate) fn offset(active: impl FnOnce() -> bool) -> Vec3 {
         return ZERO;
     };
     let now = Instant::now();
-    let target = fresh(inbox.try_lock().ok().and_then(|v| *v), now);
+    let sample = inbox.try_lock().ok().map(|v| *v);
     EASED.try_lock().map_or(ZERO, |mut eased| {
+        // A rare concurrent file-poll lock must not be interpreted as
+        // a vanished pose (and make the view twitch toward zero).
+        let target = sample.map_or(eased.value, |v| fresh(v, now));
         // No extra seat or camera-state lookups outside an active stance.
         if target == ZERO && eased.value == ZERO {
             eased.at = None;
@@ -108,6 +116,10 @@ pub(crate) fn start() {
     let Some(path) = std::env::var_os("LARP_WHEELIE_VIEW_FILE").map(PathBuf::from) else {
         return;
     };
+    start_path(path);
+}
+
+fn start_path(path: PathBuf) {
     if INBOX.set(Mutex::new(None)).is_err() {
         return;
     }
@@ -150,12 +162,18 @@ mod tests {
             parse(r#"{"settings":{"on":true},"sq_wheelie_view":"-0.2,0.05,0.14"}"#),
             Some([-0.2, 0.05, 0.14])
         );
+        assert_eq!(
+            parse(r#"{"sq_wheelie_view":"-0.2,0.05,0.14,@12345"}"#),
+            Some([-0.2, 0.05, 0.14])
+        );
         for bad in [
             "{}",
             r#"{"sq_wheelie_view":"NaN,0,0"}"#,
             r#"{"sq_wheelie_view":"0.5,0.5,0"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,1"}"#,
             r#"{"sq_wheelie_view":null}"#,
+            r#"{"sq_wheelie_view":"0.1,0,0,@bad"}"#,
+            r#"{"sq_wheelie_view":"0.1,0,0,@123,0"}"#,
         ] {
             assert_eq!(parse(bad), None);
         }
@@ -170,6 +188,44 @@ mod tests {
         assert_eq!(fresh(s, now + Duration::from_millis(500)), [0.2, 0.0, 0.0]);
         assert_eq!(fresh(s, now + Duration::from_millis(701)), ZERO);
     }
+    #[test]
+    fn actual_file_mailbox_updates_only_the_eligible_camera() {
+        let path = std::env::temp_dir().join(format!(
+            "squeegeeta-wheelie-view-{}-{}.json",
+            std::process::id(),
+            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        start_path(path.clone());
+        thread::sleep(Duration::from_millis(25));
+        fs::write(&path, r#"{"settings":{"on":true},"sq_wheelie_view":"-0.1,0,0.3,@100"}"#).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if let Some(sample) = INBOX.get().unwrap().lock().unwrap().as_ref()
+                && sample.value == [-0.1, 0.0, 0.3]
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(offset(|| false), ZERO);
+        let first = offset(|| true);
+        assert!(first[0] < 0.0 && first[2] > 0.0);
+        assert_eq!(offset(|| false), ZERO);
+        fs::write(&path, r#"{"settings":{"on":true},"sq_wheelie_view":"0.1,0,0.2,@200"}"#).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if let Some(sample) = INBOX.get().unwrap().lock().unwrap().as_ref()
+                && sample.value == [0.1, 0.0, 0.2]
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(offset(|| true)[0] > 0.0);
+        assert_eq!(offset(|| false), ZERO);
+        fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn smooth_while_active_and_no_offset_on_camera_cut() {
         let now = Instant::now();

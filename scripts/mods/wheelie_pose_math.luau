@@ -220,7 +220,7 @@ local function foldedLeg(knee,calf,pitch)
     -- The video shows the shin following the tail in BIKE space, not
     -- pointing up into the world. Keep the ankle beside the tail and the
     -- toe angled downward/outboard (rather than a high heel kick).
-    local ankle=add(knee,mul(unit(v(-.25,-.84,.48)),calf))
+    local ankle=add(knee,mul(unit(v(-.20,-.76,.61)),calf))
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
     local toe=unit(add(add(mul(vertical,-.90),mul(forward,-.25)),v(-.25,0,0)))
@@ -228,7 +228,7 @@ local function foldedLeg(knee,calf,pitch)
 end
 function M.begin_fit(r,rear,pitch,hands,profile)
     profile=profile or "height"
-    local isStand=profile=="stand"
+    local isStand=profile=="stand" or profile=="stand-relaxed"
     if not rear and not isStand then return nil end
     local ref=r.ref
     local legacy=profile=="legacy"
@@ -250,6 +250,8 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     local rcalf=length(sub(ref.R_Foot.p,ref.R_Calf.p))
     local oldtorso=sub(ref.Head.p,ref.Spine0.p)
     local want=clamp(pitch+5,25,85)
+    local standPitch=clamp((r.samplePitch or pitch)+16,48,68)
+    if isStand then want=clamp(standPitch-12,30,60) end
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local oldTorsoHeight=dot(oldtorso,vertical)
     local hips,angles={},{}
@@ -257,18 +259,23 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         -- Both verified native rider pegs remain fixed. No fabricated
         -- passenger peg on models that don't expose one. Raise the hips
         -- by real leg reach and choose torso by grip contact.
-        for h=10,100,5 do angles[#angles+1]=h end
-        for h=20,100,20 do
-            for _,dz in ipairs({.16,.23,.30}) do
+        -- The previous "tallest" score put the hips and shoulders
+        -- towards the handlebar at typical 50-65 degree live pitches.
+        -- Rank the hips against the observed balance range, not the
+        -- maximum configured wheelie angle. Keep some arm extension.
+        for h=20,85,5 do angles[#angles+1]=h end
+        local up=v(0,sin(rad(standPitch)),cos(rad(standPitch)))
+        local fw=v(0,cos(rad(standPitch)),-sin(rad(standPitch)))
+        for h=15,90,15 do
+            for _,dz in ipairs(profile=="stand-relaxed" and {.10,.15,.20,.25} or {.16,.23,.30}) do
                 local shift=mul(v(0,sin(rad(h)),cos(rad(h))),dz)
                 local lk=bend(add(ref.L_Thigh.p,shift),nil,ref.L_Foot.p,ref.L_Calf.p,thigh,calf)
                 local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
-                if lk and rk then hips[#hips+1]={shift=shift,cost=-dot(shift,vertical)*2} end
+                if lk and rk then hips[#hips+1]={shift=shift,cost=-dot(shift,up)*2+math.max(0,dot(shift,fw))*3} end
             end
         end
-        -- Keep search small: the tallest reachable hip candidates first.
         table.sort(hips,function(a,b) return a.cost<b.cost end)
-        while #hips>12 do table.remove(hips) end
+        while #hips>14 do table.remove(hips) end
     else
     for h=10,legacy and 85 or 110,5 do
         local lateral=profile=="middle" and 0.04 or 0.12
@@ -295,11 +302,27 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     table.sort(angles,function(a,b) return abs(a-want)<abs(b-want) end)
     -- A cheap priority ordering, not an exhaustive IK pass in the tick callback.
     local candidates={}
+    local angleScore={}
+    local up=v(0,sin(rad(standPitch)),cos(rad(standPitch)))
+    local fw=v(0,cos(rad(standPitch)),-sin(rad(standPitch)))
+    local grip=hands and hands.R.p or ref.R_Hand.p
+    local torsoLen=length(oldtorso)
+    for _,t in ipairs(angles) do
+        local head=add(ref.Spine0.p,mul(v(0,sin(rad(t)),cos(rad(t))),torsoLen))
+        angleScore[t]={height=torsoLen*cos(rad(t-pitch))-oldTorsoHeight,
+            up=dot(sub(head,ref.Head.p),up),behind=dot(sub(head,grip),fw)}
+    end
+    local clearance=profile=="stand-relaxed" and -.10 or -.23
     for i,h in ipairs(hips) do
+        local rise=dot(h.shift,vertical)
+        local standRise,standBehind=dot(h.shift,up),dot(h.shift,fw)
         for _,t in ipairs(angles) do
-            local torsoHeight=length(oldtorso)*cos(rad(t-pitch))
-            local headLift=dot(h.shift,vertical)+torsoHeight-oldTorsoHeight
-            candidates[#candidates+1]={i=i,angle=t,cost=legacy and (h.cost+abs(t-want)*.015) or (h.cost-headLift*5+abs(t-want)*.001)}
+            local a=angleScore[t]
+            local cost=legacy and (h.cost+abs(t-want)*.015) or (h.cost-(rise+a.height)*5+abs(t-want)*.001)
+            if isStand then
+                cost=h.cost-2*(a.up+standRise)+abs(a.behind+standBehind-clearance)*7+abs(t-want)*.018
+            end
+            candidates[#candidates+1]={i=i,angle=t,cost=cost}
         end
     end
     table.sort(candidates,function(a,b) return a.cost<b.cost end)
@@ -333,13 +356,14 @@ function M.advance_fit(job,budget)
             local shift=job.hips[c.i].shift
             local rot=arc(job.oldtorso,v(0,sin(rad(c.angle)),cos(rad(c.angle))))
             local axis=v(0,sin(rad(c.angle)),cos(rad(c.angle)))
-            local straight=(job.profile=="height" or job.profile=="stand") and .8 or 0
+            local isStand=job.profile=="stand" or job.profile=="stand-relaxed"
+            local straight=(job.profile=="height" or isStand) and .8 or 0
             local out=body(r,shift,rot,nil,nil,straight,axis)
             local delta=sub(out.Head.p,ref.Head.p)
             local highEnough=job.profile=="legacy" and delta[3]>.08 or
                 (job.profile~="legacy" and dot(delta,v(0,sin(rad(job.pitch)),cos(rad(job.pitch))))>(job.profile=="middle" and .01 or .04))
             if highEnough and arms(r,out,job.hands) then
-                job.validation={shift=shift,angle=c.angle,knee=job.knee,ankle=job.ankle,toeDir=job.toeDir,straight=straight,fitPitch=job.pitch,kind=job.profile=="stand" and "stand" or "knee"}
+                job.validation={shift=shift,angle=c.angle,knee=job.knee,ankle=job.ankle,toeDir=job.toeDir,straight=straight,fitPitch=job.pitch,kind=isStand and "stand" or "knee"}
                 job.blend=0
             end
         end
@@ -373,10 +397,10 @@ function M.seated(r,lean,pitch,liveSpine)
     for _,n in ipairs(necks) do stockHead=worldof(stockHead,r.loc[n]) end
     local neckStart=worldof(stock,r.loc.Neck0).p
     local neckDir=unit(sub(stockHead.p,neckStart)) or vertical
-    local desired=unit(add(add(mul(vertical,.78),mul(forward,-.18)),v(-.60,0,0)))
+    local desired=unit(add(add(mul(vertical,.78),mul(forward,-.20)),v(-.90,0,0)))
     local delta=arc(neckDir,desired)
     local angle=math.acos(clamp(dot(neckDir,desired),-1,1))
-    delta=blendq({0,0,0,1},delta,lean*math.min(1,rad(42)/math.max(angle,1e-6)))
+    delta=blendq({0,0,0,1},delta,lean*math.min(1,rad(48)/math.max(angle,1e-6)))
     for i,n in ipairs(necks) do
         local l=r.loc[n]
         local base=worldof(out[par[n]],l)
@@ -394,7 +418,7 @@ function M.seated(r,lean,pitch,liveSpine)
         out[n]=worldof(out[par[n]],frame(l.p,normq(qmul(l.q,q))))
         stock=worldof(stock,l)
     end
-    return {bones=bones,head=sub(out.Head.p,stock.p),world=out,stockHead=stock.p,shift=v(0,0,0)}
+    return {bones=bones,head=sub(out.Head.p,stock.p),world=out,stockHead=stock.p,stockQ=stock.q,shift=v(0,0,0)}
 end
 -- Seated relaxed upper body: keep the native hips, feet and leg animation;
 -- pull the shoulders a little away from the tank and toward the peek side.
@@ -404,8 +428,8 @@ function M.seated_upper(r,lean,pitch,shared,hands,amount)
     local torso=sub(ref.Head.p,ref.Spine0.p)
     local up=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
-    local want=unit(add(add(up,mul(forward,-.15)),v(-.25,0,0)))
-    local dir=mix(torso,mul(want,length(torso)),.23*amount)
+    local want=unit(add(add(up,mul(forward,-.22)),v(-.35,0,0)))
+    local dir=mix(torso,mul(want,length(torso)),.32*amount)
     local rot=arc(torso,dir)
     local out=body(r,v(0,0,0),rot,shared,shared.ROOT.p,.20*amount,dir)
     if not arms(r,out,hands) then return nil end
@@ -422,7 +446,7 @@ function M.seated_upper(r,lean,pitch,shared,hands,amount)
             rows[#rows+1]=rotrow(n,l.q)
         end
     end
-    return {bones=rows,head=sub(out.Head.p,baseline.p),world=out,stockHead=baseline.p,shift=v(0,0,0)}
+    return {bones=rows,head=sub(out.Head.p,baseline.p),world=out,stockHead=baseline.p,stockQ=baseline.q,shift=v(0,0,0)}
 end
 
 -- Standing: solve with a SINGLE displaced root; all descendant offsets must
@@ -531,7 +555,7 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
     end
     -- Once both wheels really touched, do not lose that fact when the
     -- player lifts again before the fade finishes. A new lift is a new state.
-    if s.landing and s.touched and (up or s.contact>=0.07) then return M.new_state() end
+    if s.landing and s.touched and up and pitch>=15 then return M.new_state() end
     if not s.active and not s.landing and up and pitch>=15 then s.active=true end
     if s.active and not s.landing then
         if up then s.time=s.time+dt end
@@ -547,11 +571,21 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
     if s.landing then s.unlocked=false;s.target="seated" end
     local target=rootReady and s.target or "seated"
     s.standing=target~="seated"
-    s.k=approach(s.k,target=="knee" and 1 or 0,dt,.48)
-    s.s=approach(s.s,target=="stand" and 1 or 0,dt,.48)
+    local tk,ts=target=="knee" and 1 or 0,target=="stand" and 1 or 0
+    if s.tk~=tk or s.ts~=ts or (s.landing and not s.fadeLanding) then
+        s.fromK,s.fromS=s.k,s.s
+        s.tk,s.ts=tk,ts
+        s.fade=0
+        s.fadeLanding=s.landing
+        s.duration=s.landing and .48 or .82
+    end
+    s.fade=math.min(1,(s.fade or 0)+dt/(s.duration or .82))
+    local a=s.fade*s.fade*(3-2*s.fade)
+    s.k=s.fromK+(tk-s.fromK)*a
+    s.s=s.fromS+(ts-s.fromS)*a
     local total=s.k+s.s
     if total>1 then s.k=s.k/total;s.s=s.s/total end
-    s.lean=approach(s.lean,s.active and not s.landing and 1 or 0,dt,0.30)
+    s.lean=approach(s.lean,s.active and not s.landing and 1 or 0,dt,0.35)
     if s.landing and s.contact>=0.13 and s.k<=0 and s.s<=0 and s.lean<=0 then return M.new_state() end
     return s
 end

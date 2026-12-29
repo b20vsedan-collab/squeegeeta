@@ -15,10 +15,10 @@ for _,side in ipairs({"L","R"}) do
  p(side.."_Thigh",s*.11,0,.23);p(side.."_Calf",s*.23,.35,.13);p(side.."_Foot",s*.20,.07,-.20)
 end
 p("L_Toe0",-.20,.17,-.26)
-local gearNames={"BM_Head","PH_Head","PH_Hat","PH_Hat_loc"}
-local gearParents={BM_Head="Head",PH_Head="BM_Head",PH_Hat="BM_Head",PH_Hat_loc="PH_Hat"}
+local gearNames={"BM_Head","PH_Head","PH_Hat","PH_Hat_loc","OH_Head","Ponytail_Root"}
+local gearParents={BM_Head="Head",PH_Head="BM_Head",PH_Hat="BM_Head",PH_Hat_loc="PH_Hat",OH_Head="Head",Ponytail_Root="BM_Head"}
 local gearLoc={BM_Head={p={0,0,0},q={0,0,0,1}},PH_Head={p={.089,.014,0},q={0,0,0,1}},
- PH_Hat={p={0,0,0},q={0,0,0,1}},PH_Hat_loc={p={.135,-.04,0},q={0,0,0,1}}}
+ PH_Hat={p={0,0,0},q={0,0,0,1}},PH_Hat_loc={p={.135,-.04,0},q={0,0,0,1}},OH_Head={p={0,0,0},q={0,0,0,1}},Ponytail_Root={p={.15,-.06,0},q={0,0,0,1}}}
 for _,n in ipairs(gearNames) do ref[n]=M.worldof(ref[gearParents[n]],gearLoc[n]) end
 local rear={0,-.42,.24}
 local code=assert(io.open("scripts/mods/wheelie_stance.luau")):read("*a")
@@ -45,6 +45,14 @@ local rootAccepted,standingBatches=0,0
 local gearRepairs,attachmentUpdates,warmCount=0,0,0
 local hatWorld=ref.PH_Hat_loc.p
 local freezeHelper=true
+local freezeHair=true
+local pretendNoGameplayFP=false
+local failStandPrimary=false
+local forceSolveFailure=false
+local standFallbacks=0
+local lowestWeight=1
+local realSolveStyles=M.solve_styles
+M.solve_styles=function(...) if forceSolveFailure then return nil end;return realSolveStyles(...) end
 local calibrationLines=0
 local designPitch=78
 local rejectPreferred=false
@@ -52,6 +60,10 @@ local slowPreferred=false
 local legacyCalls=0
 local realAdvance=M.advance_fit
 M.advance_fit=function(job,budget)
+    if failStandPrimary and job and job.profile=="stand" then
+        job.work=job.work+budget
+        return true,nil
+    end
     if slowPreferred and job and job.profile=="height" then
         job.work=job.work+budget
         return false,nil -- all attempted high candidates are unreachable
@@ -60,7 +72,7 @@ M.advance_fit=function(job,budget)
 end
 local realBegin=M.begin_fit
 M.begin_fit=function(r,rear,angle,hands,profile)
-    if rejectPreferred and profile~="legacy" and profile~="stand" then
+    if rejectPreferred and profile~="legacy" and profile~="stand" and profile~="stand-relaxed" then
         -- Reproduce today's live log: the preferred geometry yields zero
         -- candidates. It must not disable every subsequent stance.
         local job=realBegin(r,rear,angle,hands,profile)
@@ -68,6 +80,7 @@ M.begin_fit=function(r,rear,angle,hands,profile)
         return job
     end
     if profile=="legacy" then legacyCalls=legacyCalls+1 end
+    if profile=="stand-relaxed" then standFallbacks=standFallbacks+1 end
     return realBegin(r,rear,angle,hands,profile)
 end
 local pedOrigin={.04,-.08,.12}
@@ -98,7 +111,7 @@ local function call(n,sig,...)
  if n=="PLAYER::PLAYER_PED_ID" or n=="VEHICLE::GET_DRIVER_OF_VEHICLE" then return "ped" end
  if n=="PED::IS_PED_DEAD_OR_DYING" or n=="PED::IS_PED_RAGDOLL" or n=="ENTITY::IS_ENTITY_IN_WATER" or n=="ENTITY::IS_ENTITY_IN_AIR" then return false end
  if n=="CAMERA::IS_SCREEN_FADED_IN" then return true end
- if n=="CAMERA::IS_GAMEPLAY_CAM_RENDERING" then return not cinematic end
+ if n=="CAMERA::IS_GAMEPLAY_CAM_RENDERING" then return not cinematic and not (fp and pretendNoGameplayFP) end
  if n=="CAMERA::IS_CINEMATIC_CAM_RENDERING" then return cinematic end
  if n=="CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE" then return fp end
  if n=="ENTITY::PROCESS_ENTITY_ATTACHMENTS" then assert(h=="ped" and sig=="h->");hatWorld=(posed or stock).PH_Hat_loc.p;attachmentUpdates=attachmentUpdates+1;return end
@@ -117,20 +130,21 @@ local function call(n,sig,...)
  error("unmocked "..n)
 end
 vise={native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function()return brake end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
- assert(p=="ped" and o.ttl==130)
+ assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
  local gearOnly=gearLoc[b[1].bone]~=nil
  local seatedUpper=count==19
  local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
- assert(gearOnly or count==4 or count==1 or seatedUpper or (count>=26 and count<=30),"unexpected pose channel count "..count)
+ assert(gearOnly or count==4 or count==1 or seatedUpper or (count>=26 and count<=32),"unexpected pose channel count "..count)
  assert(o.additive==((count==4 and not gearOnly) or warm),"seated must be additive, root/standing absolute")
- if count>=26 then standingBatches=standingBatches+1 end
+ if count>=26 then standingBatches=standingBatches+1;lowestWeight=math.min(lowestWeight,o.weight) end
  for _,row in ipairs(b) do
      local n=row.bone
      if gearLoc[n] then
-         assert(not o.additive and row.pos and row.rot,"gear restore must be original local frame")
+         assert(not o.additive and row.pos and (row.rot or n=="Ponytail_Root"),"gear restore must be original local frame")
+         if n=="Ponytail_Root" then assert(not row.rot,"hair rotation must remain native") end
          gearRepairs=gearRepairs+1
      else
          n=n:sub(6)
@@ -138,7 +152,7 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
          assert((row.pos~=nil)==(n=="ROOT"),"non-root translation or missing root position")
          if count<=4 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
      end
-     activeRows[n]={row=row,additive=o.additive} -- set_many MERGES
+     activeRows[n]={row=row,additive=o.additive,weight=o.weight} -- set_many MERGES
  end
  local out={}
  for _,n in ipairs(M.names) do
@@ -151,7 +165,7 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
              local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
              local a=row.pos
              local x,y,z=a.x+pedOrigin[1],a.y+pedOrigin[2],a.z+pedOrigin[3]
-             d=M.sub(M.v(x,y*c+z*s,-y*s+z*c),stock.ROOT.p)
+             d=M.mul(M.sub(M.v(x,y*c+z*s,-y*s+z*c),stock.ROOT.p),op.weight)
              rootAccepted=rootAccepted+1
          end
          out[n]={p=M.add(stock.ROOT.p,d),q=stock.ROOT.q}
@@ -159,7 +173,13 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
          local l=rig.loc[n];local q=l.q
          if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
          if row and row.rot then
-             local a=row.rot;local rq={a.x,a.y,a.z,a.w};q=op.additive and M.qmul(q,rq) or rq
+             local a=row.rot;local rq={a.x,a.y,a.z,a.w}
+             rq=op.additive and M.qmul(q,rq) or rq
+             local sign=(q[1]*rq[1]+q[2]*rq[2]+q[3]*rq[3]+q[4]*rq[4])<0 and -1 or 1
+             local blend={};local norm=0
+             for i=1,4 do blend[i]=q[i]*(1-op.weight)+sign*rq[i]*op.weight;norm=norm+blend[i]*blend[i] end
+             for i=1,4 do blend[i]=blend[i]/math.sqrt(norm) end
+             q=blend
          end
          out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
      end
@@ -170,11 +190,12 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
    local l=gearLoc[n]
    if op then
      local a,q=op.row.pos,op.row.rot
-     l={p={a.x,a.y,a.z},q={q.x,q.y,q.z,q.w}}
+     l={p={a.x,a.y,a.z},q=q and {q.x,q.y,q.z,q.w} or gearLoc[n].q}
    end
    out[n]=M.worldof(out[gearParents[n]],l)
    -- Reproduce a secondary head helper held in native position during pose.
    if freezeHelper and n=="BM_Head" and activeRows.ROOT and activeRows.Spine0 and not op then out[n]=stock[n] end
+   if freezeHair and n=="Ponytail_Root" and activeRows.ROOT and activeRows.Spine0 and not op then out[n]={p=M.add(out[n].p,{0,.13,0}),q=out[n].q} end
  end
  local a,b=out.Head.q,stock.Head.q
  local similarity=math.abs(a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4])
@@ -201,7 +222,7 @@ local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
 
-R.bind_ui({hud=function(fn)hud=fn;return {} end,hints=function(rows)for _,r in ipairs(rows) do assert(r[1]=="btn_b" or r[1]=="btn_x");label=r[2];labels[r[2]]=true end end,
+R.bind_ui({hud=function(fn)hud=fn;return {} end,hints=function(rows)error("virtual XInput must not choose Xbox glyphs") end,
  draw={width=function()return 1920 end,shape=function(n)assert(n=="circle");shapes=shapes+1 end,cap_size=function()return 22 end,rect=function()end,text=function(s)label=s;labels[s]=true end},
  look={hints={right=40,cap_top=991,cap=17,button=30,button_top=985,word_gap=10,outline=1,tracking=1}}},function()return menu end)
 local maxSteps=0
@@ -227,12 +248,13 @@ step(118); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not l
 local a=storage.sq_wheelie_view
 step(60);assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and shapes>0,"both contextual prompts must unlock while seated")
 assert(standingBatches==0 and rootAccepted==0,"automatic stance or root probe happened without a selection")
-pressed=true;step(90)
+pressed=true;step(120)
 assert(has("SIT DOWN") and has("STAND UP") and storage.sq_wheelie_view~=a,"Circle knee selection failed")
 assert(rootAccepted>0 and standingBatches>0)
 assert(gearRepairs>0 and attachmentUpdates==1,"helper correction should refresh only once, not every tick")
 assert(M.length(M.sub(hatWorld,posed.PH_Hat_loc.p))<.0001,"external hat not attached to posed locator")
 assert(calibrationLines>=10,"calibration not stored in short log lines")
+assert(activeRows.Ponytail_Root and not activeRows.Ponytail_Root.row.rot,"hair root repair missing or froze dynamics")
 assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
 assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.46,.09))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
@@ -267,7 +289,18 @@ local face=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)))
 assert(M.dot(face,forward)>.75,"head not facing the world horizon")
 pitch=60;step(18)
 local b=storage.sq_wheelie_view
-squarePressed=true;step(45);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Square did not select stand")
+assert(b:match(",@%d+$"),"camera heartbeat missing")
+step(22)
+assert(storage.sq_wheelie_view~=b,"stationary pose did not refresh renderer mailbox")
+squarePressed=true
+local previousHead=posed.Head.p
+local beforeClear=cleared
+for i=1,65 do
+    step(1)
+    assert(M.length(M.sub(posed.Head.p,previousHead))<.045,"direct stance transition snapped head")
+    previousHead=posed.Head.p
+end
+assert(cleared==beforeClear and has("SIT DOWN") and has("KNEE-KNOCKER"),"Square did not blend directly to stand")
 for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." contact lost in stand") end
 assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.2,"stand not raised")
 -- The body follows the bike's actual world-space movement; a brief bump
@@ -280,13 +313,20 @@ for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.su
 bikeWorldZ=0;step(45)
 assert(M.length(M.sub(posed.ROOT.p,stable))<.003,"body bob did not settle")
 
-pressed=true;step(45);assert(has("SIT DOWN") and has("STAND UP") and M.length(M.sub(posed.L_Calf.p,knee))<.006,"direct stand->knee failed")
-pressed=true;step(45);assert(has("KNEE-KNOCKER") and has("STAND UP") and not activeRows.ROOT,"same stance button did not sit")
+pressed=true;step(65);assert(has("SIT DOWN") and has("STAND UP") and M.length(M.sub(posed.L_Calf.p,knee))<.006,"direct stand->knee failed")
+pressed=true
+local previousRoot=posed.ROOT.p
+for i=1,65 do
+    step(1)
+    assert(M.length(M.sub((posed or stock).ROOT.p,previousRoot))<.045,"seat transition root snapped")
+    previousRoot=(posed or stock).ROOT.p
+end
+assert(has("KNEE-KNOCKER") and has("STAND UP") and not activeRows.ROOT and lowestWeight<.01,"same stance button did not ease to native seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
-squarePressed=true;step(45);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
+squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
 local disabled=lookBehind;cinematic=true;pressed=true;step(3);assert(not label and lookBehind==disabled)
 cinematic=false;step(3);assert(has("SIT DOWN"))
-fp=false;step(2);assert(not storage.sq_wheelie_view and has("SIT DOWN"))
+fp=false;step(2);assert(storage.sq_wheelie_view and has("SIT DOWN"),"pose mailbox must survive a camera mode switch; viewport independently gates FP")
 fp=true;step(20);assert(storage.sq_wheelie_view)
 -- Disable while standing: stock animation and camera displacement are released.
 local beforeOff=poseCount
@@ -300,16 +340,16 @@ disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not la
 pitch=60;onground=false;family="dualshock";step(74,1/30)
 assert(not label,"unlocked before 2.5 s")
 step(8,1/30);assert(has("KNEE-KNOCKER") and has("STAND UP"),"manual stance prompts not reached at 30 Hz")
-pressed=true;step(30,1/30);assert(has("SIT DOWN"))
+pressed=true;step(45,1/30);assert(has("SIT DOWN"))
 -- One-frame touchdown and immediate next wheelie used to leave landing
 -- latched. New lift must rearm without requiring a longer ground wait.
 pitch=9;onground=true;step(1,1/30)
 pitch=60;onground=false;step(90,1/30)
 assert(has("KNEE-KNOCKER") and has("STAND UP"),"rapid touchdown did not rearm stance prompts")
-squarePressed=true;step(30,1/30);assert(has("SIT DOWN"))
+squarePressed=true;step(45,1/30);assert(has("SIT DOWN"))
 pitch=9;onground=true;step(24,1/30);assert(not label)
-freezeHelper=false;local prevRefresh=attachmentUpdates;pitch=60;onground=false;step(90,1/30);squarePressed=true;step(40,1/30);assert(has("SIT DOWN") and attachmentUpdates==prevRefresh,"intact headgear locator was forcibly refreshed")
-pitch=9;onground=true;step(24,1/30);freezeHelper=true
+freezeHelper=false;freezeHair=false;local prevRefresh=attachmentUpdates;pitch=60;onground=false;step(90,1/30);squarePressed=true;step(40,1/30);assert(has("SIT DOWN") and attachmentUpdates==prevRefresh,"intact headgear locator was forcibly refreshed")
+pitch=9;onground=true;step(24,1/30);freezeHelper=true;freezeHair=true
 -- Simulate the actual VISE shared-channel behavior: the ROOT row may
 -- be accepted but ignored. No body overrides or misleading prompt may follow.
 rootWritable=false
@@ -322,7 +362,7 @@ assert(storage.sq_wheelie_view,"seated camera should still work")
 -- Failure must affect one lift only. After touching down, the next lift
 -- with a writable channel must automatically stand again.
 pitch=9;onground=true;step(1,1/30)
-rootWritable=true;pitch=60;onground=false;step(90,1/30);pressed=true;step(35,1/30)
+rootWritable=true;pitch=60;onground=false;step(90,1/30);pressed=true;step(50,1/30)
 assert(standingBatches>prev and has("SIT DOWN"),"failed lift prevented next automatic stance")
 -- Live regression: preferred seat target fails, but the proven
 -- fit at the sampled wheel-up angle still automatically activates.
@@ -338,5 +378,19 @@ pitch=60;onground=false;rejectPreferred=false;slowPreferred=true
 previous=standingBatches
 step(120,1/30);pressed=true;step(40,1/30)
 assert(standingBatches>previous and has("SIT DOWN"),"unreachable preferred search starved the legacy pose")
+-- FP native rendering flag can be false and the preferred stand fit
+-- can fail. The reduced-lift fallback must still unlock Square.
+pitch=9;onground=true;step(30,1/30)
+pitch=60;onground=false;pretendNoGameplayFP=true;fp=true;failStandPrimary=true;slowPreferred=false
+step(110,1/30);assert(has("STAND UP") and standFallbacks>0,"FP or rejected stand fit hid Square")
+squarePressed=true;step(60,1/30);assert(has("SIT DOWN"),"FP Square did not select stand")
+local prior=posed.ROOT.p
+forceSolveFailure=true
+for i=1,22 do
+    step(1,1/60)
+    assert(M.length(M.sub((posed or stock).ROOT.p,prior))<.049,"transient solve failure snapped root")
+    prior=(posed or stock).ROOT.p
+end
+forceSolveFailure=false;step(65);assert(has("STAND UP"),"failed live frame did not rearm stand")
 print("Maximum mocked callback instructions: "..maxSteps)
-print("PASS: manual seated/Circle knee/Square stand, direct transition, native seated legs and grip contact, bike-driven bob, native gear, warmup, root verification, rearm, fallback, HUD, camera and disable")
+print("PASS: PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
