@@ -941,13 +941,27 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
     foreach ($anchor in 'Twelve O''Clock 1.1.0', 'local up = nil', 'local bike, kind', 'vise.on_tick(function(dt)', 'if not bike or not dial.on') {
         if (-not $Text.Contains($anchor)) { throw "Twelve O'Clock stance: unrecognized script ($anchor); leaving native mod unchanged" }
     }
+    # The vendor already persists boolean STANDARD settings on menu close.
+    # Normalize our two exact menu edits before re-applying the session patch.
+    $defaultOld = 'local STANDARD = { on = true, height ='
+    $defaultNew = 'local STANDARD = { on = true, stances = true, height ='
+    $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
+    $menuRow = 'toggle("Rider Stances", "stances", "Enables seated head lean and automatic knee-knocker. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuNewLF = $menuOld + "`n                " + $menuRow
+    $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
+    $Text = $Text.Replace($defaultNew, $defaultOld).Replace($menuNewCRLF, $menuOld).Replace($menuNewLF, $menuOld)
+    foreach ($anchor in $defaultOld, $menuOld) {
+        if ([regex]::Matches($Text, [regex]::Escape($anchor)).Count -ne 1) { throw "Twelve O'Clock stance: settings anchors changed; leaving native mod unchanged" }
+    }
+    $menuNew = if ($Text.Contains("`r`n")) { $menuNewCRLF } else { $menuNewLF }
+    $Text = $Text.Replace($defaultOld, $defaultNew).Replace($menuOld, $menuNew)
     $added = @'
 -- sq-wheelie-stance begin
 local sqPoseOK, sqPose = pcall(require, "wheelie_stance")
 if sqPoseOK and type(sqPose) == "table" then
     sqPose.bind_ui(UI, function() return not UI or (page and page.is_open) end)
     vise.on_tick(function(dt)
-        sqPose.tick(dt, bike, kind, dial.on and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__)
+        sqPose.tick(dt, bike, kind, dial.on and dial.stances == true and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__)
     end)
     if vise.on_unload then pcall(vise.on_unload, function() sqPose.reset() end) end
 else

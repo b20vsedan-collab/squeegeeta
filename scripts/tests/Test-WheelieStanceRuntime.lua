@@ -23,6 +23,7 @@ coroutine=nil -- match the installed VISE sandbox
 local pitch=60
 local onground,fp,pressed,brake=false,true,false,0
 local menu,cinematic,connected,family=false,false,true,'dualshock'
+local enabled=true
 local hud,label,shapes=nil,nil,0
 local storage={}
 local pose,poseCount,cleared,lookBehind=0,0,0,0
@@ -73,7 +74,7 @@ local function step(n,dt)
         label=nil;hud()
         local count=0
         debug.sethook(function() count=count+100 end,"",100)
-        R.tick(dt or 1/60,"bike","street",true,menu,not onground,true)
+        R.tick(dt or 1/60,"bike","street",enabled,menu,not onground,true)
         debug.sethook()
         maxSteps=math.max(maxSteps,count)
         -- Includes expensive mock-native bone reconstruction; retain headroom
@@ -92,6 +93,12 @@ local disabled=lookBehind;cinematic=true;pressed=true;step(3);assert(not label a
 cinematic=false;step(3);assert(label=="SIT DOWN")
 fp=false;step(2);assert(not storage.sq_wheelie_view and label=="SIT DOWN")
 fp=true;step(20);assert(storage.sq_wheelie_view)
+-- Disable while standing: stock animation and camera displacement are released.
+local beforeOff=poseCount
+enabled=false;step(2)
+assert(not posed and not storage.sq_wheelie_view and not label and poseCount==beforeOff)
+step(90);assert(not posed and poseCount==beforeOff and not label)
+enabled=true;step(20);assert(poseCount>beforeOff)
 pitch=9;onground=true;step(40);assert(cleared>0 and not storage.sq_wheelie_view and not label)
 disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not label)
 -- Reuse the same controller after landing at the actual live test framerate.

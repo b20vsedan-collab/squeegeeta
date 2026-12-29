@@ -19,7 +19,13 @@ $source=(Resolve-Path -LiteralPath $TwelveSource).Path
 $original=[IO.File]::ReadAllText($source)
 $hash=(Get-FileHash -LiteralPath $source).Hash
 $text=Set-SqTwelveStance $original $true
-Check ($text.StartsWith($original.TrimEnd())) 'Vendor physics and settings unchanged'
+$vendorPart = $text.Substring(0, $text.IndexOf('-- sq-wheelie-stance begin')).TrimEnd()
+$vendorPart = $vendorPart.Replace('local STANDARD = { on = true, stances = true, height =', 'local STANDARD = { on = true, height =')
+$vendorPart = [regex]::Replace($vendorPart, '?
+                toggle\("Rider Stances", "stances", [^
+]+\),', '')
+Check ($vendorPart -ceq $original.TrimEnd()) 'Vendor physics and settings unchanged except stance toggle'
+Check ($text.Contains('stances = true') -and $text.Contains('toggle("Rider Stances", "stances",') -and $text.Contains('dial.on and dial.stances == true and not fault')) 'Rider Stances persists in vendor settings and gates all pose updates'
 Check ($text.Contains('up ~= nil, true)')) 'Camera enabled only at requested patch site'
 Check ($text.Contains('sqPose.bind_ui(UI, function()')) 'Contextual HUD registered through existing vendor UI tick'
 Check ((Set-SqTwelveStance $text $true) -ceq $text) 'Patch is idempotent'
