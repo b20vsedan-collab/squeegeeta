@@ -126,13 +126,14 @@ local function rigid(ref,pivot,shift,rot,name)
 end
 local function body(r,shift,rot)
     local out={}
-    local p=r.ref.Spine_Root.p
+    local p=r.ref.Spine0.p
     for _,n in ipairs(names) do
-        if n~="ROOT" and not n:find("_Thigh") and not n:find("_Calf") and not n:find("_Foot") and n~="Pelvis" then
+        if n~="ROOT" and not n:find("_Thigh") and not n:find("_Calf") and not n:find("_Foot") and n~="Pelvis" and n~="Spine_Root" then
             out[n]=rigid(r.ref,p,shift,rot,n)
         end
     end
     out.Pelvis=frame(add(r.ref.Pelvis.p,shift),r.ref.Pelvis.q)
+    out.Spine_Root=frame(add(r.ref.Spine_Root.p,shift),r.ref.Spine_Root.q)
     for _,s in ipairs({"L","R"}) do
         out[s.."_Thigh"]=worldof(out.Pelvis,r.loc[s.."_Thigh"])
     end
@@ -194,10 +195,11 @@ function M.begin_fit(r,rear,pitch,hands)
     if knee[2]>ref.Pelvis.p[2]+0.03 or length(sub(knee,ref.Pelvis.p))>0.75 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
-    local ankle=add(knee,mul(unit(v(-0.06,-0.95,-0.28)),calf))
+    -- Keep the boot beside/above the tail, not hanging toward the rear tire.
+    local ankle=add(knee,mul(unit(v(-0.30,-0.88,0.20)),calf))
     local rthigh=length(sub(ref.R_Calf.p,ref.R_Thigh.p))
     local rcalf=length(sub(ref.R_Foot.p,ref.R_Calf.p))
-    local oldtorso=sub(ref.Head.p,ref.Spine_Root.p)
+    local oldtorso=sub(ref.Head.p,ref.Spine0.p)
     local want=clamp(pitch+5,25,85)
     local hips,angles={},{}
     for h=10,85,5 do
@@ -264,42 +266,71 @@ function M.fit_knocker(r,rear,pitch,hands)
         if done then return best end
     end
 end
--- Solve an arbitrary blend, pin hands and brake foot throughout instead of
--- interpolating pre-baked bone rotations (which makes endpoints drift).
-function M.solve(r,root,lean,knock,k,pitch,hands,brake)
-    local ref=r.ref; local shift=v(0,0,0); local torso=sub(ref.Head.p,ref.Spine_Root.p)
-    local seatdir=add(torso,v(-0.22*lean,0.04*lean,0))
-    local dir=seatdir
-    if knock and k>0 then
-        shift=mul(knock.shift,k)
-        dir=mix(seatdir,mul(v(0,sin(rad(knock.angle)),cos(rad(knock.angle))),length(torso)),k)
+-- Seated is the native pose, including the original hands, legs and pelvis.
+-- A local additive delta only affects each neck joint, without overwriting
+-- the current animation. These axes come from the sampled player bone frames.
+local necks={"Neck0","Neck1","Neck2","Head"}
+local function rotrow(n,q)
+    return {bone="SKEL_"..n,rot={x=q[1],y=q[2],z=q[3],w=q[4]}}
+end
+function M.seated(r,lean,pitch,liveSpine)
+    local ref=r.ref
+    local out={}
+    for _,n in ipairs(names) do out[n]=ref[n] end
+    out.Spine6=liveSpine or ref.Spine6
+    local stock=out.Spine6
+    local bones={}
+    local roles={-18,-14,-8,20}
+    local pitchDelta=clamp((r.samplePitch or pitch)-pitch,-32,32)*lean
+    for i,n in ipairs(necks) do
+        local l=r.loc[n]
+        local side=axisq(rotate(inv(ref[n].q),v(0,1,0)),rad(roles[i]*lean))
+        local up=axisq(rotate(inv(ref[n].q),v(1,0,0)),rad(pitchDelta*(i==4 and .55 or .15)))
+        local q=normq(qmul(side,up))
+        bones[#bones+1]=rotrow(n,q)
+        out[n]=worldof(out[par[n]],frame(l.p,normq(qmul(l.q,q))))
+        stock=worldof(stock,l)
     end
+    return {bones=bones,head=sub(out.Head.p,stock.p),world=out,stockHead=stock.p,shift=v(0,0,0)}
+end
+-- Standing: solve with a SINGLE displaced root; all descendant offsets must
+-- remain native. The two sibling pelvis/spine translations in the old batch
+-- were shared stand-ins and were skipped by VISE. Do NOT write those channels.
+-- Return relative rotations and one bike-space root shift for the runtime.
+function M.solve(r,root,lean,knock,k,pitch,hands,brake)
+    if not knock or k<=0 then return M.seated(r,lean,pitch) end
+    local ref=r.ref; local shift=mul(knock.shift,k)
+    local torso=sub(ref.Head.p,ref.Spine0.p)
+    local dir=mix(torso,mul(v(0,sin(rad(knock.angle)),cos(rad(knock.angle))),length(torso)),k)
     local rot=arc(torso,dir)
     local out=body(r,shift,rot)
-    local lefttip,leftpole=ref.L_Foot.p,ref.L_Calf.p
-    if knock and k>0 then lefttip=mix(lefttip,knock.ankle,k); leftpole=mix(leftpole,knock.knee,k) end
-    local rq=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1))),ref.R_Foot.q))
-    if not chain(r,out,"L_Thigh","L_Calf","L_Foot",lefttip,leftpole,k<=0 and ref.L_Foot.q or nil)
+    local lefttip,leftpole=mix(ref.L_Foot.p,knock.ankle,k),mix(ref.L_Calf.p,knock.knee,k)
+    local rq=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1)*k)),ref.R_Foot.q))
+    if not chain(r,out,"L_Thigh","L_Calf","L_Foot",lefttip,leftpole,nil)
        or not chain(r,out,"R_Thigh","R_Calf","R_Foot",ref.R_Foot.p,ref.R_Calf.p,rq)
        or not arms(r,out,hands) then return nil end
-    -- The live native bone frame is the reference, not a guessed bind-axis
-    -- orientation. Counter pitch *relative to calibration*, capped at 32 deg;
-    -- never drive a head toward an unrelated absolute 180-degree quaternion.
+    -- Blend the seated neck correction away as the body rises, keep gaze
+    -- bounded relative to the actual sampled head orientation.
+    local seated=M.seated(r,lean*(1-k),pitch)
+    for i,n in ipairs(necks) do
+        local q=seated.bones[i].rot
+        out[n]=worldof(out[par[n]],frame(r.loc[n].p,normq(qmul(r.loc[n].q,{q.x,q.y,q.z,q.w}))))
+    end
     local delta=rad(clamp((r.samplePitch or pitch)-pitch,-32,32))
-    local pitchq=axisq(v(1,0,0),delta)
-    local rollq=axisq(v(0,1,0),rad(-6*lean*(1-k)))
-    local gaze=normq(qmul(rollq,qmul(pitchq,ref.Head.q)))
-    out.Head.q=blendq(ref.Head.q,gaze,clamp(math.max(lean,k),0,1))
+    local gaze=normq(qmul(axisq(v(1,0,0),delta),ref.Head.q))
+    out.Head.q=blendq(out.Head.q,gaze,k)
+    out.ROOT=frame(add(ref.ROOT.p,shift),ref.ROOT.q)
     local bones={}
-    out.ROOT=root or ref.ROOT
     for _,n in ipairs(names) do
         if n~="ROOT" then
             local l=localof(out[par[n]],out[n])
-            bones[#bones+1]={bone="SKEL_"..n,rot={x=l.q[1],y=l.q[2],z=l.q[3],w=l.q[4]},
-                pos={x=l.p[1],y=l.p[2],z=l.p[3]}}
+            -- FK must close without ANY non-root position writes.
+            if length(sub(l.p,r.loc[n].p))>0.001 then return nil end
+            local q=normq(qmul(inv(r.loc[n].q),l.q))
+            if n~="Pelvis" and n~="Spine_Root" then bones[#bones+1]=rotrow(n,q) end
         end
     end
-    return {bones=bones,head=sub(out.Head.p,ref.Head.p),world=out}
+    return {bones=bones,head=sub(out.Head.p,ref.Head.p),world=out,shift=shift}
 end
 
 -- State separate from the physics controller. Landing is latched until contact.
