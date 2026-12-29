@@ -220,7 +220,7 @@ local function foldedLeg(knee,calf,pitch)
     -- The video shows the shin following the tail in BIKE space, not
     -- pointing up into the world. Keep the ankle beside the tail and the
     -- toe angled downward/outboard (rather than a high heel kick).
-    local ankle=add(knee,mul(unit(v(-.31,-.535,.785)),calf))
+    local ankle=add(knee,mul(unit(v(-.32,-.49,.81)),calf))
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
     local toe=unit(add(add(mul(vertical,-.90),mul(forward,-.25)),v(-.25,0,0)))
@@ -249,6 +249,9 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     local rthigh=length(sub(ref.R_Calf.p,ref.R_Thigh.p))
     local rcalf=length(sub(ref.R_Foot.p,ref.R_Calf.p))
     local oldtorso=sub(ref.Head.p,ref.Spine0.p)
+    -- Rank support in the typical riding attitude, independently of the
+    -- extreme pitch used for reach validation.
+    local support=clamp((r.samplePitch or 42)+14,52,65)
     local want=clamp(pitch+5,25,85)
     local standPitch=clamp((r.samplePitch or pitch)+16,48,68)
     if isStand then want=clamp(standPitch-12,30,60) end
@@ -286,7 +289,7 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         while #hips>20 do table.remove(hips) end
     else
     for h=10,legacy and 85 or 110,5 do
-        local lateral=profile=="middle" and 0.04 or 0.12
+        local lateral=profile=="middle" and 0.04 or 0.06
         local hip=add(knee,mul(unit(v(lateral,sin(rad(h)),cos(rad(h)))),thigh))
         local shift=sub(hip,ref.L_Thigh.p)
         local hipLift=dot(shift,vertical)
@@ -299,7 +302,7 @@ function M.begin_fit(r,rear,pitch,hands,profile)
             local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
             if lk and rk and length(sub(lk,knee))<0.006 then
                 local cost=legacy and (abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5)
-                    or (-hipLift*2+abs(shift[1])*0.4+abs(h-want)*0.001)
+                    or (abs(h-support)*.055+abs(shift[1])*.4-hipLift)
                 hips[#hips+1]={shift=shift,cost=cost}
             end
         end
@@ -327,6 +330,7 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         for _,t in ipairs(angles) do
             local a=angleScore[t]
             local cost=legacy and (h.cost+abs(t-want)*.015) or (h.cost-(rise+a.height)*5+abs(t-want)*.001)
+            if not isStand and not legacy then cost=h.cost+abs(t-support-6)*.024-rise end
             if isStand then
                 cost=h.cost-2*(a.up+standRise)+abs(a.behind+standBehind-clearance)*8+abs(t-want)*.018
             end
@@ -415,7 +419,7 @@ function M.reactive(r,knock,motion)
     if share>0 then
         local hip=add(r.ref.L_Thigh.p,knock.shift)
         local rel=sub(hip,knock.knee)
-        local turn=rad(clamp(change*.13+rate*.05+bob*130,-5,5)*share)
+        local turn=rad(clamp(-change*.35-rate*.045+bob*150,-5,5)*share)
         shift=add(shift,sub(rotate(axisq(v(1,0,0),turn),rel),rel))
     end
     local out={}
@@ -435,7 +439,7 @@ end
 -- were shared stand-ins and were skipped by VISE. Do NOT write those channels.
 -- Return absolute local rotations and one bike-space root target; enforce
 -- contact against the current shared-parent orientations, not stale deltas.
-function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
+local function trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     if not knock or k<=0 then return M.seated(r,lean,pitch) end
     local ref=r.ref; knock=M.reactive(r,knock,motion); local shift=mul(knock.shift,k)
     local bounce=mul(v(0,sin(rad(pitch)),cos(rad(pitch))),clamp(type(motion)=="number" and motion or 0,-.018,.018)*k)
@@ -452,7 +456,9 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
         ankle=mix(ref.L_Foot.p,ankle,knock.kneeShare)
         pole=mix(ref.L_Calf.p,pole,knock.kneeShare)
     end
-    local lefttip,leftpole=mix(ref.L_Foot.p,ankle,k),mix(ref.L_Calf.p,pole,k)
+    -- Bring the leg under the rider before the pelvis finishes rising.
+    local plant=k+.65*k*(1-k)*(knock.kind=="stand" and 0 or (knock.kneeShare or 1))
+    local lefttip,leftpole=mix(ref.L_Foot.p,ankle,plant),mix(ref.L_Calf.p,pole,plant)
     local rq=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1)*k)),ref.R_Foot.q))
     if not chain(r,out,"L_Thigh","L_Calf","L_Foot",lefttip,leftpole,nil)
        or not chain(r,out,"R_Thigh","R_Calf","R_Foot",ref.R_Foot.p,ref.R_Calf.p,rq)
@@ -479,7 +485,7 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     if nd then
         local desired=unit(add(add(vertical,mul(forward,.14)),v(-roll*.012,0,0)))
         local angle=math.acos(clamp(dot(nd,desired),-1,1))
-        local q=blendq({0,0,0,1},arc(nd,desired),k*math.min(.72,rad(18)/math.max(angle,1e-6)))
+        local q=blendq({0,0,0,1},arc(nd,desired),k*math.min(.38,rad(12)/math.max(angle,1e-6)))
         for i,n in ipairs(necks) do
             local base=worldof(out[par[n]],r.loc[n])
             if i<4 then
@@ -495,8 +501,17 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     local face=unit(rotate(out.Head.q,look))
     local wanted=unit(add(add(forward,mul(vertical,clamp(-lag*.003,-.12,.12))),v(-roll*.008,0,0)))
     local angle=math.acos(clamp(dot(face,wanted),-1,1))
-    local correction=blendq({0,0,0,1},arc(face,wanted),k*math.min(.9,rad(38)/math.max(angle,1e-6)))
-    out.Head.q=normq(qmul(correction,out.Head.q))
+    local correction=blendq({0,0,0,1},arc(face,wanted),k*math.min(.68,rad(36)/math.max(angle,1e-6)))
+    -- Share gaze across the chain. Rebuild child offsets after each
+    -- rotation so head helpers follow the same transform as the skull.
+    local parent=out.Spine6
+    for i,n in ipairs(necks) do
+        local joint=out[n]
+        joint.p=worldof(parent,r.loc[n]).p
+        local fraction=i==1 and .16 or (i==2 and .36 or (i==3 and .60 or 1))
+        joint.q=normq(qmul(blendq({0,0,0,1},correction,fraction),joint.q))
+        parent=joint
+    end
     local bones={}
     for _,n in ipairs(names) do
         if n~="ROOT" then
@@ -511,6 +526,16 @@ end
 
 -- Convex blend of the two world-space stance targets. Limb lengths and
 -- contact points are re-solved, rather than snapping between joint batches.
+function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
+    local pose=trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
+    if pose or type(motion)~="table" then return pose end
+    -- At reach limits relax body travel while keeping gaze and contacts.
+    local fixed={}
+    for key,value in pairs(knock) do fixed[key]=value end
+    fixed.gazePitch, fixed.gazeRate, fixed.gazeRoll=motion.pitch,motion.rate,motion.roll
+    return trySolve(r,root,lean,fixed,k,pitch,hands,brake,shared,nil)
+end
+
 function M.solve_styles(r,root,lean,knee,stand,wk,ws,pitch,hands,brake,shared,motion)
     local total=wk+ws
     if total<=0 then return M.seated(r,lean,pitch) end

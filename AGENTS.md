@@ -4,6 +4,9 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Wheelie support after e4739b1
+Knee fit favors hips over the pillion at riding pitch, earlier leg plant, and reactive pivot. Gaze correction shared across three neck joints and skull. Single absolute batch preserved. Lua Test-WheelieStanceRuntime and Test-WheelieStance passed, two local recorded rigs solved 900/900 samples including reach fallback. Verify neck, seat alignment and transitions in game. Camera unchanged.
+
 ## Wheelie clearance and camera after 1677749
 Primary standing targets require 175 mm bike-local upward shift and limit forward travel direction to 60 degrees. Earlier fallback and coordinated prompt readiness, bounded common foot/root correction (35 mm max), higher folded shin and fixed toe orientation. Preserve single absolute batch. Standing eye translation anchored in level heading frame, optional VISE event to Knee Down for 2 degrees down with timeout. Verify event delivery, tank clearance and Square on first-person starts in game. Runtime regression includes simulated 25 mm peg drift. Two recorded geometry replays passed 900 combinations, staging and camera tests passed. Solver tests cannot verify visible contact.
 
