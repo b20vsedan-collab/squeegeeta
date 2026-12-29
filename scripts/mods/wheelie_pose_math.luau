@@ -128,7 +128,7 @@ end
 -- Rebase the target around their CURRENT frames (not the early lift sample).
 -- This lets absolute child rotations close the IK chains even as the clip
 -- continues changing the pelvis and spine orientations at balance.
-local function body(r,shift,rot,shared,rootTarget)
+local function body(r,shift,rot,shared,rootTarget,straight,axis)
     local out={}
     local ref=r.ref
     shared=shared or ref
@@ -143,6 +143,23 @@ local function body(r,shift,rot,shared,rootTarget)
     for _,n in ipairs(names) do
         if n~="ROOT" and not n:find("_Thigh") and not n:find("_Calf") and not n:find("_Foot") and n~="Pelvis" and n~="Spine_Root" then
             out[n]=rigid(ref,p,torsoShift,rot,n)
+        end
+    end
+    -- Keep the measured spine segment lengths, but unfold the sport-bike
+    -- crouch across all six real spine joints rather than rotating it as one
+    -- rigid block. Rebuild each dependent shoulder and neck frame by FK.
+    if straight and straight>0 and axis then
+        local direction=unit(axis)
+        for i=0,5 do
+            local n,child="Spine"..i,"Spine"..(i+1)
+            local a=out[n]
+            local offset=rotate(a.q,r.loc[child].p)
+            local d=unit(offset)
+            if d then a.q=normq(qmul(arc(d,unit(mix(d,direction,straight)) or d),a.q)) end
+            out[child]=worldof(a,r.loc[child])
+        end
+        for _,n in ipairs({"L_Clavicle","L_UpperArm","L_Forearm","L_Hand","R_Clavicle","R_UpperArm","R_Forearm","R_Hand","Neck0","Neck1","Neck2","Head"}) do
+            out[n]=worldof(out[par[n]],r.loc[n])
         end
     end
     for _,s in ipairs({"L","R"}) do
@@ -200,8 +217,8 @@ end
 -- A fitting job first rejects hip positions that cannot preserve both leg lengths.
 -- Search toward the desired pose first, then validate one blend sample per work item.
 local function foldedLeg(knee,calf,pitch)
-    local fold=rad(clamp(pitch+5,40,78))
-    return add(knee,mul(unit(v(-0.30,-cos(fold),sin(fold))),calf)),
+    local fold=rad(clamp(pitch+48,65,138))
+    return add(knee,mul(unit(v(-0.22,-cos(fold),sin(fold))),calf)),
         unit(v(-0.14,-cos(fold+rad(8)),sin(fold+rad(8))))
 end
 function M.begin_fit(r,rear,pitch,hands,profile)
@@ -212,14 +229,15 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     -- A pillion often sits higher than the native seated hips. Do not
     -- reject it using a fixed bike-local pelvis plane. Let the actual two
     -- limb lengths and arm reach decide whether a pose is possible.
-    local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.14,.015,.065) or clamp((r.seatSpan or .42)*.29,.035,.12))
-    local knee=add(rear,v(-0.07,forward,0.07))
+    local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.14,.015,.065) or clamp((r.seatSpan or .42)*.46,.05,.20))
+    local knee=add(rear,v(-0.07,forward,legacy and .07 or .09))
     if length(sub(knee,ref.Pelvis.p))>1.0 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
     -- A long rearward calf points toward the road when the bike is pitched
     -- up. Fold it UP and back beside the pillion, so the ankle is roughly
-    -- level with the knee in world height at the balance angle.
+    -- well above the knee in world height at the balance angle, rather
+    -- than extended horizontally behind the bike.
     local ankle,toeDir=foldedLeg(knee,calf,pitch)
     local rthigh=length(sub(ref.R_Calf.p,ref.R_Thigh.p))
     local rcalf=length(sub(ref.R_Foot.p,ref.R_Calf.p))
@@ -228,7 +246,7 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local oldTorsoHeight=dot(oldtorso,vertical)
     local hips,angles={},{}
-    for h=10,legacy and 85 or 95,5 do
+    for h=10,legacy and 85 or 110,5 do
         local lateral=profile=="middle" and 0.04 or 0.12
         local hip=add(knee,mul(unit(v(lateral,sin(rad(h)),cos(rad(h)))),thigh))
         local shift=sub(hip,ref.L_Thigh.p)
@@ -289,12 +307,14 @@ function M.advance_fit(job,budget)
             job.next_candidate=job.next_candidate+1
             local shift=job.hips[c.i].shift
             local rot=arc(job.oldtorso,v(0,sin(rad(c.angle)),cos(rad(c.angle))))
-            local out=body(r,shift,rot)
+            local axis=v(0,sin(rad(c.angle)),cos(rad(c.angle)))
+            local straight=job.profile=="height" and .8 or 0
+            local out=body(r,shift,rot,nil,nil,straight,axis)
             local delta=sub(out.Head.p,ref.Head.p)
             local highEnough=job.profile=="legacy" and delta[3]>.08 or
                 (job.profile~="legacy" and dot(delta,v(0,sin(rad(job.pitch)),cos(rad(job.pitch))))>(job.profile=="middle" and .01 or .04))
             if highEnough and arms(r,out,job.hands) then
-                job.validation={shift=shift,angle=c.angle,knee=job.knee,ankle=job.ankle,toeDir=job.toeDir}
+                job.validation={shift=shift,angle=c.angle,knee=job.knee,ankle=job.ankle,toeDir=job.toeDir,straight=straight,fitPitch=job.pitch}
                 job.blend=0
             end
         end
@@ -347,7 +367,7 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared)
     local dir=mix(torso,mul(v(0,sin(rad(knock.angle)),cos(rad(knock.angle))),length(torso)),k)
     local rot=arc(torso,dir)
     local rootTarget=knock.rootBase and mix(knock.rootBase,add(ref.ROOT.p,knock.shift),k) or nil
-    local out=body(r,shift,rot,shared,rootTarget)
+    local out=body(r,shift,rot,shared,rootTarget,(knock.straight or 0)*k,dir)
     local ankle,toeDir=foldedLeg(knock.knee,length(sub(ref.L_Foot.p,ref.L_Calf.p)),pitch)
     local lefttip,leftpole=mix(ref.L_Foot.p,ankle,k),mix(ref.L_Calf.p,knock.knee,k)
     local rq=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1)*k)),ref.R_Foot.q))

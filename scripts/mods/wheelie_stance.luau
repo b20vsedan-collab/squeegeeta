@@ -12,7 +12,7 @@ local rootSupport,probe,settledAt=nil,nil,nil
 local contactFailures=0
 local attachmentFault=false
 local gearLocal,gearRows,gearCheck,gearVerify
-local fitJob,blockedBike,loggedPose,unavailable,balanced
+local fitJob,blockedBike,loggedPose,unavailable,balanced,nextSampleAt,calibrationLogged
 local fitIndex,fitRetry,fitRetryAt=1,0,nil
 local firstFitRig,firstFitRear,firstFitIds,firstFitGrip,firstFitUsed
 local fitProfiles={"height","legacy","middle"}
@@ -68,7 +68,12 @@ local function boneFrame(p,name,b,validate)
         if type(i)~="number" or i<0 then return nil end
     end
     local function pt(x,y,z) return vec("PED::GET_PED_BONE_COORDS","h,i32,v3->v3",p,tag,x,y,z) end
-    local f=basis(pt(0,0,0),pt(1,0,0),pt(0,1,0),pt(0,0,1))
+    local o,x,y=pt(0,0,0),pt(1,0,0),pt(0,1,0)
+    if not (o and x and y) then return nil end
+    local z=cross(sub(x,o),sub(y,o))
+    -- Validate native axes as a proper rotation, derive the redundant Z.
+    if math.abs(dot(sub(x,o),sub(y,o)))>.08 then return nil end
+    local f=basis(o,x,y,add(o,z))
     if not f then return nil end
     return {p=localPoint(b,f.p),q=M.qbasis(localVector(b,f.x),localVector(b,f.y),localVector(b,f.z))}
 end
@@ -83,6 +88,19 @@ local function vehicleBone(b,id,f)
 end
 local function findBone(b,names)
     for _,name in ipairs(names) do local i=boneIndex(b,name); if i then return i end end
+end
+-- Do not read the complete 28-joint rig in the first wheel-up callback.
+-- Five neck frames suffice for the native seated pose. Capture the complete
+-- reference once the stock wheelie clip becomes coherent, before fitting.
+local function sampleNeck(p,f,pitch)
+    local ref,loc={},{}
+    for _,n in ipairs({"Spine6","Neck0","Neck1","Neck2","Head"}) do
+        ref[n]=boneFrame(p,n,f,true)
+        if not ref[n] then return nil end
+        local parent=M.parent[n]
+        if parent and ref[parent] then loc[n]=M.localof(ref[parent],ref[n]) end
+    end
+    return {ref=ref,loc=loc,samplePitch=pitch}
 end
 local function sample(p,b,f)
     local ref={}
@@ -218,6 +236,7 @@ local function reset()
     ped0,bike0=nil,nil
     fitJob=nil;rootSupport=nil;probe=nil;settledAt=nil;balanced=nil;contactFailures=0;gearLocal=nil;gearRows=nil;gearCheck=nil
     fitIndex,fitRetry,fitRetryAt=1,0,nil
+    nextSampleAt=nil;calibrationLogged=nil
     firstFitRig,firstFitRear,firstFitIds,firstFitGrip,firstFitUsed=nil,nil,nil,nil,nil
     promptLabel=nil;poseReadback=nil;promptRendered=false
     state=M.new_state()
@@ -292,12 +311,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if not f then reset();return end
     if not rig then
         ped0,bike0=p,b
-        rig,rear,gripIds,seatGrip=sample(p,b,f)
+        rig=sampleNeck(p,f,pitch)
         if not rig then reset();blockedBike=b;vise.log("Squeegeeta wheelie stance: rider calibration unavailable for this lift");return end
-        rig.samplePitch=pitch
-        firstFitRig,firstFitRear,firstFitIds,firstFitGrip=rig,rear,gripIds,seatGrip
-        -- Keep the entire sampled skeleton coherent, but do not run IK in
-        -- the same callback as this one-time native readback.
+        -- Only the neck is sampled here; full-body fitting is deferred.
         state=M.step(state,dt,true,up,pitch,rate,false,false)
         return
     end
@@ -315,9 +331,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if fitRetryAt and clock>=fitRetryAt and math.abs(pitch-(rig.samplePitch or pitch))>=8 and fitRetry<2 and not state.landing and up then
         balanced=false;fitIndex=1;fitRetry=fitRetry+1;fitRetryAt=nil;fitJob=nil
     end
-    if not balanced and up and not state.landing and state.time>=0.35 and (pitch>=42 or state.time>=1.1) then
+    if not balanced and up and not state.landing and (not nextSampleAt or clock>=nextSampleAt) and state.time>=0.45 and (pitch>=42 or state.time>=1.1) then
         local fresh,back,ids,gs=sample(p,b,f)
-        balanced=true
+        balanced=false
         if fresh then
             local stock=fresh.ref.Spine6
             for _,n in ipairs({"Neck0","Neck1","Neck2","Head"}) do
@@ -329,9 +345,12 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                 fresh.seatSpan=span
                 fresh.samplePitch=pitch
                 rig,rear,gripIds,seatGrip=fresh,back,ids,gs
+                if not firstFitRig then firstFitRig,firstFitRear,firstFitIds,firstFitGrip=rig,rear,gripIds,seatGrip end
+                balanced=true;nextSampleAt=nil
                 vise.log("Squeegeeta wheelie stance: reference refreshed at wheel-up pitch "..string.format("%.1f",pitch))
             end
         end
+        if not balanced then nextSampleAt=clock+.4 end
         state=M.step(state,dt,true,up,pitch,rate,false,false)
         return
     end
@@ -355,7 +374,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             if not profile then
                 if not firstFitUsed and firstFitRig and firstFitRear and firstFitRig~=rig then
                     -- A later stock animation can itself be a poor IK
-                    -- reference. Retain the actual first lift sample and
+                    -- reference. Retain the first full wheel-up sample and
                     -- try its previously supported legacy geometry once.
                     firstFitUsed=true
                     rig,rear,gripIds,seatGrip=firstFitRig,firstFitRear,firstFitIds,firstFitGrip
@@ -376,7 +395,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                 end
             else
                 local done,k=M.advance_fit(fitJob,1)
-                local cap=profile=="height" and 20 or (profile=="middle" and 100 or 100)
+                local cap=profile=="height" and 36 or 100
                 if done and k then
                     knock=k;fitJob=nil
                     vise.log(string.format("Squeegeeta wheelie stance: selected %s; vertical head +%.2f m hip +%.2f m",profile,knock.headLift,knock.hipLift))
@@ -520,6 +539,21 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
             poseReadback=settled;settledAt=nil;gearCheck=clock;gearVerify=nil
             if settled=="knee-knocker" then
+                if not calibrationLogged and rear then
+                    calibrationLogged=true
+                    local rows={}
+                    for _,n in ipairs(M.names) do
+                        local a=rig.ref[n];local x,q=a.p,a.q
+                        rows[#rows+1]=string.format("%s=%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f",n,x[1],x[2],x[3],q[1],q[2],q[3],q[4])
+                    end
+                    local toe=rig.ref.L_Toe0
+                    if toe then rows[#rows+1]=string.format("L_Toe0=%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f",toe.p[1],toe.p[2],toe.p[3],toe.q[1],toe.q[2],toe.q[3],toe.q[4]) end
+                    vise.log(string.format("Squeegeeta wheelie calibration: sample=%.2f pitch=%.2f rear=%.5f,%.5f,%.5f span=%.5f; ",rig.samplePitch,pitch,rear[1],rear[2],rear[3],rig.seatSpan or .42)..table.concat(rows,"; "))
+                end
+                local knee,ankle=result.world.L_Calf.p,result.world.L_Foot.p
+                local hip,head=result.world.Pelvis.p,result.world.Head.p
+                local grip=result.world.R_Hand.p
+                vise.log(string.format("Squeegeeta wheelie geometry: ankle above knee %.3f m; hip above knee %.3f m; head above right grip %.3f m",worldVector(f,sub(ankle,knee))[3],worldVector(f,sub(hip,knee))[3],worldVector(f,sub(head,grip))[3]))
                 local errors={}
                 local worst=0
                 for _,n in ipairs({"ROOT","Pelvis","L_Calf","L_Foot","R_Foot","L_Hand","R_Hand"}) do

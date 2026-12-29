@@ -86,6 +86,7 @@ local function transform(x,y,z)
  local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
  return x,y*c-z*s,y*s+z*c
 end
+local boneCoordCalls=0
 local function call(n,sig,...)
  local h,b,x,y,z=...
  if n=="PLAYER::PLAYER_PED_ID" or n=="VEHICLE::GET_DRIVER_OF_VEHICLE" then return "ped" end
@@ -102,7 +103,7 @@ local function call(n,sig,...)
    return transform(b,x,y)
  end
  if n=="PED::GET_PED_BONE_INDEX" then return tags[b] and b or -1 end
- if n=="PED::GET_PED_BONE_COORDS" then local f=(posed or stock)[tags[b]]; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));return transform(table.unpack(q)) end
+ if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;local f=(posed or stock)[tags[b]]; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));return transform(table.unpack(q)) end
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
@@ -201,21 +202,27 @@ local function step(n,dt)
         assert(count<90000,"unbounded wheelie callback: "..count)
     end
 end
-step(119); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not label and storage.sq_wheelie_view)
+-- A lift starts with five neck frames rather than the prior 28-bone
+-- whole-body native capture. This is the actual synchronous native cost.
+step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
+step(118); pressed=true;step(1);assert(poseCount>110 and lookBehind==0 and not label and storage.sq_wheelie_view)
 local a=storage.sq_wheelie_view
 step(90);assert(lookBehind>0 and storage.sq_wheelie_view~=a and label=="SIT DOWN" and shapes>0)
 assert(rootAccepted>0 and standingBatches>0)
 assert(gearRepairs>0 and attachmentUpdates>0,"native headgear helper not restored or attachments not refreshed")
 assert(M.length(M.sub(hatWorld,posed.PH_Hat_loc.p))<.0001,"external hat not attached to posed locator")
 assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
-assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.12,.07))))<.006,"left knee misses rear seat")
+assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.46,.09))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
 local knee=posed.L_Calf.p
 local ankle=posed.L_Foot.p
 local toe=posed.L_Toe0.p
 local function worldHeight(p) local _,_,z=transform(table.unpack(p));return z end
-assert(worldHeight(ankle)>worldHeight(knee)-.03,"ankle trails downward like a toe drag")
+assert(worldHeight(ankle)>worldHeight(knee)+.18,"ankle trails downward like a toe drag")
+local _,ky=transform(table.unpack(knee));local _,ay=transform(table.unpack(ankle))
+assert(ky-ay<.34,"left ankle extends too far rearward in world space")
+assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.24,"head remains crouched at actual 60 degree pitch")
 assert(worldHeight(toe)>worldHeight(ankle)-.02,"toe points at ground")
 -- Reproduce the live issue: native root drifts by ~10 cm and the shared
 -- pelvis/spine rotate as the stock wheelie clip changes. Unlike additive
@@ -229,9 +236,9 @@ drift={0,0,0};sharedAngle=0;step(12)
 -- Higher wheelie pitch does not turn the folded calf into a toe drag.
 pitch=78;step(18)
 assert(label=="SIT DOWN" and M.length(M.sub(posed.L_Calf.p,knee))<.006)
-assert(worldHeight(posed.L_Foot.p)>=worldHeight(posed.L_Calf.p)-.025)
+assert(worldHeight(posed.L_Foot.p)>=worldHeight(posed.L_Calf.p)+.18)
 assert(worldHeight(posed.L_Toe0.p)>=worldHeight(posed.L_Foot.p)-.025)
-assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.20,"head not rising in world space at 78 degrees")
+assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.30,"head not rising in world space at 78 degrees")
 assert(worldHeight(posed.Pelvis.p)-worldHeight(ref.Pelvis.p)>.08,"hip not rising in world space")
 local forward=M.v(0,math.cos(math.rad(pitch)),-math.sin(math.rad(pitch)))
 local face=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)))
