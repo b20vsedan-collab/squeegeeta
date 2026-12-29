@@ -89,6 +89,7 @@ end
 local pedOrigin={.04,-.08,.12}
 local drift={0,0,0}
 local sharedAngle=0
+local liveLook=0
 local stock=ref
 local toeLocal=M.localof(ref.L_Foot,ref.L_Toe0)
 local function updateStock()
@@ -96,6 +97,7 @@ local function updateStock()
  for _,n in ipairs(M.names) do
    if n~="ROOT" then
      local l=rig.loc[n];local q=l.q
+     if n=="Head" then q=M.qmul(q,M.axisq(M.v(0,0,1),math.rad(liveLook))) end
      if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
      out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
    end
@@ -141,9 +143,9 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
  local seatedUpper=false
  local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
- assert(count==1 or (count>=26 and count<=33),"unexpected pose channel count "..count)
- assert(o.additive==warm,"only grounded warmup may be additive")
- if count>=26 then standingBatches=standingBatches+1;lowestWeight=math.min(lowestWeight,o.weight) end
+ assert(count==1 or count==4 or (count>=22 and count<=33),"unexpected pose channel count "..count)
+ assert(o.additive==(warm or count==4),"only neck overlay or warmup may be additive")
+ if count>=22 then standingBatches=standingBatches+1;lowestWeight=math.min(lowestWeight,o.weight) end
  for _,row in ipairs(b) do
      local n=row.bone
      if n=="Watch_Root" then
@@ -177,7 +179,8 @@ vise={native={call=call,handle_valid=function()return true end},input={pad_conne
          out[n]={p=M.add(stock.ROOT.p,d),q=stock.ROOT.q}
      else
          local l=rig.loc[n];local q=l.q
-         if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
+         if n=="Head" then q=M.qmul(q,M.axisq(M.v(0,0,1),math.rad(liveLook))) end
+     if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
          if row and row.rot then
              local a=row.rot;local rq={a.x,a.y,a.z,a.w}
              rq=op.additive and M.qmul(q,rq) or rq
@@ -259,6 +262,7 @@ pitch=60;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback per
 step(118); pressed=true;step(1);assert(poseCount==warmCount and lookBehind==0 and not label and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
 local a=storage.sq_wheelie_view
 step(60);assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and shapes>0,"both contextual prompts must unlock while seated")
+assert(standFallbacks==0,"first lift incorrectly skipped primary stand fit")
 assert(standingBatches==0 and rootAccepted==0,"automatic stance or root probe happened without a selection")
 pressed=true;step(120)
 assert(has("SIT DOWN") and has("STAND UP") and storage.sq_wheelie_view~=a,"Circle knee selection failed")
@@ -272,6 +276,11 @@ assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed o
 assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.46,.09))))<.006,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
+local headBefore=posed.Head.q
+liveLook=9;step(3)
+local delta=M.qmul(posed.Head.q,M.inv(headBefore))
+assert(math.abs(delta[4])<.999,"native head turn suppressed")
+liveLook=0;step(3)
 local knee=posed.L_Calf.p
 local ankle=posed.L_Foot.p
 local toe=posed.L_Toe0.p

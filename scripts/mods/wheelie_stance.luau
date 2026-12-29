@@ -6,7 +6,7 @@ local P=vise.anim and vise.anim.pose
 local v,add,sub,mul,dot,cross,len,unit=M.v,M.add,M.sub,M.mul,M.dot,M.cross,M.length,M.unit
 local state=M.new_state()
 local ped0,bike0,rig,rear,knock,oldpitch,seatGrip,gripIds
-local stand,standJob,standDone,fitTurn,standProfile,fitPulse
+local stand,standJob,standDone,fitTurn,standProfile,fitPulse=nil,nil,false,false,1,0
 local lastBikeZ,verticalVelocity,bob=nil,0,0
 local smoothPitch,smoothRate,smoothRoll,reactiveRetryAt=nil,0,0,0
 local watchFit,watchSampled,watchRejected
@@ -430,13 +430,11 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local fresh,back,ids,gs=sample(p,b,f)
         balanced=false
         if fresh then
-            if fresh then
                 fresh.samplePitch=pitch
                 rig,rear,gripIds,seatGrip=fresh,back,ids,gs
                 if not firstFitRig then firstFitRig,firstFitRear,firstFitIds,firstFitGrip=rig,rear,gripIds,seatGrip end
                 balanced=true;nextSampleAt=nil
                 vise.log("Squeegeeta wheelie stance: reference refreshed at wheel-up pitch "..string.format("%.1f",pitch))
-            end
         end
         if not balanced then nextSampleAt=clock+.4 end
         state=M.step(state,dt,true,up,pitch,rate,false,false)
@@ -447,13 +445,6 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local ok,w=pcall(sampleWatch,p,f)
         watchFit=ok and w or nil
         state=M.step(state,dt,true,up,pitch,rate,false,false)
-        return
-    end
-    if gearCheck and clock>=gearCheck and up and not state.landing then
-        -- Deliberately separate these native frame reads from the solve.
-        local verify=gearVerify
-        gearCheck=nil;gearVerify=nil
-        pcall(checkGear,p,f,verify)
         return
     end
     local hands=getHands(b,f)
@@ -615,6 +606,36 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         poseHandle,poseSent,poseMode=p,true,"probe"
         return
     end
+    if not pressed and not didFit and dt<=.055 and gearCheck and clock>=gearCheck and up and not state.landing then
+        -- Deliberately separate these native frame reads from the solve.
+        local verify=gearVerify
+        gearCheck=nil;gearVerify=nil
+        pcall(checkGear,p,f,verify)
+        local key=tostring(p)..":"..tostring(b)
+        if not calibrationLogged and rear and calibrationKey~=key then
+            calibrationLogged=true;calibrationKey=key
+            calibrationQueue[#calibrationQueue+1]=string.format("SQ wheelie ref sample=%.2f pitch=%.2f rear=%.5f,%.5f,%.5f span=%.5f",rig.samplePitch,pitch,rear[1],rear[2],rear[3],rig.seatSpan or .42)
+            local rows={}
+            for _,n in ipairs(M.names) do
+                local a=rig.ref[n];local x,q=a.p,a.q
+                rows[#rows+1]=string.format("%s=%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f",n,x[1],x[2],x[3],q[1],q[2],q[3],q[4])
+            end
+            local toe=rig.ref.L_Toe0
+            if toe then rows[#rows+1]=string.format("L_Toe0=%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f",toe.p[1],toe.p[2],toe.p[3],toe.q[1],toe.q[2],toe.q[3],toe.q[4]) end
+            for i=1,#rows,2 do
+                calibrationQueue[#calibrationQueue+1]="SQ wheelie ref "..rows[i]..(rows[i+1] and "; "..rows[i+1] or "")
+            end
+        end
+
+        if watchFit and not watchRejected then
+            local actual=bonePoint(p,"Watch_Root",f)
+            local wristFrame=boneFrame(p,watchFit.parent,f,false)
+            local expected=wristFrame and M.worldof(wristFrame,watchFit.offset).p
+            if actual and expected then vise.log(string.format("Squeegeeta wheelie stance: watch relative to live forearm error %.3f m",len(sub(actual,expected)))) end
+        end
+
+        return
+    end
     if didFit and fitWhilePosed then return end
     local mode="standing"
     local brake=I.pad_connected() and I.pad_axis("LT") or 0
@@ -657,7 +678,18 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if poseMode~=mode then clearPose() end
     -- Cached solution remains immutable, even when a transient frame failed.
     local rows={}
-    for _,row in ipairs(result.bones) do rows[#rows+1]=row end
+    -- Keep native look animation underneath the pose. Convert the four
+    -- absolute neck targets to local deltas against the unposed sample.
+    -- Never derive these deltas from last frame's already posed skeleton.
+    local neckRows={}
+    for _,row in ipairs(result.bones) do
+        local name=row.bone:sub(6)
+        if name=="Head" or name:sub(1,4)=="Neck" then
+            local a=row.rot
+            local q=M.qmul(M.inv(rig.loc[name].q),{a.x,a.y,a.z,a.w})
+            neckRows[#neckRows+1]={bone=row.bone,rot={x=q[1],y=q[2],z=q[3],w=q[4]}}
+        else rows[#rows+1]=row end
+    end
     if not addRootRow(rows,result.rootTarget,p,f) then
         stopStanding("ped entity basis unavailable");return
     end
@@ -678,6 +710,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     else ok,err=P.set_many(p,rows,opts) end
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent,poseMode=p,true,mode
+    local neckOK,neckErr=P.set_many(p,neckRows,{weight=poseWeight,additive=true,ttl=130})
+    if not neckOK then fail(neckErr or "neck overlay rejected");return end
     lastPoseWeight=poseWeight
     bridgeWarm=true
     -- Only one refresh after the settled pose's helper check has evaluated.
@@ -699,21 +733,6 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
             poseReadback=settled;settledAt=nil;gearCheck=clock;gearVerify=nil
             if settled=="knee-knocker" or settled=="stand-up" then
-                local key=tostring(p)..":"..tostring(b)
-                if not calibrationLogged and rear and calibrationKey~=key then
-                    calibrationLogged=true;calibrationKey=key
-                    calibrationQueue[#calibrationQueue+1]=string.format("SQ wheelie ref sample=%.2f pitch=%.2f rear=%.5f,%.5f,%.5f span=%.5f",rig.samplePitch,pitch,rear[1],rear[2],rear[3],rig.seatSpan or .42)
-                    local rows={}
-                    for _,n in ipairs(M.names) do
-                        local a=rig.ref[n];local x,q=a.p,a.q
-                        rows[#rows+1]=string.format("%s=%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f",n,x[1],x[2],x[3],q[1],q[2],q[3],q[4])
-                    end
-                    local toe=rig.ref.L_Toe0
-                    if toe then rows[#rows+1]=string.format("L_Toe0=%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f",toe.p[1],toe.p[2],toe.p[3],toe.q[1],toe.q[2],toe.q[3],toe.q[4]) end
-                    for i=1,#rows,2 do
-                        calibrationQueue[#calibrationQueue+1]="SQ wheelie ref "..rows[i]..(rows[i+1] and "; "..rows[i+1] or "")
-                    end
-                end
                 local knee,ankle=result.world.L_Calf.p,result.world.L_Foot.p
                 local hip,head=result.world.Pelvis.p,result.world.Head.p
                 local grip=result.world.R_Hand.p
@@ -727,11 +746,6 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                     worst=math.max(worst,e)
                 end
                 vise.log("Squeegeeta wheelie stance contact errors (m): "..table.concat(errors,", "))
-                if watchFit and not watchRejected then
-                    local actual=bonePoint(p,"Watch_Root",f)
-                    local expected=M.worldof(result.world[watchFit.parent],watchFit.offset).p
-                    if actual then vise.log(string.format("Squeegeeta wheelie stance: watch wrist target error %.3f m",len(sub(actual,expected)))) end
-                end
                 if worst>0.12 then
                     contactFailures=contactFailures+1
                     if contactFailures>=3 then
