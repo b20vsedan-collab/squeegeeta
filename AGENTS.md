@@ -2340,3 +2340,4 @@ The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, no
   part's text key. Which of the game's names that entry had is not known; the log line `shop part 3E8D7A0A` tells after the first run.
 - `CBR600RR V4` in `scripts/CrxLocal.ps1` (pack local, `cbr-v4/packs`, own.bin 0CDC523D). The 255 entries of other vehicles are the same.
 - Tested: renders, parts and pictures read back, naming script against a made-up game, launcher tests, V3 to V4 in a scratch folder. **Not seen in the game yet.**
+- Tools brought up to date: `opensix-keep.patch`, `prep/bike-parts.py`, `move-parts.cs` (`slim`, `thin`, `drop`), `livery-bake.py`; new `livery-design.py` (the drawing).

@@ -97,16 +97,22 @@
              foreach (var part in parts)
                  if (part.Category != Gta6VehiclePart.Tiled)
                      used.Add(PartShader(part, BoneIndex(skeleton, part.Bone)));
-@@ -6605,7 +6638,7 @@
+@@ -6605,9 +6638,12 @@
              // The donor's instrument cluster where the level has one (not on the textured parts' shader, whose maps are the
              // model's now), and then not the model's live dial faces it replaces. Not where the level leaves the model's
              // inside out: there (the zorrusso_mid's second level, with the AMG One) its gauges hung in an empty cab.
 -            var dashKept = dashMoves && baseParts.Any(dashTargetSet.Contains) ? dashByLod[lod].Where(d => d.Key.Template.ShaderIndex != texturedShader).ToList() : [];
-+            var dashKept = dashMoves && baseParts.Any(dashTargetSet.Contains) ? dashByLod[lod].Where(d => d.Key.Template.ShaderIndex != texturedShader || dashFace >= 0).ToList() : [];
++            // (Squeegeeta: with OPENSIX_DASH on every level that has one. The game shows a rider the _mid body, whose parts are new
++            // objects by now, found by name.)
++            bool DashPart(Gta6VehiclePart part) => dashTargetSet.Contains(part) || DashWhole && dashTargetSet.Any(d => d.Object == part.Object && d.Material == part.Material);
++            var dashKept = dashMoves && (DashWhole || baseParts.Any(DashPart)) ? dashByLod[lod].Where(d => d.Key.Template.ShaderIndex != texturedShader || dashFace >= 0).ToList() : [];
              if (dashKept.Count > 0)
-                 baseParts = [.. baseParts.Where(part => !dashTargetSet.Contains(part))];
+-                baseParts = [.. baseParts.Where(part => !dashTargetSet.Contains(part))];
++                baseParts = [.. baseParts.Where(part => !DashPart(part))];
              // Over the level's budget, every part reduced by the same share with Gta6MeshDecimator, which collapses onto existing
-@@ -6790,8 +6823,8 @@
+             // vertices: each kept vertex stays exactly on the model's surface. A 5 mm grid weld before it (kept from the first
+             // ports) moved vertices off curved panels and merged the outer and inner skins of thin panels: half the AMG One's
+@@ -6790,8 +6826,8 @@
              Lap($"LOD {lod}: roles packed");
              // (Not a plane's running gear: its struts and links are its own legs', which the model brings, and its brakes are
              // the cockpit's pedals; lazer's strut meshes stood beside the F-22's legs, 2026-12-16.)
@@ -117,7 +123,7 @@
              // They go with their bones: bus2's brake pedal, left at the donor's place when its bone went 2.33 m back with the C2
              // bus's driver, swung about that bone and floated beside the front bumper (2026-12-24).
              foreach (var shader in keptPieces.Keys.ToList())
-@@ -6800,6 +6833,20 @@
+@@ -6800,6 +6836,20 @@
              if (lod == 0)
                  foreach (var piece in keptPieces.Values.SelectMany(p => p))
                      keptNames.Add(skeleton.Bones[piece.Bone].Name);
@@ -138,16 +144,19 @@
              // A kept sheet (an arch liner) loses the triangles that stick out of the model's skin: the donor's arch isn't the
              // model's, and a liner poking through a fender, or lying on it, would show. A vertex sticks out when nothing of
              // the model lies beyond it, outward from the vehicle's middle.
-@@ -6846,7 +6893,7 @@
+@@ -6846,7 +6896,10 @@
              foreach (var (slot, triangles) in dashKept)
              {
                  free.Remove(slot);
 -                filled.Add((slot, DashPieces(slot, triangles, dashOffset), slot.Template.ShaderIndex));
-+                filled.Add((slot, DashPieces(slot, triangles, placeDash), slot.Template.ShaderIndex == texturedShader ? dashFace : slot.Template.ShaderIndex));
++                // (Squeegeeta: not the coarser level's stray backing triangles, joined to nothing: sized up they lay across the hood.)
++                var dashUses = triangles.SelectMany(t => Enumerable.Range(0, 3).Select(k => slot.Template.Positions()[slot.Template.Indices[t + k]])).GroupBy(p => p).ToDictionary(g => g.Key, g => g.Count());
++                var dashShown = DashWhole && slot.Template.ShaderIndex == texturedShader ? triangles.Where(t => Enumerable.Range(0, 3).Any(k => dashUses[slot.Template.Positions()[slot.Template.Indices[t + k]]] > 1)).ToList() : triangles;
++                filled.Add((slot, DashPieces(slot, dashShown, placeDash), slot.Template.ShaderIndex == texturedShader ? dashFace : slot.Template.ShaderIndex));
                  if (lod == 0)
                      foreach (int bone in triangles.Select(t => VertexBones(slot.Template)[slot.Template.Indices[t]]).Distinct())
                          keptNames.Add(bone >= 0 && bone < skeleton.Bones.Count ? skeleton.Bones[bone].Name : $"unskinned:g{slots.IndexOf(slot)}");
-@@ -7204,6 +7251,16 @@
+@@ -7204,6 +7257,16 @@
                          bones[(at + v) * 8] = (ushort)pieceBone;
                          weights[(at + v) * 8] = 255;
                      }
@@ -164,7 +173,7 @@
                      at += piece.Positions.Length;
                  }
                  // Guard: a model part written where the geometry has no bone indices doesn't move with its bone (the donor's own
-@@ -7313,7 +7370,7 @@
+@@ -7313,7 +7376,7 @@
                  // by the nearest vertex at their new place they took the values of whatever lay there. A geometry of
                  // nothing else keeps its normals, tangents and texture coordinates as stored too (decoded and written
                  // again, the cluster's 5 normals came out as 11).
@@ -173,7 +182,7 @@
                  for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
                      if (pieces[p] is { Source: { } source, SourceVertices: { } sources })
                          CopyVertexValues(resource, slot.Layout, source, sources, first, positions.Length, raw, donorOnly);
-@@ -7507,13 +7564,16 @@
+@@ -7507,13 +7570,16 @@
                  string.Join(", ", foreignPatch.OrderByDescending(f => f.Value).Select(f => $"{(f.Key < skeleton.Bones.Count ? skeleton.Bones[f.Key].Name : "#" + f.Key)} {f.Value:N0}")) + ".");
          var pixels = new List<(byte[] Bytes, Action<long> Placed)>();
          var uses = new List<TextureUse>();

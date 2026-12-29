@@ -21,12 +21,17 @@ def comps(v,t):
 out=bytearray();parts=[];tally=Counter()
 def emit(q,v,t,note='',**k):
     if not len(t):return
+    if k.get('category',q['category'])=='paint' and k.get('layer',q['layer']) in('ID 110','ID 4','PRIMARY') and 'cut' not in k:
+        # the collar under the fuel cap would share the wedge's place in the livery's sheet: as ID 108 it has a blank one, in the same paint
+        c=v[t,:3]*(.9305,.9325,1)+(0,.0275,-.168);u=(np.abs(c[:,:,0]).max(1)<.0775)&(c[:,:,2].min(1)>.455)&(c[:,:,1].min(1)>.06)&(c[:,:,1].max(1)<.26)
+        if u.any():print('collar',u.sum(),q['object']);emit(q,v,t[u],'fuel cap collar',**{**k,**zone(108)});emit(q,v,t[~u],note,**k);return
     if k.get('category',q['category'])=='paint' and k.get('layer',q['layer']) in BODY and not k.pop('cut',False):
         for i,(vv,tt) in enumerate(halves(v,t)):emit(q,vv,tt,note,cut=True,**{**k,'object':k.get('object',q['object'])})
         return
     k.pop('cut',None)
     ix,f=np.unique(t.ravel(),return_inverse=True);v=v[ix].copy()
     if 'uv' in k:v[:,6:]=k.pop('uv')
+    if q['object']=='carenagem' and k.get('layer',q['layer'])=='ID 111':v[:,0]+=np.sign(v[:,0])*.0022*np.clip((np.abs(v[:,0])-.1)/.05,0,1)  # the belly in front of the engine cover it met at the same depth
     q=dict(q,at=len(out),vertices=len(ix),indices=len(f),**k);parts.append(q);out.extend(v.astype('<f4').tobytes());out.extend(f.astype('<u4').tobytes())
     if note:tally[note]+=len(t)
 P={q['layer']:q for q in J['parts'] if q['category']=='paint'}
@@ -94,6 +99,9 @@ for q in J['parts']:
         else:
             f=v[t,1].mean(1)<-.45;emit(q,v,t[f],'exhaust',bone='exhaust_01_mtrbk_skinbone');emit(q,v,t[~f],'mid pipe, stays under every exhaust',bone='bodyshell',object='mid pipe')
     elif o=='handlebars':emit(q,grips(v,t),t,'handlebars')
+    elif o=='painel' and q['material']=='vehicle_generic_black_plastic':  # painted digits and bars of both small screens: the live one stands there
+        bl,bh=lo*FIT[:,0]+FIT[:,1],hi*FIT[:,0]+FIT[:,1];n=np.bincount(inv)[inv]
+        f=(n<60)&(bl[:,1]>.622)&(bh[:,1]<.664)&(((bl[:,0]>.022)&(bh[:,0]<.112))|((bl[:,0]>-.0835)&(bh[:,0]<-.05)))&(bh[:,0]-bl[:,0]<.03);tally['painted digits, left out']+=int(f.sum());emit(q,v,t[~f])
     elif o=='painel' and 'smallspecmap' in q['material']:tally['painted dials, left out']+=len(t)
     elif o=='partes' and L=='ID 7':emit(q,v,t,'subframe and pegs',**zone(6))
     elif o=='partes' and q['material']=='metal':emit(q,v,t,'bolts and rearsets',**zone(25))
