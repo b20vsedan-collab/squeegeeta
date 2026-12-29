@@ -717,15 +717,147 @@ function Save-SqKneeSettings([string]$Stage) {
     $kept = Get-Item -LiteralPath (Get-SqKneeFile $Stage) -ErrorAction SilentlyContinue
     if ($mine -and $kept -and $mine.Length -gt 0 -and $mine.LastWriteTimeUtc -gt $kept.LastWriteTimeUtc) { Copy-SqNewer $mine.FullName $kept.FullName }
 }
-# Its one slip, put right in the session's copy only: in anything but a bike it takes the vehicle for a new one every frame and
-# writes two lines to vise.log each time (7,000 in a short drive). The time stays the kept file's, so that alone is no change to keep.
+# Knee Down's game camera follows motorcycle pitch. In a wheelie this can put
+# the road out of view, even though the player's head/camera remains on the bike.
+# Patch only the session copy of the locally supplied v1.0 script; user settings stay.
+function Set-SqKneeWheelieCamera([string]$Text) {
+    if ($Text.Contains('-- Squeegeeta: first-person wheelie horizon')) { return $Text }
+    # The installed VISE native reads the very same view mode (2) as the F7 hook.
+    # Do not infer first person from camera distance alone; close third person can pass it.
+    $patches = @(
+        @(
+            'local g_on = false',
+            @'
+local g_on = false
+-- Squeegeeta: first-person wheelie horizon
+local sq_wheelie, sq_wheelie_mix, sq_last_bike_pitch = false, 0, 0
+local sq_wheelie_reported = false
+local function sq_game_camera_allowed(fp_mode, faded_in, blocked, nearby, already_on, fail_time, delay)
+    return fp_mode == true and faded_in and not blocked and
+        (nearby or (already_on and fail_time <= delay))
+end
+-- Keep normal grades and balanced two-wheel riding untouched. Require a lifted
+-- front wheel and rear contact to start, allow a brief airborne continuation.
+local function sq_wheelie_frame(latched, mix, pitch, all_wheels, air, dt, starting)
+    local rise = math.max(0, pitch)
+    if all_wheels ~= false or rise < math.rad(6) then
+        latched = false
+    elseif not air and rise >= math.rad(10) then
+        latched = true
+    end
+    local x = math.max(0, math.min(1, (rise - math.rad(8)) / math.rad(22)))
+    local target = latched and x * x * (3 - 2 * x) or 0
+    -- Engage immediately if F7 is selected during an existing wheelie;
+    -- otherwise ease through lift and landing, independent of FPS.
+    mix = starting and target or mix + (target - mix) * (1 - math.exp(-dt / 0.10))
+    if mix < 0.001 then mix = 0 end
+    local base = pitch - mix * math.max(0, pitch - math.rad(4))
+    return latched, mix, base
+end
+-- The attached game camera may inherit part of the bike's frame-to-frame rotation.
+-- Do not count that movement as mouse look while the wheelie correction is active.
+local function sq_wheelie_look_delta(delta, inherited, camera_pitch, natural_pitch, correction)
+    if correction > math.rad(5) and math.abs(camera_pitch - natural_pitch) < math.rad(2) then
+        return 0 -- title recentered the camera onto the uncompensated bike angle
+    end
+    if delta * inherited > 0 then
+        local sign = delta > 0 and 1 or -1
+        return delta - sign * math.min(math.abs(delta), math.abs(inherited))
+    end
+    return delta
+end
+'@
+        ),
+        @(
+            'local fp_ok = dist < FP_DISTANCE + veh_speed * 0.03 and faded_in and t >= blocked_until',
+            @'
+local fp_mode = MODE == "game" and call("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE", "->b") == true
+    local fp_ok = dist < FP_DISTANCE + veh_speed * 0.03 and faded_in and t >= blocked_until
+    if MODE == "game" then fp_ok = fp_ok and fp_mode end
+'@
+        ),
+        @(
+            'if not fp_ok and (not g_on or fail_time > OFF_DELAY) then',
+            @'
+if not sq_game_camera_allowed(fp_mode, faded_in, t < blocked_until, fp_ok, g_on, fail_time, OFF_DELAY) then
+            sq_wheelie, sq_wheelie_mix = false, 0
+'@
+        ),
+        @(
+            'local bike_pitch = num(_rpitch)',
+            @'
+local bike_pitch = num(_rpitch)
+        if not g_on then sq_wheelie, sq_wheelie_mix, sq_last_bike_pitch = false, 0, bike_pitch end
+        local was_corrected = sq_wheelie_mix > 0
+        local all_wheels = true
+        if bike_pitch >= math.rad(6) or was_corrected then
+            all_wheels = call("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS", "h->b", veh_h)
+        end
+        local gaze_pitch
+        sq_wheelie, sq_wheelie_mix, gaze_pitch = sq_wheelie_frame(sq_wheelie, sq_wheelie_mix, bike_pitch, all_wheels, in_air, dt, not g_on)
+        if sq_wheelie_mix > 0.2 and not sq_wheelie_reported then
+            sq_wheelie_reported = true
+            vise.log("bike_camera: first-person wheelie horizon active")
+        end
+'@
+        ),
+        @(
+            'g_look_pitch = cam_pitch - bike_pitch',
+            'g_look_pitch = if sq_wheelie_mix > 0 then 0 else cam_pitch - bike_pitch'
+        ),
+        @(
+            'local dpitch = cam_pitch - g_last_pitch',
+            @'
+local dpitch = cam_pitch - g_last_pitch
+        if was_corrected or sq_wheelie_mix > 0 then
+            dpitch = sq_wheelie_look_delta(dpitch, bike_pitch - sq_last_bike_pitch, cam_pitch,
+                bike_pitch + g_look_pitch + g_pitch, bike_pitch - gaze_pitch)
+        end
+        sq_last_bike_pitch = bike_pitch
+'@
+        ),
+        @(
+            'local set_pitch = clamp(bike_pitch + g_look_pitch + want_pitch, -math.rad(80), math.rad(80))',
+            'local set_pitch = clamp(gaze_pitch + g_look_pitch + want_pitch, -math.rad(80), math.rad(80))'
+        ),
+        @(
+            'if not on_bike then',
+            @'
+if not on_bike then
+        g_on, sq_wheelie, sq_wheelie_mix = false, false, 0
+'@
+        ),
+        @(
+            'have_last, have_offset, last_veh = false, false, veh',
+            @'
+have_last, have_offset, last_veh = false, false, veh
+        g_on, sq_wheelie, sq_wheelie_mix = false, false, 0
+'@
+        )
+    )
+    # A user may have edited the script. Apply all substitutions in memory,
+    # and keep it intact if any anchor is missing or ambiguous.
+    $fixed = $Text
+    foreach ($p in $patches) {
+        if ([regex]::Matches($fixed, [regex]::Escape($p[0])).Count -ne 1) {
+            throw "Knee Down wheelie camera: unsupported script (anchor '$($p[0])')."
+        }
+        $fixed = $fixed.Replace($p[0], $p[1])
+    }
+    return $fixed
+}
+# Session-only repairs. Preserve its timestamp so Save-SqKneeSettings does not
+# mistake these changes for an in-game user customization and copy it back.
 function Repair-SqKnee([string]$Stage) {
     $file = "$Stage\bin\scripts\$($script:sqKnee.File)"; $text = [IO.File]::ReadAllText($file)
     $fixed = $text.Replace('if not vise.native.handle_valid(veh) then last_veh = nil end', 'last_veh = if vise.native.handle_valid(veh) then veh else nil')
+    try { $fixed = Set-SqKneeWheelieCamera $fixed }
+    catch { Write-Warning $_.Exception.Message }
     if ($fixed -ceq $text) { return }
     $time = [IO.File]::GetLastWriteTimeUtc($file)
     [IO.File]::WriteAllText($file, $fixed); [IO.File]::SetLastWriteTimeUtc($file, $time)
 }
+
 
 # Better GPS: one program file, in gps\. (Its settings, x3gps.ini, it writes beside itself in the session.)
 function Test-SqGps([string]$Stage) { Test-SqFile "$Stage\gps\x3GPS.dll" $script:sqGps.Dll }

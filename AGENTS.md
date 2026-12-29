@@ -4,6 +4,10 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Knee Down + Twelve O'Clock first-person wheelie view
+
+Session-only patch to the user's installed Knee Down v1.0 game-camera script (no additional camera writer, third-party script redistribution, vehicle geometry, or wheelie physics edits). The installed VISE first-person native's underlying mode test reads +0x98 == 2 through the same view-state accessor as the emulator's F7 hook; also handles the title's own first-person flag. Game-camera writes now require that native to report true, screen visible and F7 transition finished. Existing distance grace applies only while true; mode-off resets state immediately. A nose-up bike with rear contact and lifted front wheel triggers smooth pitch compensation (8-30 degree rise, 0.10s blend, ~4 degree base before existing rest-look/acceleration effects). Both wheels grounded and normal climbing are unchanged; manual stick/mouse and yaw preserved, inherited pitch excluded from mouse delta during wheelies. First-person switch mid-wheelie initializes road-facing; landing eases back. One activation log per run. Original mod and session timestamps preserved; repeat patch is idempotent. Tested actual local v1.0 via scripts/tests/Test-KneeWheelieCamera.ps1 (ten checks), and the actual injected Lua helper via offline Lua 5.5 (30/60/120 FPS, mid-wheelie F7, jump, missing contact, inherited/manual pitch). No full Luau runtime/in-game test yet; next Play with both Knee Down and Twelve O'Clock enabled, F7, wheelie and land; switch back to third person and check the view. Keep the launcher startup fix and stable vehicle names intact.
+
 ## Launcher startup responsiveness
 
 Moved the opening Git fetch off the GUI's critical path. It starts concurrently with page construction and is polled by a WinForms timer, still with a 15-second deadline. Idle windows apply fast-forward updates and reload; active users get an Update + reload prompt instead. Direct Play retains its bounded pre-game update. Exact known V29-or-newer car manifests skip superseded installers, while old/unknown manifests retain their original path; current CrxLocal hash-guarded updates remain unchanged. Batched page layout/row construction without changing choices. Offline profile originally reached window-ready in 6.4 seconds (subsequent runs varied from 10 to 15 seconds), **before** any network wait. Removed up to 15 seconds of additional blocking; actual network and user-visible timing not verified on the installed build. `scripts/tests/Test-LauncherStartup.ps1` passed all nine mocked fetch cases. Full window construction against current settings succeeded offline; installed pack manifest matches R34 V5. No gameplay assets, car packs, or emulator changes.
@@ -18,7 +22,7 @@ Local pack `r34-v5/packs` follows V4; all seven input and output hashes guarded 
 
 ## R34 V4 vehicle update
 
-Local pack `r34-v4/packs` follows V3 and is guarded on all seven exact input hashes in `scripts/CrxLocal.ps1`. Fixed aggressive splitter outer amber vs inner dark vents, recessed core and grille backing, centered original front badge components, rear lamp chrome trim, exact center-only roof mask, 38 covering engine-bay triangles, and collapsed hood UV streams 28–31 using native Elegy layout. Top/face renders verified center mask, exposed engine and symmetrical lamps; carbon texture still requires an in-game check. Native suspension transforms unchanged, 21 changed shop resources have unchanged collision bounds, 0/5346 sampled cage sign failures. All 291 non-R34 redirects/payloads and V3 shared configuration/picture bytes unchanged. Seven-file update/backup/repeat/session hash passed in scratch. New own.bin SHA256 `C88E8F3CA684C6DED707F11F0FE3424F75B7AD4FCDBA1D4C29394361F70DB8AF`. No model files in git, no runtime patches or gameplay scripts. See `docs/vehicle-modding.md` for exact source-face and UV analysis. Close game then normal launcher Update; confirm actual visuals/damage before claiming game-tested. CBR/CRX/wheelie untouched.
+Local pack `r34-v4/packs` follows V3 and is guarded on all seven exact input hashes in `scripts/CrxLocal.ps1`. Fixed aggressive splitter outer amber vs inner dark vents, recessed core and grille backing, centered original front badge components, rear lamp chrome trim, exact center-only roof mask, 38 covering engine-bay triangles, and collapsed hood UV streams 28â€“31 using native Elegy layout. Top/face renders verified center mask, exposed engine and symmetrical lamps; carbon texture still requires an in-game check. Native suspension transforms unchanged, 21 changed shop resources have unchanged collision bounds, 0/5346 sampled cage sign failures. All 291 non-R34 redirects/payloads and V3 shared configuration/picture bytes unchanged. Seven-file update/backup/repeat/session hash passed in scratch. New own.bin SHA256 `C88E8F3CA684C6DED707F11F0FE3424F75B7AD4FCDBA1D4C29394361F70DB8AF`. No model files in git, no runtime patches or gameplay scripts. See `docs/vehicle-modding.md` for exact source-face and UV analysis. Close game then normal launcher Update; confirm actual visuals/damage before claiming game-tested. CBR/CRX/wheelie untouched.
 
 ### R34 V4 name-only update
 
@@ -524,7 +528,7 @@ is the whole frame; the title's own loop is a large part.
   session (no fence signalled from two queues). Launcher row "Uploads to the card", default on.
 
 - Batch 26 played (a26f6da, 43 min): **worse**, 44.0/49.0 ms at 5k/7k against 38.0-38.8/44.1-45.0; preparing
-  4.5-4.9 → 11.0 ms, "a submission not yet sent" 1.4-1.7 → 13.9 ms, ExecuteCommandLists 8.9 ms a frame inside: the
+  4.5-4.9 â†’ 11.0 ms, "a submission not yet sent" 1.4-1.7 â†’ 13.9 ms, ExecuteCommandLists 8.9 ms a frame inside: the
   copies were recorded on the submitting thread (the `larp-copy` worker passed over). And the copy queue in play
   carries **~27 MB a frame of the fed heap in ~5750 copies (~111 blocks), +11 MB buffer objects, +5 MB taken
   buffers** in ~8.6 lists: the 0.13 MB a frame read before was the menu's. The copy engine does real work alongside;
@@ -540,9 +544,9 @@ is the whole frame; the title's own loop is a large part.
   Launcher row "Game data to the card", default on.
 
 - Batch 27 played (e77aec9, 54 min, clean exit): 39.3/44.9 ms at 5k/7k against 38.8/45.0: **no frame change**.
-  The card's side moved: "behind a wait for the copy queue" 11.4 → 7.4 ms a frame (the rest is buffer objects ~24
-  MB and taken buffers ~5 MB still by copy), the card 97 → 86 % busy, and "a submission not yet sent" 1.6 → 7.5
-  ms: the card now waits for the CPU. Preparing 4.5 → 5.4 ms; the title's threads 8.8 → 9.5 cores of 12 (the
+  The card's side moved: "behind a wait for the copy queue" 11.4 â†’ 7.4 ms a frame (the rest is buffer objects ~24
+  MB and taken buffers ~5 MB still by copy), the card 97 â†’ 86 % busy, and "a submission not yet sent" 1.6 â†’ 7.5
+  ms: the card now waits for the CPU. Preparing 4.5 â†’ 5.4 ms; the title's threads 8.8 â†’ 9.5 cores of 12 (the
   direct takes write over the bus on the announcing threads). The frame is the CPU's: ExecuteCommandLists 9.2 ms a
   frame in the layer on the submitting thread. Kept on (the card has room now).
 - Batch 28 (measurement): `the submit path's time by place` (submitzones.rs `line`, LARP_CARD_TIMES, no profiler):
@@ -594,7 +598,7 @@ is the whole frame; the title's own loop is a large part.
 - Batch 30 played (1a8d8ea, 67 min, clean): **slower**, 42.0/47.2 ms at 5k/7k against 38.6/44.0. The copy queue
   lost its ~24 MB a frame of buffer objects (2.2 TB written direct over the run), and the card's wait behind it
   stayed 5.1 ms a frame (4.9 before), with ~6 MB a frame left (taken buffers 4.6, pieces ~1) in ~4.7 lists: **the
-  cost is the queues' hand-over (~1 ms each), not the bytes**. Title threads 9.6 → 10.3 cores, "not yet sent" 5.6 →
+  cost is the queues' hand-over (~1 ms each), not the bytes**. Title threads 9.6 â†’ 10.3 cores, "not yet sent" 5.6 â†’
   8.9 ms: the direct writes over the bus cost the CPU. Objects direct off by default.
 - Batch 31 (launcher only): `LARP_COPY_ON_GRAPHICS=1` on again with the fed heap direct: batch 26 lost because the
   ~5800 heap copies a frame were recorded on the submitting thread; ~70 copies a frame are left now. Settings
@@ -609,7 +613,7 @@ is the whole frame; the title's own loop is a large part.
   Panels too.
 
 - Batch 31 played (3eae737, 159 min, clean): **37.3/42.8 ms at 5k/7k** (best yet; 38.6/44.0 before), DLSS
-  quality. The card's wait behind the copy queue **gone** (4.9 → 0; "sent and not begun" 5.2 → 2.0); its idle now
+  quality. The card's wait behind the copy queue **gone** (4.9 â†’ 0; "sent and not begun" 5.2 â†’ 2.0); its idle now
   "a submission not yet sent" 8.2 ms a frame: the card waits for the CPU. Title threads 8.9 cores. Submitting
   thread: mip handles 1.6, texture_send 1.4, small_send 1.3 (the copies recorded there now), execute 1.2, present
   0.9; larp-land 8.3 on its own thread.
@@ -617,7 +621,7 @@ is the whole frame; the title's own loop is a large part.
 - Batch 32: with `LARP_COPY_ON_GRAPHICS` the `larp-copy` worker records and sends the copies again (on the graphics
   queue; its tile wait passed over, the copy fence signalled there); `behind_copies` drains the worker before any
   list goes to the graphics queue, so the copies stay ahead. Batch 31 had them recorded on the submitting thread
-  (small_send 0.35 → 1.3 ms a frame). mips_send split in the submit-path line: kept textures trimmed, copies
+  (small_send 0.35 â†’ 1.3 ms a frame). mips_send split in the submit-path line: kept textures trimmed, copies
   recorded and sent, slots made again.
 
 - Run 12-09 21:54 (3eae737 again: batch 32 not pulled; started from the desktop shortcut, which pulls nothing):
@@ -627,8 +631,8 @@ is the whole frame; the title's own loop is a large part.
 - Launcher: Play runs `git pull --ff-only origin rtx3080-baseline` first (git present, not a detached head; a
   failure plays what is here), so the shortcut plays the latest.
 
-- Batch 32 played (b7a2845, 35 min): 38.1/43.4 ms at 5k/7k (within run-to-run of 37.3-39.6). small_send 1.30 →
-  0.59 ms and preparing 5.7 → 4.6, but "submit: execute and signal" 1.2 → **11.6 ms a frame**: the drain of
+- Batch 32 played (b7a2845, 35 min): 38.1/43.4 ms at 5k/7k (within run-to-run of 37.3-39.6). small_send 1.30 â†’
+  0.59 ms and preparing 5.7 â†’ 4.6, but "submit: execute and signal" 1.2 â†’ **11.6 ms a frame**: the drain of
   `larp-copy` in `behind_copies` waited for a normal-priority thread on a full processor. mip handles: copies
   recorded and sent 1.26, trim 0.11, slots small.
 - Batch 33: `larp-copy` at THREAD_PRIORITY_TIME_CRITICAL with the copies on the graphics queue (short bursts).
@@ -697,7 +701,7 @@ is the whole frame; the title's own loop is a large part.
 - **CPU profile** (99a186d, 16 min, time-critical sampler, larp.pdb): the title's 59 threads running 25 % of their
   samples; of running time **title code 60 %, larp 26 %, driver 9 %** (nearly all under larp), VCRUNTIME 3 %.
   larp inclusive of running: `State::bind` 14.2 %, `execute_indirect` 10.6, `stage_lists` 7.9, `prepare_with` 6.8,
-  `dispatch` 4.6, **audio `XApuEnqueueCommand` → Opus decode 4.2**, `list_entry_read` 3.3, the submit path ~2.5,
+  `dispatch` 4.6, **audio `XApuEnqueueCommand` â†’ Opus decode 4.2**, `list_entry_read` 3.3, the submit path ~2.5,
   `heapfeed::written` 2.1, `larp_read_in_place_at` 2.1. Asleep on contended locks: **`HEAP_PICKS` in
   `heap_buffers` (bind) 1.9 % of all title samples** (each frame's binds behind the one thread sweeping ~80k views:
   upstream #5664's stall, in our draw.rs), the FEED lock in `heapfeed::written` 1.1 % (direct takes of small
@@ -731,7 +735,7 @@ is the whole frame; the title's own loop is a large part.
   launch asks for more than the title's (`--stream-budget`), capped at the pager's arena; lowering as before. The
   launcher passes `--stream-budget` from a Play-tab row "Texture streaming", default 5000 MB (Series S's ~3977).
 
-- Batch 40 played (a3729a0, 51 min): pool raised 3977 → 5000 MB (the arena 16384 MB); **no refusal lines at all**;
+- Batch 40 played (a3729a0, 51 min): pool raised 3977 â†’ 5000 MB (the arena 16384 MB); **no refusal lines at all**;
   **37.6/42.5 ms at 5k/7k** (42.3/46.2): the refused loads' retries had cost the CPU. The card ~8.9 GB in use. User:
   "textures were better but still blurred at really high speeds". The title's own (Series S) values:
   texture_upgrades_a_frame=5, texture_streaming_quality=low.
@@ -824,7 +828,7 @@ is the whole frame; the title's own loop is a large part.
 2. Batch 27's card times: "behind a wait for the copy queue" should fall from ~11.5 ms a frame (buffer objects,
    taken buffers and pieces, ~17 MB, still go by copy); fit against 38-39/44-45 ms at 5k/7k.
 2. Time the copy queue itself (timestamps on copy lists, `CopyQueueTimestampQueriesSupported`): its 27 MB/5750
-   copies a frame against the graphics queue's ~11.5 ms behind it — the engine's time, or the hand-over.
+   copies a frame against the graphics queue's ~11.5 ms behind it â€” the engine's time, or the hand-over.
 
 - Batch 47: in-place title-memory reads (`crates/larp-gpu/src/safecopy.rs`) take a 128-byte-a-turn AVX2 copy for
   ranges of 512 bytes or more (after VODKA's safecopy); the vectored handler catches a fault anywhere in its copy
@@ -999,11 +1003,11 @@ is the whole frame; the title's own loop is a large part.
   "best build so far". By draw band 39.7 / 42.8 ms at 5k / 6k (earlier builds 40.6-46.5 / 44.5-47.5), present p95 51.3.
   This is the reference build: frame cap 30, governor 25 (user's pick), smart detail, scheduler off, PGO on.
 - Batch 79 (12-15): **launcher bug since its tabs**: Read-KeyFile and Set-KeyLines had a literal U+FEFF in their
-  patterns; the script has no BOM, so Windows PowerShell 5.1 reads it as ANSI and the pattern wanted "ï»" before
+  patterns; the script has no BOM, so Windows PowerShell 5.1 reads it as ANSI and the pattern wanted "Ã¯Â»" before
   every key: no line ever matched. So texture_upgrades_a_frame = 20 was appended to [untested] at every start (45
   lines in 133357's settings.ini) while the file's own `texture_upgrades_a_frame = default` further down won: the
   game logged 13 options set, without it (Series S default 5 upgrades a frame since the 12-09 reset). The tabs'
-  writes (Save-GameFiles) failed the same way. Now `﻿` / `’` escapes (the script is pure ASCII), and
+  writes (Save-GameFiles) failed the same way. Now `ï»¿` / `â€™` escapes (the script is pure ASCII), and
   Set-KeyLines keeps the first of duplicate keys. 133357's frame cap 60 was the user's own pick (FrameRate3 60).
 - Batch 80 (12-15, the four asked): (1) DLSS "ultra quality" (0.77 a side) the launcher default (Quality3): the card
   ran ~78 % busy (p90 85) in play at quality. (2) Audio: larp-apu is Opus decoding (opus_pure, one decode a command
@@ -2214,8 +2218,8 @@ The user's three asks of batch 192, "theres only 1 double t option", and "a sepe
 - Tested: renders of both sides, front and top; every moved part drawn on the bike; R34 V1 to V2 upgrade, design on, off, with and without the real logos (hashes) in a scratch folder. **Not seen in the game yet.**
 - Open: the bike's balance point still the donor's (2.7 cm low); far model without livery not looked at; livery material on the other donors.
 
-## 2026-12-28 — R34 V3 exterior detail and paint (built; not in-game tested)
+## 2026-12-28 â€” R34 V3 exterior detail and paint (built; not in-game tested)
 
-User feedback: solid grille and black badge, missing front-mount intercooler and street fog lamps, roof material did not work, front indicators grey, tail glow pink, rear bumper lamps should be white/red. All four front options and rear bumper alternatives rebuilt locally with correct IDs and original grille/core detail. R34 roof separated to ID 4; native Elegy-specific variation dependency patched (five tables) for six fixed paint IDs 225–230, verified by readback. StoryMods now accepts multiple redirects for the same selected mix. See docs/vehicle-modding.md.
+User feedback: solid grille and black badge, missing front-mount intercooler and street fog lamps, roof material did not work, front indicators grey, tail glow pink, rear bumper lamps should be white/red. All four front options and rear bumper alternatives rebuilt locally with correct IDs and original grille/core detail. R34 roof separated to ID 4; native Elegy-specific variation dependency patched (five tables) for six fixed paint IDs 225â€“230, verified by readback. StoryMods now accepts multiple redirects for the same selected mix. See docs/vehicle-modding.md.
 
 Pack `r34-v3/packs` installs only on exact V2 seven-file hashes; own.bin EE8D28C32B43D41F60426E5C4C4A4C8E26D240CF8CFFE41FDE5FF2B5EF1ACA71; launcher update makes an atomic verified backup. The CRX, CBR and other vehicles' 291 redirects/payloads, independent metadata and picture file are unchanged. 21 changed bumper resources have V2's exact collision bounds; suspension anchors unchanged; no cage inversions. Front material-ID projections checked, not yet observed in game. The shop lenses are opaque shader approximations; verify actual lamp appearance, light behavior and tail glow in game.
