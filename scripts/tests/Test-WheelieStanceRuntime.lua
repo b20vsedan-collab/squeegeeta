@@ -41,6 +41,29 @@ local rootAccepted,standingBatches=0,0
 local gearRepairs,attachmentUpdates=0,0
 local hatWorld=ref.PH_Hat_loc.p
 local designPitch=78
+local rejectPreferred=false
+local slowPreferred=false
+local legacyCalls=0
+local realAdvance=M.advance_fit
+M.advance_fit=function(job,budget)
+    if slowPreferred and job and job.profile=="height" then
+        job.work=job.work+budget
+        return false,nil -- all attempted high candidates are unreachable
+    end
+    return realAdvance(job,budget)
+end
+local realBegin=M.begin_fit
+M.begin_fit=function(r,rear,angle,hands,profile)
+    if rejectPreferred and profile~="legacy" then
+        -- Reproduce today's live log: the preferred geometry yields zero
+        -- candidates. It must not disable every subsequent stance.
+        local job=realBegin(r,rear,angle,hands,profile)
+        if job then job.candidates={} end
+        return job
+    end
+    if profile=="legacy" then legacyCalls=legacyCalls+1 end
+    return realBegin(r,rear,angle,hands,profile)
+end
 local pedOrigin={.04,-.08,.12}
 local drift={0,0,0}
 local sharedAngle=0
@@ -254,5 +277,19 @@ assert(storage.sq_wheelie_view,"seated camera should still work")
 pitch=9;onground=true;step(1,1/30)
 rootWritable=true;pitch=60;onground=false;step(95,1/30)
 assert(standingBatches>prev and label=="SIT DOWN","failed lift prevented next automatic stance")
+-- Live regression: preferred seat target fails, but the proven
+-- fit at the sampled wheel-up angle still automatically activates.
+pitch=9;onground=true;step(5,1/30)
+pitch=60;onground=false;rejectPreferred=true
+local previous=standingBatches
+step(100,1/30)
+assert(legacyCalls>0 and standingBatches>previous and label=="SIT DOWN","preferred fit rejection suppressed legacy stance")
+assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.015,.07))))<.006,"fallback knee misses seat")
+-- A nonempty but unworkable preferred search must also yield promptly.
+pitch=9;onground=true;step(5,1/30)
+pitch=60;onground=false;rejectPreferred=false;slowPreferred=true
+previous=standingBatches
+step(120,1/30)
+assert(standingBatches>previous and label=="SIT DOWN","unreachable preferred search starved the legacy pose")
 print("Maximum mocked callback instructions: "..maxSteps)
-print("PASS: native headgear locals and attachment refresh, seated pose unchanged, writable and shared-root branches, absolute root origin/basis, folded ankle and toe, dynamic clip drift, repeated landing/rearm, Circle/B, camera")
+print("PASS: native headgear locals and attachment refresh, seated pose unchanged, writable and shared-root branches, absolute root origin/basis, folded ankle and toe, dynamic clip drift, repeated landing/rearm, failed preferred geometry fallback, Circle/B, camera")

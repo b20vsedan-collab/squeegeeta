@@ -13,6 +13,9 @@ local contactFailures=0
 local attachmentFault=false
 local gearLocal,gearRows,gearCheck,gearVerify
 local fitJob,blockedBike,loggedPose,unavailable,balanced
+local fitIndex,fitRetry,fitRetryAt=1,0,nil
+local firstFitRig,firstFitRear,firstFitIds,firstFitGrip,firstFitUsed
+local fitProfiles={"height","legacy","middle"}
 local promptLabel,promptHud,promptPlayStation,poseReadback,promptMenuOpen,promptRendered
 local promptReady=false
 local promptGateLogged=false
@@ -214,6 +217,8 @@ local function reset()
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
     ped0,bike0=nil,nil
     fitJob=nil;rootSupport=nil;probe=nil;settledAt=nil;balanced=nil;contactFailures=0;gearLocal=nil;gearRows=nil;gearCheck=nil
+    fitIndex,fitRetry,fitRetryAt=1,0,nil
+    firstFitRig,firstFitRear,firstFitIds,firstFitGrip,firstFitUsed=nil,nil,nil,nil,nil
     promptLabel=nil;poseReadback=nil;promptRendered=false
     state=M.new_state()
 end
@@ -290,6 +295,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         rig,rear,gripIds,seatGrip=sample(p,b,f)
         if not rig then reset();blockedBike=b;vise.log("Squeegeeta wheelie stance: rider calibration unavailable for this lift");return end
         rig.samplePitch=pitch
+        firstFitRig,firstFitRear,firstFitIds,firstFitGrip=rig,rear,gripIds,seatGrip
         -- Keep the entire sampled skeleton coherent, but do not run IK in
         -- the same callback as this one-time native readback.
         state=M.step(state,dt,true,up,pitch,rate,false,false)
@@ -304,7 +310,12 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- Refresh the rig after the wheel is up and the stock riding clip has
     -- settled. The early 15-degree calibration is only for seated head lean.
     -- Keep native neck geometry, not our previously applied additive lean.
-    if not balanced and up and not state.landing and state.time>=0.35 and (pitch>=designPitch-12 or state.time>=1.25) then
+    -- A rejected fit is not a permanent property of this lift. If the
+    -- native clip has moved substantially, allow one new sampled fit.
+    if fitRetryAt and clock>=fitRetryAt and math.abs(pitch-(rig.samplePitch or pitch))>=8 and fitRetry<2 and not state.landing and up then
+        balanced=false;fitIndex=1;fitRetry=fitRetry+1;fitRetryAt=nil;fitJob=nil
+    end
+    if not balanced and up and not state.landing and state.time>=0.35 and (pitch>=42 or state.time>=1.1) then
         local fresh,back,ids,gs=sample(p,b,f)
         balanced=true
         if fresh then
@@ -333,22 +344,45 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         return
     end
     local hands=getHands(b,f)
-    if balanced and not knock and rear and not state.landing then
-        -- Start fitting as soon as the native ride is calibrated. Each tick
-        -- performs at most one expensive work item, including blend validation.
+    if balanced and not knock and rear and not state.landing and not fitRetryAt then
+        -- Try the raised target, then the original proven fit, then a
+        -- middle seat position if the first two fail. All are real limb IK, not
+        -- forced poses. One work item per frame; don't spend the entire
+        -- wheelie searching an unachievable preferred target.
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
         if type(passenger)=="number" and passenger==0 then
-            if not fitJob then
-                fitJob=M.begin_fit(rig,rear,designPitch,hands)
-                if not fitJob then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only") end
+            local profile=fitProfiles[fitIndex]
+            if not profile then
+                if not firstFitUsed and firstFitRig and firstFitRear and firstFitRig~=rig then
+                    -- A later stock animation can itself be a poor IK
+                    -- reference. Retain the actual first lift sample and
+                    -- try its previously supported legacy geometry once.
+                    firstFitUsed=true
+                    rig,rear,gripIds,seatGrip=firstFitRig,firstFitRear,firstFitIds,firstFitGrip
+                    fitIndex=2
+                    vise.log("Squeegeeta wheelie stance: refreshed fit failed; trying original lift sample")
+                else
+                    fitRetryAt=clock+.5
+                    vise.log("Squeegeeta wheelie stance: all seat profiles exhausted; will retry on a changed riding clip")
+                end
+            elseif not fitJob then
+                local angle=profile=="legacy" and math.max(rig.samplePitch or pitch,55) or designPitch
+                fitJob=M.begin_fit(rig,rear,angle,hands,profile)
+                if not fitJob or #fitJob.candidates==0 then
+                    vise.log("Squeegeeta wheelie stance: fit "..profile.." no geometric candidates; trying next")
+                    fitJob=nil;fitIndex=fitIndex+1
+                else
+                    vise.log(string.format("Squeegeeta wheelie stance: fit %s at %.1f degrees: %d candidates",profile,angle,#fitJob.candidates))
+                end
             else
                 local done,k=M.advance_fit(fitJob,1)
-                if done then
+                local cap=profile=="height" and 20 or (profile=="middle" and 100 or 100)
+                if done and k then
                     knock=k;fitJob=nil
-                    if not knock then rear=nil;vise.log("Squeegeeta wheelie stance: no safely reachable rear seat; seated only")
-                    else
-                        vise.log(string.format("Squeegeeta wheelie stance: fit at configured %.1f degrees, vertical head +%.2f m hip +%.2f m",designPitch,knock.headLift,knock.hipLift))
-                    end
+                    vise.log(string.format("Squeegeeta wheelie stance: selected %s; vertical head +%.2f m hip +%.2f m",profile,knock.headLift,knock.hipLift))
+                elseif done or (fitJob.work>=cap and not fitJob.validation) then
+                    vise.log("Squeegeeta wheelie stance: fit "..profile.." exhausted; trying next")
+                    fitJob=nil;fitIndex=fitIndex+1
                 end
             end
         else rear=nil;fitJob=nil;vise.log("Squeegeeta wheelie stance: rear passenger; seated only") end

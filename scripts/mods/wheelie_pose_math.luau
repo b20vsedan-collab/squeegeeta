@@ -204,13 +204,17 @@ local function foldedLeg(knee,calf,pitch)
     return add(knee,mul(unit(v(-0.30,-cos(fold),sin(fold))),calf)),
         unit(v(-0.14,-cos(fold+rad(8)),sin(fold+rad(8))))
 end
-function M.begin_fit(r,rear,pitch,hands)
+function M.begin_fit(r,rear,pitch,hands,profile)
     if not rear then return nil end
     local ref=r.ref
-    -- Aim the knee at the leading portion of the actual pillion, not the
-    -- rear tip. Scale to the vehicle seat-anchor separation.
-    local knee=add(rear,v(-0.07,clamp((r.seatSpan or .42)*.29,.035,.12),0.07))
-    if knee[2]>ref.Pelvis.p[2]+0.03 or length(sub(knee,ref.Pelvis.p))>0.75 then return nil end
+    profile=profile or "height"
+    local legacy=profile=="legacy"
+    -- A pillion often sits higher than the native seated hips. Do not
+    -- reject it using a fixed bike-local pelvis plane. Let the actual two
+    -- limb lengths and arm reach decide whether a pose is possible.
+    local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.14,.015,.065) or clamp((r.seatSpan or .42)*.29,.035,.12))
+    local knee=add(rear,v(-0.07,forward,0.07))
+    if length(sub(knee,ref.Pelvis.p))>1.0 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
     -- A long rearward calf points toward the road when the bike is pitched
@@ -224,15 +228,22 @@ function M.begin_fit(r,rear,pitch,hands)
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local oldTorsoHeight=dot(oldtorso,vertical)
     local hips,angles={},{}
-    for h=10,90,5 do
-        local hip=add(knee,mul(unit(v(0.12,sin(rad(h)),cos(rad(h)))),thigh))
+    for h=10,legacy and 85 or 95,5 do
+        local lateral=profile=="middle" and 0.04 or 0.12
+        local hip=add(knee,mul(unit(v(lateral,sin(rad(h)),cos(rad(h)))),thigh))
         local shift=sub(hip,ref.L_Thigh.p)
-        if shift[3]>0.08 and shift[3]<0.55 and length(shift)<0.65 then
+        local hipLift=dot(shift,vertical)
+        -- At 78 degrees a forward shift is a genuine rise even when the
+        -- bike-local Z component is small. Keep the old fitted profile
+        -- intact as a fallback, otherwise allow the actual geometry.
+        local rises=legacy and shift[3]>.08 or (not legacy and shift[3]>-.06 and (hipLift>.015 or shift[3]>.04))
+        if rises and shift[3]<0.55 and length(shift)<0.65 then
             local lk=bend(hip,nil,ankle,knee,thigh,calf)
             local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
             if lk and rk and length(sub(lk,knee))<0.006 then
-                local hipLift=dot(shift,vertical)
-                hips[#hips+1]={shift=shift,cost=-hipLift*2+abs(shift[1])*0.4+abs(h-want)*0.001}
+                local cost=legacy and (abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5)
+                    or (-hipLift*2+abs(shift[1])*0.4+abs(h-want)*0.001)
+                hips[#hips+1]={shift=shift,cost=cost}
             end
         end
         angles[#angles+1]=h
@@ -245,11 +256,11 @@ function M.begin_fit(r,rear,pitch,hands)
         for _,t in ipairs(angles) do
             local torsoHeight=length(oldtorso)*cos(rad(t-pitch))
             local headLift=dot(h.shift,vertical)+torsoHeight-oldTorsoHeight
-            candidates[#candidates+1]={i=i,angle=t,cost=h.cost-headLift*5+abs(t-want)*0.001}
+            candidates[#candidates+1]={i=i,angle=t,cost=legacy and (h.cost+abs(t-want)*.015) or (h.cost-headLift*5+abs(t-want)*.001)}
         end
     end
     table.sort(candidates,function(a,b) return a.cost<b.cost end)
-    return {rig=r,ref=ref,knee=knee,ankle=ankle,oldtorso=oldtorso,hands=hands,pitch=pitch,toeDir=toeDir,
+    return {rig=r,ref=ref,knee=knee,ankle=ankle,oldtorso=oldtorso,hands=hands,pitch=pitch,toeDir=toeDir,profile=profile,work=0,
         hips=hips,candidates=candidates,next_candidate=1}
 end
 -- A work item is ONE candidate arm solve or ONE validation pose, never a full
@@ -259,6 +270,7 @@ function M.advance_fit(job,budget)
     if not job then return true,nil end
     local r,ref=job.rig,job.ref
     for _=1,budget do
+        job.work=job.work+1
         if job.validation then
             local k,j=job.validation,job.blend
             local pose=M.solve(r,ref.ROOT,1,k,j/10,job.pitch,job.hands,0)
@@ -278,7 +290,10 @@ function M.advance_fit(job,budget)
             local shift=job.hips[c.i].shift
             local rot=arc(job.oldtorso,v(0,sin(rad(c.angle)),cos(rad(c.angle))))
             local out=body(r,shift,rot)
-            if dot(sub(out.Head.p,ref.Head.p),v(0,sin(rad(job.pitch)),cos(rad(job.pitch))))>0.08 and arms(r,out,job.hands) then
+            local delta=sub(out.Head.p,ref.Head.p)
+            local highEnough=job.profile=="legacy" and delta[3]>.08 or
+                (job.profile~="legacy" and dot(delta,v(0,sin(rad(job.pitch)),cos(rad(job.pitch))))>(job.profile=="middle" and .01 or .04))
+            if highEnough and arms(r,out,job.hands) then
                 job.validation={shift=shift,angle=c.angle,knee=job.knee,ankle=job.ankle,toeDir=job.toeDir}
                 job.blend=0
             end
