@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 type Vec3 = [f32; 3];
 const ZERO: Vec3 = [0.0; 3];
 const EXPIRES: Duration = Duration::from_millis(700);
-const POLL: Duration = Duration::from_millis(50);
+const POLL: Duration = Duration::from_millis(25);
 const EASE_SECONDS: f32 = 0.10;
 
 #[derive(Clone, Copy)]
@@ -47,7 +47,7 @@ fn parse(text: &str) -> Option<Vec3> {
     }
     if items.next().is_some()
         || !v.iter().all(|x| x.is_finite())
-        || v.iter().map(|x| x * x).sum::<f32>() > 0.601_f32.powi(2)
+        || v.iter().map(|x| x * x).sum::<f32>() > 1.101_f32.powi(2)
     {
         return None;
     }
@@ -169,7 +169,7 @@ mod tests {
         for bad in [
             "{}",
             r#"{"sq_wheelie_view":"NaN,0,0"}"#,
-            r#"{"sq_wheelie_view":"0.5,0.5,0"}"#,
+            r#"{"sq_wheelie_view":"0.8,0.8,0"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,1"}"#,
             r#"{"sq_wheelie_view":null}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,@bad"}"#,

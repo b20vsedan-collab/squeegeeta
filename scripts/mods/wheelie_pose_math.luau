@@ -124,7 +124,7 @@ end
 -- Measured in the reference clip: degrees of torso lean ahead of plumb, how far
 -- the knee's hip sits back of plumb, and metres the standing hips sit behind the
 -- pegs, all at the pitch the clip is ridden at.
-M.RIDE,M.LEAN,M.KNEE_BACK,M.STAND_BACK=60,27,2,.38
+M.RIDE,M.LEAN,M.KNEE_BACK,M.STAND_BACK=60,27,8,.38
 local function rigid(ref,pivot,shift,rot,name)
     local a=ref[name]; return frame(add(add(pivot,shift),rotate(rot,sub(a.p,pivot))),qmul(rot,a.q))
 end
@@ -223,8 +223,9 @@ end
 local function foldedLeg(knee,calf,pitch)
     -- The reference clip: the shin lies straight back over the tail, level or
     -- a little down in the WORLD at a riding pitch near 60 degrees, the boot
-    -- close to the middle of the tail and its toe hanging down behind.
-    local ankle=add(knee,mul(unit(v(-.10,-.52,.80)),calf))
+    -- close to the middle of the tail and its toe hanging down behind. Steep
+    -- enough to pass over the raised pillion seat behind the rider's.
+    local ankle=add(knee,mul(unit(v(-.06,-.69,.72)),calf))
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
     local toe=unit(add(add(mul(vertical,-.90),mul(forward,-.25)),v(-.10,0,0)))
@@ -239,8 +240,15 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     -- A pillion often sits higher than the native seated hips. Do not
     -- reject it using a fixed bike-local pelvis plane. Let the actual two
     -- limb lengths and arm reach decide whether a pose is possible.
-    local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.30,.03,.13) or clamp((r.seatSpan or .42)*.78,.09,.34))
+    local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.30,.03,.13) or clamp((r.seatSpan or .42)*.76,.09,.34))
     local knee=rear and add(rear,v(-0.07,forward,legacy and .07 or .06)) or ref.L_Calf.p
+    if rear and profile=="height" then
+        -- ON the rider's seat, not above it: the seat's surface is 16 cm under the
+        -- seated pelvis (measured on the CBR's mesh: .335 at .498), rises 2 cm
+        -- towards the back, and a bent knee's joint is 6 cm above its skin. The
+        -- pillion anchor's height says nothing about it (19 cm of air there).
+        knee=v(rear[1]-.045,rear[2]+forward,ref.Pelvis.p[3]-.07)
+    end
     if not isStand and length(sub(knee,ref.Pelvis.p))>1.0 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
@@ -293,7 +301,8 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         while #hips>20 do table.remove(hips) end
     else
     for h=10,legacy and 85 or 110,5 do
-        local lateral=profile=="middle" and 0.04 or 0.06
+        -- The left hip a little outside its knee: the body stays over the middle.
+        local lateral=profile=="middle" and 0.04 or (legacy and 0.06 or -0.10)
         local hip=add(knee,mul(unit(v(lateral,sin(rad(h)),cos(rad(h)))),thigh))
         local shift=sub(hip,ref.L_Thigh.p)
         local hipLift=dot(shift,vertical)

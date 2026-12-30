@@ -896,7 +896,7 @@ local bike_pitch = num(_rpitch)
         sq_stand_ttl=math.max(0,sq_stand_ttl-dt)
         local sq_target=sq_stand_ttl>0 and sq_wheelie_mix or 0
         sq_stand_blend=sq_stand_blend+(sq_target-sq_stand_blend)*(1-math.exp(-dt/.14))
-        gaze_pitch=gaze_pitch-math.rad(2)*sq_stand_blend
+        gaze_pitch=gaze_pitch-math.rad(5)*sq_stand_blend
         if sq_wheelie_mix > 0.2 and not sq_wheelie_reported then
             sq_wheelie_reported = true
             vise.log("bike_camera: first-person wheelie horizon active")
@@ -1389,14 +1389,14 @@ function Set-SqKneeComfortOnce([string]$Stage, [string]$Data) {
     # Both copies have the same time so Save-SqKneeSettings will only copy future user edits.
     $time = [DateTime]::UtcNow
     foreach ($file in $files) { [IO.File]::SetLastWriteTimeUtc($file, $time) }
-    Set-KeyLines (Join-Path $Data '7952987A\settings.ini') 'picture' @{ fov_first_vehicle = '115' }
-    [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25, vehicle FOV 115.')
+    Set-KeyLines (Join-Path $Data '7952987A\settings.ini') 'picture' @{ fov_first_vehicle = '120' }
+    [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25, vehicle FOV 120.')
 }
 
 # Twelve O'Clock does not own a camera FOV: it shares the engine's first-person vehicle view
-# with Knee Down. Migrate the previous 105/110-degree preferences once, then leave F10 choices alone.
+# with Knee Down. Migrate the previous 105/110/115-degree preferences once, then leave F10 choices alone.
 function Set-SqMotorcycleFovOnce([string]$Stage, [string]$Data) {
-    $marker = Join-Path $Stage 'motorcycle-fov-115.applied'
+    $marker = Join-Path $Stage 'motorcycle-fov-120.applied'
     if (Test-Path -LiteralPath $marker) { return }
     $file = Join-Path $Data '7952987A\settings.ini'
     $value = ''; $section = ''
@@ -1406,11 +1406,11 @@ function Set-SqMotorcycleFovOnce([string]$Stage, [string]$Data) {
             elseif ($section -eq 'picture' -and $line -match '^\s*fov_first_vehicle\s*=\s*([^;#]*?)\s*(?:[;#].*)?$') { $value = $Matches[1].Trim() }
         }
     }
-    if ($value -in '', 'default', '105', '110') {
-        Set-KeyLines $file 'picture' @{ fov_first_vehicle = '115' }
+    if ($value -in '', 'default', '105', '110', '115') {
+        Set-KeyLines $file 'picture' @{ fov_first_vehicle = '120' }
     }
     [void][IO.Directory]::CreateDirectory($Stage)
-    [IO.File]::WriteAllText($marker, 'Motorcycle camera preference: 115 degrees; manual F10 values preserved.')
+    [IO.File]::WriteAllText($marker, 'Motorcycle camera preference: 120 degrees; manual F10 values preserved.')
 }
 
 # After a session with mods: one line on how they did, or '' when none was on.

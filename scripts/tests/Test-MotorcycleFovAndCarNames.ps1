@@ -25,8 +25,8 @@ $ini = Join-Path $data '7952987A\settings.ini'
 [IO.File]::WriteAllText($ini, "[picture]`nfov_first_vehicle = 105`nfov_third_vehicle = 95`n[other]`nfov_first_vehicle = 85`n")
 Set-SqMotorcycleFovOnce $stage $data
 $txt = [IO.File]::ReadAllText($ini)
-Check '105 to 115, third person and other section untouched' ($txt -match 'fov_first_vehicle = 115' -and $txt -match 'fov_third_vehicle = 95' -and $txt -match 'fov_first_vehicle = 85')
-Set-KeyLines $ini 'picture' @{ fov_first_vehicle = '120' }
+Check '105 to 120, third person and other section untouched' ($txt -match 'fov_first_vehicle = 120' -and $txt -match 'fov_third_vehicle = 95' -and $txt -match 'fov_first_vehicle = 85')
+Set-KeyLines $ini 'picture' @{ fov_first_vehicle = '118' }
 $hash = (Get-FileHash $ini).Hash
 Set-SqMotorcycleFovOnce $stage $data
 Check 'subsequent manual FOV choice stays' ((Get-FileHash $ini).Hash -eq $hash)
@@ -34,13 +34,19 @@ Set-SqMotorcycleFovOnce (Join-Path $t 'other-stage') $data
 Check 'existing custom FOV is preserved' ((Get-FileHash $ini).Hash -eq $hash)
 Set-KeyLines $ini 'picture' @{ fov_first_vehicle = 'default' }
 Set-SqMotorcycleFovOnce (Join-Path $t 'fresh-stage') $data
-Check 'default migrated to 115' ([IO.File]::ReadAllText($ini) -match 'fov_first_vehicle = 115')
+Check 'default migrated to 120' ([IO.File]::ReadAllText($ini) -match 'fov_first_vehicle = 120')
 $prior = Join-Path $t 'prior-stage'
 [void][IO.Directory]::CreateDirectory($prior)
 [IO.File]::WriteAllText((Join-Path $prior 'motorcycle-fov.applied'), 'Motorcycle camera preference: 110 degrees; manual F10 values preserved.')
 Set-KeyLines $ini 'picture' @{ fov_first_vehicle = '110' }
 Set-SqMotorcycleFovOnce $prior $data
-Check '110 migrated to 115 even with old preference marker' ([IO.File]::ReadAllText($ini) -match 'fov_first_vehicle = 115')
+Check '110 migrated to 120 even with old preference marker' ([IO.File]::ReadAllText($ini) -match 'fov_first_vehicle = 120')
+$prior = Join-Path $t 'prior-115'
+[void][IO.Directory]::CreateDirectory($prior)
+[IO.File]::WriteAllText((Join-Path $prior 'motorcycle-fov-115.applied'), 'x')
+Set-KeyLines $ini 'picture' @{ fov_first_vehicle = '115' }
+Set-SqMotorcycleFovOnce $prior $data
+Check '115 of the last preference migrated to 120' ([IO.File]::ReadAllText($ini) -match 'fov_first_vehicle = 120')
 
 $dir = Join-Path $t 'launcher\own-cars'
 [IO.File]::WriteAllText((Join-Path $dir 'own.bin'), 'fixture')

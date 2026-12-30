@@ -2356,5 +2356,15 @@ The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, no
 - **Transitions** (.82 s): hips first, chest folds and opens (`late`, `fold`), the boot swings round the seat.
 - **Sooner:** prompts from .9 s; a press before the poses are ready is remembered 2.5 s; a clean landing keeps the poses for the next lift on the same bike (`kept`).
 - Checked: both lua tests with new cases, engine tests, poses and all six transitions drawn as stick figures from the rider rows in the user's `vise.log` ("SQ wheelie ref"), a 20 s rough ride at 42 to 78 degrees without a solve
-  failing. **Not seen in the game yet.** The CBR's dash is still dead; its file is the same as the stock Double-T's, and the user
+  failing. **Seen in the game: "the animation is so much better".** The CBR's dash is still dead; its file is the same as the stock Double-T's, and the user
   confirmed stock dashes are dead too: a fault of the player (nothing is drawn on the dials' texture), not of the pack.
+
+### Batch 198: the knee on the seat, first person from the rider's eyes, first-person view 120 (user's clip)
+
+- **Knee:** it hung beside the bike because it was placed from the pillion's anchor, 19 cm above the rider's seat. Now `Pelvis.z - .07`, .045 left of the middle: 5 cm over the CBR's surface (measured on its mesh), shin over the
+  raised pillion. Hip slightly outside the knee, so the body stays over the bike.
+- **First person:** the game's camera is not at the rider's eyes but fixed to the bike, some 18 cm behind the seated head, so a wheelie turns it down behind the screen. The old offset (head movement only) was added to that place.
+  `cameraBase` measures it (`GET_GAMEPLAY_CAM_COORD`, first person only, compared with the bike of this and of the last frame); the mailbox now holds the way from there to the solved eyes, up to 1.1 m, raised near balance to see
+  over the nose. Eyes are smoothed in a level frame; the look tilts 3 degrees less up in both poses.
+- **View:** `fov_first_vehicle` 115 to 120 once (`motorcycle-fov-120.applied`); a value the user set by hand stays. To go back: F10, or 115 in the settings.
+- Blender decodes ShadowPlay files over 2 GB as black: use Windows' decoder (`MediaComposition.GetThumbnailAsync`). **The poses and view of this batch are not seen in the game yet.**

@@ -18,7 +18,7 @@ local lastSolved,solveFailAt,viewLogged
 local lastPoseWeight=0
 local pegBias=v(0,0,0)
 local lastCamera,lastWrite,clock,poseSent,failed= nil,-10,0,false,false
-local standEye,lastStandSignal,eyeHeld=nil,-1,nil
+local lastStandSignal,eyeLevel,camBase,lastBasis=-1,nil,nil,nil
 local function signalStand(active)
     if vise.events and vise.events.emit and (active and clock-lastStandSignal>.15 or not active and lastStandSignal>=0) then
         pcall(vise.events.emit,"sq.wheelie.stand",active)
@@ -175,14 +175,14 @@ local function getHands(b,f)
 end
 local function publish(delta,force)
     -- VISE writes its own small atomic store. The renderer gates FP.
-    -- 10 Hz while transitioning, 3 Hz heartbeat even at perfect balance.
+    -- 15 Hz while moving, 3 Hz heartbeat even at perfect balance.
     -- An incrementing timestamp ensures a stable pose is still a new
     -- write if the storage service deduplicates identical strings.
     if delta then
-        if not force and clock-lastWrite<0.10 then return end
-        if not force and lastCamera and len(sub(delta,lastCamera))<0.015 and clock-lastWrite<0.30 then return end
+        if not force and clock-lastWrite<0.065 then return end
+        if not force and lastCamera and len(sub(delta,lastCamera))<0.008 and clock-lastWrite<0.30 then return end
         local n=len(delta)
-        if n>0.60 then delta=mul(delta,0.60/n) end
+        if n>1.1 then delta=mul(delta,1.1/n) end
         lastWrite=clock
         local ok,accepted=pcall(vise.storage.set,"sq_wheelie_view",string.format("%.5f,%.5f,%.5f,@%d",delta[1],delta[2],delta[3],math.floor(clock*1000)))
         if ok and accepted~=false then
@@ -193,11 +193,32 @@ local function publish(delta,force)
             end
         end
     else
-        signalStand(false);standEye=nil
+        signalStand(false);eyeLevel=nil;camBase=nil
         if not lastCamera then return end
         pcall(vise.storage.remove,"sq_wheelie_view")
         lastCamera=nil;lastWrite=clock
     end
+end
+-- Where the game's first-person camera sits on the bike. It is NOT at the rider's
+-- eyes: about 18 cm behind the seated head, fixed to the bike, so a wheelie turns
+-- it down behind the screen. Measured in first person; that spot until then. The
+-- camera's place can be a frame old, so it is compared with the bike of both frames.
+local function cameraBase(f,before,dt)
+    local usual=add(rig.ref.Head.p,v(0,-.175,.04))
+    camBase=camBase or usual
+    local ok,fp=pcall(native,"CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE","->b")
+    if ok and fp==true then
+        local seen,cam=pcall(vec,"CAMERA::GET_GAMEPLAY_CAM_COORD","->v3")
+        if seen and cam then
+            local best,off=nil,.40
+            for _,b in ipairs({f,before or f}) do
+                local at=localPoint(b,cam);local d=len(sub(at,usual))
+                if d<off then best,off=at,d end
+            end
+            if best then camBase=add(camBase,mul(sub(best,camBase),1-math.exp(-dt/.25))) end
+        end
+    end
+    return camBase
 end
 -- The rig owns PH_Hat under BM_Head and PH_Hat_loc under PH_Hat.
 -- Record their native LOCAL transforms before moving the head. If a native
@@ -329,7 +350,7 @@ local function reset(cleanLanding)
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
     ped0,bike0=nil,nil
     stand,standJob,standDone,fitTurn,standProfile,fitPulse=nil,nil,false,false,1,0
-    lastBikeZ,lastClimb,jolt=nil,nil,0
+    lastBikeZ,lastClimb,jolt=nil,nil,0;lastBasis=nil
     life,lifeDt,rootMisses=M.new_life(),0,0
     smoothPitch,smoothRate,smoothRoll=nil,0,0;watchFit,watchSampled,watchRejected=nil,nil,nil
     lastSolved,solveFailAt,viewLogged=nil,nil,nil;lastPoseWeight=0
@@ -447,6 +468,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         lastClimb=climb
     end
     lastBikeZ=f.p[3];lifeDt=lifeDt+dt
+    local basisBefore=lastBasis;lastBasis=f
     -- Damped pitch and roll from the live bike basis, not a looping pose
     -- animation. Rate drives compliant upper-body lag; pose movement
     -- fades in with the style blend.
@@ -802,36 +824,22 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         end
     end
     if cameraEnabled then
-        -- Publish the same calibrated pose in both camera modes. The
-        -- viewport hook is the authoritative first-person driver gate;
-        -- the Lua native can disagree during a camera switch. The actual
-        -- head readback can also be hidden/culled in FP. Use the verified
-        -- FK displacement plus a small positional eye offset in the
-        -- direction of the head (never change the horizon/look controls).
-        local delta=result.head
-        local stockQ=result.stockQ or rig.ref.Head.q
-        local eye=mul(unit(v(.055267,.278055,-.000191)),.09)
-        if result.world and result.world.Head then
-            delta=add(delta,sub(M.rotate(result.world.Head.q,eye),M.rotate(stockQ,eye)))
-        end
-        if mode=="standing" then delta=mul(delta,poseWeight) end
-        local world=worldVector(f,delta)
-        local standing=state.s>.96 and not state.landing
-        signalStand(standing)
-        -- The knee pose moves as much as standing does: hold its view as well.
-        local holding=standing and "stand" or (state.k>.96 and not state.landing and "knee" or nil)
-        if holding~=eyeHeld then eyeHeld=holding;standEye=nil end
-        -- Hold the settled eye offset in a level heading frame. Retain
-        -- limited suspension travel without accumulating pitch/roll drift.
-        local dir=unit(v(f.y[1],f.y[2],0))
-        if holding and dir then
-            local right=v(dir[2],-dir[1],0)
-            local eyeNow=v(dot(world,right),dot(world,dir),world[3])
-            standEye=standEye or eyeNow
-            local d=sub(eyeNow,standEye)
-            local eyePos=add(standEye,mul(d,math.min(.25,.018/math.max(.001,len(d)))))
-            world=add(add(mul(right,eyePos[1]),mul(dir,eyePos[2])),v(0,0,eyePos[3]))
-        else standEye=nil end
+        -- The view hook adds this to the game's own camera, first person only. It is
+        -- the way from where that camera sits to the rider's EYES, as solved: the
+        -- head bone is at the base of the skull. Published in both camera modes, the
+        -- hook decides; never change the horizon/look controls here.
+        local head=result.world.Head
+        local eye=add(head.p,M.rotate(head.q,add(mul(unit(v(.055267,.278055,-.000191)),.12),v(.09,0,0))))
+        local seat=cameraBase(f,basisBefore,dt)
+        -- Bike origin, but level: the eyes stay plumb over the road while the bike
+        -- turns under them. Smoothed, so breathing and bumps do not shake the view.
+        local eyeWorld=worldVector(f,eye)
+        -- Near balance the nose stands up in front of the face: look over it, more so
+        -- in the lower knee pose (its edge was 12 degrees over the horizon at 75).
+        eyeWorld=add(eyeWorld,v(0,0,.05+(.05+.15*state.k)*M.clamp((smoothPitch-50)/25,0,1)))
+        eyeLevel=eyeLevel and add(eyeLevel,mul(sub(eyeWorld,eyeLevel),1-math.exp(-dt/.16))) or eyeWorld
+        local world=mul(sub(eyeLevel,worldVector(f,seat)),poseWeight)
+        signalStand(state.k+state.s>.5 and not state.landing)
         publish(world,false)
     else publish(nil) end
 end

@@ -115,6 +115,7 @@ local function updateStock()
  out.Watch_Root=watchParked and {p={0,0,-.97},q={0,0,1,0}} or M.worldof(out.L_Forearm,watchOffset)
  stock=out
 end
+local gameCam=M.v(.01,.05,.80) -- the game's own first-person camera: fixed to the bike, not at her eyes
 local function transform(x,y,z)
  local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
  return x,y*c-z*s,y*s+z*c+bikeWorldZ
@@ -142,6 +143,7 @@ local function call(n,sig,...)
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
  if n=="CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING" then return camHeading end
+ if n=="CAMERA::GET_GAMEPLAY_CAM_COORD" then assert(fp,"the third-person camera is not the rider's view");return transform(table.unpack(gameCam)) end
  if n=="PAD::DISABLE_CONTROL_ACTION" then assert(b:match("^INPUT_") and not b:match("CAMERA") and not b:match("MENU") and not b:match("LOOK") and not b:match("FRONTEND"),b)
    if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  error("unmocked "..n)
@@ -298,7 +300,7 @@ assert(calibrationLines>=10,"calibration not stored in short log lines")
 assert(activeRows.Ponytail_Root and not activeRows.Ponytail_Root.row.rot,"hair root repair missing or froze normal rotation")
 assert(activeRows.Watch_Root and M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch did not follow wrist")
 assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
-assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.78,.06))))<.012,"left knee misses rear seat")
+assert(M.length(M.sub(posed.L_Calf.p,M.v(rear[1]-.045,rear[2]+.42*.76,ref.Pelvis.p[3]-.07)))<.012,"left knee not down on the seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
 local knee=posed.L_Calf.p
@@ -332,6 +334,17 @@ assert(M.dot(face,forward)>.75,"head not facing the world horizon")
 pitch=60;step(18)
 local b=storage.sq_wheelie_view
 assert(b:match(",@%d+$"),"camera heartbeat missing")
+-- In first person the view ends up at her eyes, wherever the game's camera sits.
+fp=true;step(120,1/60)
+do
+    local x,y,z=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),")
+    local cx,cy,cz=transform(table.unpack(gameCam))
+    local h=posed.Head
+    local ex,ey,ez=transform(table.unpack(M.add(h.p,M.rotate(h.q,M.add(M.mul(M.unit(M.v(.055267,.278055,-.000191)),.12),M.v(.09,0,0))))))
+    local dx,dy,dz=cx+x-ex,cy+y-ey,cz+z-ez
+    assert(math.abs(dx)<.03 and math.abs(dy)<.05 and dz>.05 and dz<.25,string.format("first-person view not at the rider's eyes: %.2f %.2f %.2f",dx,dy,dz))
+end
+b=storage.sq_wheelie_view
 step(22)
 assert(storage.sq_wheelie_view~=b,"stationary pose did not refresh renderer mailbox")
 squarePressed=true
@@ -357,7 +370,7 @@ local amount=M.length(M.sub(posed.ROOT.p,stable))
 assert(amount>.001 and amount<.025,"body bob didn't react to bike bounce or was exaggerated")
 for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." contact lost over bump") end
 bikeWorldZ=0;step(45)
-assert(M.length(M.sub(posed.ROOT.p,stable))<.003,"body bob did not settle")
+assert(M.length(M.sub(posed.ROOT.p,stable))<.008,"body bob did not settle") -- the idle sway itself is a few mm
 -- Plumb: degrees the chest and the hips lean ahead of upright in the WORLD.
 local function plumb(from,to)
  local _,y,z=transform(table.unpack(posed[from].p));local _,Y,Z=transform(table.unpack(posed[to].p))
@@ -412,7 +425,7 @@ pressed=true;step(45,1/30);assert(has("SIT DOWN"))
 pitch=9;onground=true;step(30,1/30);assert(not label,"prompts on the ground")
 local given=kick;step(3,1/30);assert(kick==given,"buttons not given back on the ground")
 pitch=60;onground=false;step(12,1/30);boneCoordCalls=0;pressed=true;step(3,1/30);assert(not next(activeRows) and boneCoordCalls<30,"kept poses were fitted again")
-step(45,1/30);assert(has("SIT DOWN") and M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.78,.06))))<.012,"early Circle was lost")
+step(45,1/30);assert(has("SIT DOWN") and M.length(M.sub(posed.L_Calf.p,M.v(rear[1]-.045,rear[2]+.42*.76,ref.Pelvis.p[3]-.07)))<.012,"early Circle was lost")
 -- The head goes where the camera looks and never just stands still.
 local function facing() local f=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)));return f[1] end
 camHeading=-45;step(60,1/30);assert(facing()>.35,"head does not follow the camera to the right")
