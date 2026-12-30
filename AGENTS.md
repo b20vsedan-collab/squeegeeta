@@ -2590,3 +2590,15 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   launcher's folders. **Not seen in the game yet.** The code was compared with 0.9.10: the pose engine is the same but for accepting a hooked
   entry, the scripts' step limit is still 120,000, `vise-textures` hooks nothing without `.dgtex` files, new intro skipping is off.
 - The stream packs (docs/friend-packs.md) still can't run in our own launcher: it stages `vise-vfs.asi` only with Real Florida.
+
+### Batch 213 - StuntzMode in first person: arms and legs flickered (user's clip of 12:08, December 30)
+
+- The user: third person is good, in first person "the poses are accurate", the limbs in view flicker. Frame by frame: road, horizon and mudguard steady, the whole rider a few cm elsewhere every drawn frame,
+  and fists off the bars. Seated with the wheel up: steady.
+- **Cause:** in first person the game moves the rider later in the frame than the bike. Our tick runs in between: bike of this frame, ped entity (and its bones) of the last. `addRootRow` turned the hips'
+  place on the bike into the ped's space with those two, so the body was drawn a frame's travel ahead of the bike, by an amount that changes with every frame. The "contact errors" of 0.34 / 0.46 / 0.30 m were
+  that travel (10, 14 and 9 m/s by the map's distance), not limbs: ROOT and Pelvis were read before the rider was moved up, the rest after. This is also what batch 210's "why the body is off" was.
+- **Fix:** `riderBase(p)`: of the bike's last three places the one the rider's entity is at now, told by the rider's spot on the bike (`seatSpot`, learnt at a standstill, `learnSeat`). Everything read from the
+  ped is placed on that one; the hips' row uses ped and bike of the same frame. A torn read of the ped's axes is read again instead of ending the poses. Third person: rider and bike are of one frame, nothing changes.
+- `Test-WheelieStanceRuntime.lua` rides at speed with the rider brought up late: old script 33 cm from frame to frame, now 0. **Not seen in the game.** vise.log's contact errors line now ends with
+  "rider N frame(s) behind the bike, a frame is X m"; the errors must be a cm or so in first person too. If not, the cause above is incomplete.

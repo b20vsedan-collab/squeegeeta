@@ -34,6 +34,7 @@ local pitch=60
 local bikeWorldZ=0
 local activeRows={}
 local airborne=false
+local bikeAt,riderAt,riderReads=0,0,nil -- how far along the road; the rider is moved up to the bike after so many reads
 local jumpAfter=nil -- the bike moves on by a frame after so many reads
 local bikeModel,wrongFeet="cbr",false
 local rootError=0
@@ -149,7 +150,11 @@ end
 local gameCam=M.v(.01,.05,.80) -- the game's own first-person camera: fixed to the bike, not at her eyes
 local function transform(x,y,z)
  local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
- return x,y*c-z*s,y*s+z*c+bikeWorldZ
+ return x,y*c-z*s+bikeAt,y*s+z*c+bikeWorldZ
+end
+local function riderY()
+ if riderReads then riderReads=riderReads-1;if riderReads<0 then riderAt=bikeAt end end
+ return riderAt-bikeAt
 end
 local lowFoot=false
 local boneCoordCalls=0
@@ -164,14 +169,14 @@ local function call(n,sig,...)
  if n=="CAMERA::IS_CINEMATIC_CAM_RENDERING" then return cinematic end
  if n=="CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE" then return fp end
  if n=="ENTITY::PROCESS_ENTITY_ATTACHMENTS" then assert(h=="ped" and sig=="h->");hatWorld=(posed or stock).PH_Hat_loc.p;attachmentUpdates=attachmentUpdates+1;return end
- if n=="ENTITY::GET_ENTITY_FORWARD_VECTOR" then local x,y,z=transform(0,1,0); return x,y,z-bikeWorldZ end
+ if n=="ENTITY::GET_ENTITY_FORWARD_VECTOR" then local x,y,z=transform(0,1,0); return x,y-bikeAt,z-bikeWorldZ end
  if n=="VEHICLE::IS_VEHICLE_ON_ALL_WHEELS" then return onground end
  if n=="ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS" then
-   if h=="ped" then return b+pedOrigin[1],x+pedOrigin[2],y+pedOrigin[3]+bikeWorldZ end -- different origin/basis
+   if h=="ped" then local X,Y,Z=transform(table.unpack(pedOrigin));return b+X,x+Y+riderY(),y+Z end -- different origin/basis
    return transform(b,x,y)
  end
  if n=="PED::GET_PED_BONE_INDEX" then return tags[b] and b or -1 end
- if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;if jumpAfter then jumpAfter=jumpAfter-1;if jumpAfter<=0 then x=x+.45 end end;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));if lowFoot and tags[b]=="L_Foot" then q[3]=q[3]-.20 end;return transform(table.unpack(q)) end
+ if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;if jumpAfter then jumpAfter=jumpAfter-1;if jumpAfter<=0 then x=x+.45 end end;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));if lowFoot and tags[b]=="L_Foot" then q[3]=q[3]-.20 end;local X,Y,Z=transform(table.unpack(q));return X,Y+riderY(),Z end
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
@@ -219,7 +224,8 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
              -- reconstruct into bike coordinates.
              local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
              local a=row.pos
-             local x,y,z=a.x+pedOrigin[1]+rootError,a.y+pedOrigin[2],a.z+pedOrigin[3]
+             local x,y,z=pedOrigin[1],pedOrigin[2]*c-pedOrigin[3]*s,pedOrigin[2]*s+pedOrigin[3]*c
+             x,y,z=a.x+x+rootError,a.y+y,a.z+z
              d=M.mul(M.sub(M.v(x,y*c+z*s,-y*s+z*c),stock.ROOT.p),op.weight)
              rootAccepted=rootAccepted+1
          end
@@ -660,6 +666,33 @@ do if not has("SIT DOWN") then squarePressed=true end;step(120);assert(has("SIT 
  for i=1,60 do step(1);assert(storage.sq_wheelie_view,"no view between two lifts "..i);local e=eyes();jump=math.max(jump,M.length(M.sub(e,was)));was=e;if os.getenv("SHOW") then print(i,storage.sq_wheelie_view) end end
  assert(jump<.40 and M.length(was)<.01,"the view did not ease down to the seat: "..jump)
  pitch=4;onground=true;step(90);assert(not storage.sq_wheelie_view,"the view stayed after the landing") end
+-- First person at speed: the game brings the rider up to the bike late, and not always at
+-- the same moment of our tick. The pose is drawn with both of one frame.
+do
+ local function ride(late,first)
+  R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
+  fp=first;posed=nil;activeRows={};bikeAt,riderAt,riderReads=0,0,nil;pitch=0;onground=true;step(120)
+  local n=0
+  local function go(count) for i=1,count do n=n+1
+   riderAt=bikeAt;bikeAt=bikeAt+.34+.07*math.sin(n*2.1)
+   if not late then riderAt=bikeAt end
+   riderReads=late and (n%3==0 and n%37 or 1000) or nil
+   step(1) end end
+  pitch=9;go(20);pitch=60;onground=false;go(140);squarePressed=true;go(110)
+  assert(posed and has("SIT DOWN"),"no pose at speed in first person")
+  local worst,most,last=0,0,nil
+  for i=1,90 do go(1)
+   for _,b in ipairs({"L_Hand","R_Hand","L_Toe0","R_Toe0"}) do worst=math.max(worst,M.length(M.sub(posed[b].p,hold[b]))) end
+   if last then most=math.max(most,M.length(M.sub(posed.ROOT.p,last))) end;last=posed.ROOT.p end
+  bikeAt,riderAt,riderReads=0,0,nil
+  return worst,most
+ end
+ for _,c in ipairs({{true,true},{true,false},{false,true},{false,false}}) do
+  local worst,most=ride(c[1],c[2])
+  print(string.format("at speed, rider %s, first person %s: hands and boots off by %.3f m, body moves %.3f m a frame at most",c[1] and "late" or "with the bike",tostring(c[2]),worst,most))
+  assert(os.getenv("SHOW") or worst<.02 and most<.01,"the pose slid along the bike at speed")
+ end
+end
 -- Clothes that the game itself moves with the pose are left alone.
 R.reset();freezeCloth=false;pitch=9;onground=true;step(30);pitch=60;onground=false;step(130);squarePressed=true;step(150)
 assert(has("SIT DOWN") and not activeRows.RB_L_Hip,"helpers taken from the game although it moves them")
