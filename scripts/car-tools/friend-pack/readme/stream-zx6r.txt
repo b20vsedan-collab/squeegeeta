@@ -1,0 +1,38 @@
+Kawasaki Ninja ZX-6R for GTA VI on PC: stream version for VISE
+Takes the place of the Carbon RS (spawn name: carbonrs).
+
+No installer, no OpenSix Lite, and none of the game's files are changed. One folder in, one folder out.
+
+WHAT YOU NEED
+- GTA VI, Xbox Series version 1.0.2.1
+- Any launcher that runs VISE, with VISE 1.2.2 or newer and its plugin vise-vfs (and vise-textures, for the liveries) switched on
+
+INSTALL
+1. If you have the version with 1-Install.cmd, take it out first with its 2-Uninstall.cmd. Never use both.
+2. Close the game.
+3. Put the "packages" folder from this zip next to your launcher's game program (larp.exe, vodka.exe, ...), where vise.log and the
+   "scripts" folder are. If a "packages" folder is there already, let Windows merge them.
+   It has to end up as packages\kawasaki-zx6r\vise.mod.json
+4. Play. Every Carbon RS in the game is now the Kawasaki Ninja ZX-6R.
+
+REMOVE    Delete packages\kawasaki-zx6r
+
+GOOD TO KNOW
+- Back up your save before you play with any mod.
+- Works together with my other stream vehicles and with other mods that share the game's vehicle tables the VISE way.
+- Another mod that replaces the Carbon RS can't be on at the same time.
+- Older VISE (1.0 to 1.2.1) shows the vehicle, but not its own size, wheels, lights and shop changes, and no liveries of its own. Update VISE.
+- Nothing changed in the game? Open vise.log and look for lines with [vise-vfs]. They say what was loaded, or why not.
+
+MOD SHOP
+The shop keeps the Carbon RS's names:
+  Mirrors: Wire Mount Mirrors   takes the mirrors off
+  Liveries                      two are the 2005 factory graphics over any paint, three are race fairings in black, green and
+                                blue. The other five are the game's, drawn for the Carbon RS, and look off on it.
+Without a livery the bodywork is one colour. Frame, engine and chain have paints of their own. Three exhausts, screens, seats,
+caps, front mudguards, forks, handguards and tail tidies fit.
+
+KNOWN LIMITS
+- It handles like the Carbon RS.
+- The shop's front mudguards take the paint but no livery, as the game's own do.
+- The right-hand exhaust entries and the front caliper part change nothing: the ZX-6R has one pipe, under the tail.

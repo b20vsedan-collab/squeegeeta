@@ -1,0 +1,39 @@
+Honda CBR600RR for GTA VI on PC: stream version for VISE
+Takes the place of the Double-T (spawn name: double).
+
+No installer, no OpenSix Lite, and none of the game's files are changed. One folder in, one folder out.
+
+WHAT YOU NEED
+- GTA VI, Xbox Series version 1.0.2.1
+- Any launcher that runs VISE, with VISE 1.2.2 or newer and its plugin vise-vfs (and vise-textures, for the liveries) switched on
+
+INSTALL
+1. If you have the version with 1-Install.cmd, take it out first with its 2-Uninstall.cmd. Never use both.
+2. Close the game.
+3. Put the "packages" folder from this zip next to your launcher's game program (larp.exe, vodka.exe, ...), where vise.log and the
+   "scripts" folder are. If a "packages" folder is there already, let Windows merge them.
+   It has to end up as packages\honda-cbr600rr\vise.mod.json
+4. Play. Every Double-T in the game is now the Honda CBR600RR.
+
+REMOVE    Delete packages\honda-cbr600rr
+
+GOOD TO KNOW
+- Back up your save before you play with any mod.
+- Works together with my other stream vehicles and with other mods that share the game's vehicle tables the VISE way.
+- Another mod that replaces the Double-T can't be on at the same time.
+- Older VISE (1.0 to 1.2.1) shows the vehicle, but not its own size, wheels, lights and shop changes, and no liveries of its own. Update VISE.
+- Nothing changed in the game? Open vise.log and look for lines with [vise-vfs]. They say what was loaded, or why not.
+
+MOD SHOP
+Some entries keep the Double-T's names:
+  Livery: Dinka Racer           is the black CBR design with the Honda, CBR and 600RR logos
+  Livery: Grease Nation Racer   is the same design without the logos
+  Mirrors: the stock entry      is the CBR's own mirrors
+  Mirrors: Sport Mirrors        takes the mirrors off
+Without a livery the bike is one colour. A livery adds only its black and its logos, so any paint works under it: spray it red for
+the real one. Frame and engine have paints of their own. Exhausts, screens, handguards and most other parts fit.
+
+KNOWN LIMITS
+- The dash shows its screen, but no speed or revs yet.
+- It handles like the Double-T.
+- The game's other liveries were drawn for the Double-T and look off on it.

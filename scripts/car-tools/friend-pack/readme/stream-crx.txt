@@ -1,0 +1,37 @@
+Honda CR-X SiR for GTA VI on PC: stream version for VISE
+Takes the place of the Blista (spawn name: blista2).
+
+No installer, no OpenSix Lite, and none of the game's files are changed. One folder in, one folder out.
+
+WHAT YOU NEED
+- GTA VI, Xbox Series version 1.0.2.1
+- Any launcher that runs VISE, with VISE 1.2.2 or newer and its plugin vise-vfs switched on
+
+INSTALL
+1. If you have the version with 1-Install.cmd, take it out first with its 2-Uninstall.cmd. Never use both.
+2. Close the game.
+3. Put the "packages" folder from this zip next to your launcher's game program (larp.exe, vodka.exe, ...), where vise.log and the
+   "scripts" folder are. If a "packages" folder is there already, let Windows merge them.
+   It has to end up as packages\honda-crx\vise.mod.json
+4. Play. Every Blista in the game is now the Honda CR-X SiR.
+
+REMOVE    Delete packages\honda-crx
+
+GOOD TO KNOW
+- Back up your save before you play with any mod.
+- Works together with my other stream vehicles and with other mods that share the game's vehicle tables the VISE way.
+- Another mod that replaces the Blista can't be on at the same time.
+- Older VISE (1.0 to 1.2.1) shows the vehicle, but not its own size, wheels, lights and shop changes. Update VISE.
+- Nothing changed in the game? Open vise.log and look for lines with [vise-vfs]. They say what was loaded, or why not.
+
+MOD SHOP
+The shop still shows two of the Blista's names:
+  Simple Splitter   is the CR-X's sport front bumper
+  Simple Diffuser   is the CR-X's rear bumper with exhaust
+Stock wheels, tyres and suspension heights work as usual. Seats can be swapped and recoloured. The dash, door
+plastics and console keep Honda's own black.
+
+KNOWN LIMITS
+- The needles in the dials don't move.
+- It handles like the Blista.
+- Other shop parts were made for the Blista's body and may not sit flush.

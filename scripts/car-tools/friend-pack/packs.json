@@ -2,8 +2,8 @@
   "source": "zx6r/packs2",
   "front": {"levels": 3581126640, "packs": 131084112},
   "mods": [
-    {"id": "cbr", "key": "cbr600rr", "title": "Honda CBR600RR", "donor": "Double-T", "spawn": "double", "folder": "Honda-CBR600RR-DoubleT-Mod", "stickers": ["cbr"], "designs": "friend-pack/designs/cbr.bin"},
-    {"id": "crx", "key": "crx91", "title": "Honda CR-X SiR", "donor": "Blista", "spawn": "blista2", "folder": "Honda-CRX-Blista-Mod"},
-    {"id": "zx6r", "key": "zx6r", "title": "Kawasaki Ninja ZX-6R", "donor": "Carbon RS", "spawn": "carbonrs", "folder": "Kawasaki-ZX6R-CarbonRS-Mod", "stickers": ["cbr", "zx6r"], "designs": "zx6r/packs2/own-picture.bin"}
+    {"id": "cbr", "stream": "honda-cbr600rr", "key": "cbr600rr", "title": "Honda CBR600RR", "donor": "Double-T", "spawn": "double", "folder": "Honda-CBR600RR-DoubleT-Mod", "stickers": ["cbr"], "designs": "friend-pack/designs/cbr.bin"},
+    {"id": "crx", "stream": "honda-crx", "key": "crx91", "title": "Honda CR-X SiR", "donor": "Blista", "spawn": "blista2", "folder": "Honda-CRX-Blista-Mod"},
+    {"id": "zx6r", "stream": "kawasaki-zx6r", "key": "zx6r", "title": "Kawasaki Ninja ZX-6R", "donor": "Carbon RS", "spawn": "carbonrs", "folder": "Kawasaki-ZX6R-CarbonRS-Mod", "stickers": ["cbr", "zx6r"], "designs": "zx6r/packs2/own-picture.bin"}
   ]
 }
