@@ -46,7 +46,7 @@ On the PC, in `Documents\ChatGPT\SqueeGTA` (the work folder). `friend-pack` ther
    python -I friend-pack/tools/test-pack.py friend-pack/out D:/GTA6 friend-pack/scratch zx6r/share/old
    ```
 
-   With three mods about 20 minutes and 6 GB on the drive. The last folder has the packs from before December 30 (leave it out if it is gone).
+   With three mods about 20 minutes and 6 GB on the drive, with four three times as many steps. Nothing may run that is called squeegta, larp or vodka. The last folder has the packs from before December 30 (leave it out if it is gone).
 7. `ALL GOOD`: copy the folders from `out` to `Downloads`. Keep pictures (`caps`) that are there. Then the text for the friend, below.
 
 ## What the friend has to be told
@@ -132,13 +132,17 @@ Python's `truncate` fills a file with real zeros on Windows, 76 GB of them: `see
 | `lights_and_vehicleinfo` | the same. A diff must keep the size, so nothing is added at the end: a list of hidden bones points at the same set somewhere else in the block, or is written over the list it replaces, if no other record reads that |
 | Pictures added to the sticker file | `textures/*.dgtex` (add). A new picture's name must sort after the pool's last one, so they get new names, also in the palette file |
 
-- **A table two mods change:** `vehicles_motorbikes.psin` ends in a checksum, and VISE only makes it again for the tables it knows. So each
-  bike's change also sets a few filler bytes (the places of pointers the game writes itself) that bring the checksum back to the game's own:
-  with the first bike, the second, or both. `steer.c` finds them (20 seconds); run it again when a bike's table changes. A third bike by us
-  needs a new search for all sets.
+- **A table several mods change:** `vehicles_motorbikes.psin` ends in a checksum, and VISE only makes it again for the tables it knows. Each
+  bike's changes there are two blocks of its own (sizes). `quiet` sets the lowest byte of the last six sizes of a block (a millionth of each)
+  so that the running sum leaves the block as the game's own does. So the game's checksum is right with any set of bikes, and a new bike
+  needs nothing. (Until the Fireblade a pair of filler bytes did it, for two bikes only.)
+- **All stream packs are made and sent together.** The pictures get their new names in one go, and the versions from before the Fireblade (morning
+  of December 30, 2026) have the other checksum trick: old and new can't be mixed. The readmes say so.
+- **Lists that grew** need room: the game's same list elsewhere, the replaced one's place, or two such places with a one-word list between them,
+  which is then read from its copy ("moves aside"). A traffic bike whose list only gains the default sticker keeps the game's.
 - **Entries whose name isn't known** (`00f08010`, `018c8010`: names from OpenSix, not the game's) go by number, with the number of the
   archive they are in.
 - Make them: `names.cs` (names, kinds and numbers of the packs' entries, and the game's own tables, which stay on the PC), then
   `make-stream.py`. It checks every set of the mods: tables, lists, checksums.
 - `vise-test.cpp` runs VISE's own code (its source on the include path) on the result and the game's files: packages, names, versions,
-  merged tables, picture pool. All right for each and for the three together with 1.2.2 (December 30, 2026). Not yet seen in the game.
+  merged tables, picture pool. All right for each and for the three together, and for the Fireblade alone and all four, with 1.2.2 (December 30, 2026). Not yet seen in the game.

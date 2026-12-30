@@ -19,6 +19,8 @@ REMOVE    Delete packages\honda-crx
 
 GOOD TO KNOW
 - Back up your save before you play with any mod.
+- Have another stream vehicle of mine from before the Fireblade came out? Delete its folder in "packages" and put the new version in.
+  Old and new ones can't be mixed.
 - Works together with my other stream vehicles and with other mods that share the game's vehicle tables the VISE way.
 - Another mod that replaces the Blista can't be on at the same time.
 - Older VISE (1.0 to 1.2.1) shows the vehicle, but not its own size, wheels, lights and shop changes. Update VISE.

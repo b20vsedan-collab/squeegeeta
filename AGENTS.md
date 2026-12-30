@@ -25,6 +25,8 @@ A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr100
   Tested: 120 of 120 models read back, the table and the lists read back, renders of every level and of the curated liveries, upgrades. **Not tried in the game.**
 - **V1.4 (30 December):** the user had V1.3 in the game: lettering on every bike, liveries over it, all as wanted, but HONDA, RR and CBR shone silver (IDs 1 and 3 are car paints). They are **flat black under every spray** now:
   `id200=126 id201=126`, the black plastic. Only `own-packs.bin` and `.txt` differ from V1.3. Doodle Rouge is the white lettering still. **V1.4 not seen in the game yet.**
+- **Friend packs with the Fireblade (30 December):** source `fireblade-v1/packs5` now, four mods made together (installer and stream version). The ZX-6R's designs file is made again: three of its masks were big pictures of one colour,
+  the kind that crashed the shop. Names: `friend-pack/names/names4.txt`, `names/stock4`; stream output `stream-out4`. See docs/friend-packs.md.
 - **Still to look at in the game:** the lettering without a livery and after a respray, under each livery, the customizable colours, traffic colours, flames, shadow, dash.
 - Open: the Carbon RS's 12 patterns still have the game's pictures on the ZX-6R; traffic may show them as patches.
 
