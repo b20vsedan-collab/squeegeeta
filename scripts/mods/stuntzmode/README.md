@@ -12,7 +12,7 @@ With the wheel in the air:
 | Triangle / Y | Spreader, up on the gas tank |
 | The same button again | Sit back down |
 
-- Straight from one pose to another. The rider moves with the bike and watches the road ahead.
+- Straight from one pose to another; into the spreader the rider jumps. The rider moves with the bike and watches the road ahead.
 - None of the three buttons kicks, brakes or jumps off the bike until you land. R3 still looks back.
 - Every bike is measured as you ride it; the CBR600RR and the ZX-6R of the Cars tab have measured seats (`bike_seats.luau`).
 - With Knee Down on, first person follows the rider's head.
