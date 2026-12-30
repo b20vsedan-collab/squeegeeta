@@ -12,7 +12,8 @@ A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr100
 - `scripts/CrxLocal.ps1`: two rows, from the first Fireblade pack and from ZX-6R V2, both to `fireblade-v1\packs`, backup `own-cars-before-cbr1000rr`. A live older pack whose upgrade is missing keeps its own hash at Play.
 - 117 shop part files: three exhausts, tail tidy, mirror delete, everything else moved. Six designs (sprayed with black lettering, 2024 Fireblade, Fireblade 2020, matte black RR-R, white lettering, plain) and the lettering in 12 colours.
   All traffic bikes without a design wear the first one.
-- Tested: @@TESTED@@
+- Tested: all 120 files read back from the pack, every other vehicle's model identical to ZX-6R V2's; meshlet numbers right; renders of four designs with different shop parts; grips, dash and lamps against the donor's;
+  both upgrades in scratch folders; the sticker file on, off, swapped, with and without the real logos; Test-StoryMods, Test-TrainerMods, Test-WheelieStance, Test-MotorcycleFovAndCarNames.
 - **Not seen in the game.** Look at: shop names (their text keys are in no language file, so the game's words may stay), a lettering colour together with a design (which wins is unknown), traffic colours, flames, shadow, dash.
 - Open: the Carbon RS's 12 patterns still have the game's pictures on the ZX-6R; traffic may show them as patches.
 
