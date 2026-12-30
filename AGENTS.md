@@ -2516,4 +2516,4 @@ The user: "write up a markdown to make these little packs ... so ... they dont b
 - Mod downloads checked by address and size on 30 December: all there. **VODKA's repository is taken down (451)**: that engine choice can't be downloaded any more; ours doesn't need it.
 - Tested: package made and set up in an empty folder up to the build tools, all tabs drawn there, `Test-PcSettings` (297), `Test-SaveCopy` (19). **Not tested: the installs of Git, Rust and the build tools, a first
   build and the mods on the friend's PC, a real VODKA save.** Next: his first install; if something stops, ask for the window's text.
-- Button "Desktop icon": the shortcuts of `trainer/Shortcuts.ps1`, again or repaired. The logo is not in this public repository: it comes with the friend's ZIP into `squeegeeta-data\launcher`, else from Downloads.
+- Button "Desktop shortcut" (in place of "Zip last run", user; the Logs tab still zips): the shortcuts of `trainer/Shortcuts.ps1`, again or repaired. The logo is not in this public repository: it comes with the friend's ZIP into `squeegeeta-data\launcher`, else from Downloads.

@@ -480,7 +480,7 @@ $defaults = [ordered]@{
     Profile = 'False'             # record where the CPU time goes (LARP_PROFILE) for the assistant
     NvProfile1 = '0'              # 1: NVIDIA's shader heap profile for larp.exe (the engine's name until 12-24) was set on this PC
     NvProfile2 = ''               # 1: the same for squeegta.exe; skipped: asked at Play and not set (Check my PC sets it)
-    ZipLogs = '0'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Zip last run)
+    ZipLogs = '0'                 # 1: ask for a note and zip the logs when the game ends; 0: keep the log only (Logs tab)
     Profile101 = 'off'
     City102 = 'off'                 # 1..4 city comparisons, off returns to manual settings
     Parallel102 = '1'
@@ -2087,12 +2087,12 @@ if ($layer) { foreach ($o in $layer) { Add-GameOption $o } }
 New-Page 'Testing'
 Add-Section 'After the game closes'
 # (12-17, user: "a setting to not zip logs every close"): off, the game's end only says where the log is; the
-# 'Zip last run' button makes the ZIP afterwards.
+# Logs tab makes the ZIP afterwards.
 $zipBox = New-Object System.Windows.Forms.CheckBox
 $zipBox.Text = 'Ask and make a ZIP'
 $zipBox.AutoSize = $true; $zipBox.BackColor = $pageBack
 $zipBox.Checked = ($settings.ZipLogs -ne '0')
-Add-Row 'Logs' $zipBox 'Ticked: asks how it went, then saves the logs as a ZIP on your desktop. Unticked: use Zip last run when you want one.'
+Add-Row 'Logs' $zipBox 'Ticked: asks how it went, then saves the logs as a ZIP on your desktop. Unticked: the Logs tab makes one when you want it.'
 Add-Section 'Measuring' 'Leave these off to just play.'
 $profileBox = Add-Choice 'Processor recording' @((Item 'Off' 'off'), (Item 'During city tests' 'series'), (Item 'Whole session, once' 'rolling'), (Item '15 minutes, once' 'low'), (Item 'First 15 minutes, once' 'full')) $settings.Capture102 "Records what the processor is doing for the logs.`nAll but First 15 minutes save only slow moments (below 26 FPS)."
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On (costs about 2%)' '1')) $settings.CardTimes2 'Logs how long the card spends on each kind of work.'
@@ -2349,8 +2349,7 @@ $buttonAbout = @{
     'Save' = 'Keeps the settings you picked without starting the game.'
     'Check my PC' = 'Looks for anything missing on this PC: drivers, Resizable BAR, the game folder, build tools. It can fix most of it for you. Use it on a new PC, or when the game does not start.'
     'Update + reload' = 'Gets the newest version and opens this window again. Your settings and saves stay.'
-    'Zip last run' = 'Puts the logs of your last session in one ZIP, for asking for help.'
-    'Desktop icon' = 'Puts the SqueeGTA VI and SqueeGTA VI Trainer shortcuts on your desktop, or repairs them after the launcher''s folder moved.'
+    'Desktop shortcut' = 'Puts the SqueeGTA VI and SqueeGTA VI Trainer shortcuts on your desktop, or repairs them after the launcher''s folder moved.'
     'Copy save from VODKA or LARP' = 'Brings your story save over from VODKA or LARP. It finds their folders or lets you pick one, and backs up your current save first.'
     'Trainer files' = 'Opens the folder with the Trainer''s mods, saves and settings.'
 }
@@ -2405,7 +2404,7 @@ $watch.Add_Tick({
         $modsWent = ''; try { $modsWent = Get-SqModResult $r $home_ $r.Env.LARP_GAME_DIR } catch { }
         if ($modsWent -and -not $zipBox.Checked) { & $say $modsWent; return }
     }
-    if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped ('Zip last run' makes the ZIP). Log: $($r.Log)"; return }
+    if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped (the Logs tab makes the ZIP). Log: $($r.Log)"; return }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(
         'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',
@@ -2591,19 +2590,10 @@ Add-Button 'Update + reload' 455 {
     $script:reloadAfter = $true
     $form.Close()
 }
-Add-Button 'Zip last run' 565 {
-    # The ZIP of the run that ended last in this window, made now (with the zip box unticked it was not made).
-    if ($script:run) { & $say 'The game is running: zip after it ends.'; return }
-    if (-not $script:lastRun) { & $say 'No run has ended since this window opened.'; return }
-    Add-Type -AssemblyName Microsoft.VisualBasic
-    $note = [Microsoft.VisualBasic.Interaction]::InputBox('In a line: how did it go? (OK with nothing is fine)', 'Squeegeeta', '')
-    & $say 'Zipping the logs...'
-    try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
+Add-Button 'Desktop shortcut' 565 -Wide 125 {
+    try { [void](Invoke-SqFix 'shortcut' $here (Read-Settings) $say) } catch { & $say "The desktop shortcut could not be made: $($_.Exception.Message)" }
 }
-Add-Button 'Desktop icon' 675 -Wide 96 {
-    try { [void](Invoke-SqFix 'shortcut' $here (Read-Settings) $say) } catch { & $say "The desktop icon could not be made: $($_.Exception.Message)" }
-}
-Add-Button 'Copy save from VODKA or LARP' 780 -Wide 210 {
+Add-Button 'Copy save from VODKA or LARP' 695 -Wide 210 {
     if ($script:run) { & $say 'The game is running: copy a save after it ends.'; return }
     & $say 'Looking for saves of VODKA and LARP...'
     try {

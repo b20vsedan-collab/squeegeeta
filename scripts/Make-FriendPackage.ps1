@@ -68,7 +68,7 @@ INSTALL
    permission), gets the launcher, asks for your game_scarlett_master.exe, checks your PC and opens the launcher.
 5. In the launcher press Check my PC and fix what it lists.
 6. Press Play. The first time it builds the engine, 10 to 30 minutes. After that the game starts right away.
-   From then on use the SqueeGTA VI icon on the desktop. The Desktop icon button at the bottom makes it again.
+   From then on use the SqueeGTA VI icon on the desktop. The Desktop shortcut button at the bottom makes it again.
 
 SETTINGS
 The launcher picks settings for your card, processor and screen by itself. Change anything you like: it is saved on your PC, and
@@ -91,7 +91,7 @@ and add a "mods" folder beside the game's files. The game's own files are never 
 
 ANTIVIRUS
 The two exceptions above are all it needs, for scans and for behaviour protection. Check my PC > Antivirus exceptions shows them.
-If a problem stays: Zip last run in the launcher, and send me the zip.
+If a problem stays: pick the session on the launcher's Logs tab, save it, and send me the zip from your desktop.
 '@ 'README.txt'
 } finally { $zip.Dispose() }
 if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Force }
