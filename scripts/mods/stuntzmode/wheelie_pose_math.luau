@@ -534,8 +534,18 @@ function M.advance_fit(job,budget)
             local pose=M.solve(r,ref.ROOT,1,k,j/10,job.pitch,job.hands,0)
             -- Rest on the cushion, not a millimetre fit: 6 mm threw away every pose of a
             -- rider whose knee landed 9 mm off (Jason on the CBR), and the button was gone.
-            if not pose or (j==10 and k.kind=="knee" and length(sub(pose.world.L_Calf.p,k.knee))>=0.03) then
+            local miss=pose and j==10 and k.kind=="knee" and sub(pose.world.L_Calf.p,k.knee)
+            if miss and length(miss)>=.03 and length(miss)<.16 and (job.nudged or 0)<3 then
+                -- The hips turn with the pose, so the knee can land beside its spot: a body
+                -- seated a little askew (first person) lost every candidate by 3 to 5 cm.
+                -- Hips over by as much as it missed, and the whole pose is looked at again.
+                job.nudged=(job.nudged or 0)+1
+                k.shift=sub(k.shift,miss);job.blend=10
+                if job.nudged==1 then job.nudgeFrom=true end
+            elseif not pose or (j==10 and k.kind=="knee" and length(sub(pose.world.L_Calf.p,k.knee))>=0.03) then
                 job.validation=nil
+            elseif job.nudgeFrom then
+                job.nudgeFrom=nil;job.blend=0 -- lands now: the way there, on the hips as moved
             elseif j==10 and k.kind=="knee" and (job.ride or 0)<4 then
                 -- It must also carry the ride: a pose at the end of an arm's or a leg's
                 -- reach failed about once a second on the road, and each time the rider
@@ -579,7 +589,7 @@ function M.advance_fit(job,budget)
                 if not isStand then
                     job.validation.L={p=job.ankle,pole=job.knee,toe=job.toeDir,lead=.65,out=v(-.115,0,.045),bow=v(-.15,0,.11),folded=true}
                 end
-                job.blend=0
+                job.blend=0;job.nudged=0;job.nudgeFrom=nil
             end
         end
     end

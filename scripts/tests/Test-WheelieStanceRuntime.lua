@@ -147,6 +147,7 @@ local function updateStock()
  out.Watch_Root=watchParked and {p={0,0,-.97},q={0,0,1,0}} or M.worldof(out.L_Forearm,watchOffset)
  stock=out
 end
+camEcho=false -- the game may answer with the place we moved its camera to
 local gameCam=M.v(.01,.05,.80) -- the game's own first-person camera: fixed to the bike, not at her eyes
 local function transform(x,y,z)
  local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
@@ -186,7 +187,10 @@ local function call(n,sig,...)
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
  if n=="CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING" then return camHeading end
- if n=="CAMERA::GET_GAMEPLAY_CAM_COORD" then assert(fp,"the third-person camera is not the rider's view");return transform(table.unpack(gameCam)) end
+ if n=="CAMERA::GET_GAMEPLAY_CAM_COORD" then assert(fp,"the third-person camera is not the rider's view");
+  local x,y,z=transform(table.unpack(gameCam))
+  if camEcho and storage.sq_wheelie_view then local a,b,c=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");x,y,z=x+tonumber(a),y+tonumber(b),z+tonumber(c) end
+  return x,y,z end
  if n=="PAD::DISABLE_CONTROL_ACTION" then assert(b:match("^INPUT_") and not b:match("CAMERA") and not b:match("MENU") and not b:match("LOOK") and not b:match("FRONTEND"),b)
    if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  error("unmocked "..n)
@@ -335,7 +339,7 @@ posed=nil;activeRows={} -- native TTL expires the grounded identity
 pitch=19;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
 step(70) -- slow first lift used to capture the launch clip at 19 degrees
 pitch=60;lowFoot=true;step(10)
-lowFoot=false;step(38);assert(poseCount==warmCount and storage.sq_wheelie_view:match(',r[01]%.%d%d$') and not next(activeRows),"stock sitting overridden")
+lowFoot=false;step(38);assert(poseCount==warmCount and storage.sq_wheelie_view:match(',r[01]%.%d%d,h[-%d%.]+,[-%d%.]+$') and not next(activeRows),"stock sitting overridden")
 -- The game's own Circle on a bike is a kick: both buttons are the stances' from the wheel-up on.
 assert(kick>=100 and handbrake==kick and jumpOff==kick,"the kick or the handbrake still answers Circle/Square before the prompts")
 local a=storage.sq_wheelie_view
@@ -393,7 +397,7 @@ local face=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)))
 assert(M.dot(face,forward)>.75,"head not facing the world horizon")
 pitch=60;step(18)
 local b=storage.sq_wheelie_view
-assert(b:match(",@%d+,r[%d%.]+$"),"camera heartbeat missing")
+assert(b:match(",@%d+,r[%d%.]+,h[%d%.-]+,[%d%.-]+$"),"camera heartbeat missing")
 -- In first person the view ends up at her eyes, wherever the game's camera sits.
 fp=true;step(120,1/60)
 do
@@ -456,7 +460,7 @@ for i=1,65 do
     assert(M.length(M.sub((posed or stock).ROOT.p,previousRoot))<.045,"seat transition root snapped")
     previousRoot=(posed or stock).ROOT.p
 end
-assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and storage.sq_wheelie_view:match(',r1%.00$') and lowestWeight<.01,"same stance button did not ease to native seated")
+assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and storage.sq_wheelie_view:match(',r1%.00,h') and lowestWeight<.01,"same stance button did not ease to native seated")
 assert(not standSignal,"standing camera tilt leaked into stock seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
 squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
@@ -524,7 +528,7 @@ step(90,1/30);pressed=true;step(60,1/30)
 assert(standingBatches-prev<40 and not activeRows.ROOT,"a body that cannot be moved kept a distorted stance")
 assert(not posed and not next(activeRows),"failed root should release all pose rows")
 prev=standingBatches;fp=true;step(20,1/30)
-assert(storage.sq_wheelie_view and storage.sq_wheelie_view:match("^%-?0%.00000,%-?0%.00000,%-?0%.00000,.*r1%.00$"),"seated in first person the view leaves the game's place")
+assert(storage.sq_wheelie_view and storage.sq_wheelie_view:match("^%-?0%.00000,%-?0%.00000,%-?0%.00000,.*r1%.00,h"),"seated in first person the view leaves the game's place")
 assert(storage.sq_wheelie_view,"seated in first person the horizon is held too")
 -- Failure must affect one lift only. After touching down, the next lift
 -- with a writable channel must automatically stand again.
@@ -545,8 +549,9 @@ pitch=9;onground=true;step(5,1/30)
 R.reset() -- forget the kept poses
 pitch=60;onground=false;rejectPreferred=false;slowPreferred=true
 previous=standingBatches
-step(120,1/30);pressed=true;step(40,1/30)
-assert(standingBatches>previous and has("SIT DOWN"),"unreachable preferred search starved the legacy pose")
+-- 19 ticks more than it had: those are the spreader's, which used to lose every turn here.
+step(139,1/30);pressed=true;step(40,1/30)
+assert(standingBatches>previous and has("SIT DOWN") and has("STAND UP") and has("SPREADER"),"unreachable preferred search starved another pose")
 -- FP native rendering flag can be false and the preferred stand fit
 -- can fail. The reduced-lift fallback must still unlock Square.
 pitch=9;onground=true;step(30,1/30)
@@ -623,7 +628,7 @@ pitch=9;onground=true;step(30,1/30);R.reset();bikeModel="other";fp=true;wrongFee
 pitch=60;onground=false;step(95,1/30);assert(has("STAND UP") and has("KNEE-KNOCKER") and has("SPREADER"),"no toggles when a wheelie starts in first person")
 squarePressed=true;step(60,1/30);assert(has("SIT DOWN"))
 for _,n in ipairs({"L_Toe0","R_Toe0"}) do assert(math.abs(posed[n].p[2]-hold[n][2])<.01,"first-person stand off the seat") end
-local _,_,level=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");assert(storage.sq_wheelie_view:match(",r1%.00$"),"horizon share missing")
+local _,_,level=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");assert(storage.sq_wheelie_view:match(",r1%.00,h"),"horizon share missing")
 -- Steady: over a bobbing, turning ride her eyes in the world move far less than the bike.
 wrongFeet=false
 -- As the player shows it: read a little later, eased in two stages of .06 s.
@@ -678,6 +683,69 @@ do if not has("SIT DOWN") then squarePressed=true end;step(120);assert(has("SIT 
  for i=1,60 do step(1);assert(storage.sq_wheelie_view,"no view between two lifts "..i);local e=eyes();jump=math.max(jump,M.length(M.sub(e,was)));was=e;if os.getenv("SHOW") then print(i,storage.sq_wheelie_view) end end
  assert(jump<.40 and M.length(was)<.01,"the view did not ease down to the seat: "..jump)
  pitch=4;onground=true;step(90);assert(not storage.sq_wheelie_view,"the view stayed after the landing") end
+-- First person holds the body a little askew: the knee landed 3 to 5 cm beside its spot in
+-- every candidate and there was no knee-knocker. The hips go over by as much instead.
+(function()
+ local real,from,askew=M.solve,{},nil
+ M.solve=function(...)
+  local pose=real(...);local k=select(4,...)
+  if pose and askew and type(k)=="table" and k.kind=="knee" and k.knee then
+   from[k]=from[k] or k.shift
+   -- The thigh hangs on the hip: the knee goes over with it.
+   if select(5,...)==1 then pose.world.L_Calf.p=M.add(M.add(k.knee,askew),M.sub(k.shift,from[k])) end
+  end
+  return pose
+ end
+ local function fits(off)
+  askew=off;from={}
+  local r=assert(M.prepare(ref));r.shape=M.shape(r.ref,rear,nil,M.v(0,-.29,.37))
+  local job=M.begin_fit(r,rear,78,{L=ref.L_Hand,R=ref.R_Hand},"height")
+  for i=1,1500 do local done,k=M.advance_fit(job,1);if done then return k,i,from[k] end end
+ end
+ local plain,n0=fits(nil);local k,n,was=fits(M.v(.035,.02,0))
+ if os.getenv("SHOW") then print("askew body: fit after",n0,n) end
+ M.solve=real
+ assert(plain,"no knee-knocker at all");assert(k,"a body seated askew has no knee-knocker")
+ assert(n<n0+16,"too long a search")
+end)();
+-- First person: a knee-knocker that does not fit must not keep the other two waiting, on
+-- whatever tick the wheelie starts.
+(function()
+ local real=M.advance_fit
+ for late=0,2 do
+  R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
+  M.advance_fit=function(job,n) if job.profile=="height" or job.profile=="legacy" or job.profile=="middle" then job.work=job.work+1;return false,nil end return real(job,n) end
+  fp=true;posed=nil;activeRows={};pitch=0;onground=true;step(60,1/30);pitch=9;step(20+late,1/30);pitch=60;onground=false
+  local seen for i=1,150 do step(1,1/30);if has("STAND UP") and has("SPREADER") then seen=i/30;break end end
+  if os.getenv("SHOW") then print("first person, no knee fits: the other two after",seen) end
+  assert(seen and seen<3.4,"in first person one pose waits for another that does not fit")
+ end
+ M.advance_fit=real
+end)();
+-- The view of a pose follows the way ridden; the right stick takes it.
+(function()
+ R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
+ fp=true;posed=nil;activeRows={};bikeAt,riderAt=0,0;pitch=0;onground=true;step(120)
+ local function go(n) for i=1,n do bikeAt=bikeAt+.2;riderAt=bikeAt;step(1) end end
+ local function way() local x,y=storage.sq_wheelie_view:match(",h([%d%.-]+),([%d%.-]+)$");return tonumber(x),tonumber(y) end
+ pitch=9;go(20);pitch=60;onground=false;go(200)
+ local x,y=way();assert(math.abs(x)+math.abs(y)<.01,"seated the view is the game's")
+ squarePressed=true;go(150);x,y=way();assert(math.abs(x)<.01 and y>.97,"the view does not follow the road")
+ axes.RX=.8;go(40);x,y=way();assert(y<.05,"the right stick does not have the view")
+ axes.RX=0;go(200);x,y=way();assert(y>.97,"the view does not come back to the road")
+ step(60);x,y=way();assert(y<.4,"standing still there is no road to follow")
+ -- The eyes of the knee-knocker are at the same place over the bike whether the game answers
+ -- with its own camera or with ours, and stay there over ten seconds of road.
+ local function at() local x,y,z=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");return M.v(tonumber(x),tonumber(y),tonumber(z)) end
+ pressed=true;go(150);assert(has("SIT DOWN") and has("STAND UP"),"no knee-knocker to hold the view in")
+ local was=at();pressed=true;go(150);assert(has("KNEE-KNOCKER"))
+ camEcho=true;pressed=true;go(150);local other,most=M.length(M.sub(at(),was)),0
+ for i=1,60 do go(10);most=math.max(most,M.length(M.sub(at(),was))) end
+ camEcho=false
+ if os.getenv("SHOW") then print("view off by",other,"creeps by",most) end
+ assert(other<.02 and most<.02,"the view of a pose creeps after our own camera")
+ bikeAt,riderAt=0,0
+end)()
 -- First person: arms and legs stay on the body wherever the game hangs them, in every pose.
 for _,how in ipairs({"place","after","deaf"}) do
  R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)

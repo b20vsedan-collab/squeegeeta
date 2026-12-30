@@ -150,8 +150,8 @@ fn adjusted(fov: f32) -> f32 {
 }
 
 /// In a wheelie, first person only: the lean mostly taken out, the look on the road.
-fn hold_horizon(frame: usize, share: f32) {
-    use crate::wheelie_view::{Layout, levelled};
+fn hold_horizon(frame: usize, share: f32, road: [f32; 2]) {
+    use crate::wheelie_view::{Layout, along, levelled};
     static LAYOUT: Mutex<Layout> = Mutex::new(Layout::new());
     static KNOWN: AtomicBool = AtomicBool::new(false);
     let known = KNOWN.load(Ordering::Relaxed);
@@ -172,6 +172,7 @@ fn hold_horizon(frame: usize, share: f32) {
         return;
     }
     if let Some(made) = levelled(axes, share) {
+        let made = along(made, road).unwrap_or(made);
         for (row, axis) in rows.into_iter().zip(made) {
             // SAFETY: as above.
             unsafe { row.write_unaligned(axis) };
@@ -263,7 +264,7 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
     if crate::wheelie_view::enabled() {
         let _ = std::panic::catch_unwind(|| {
             crate::clothes::note_player();
-            let (delta, level) = crate::wheelie_view::offset(|| {
+            let (delta, level, road) = crate::wheelie_view::offset(|| {
                 crate::firstperson::on()
                     && vehicle::playing()
                     && !vehicle::is_cinematic_camera_active()
@@ -292,7 +293,7 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
                     was = back;
                 }
             }
-            hold_horizon(frame, level);
+            hold_horizon(frame, level, road);
             if delta != [0.0; 3] {
                 // SAFETY: the verified title build's local camera frame.
                 let pos = (frame + FRAME_POSITION) as *mut [f32; 3];
