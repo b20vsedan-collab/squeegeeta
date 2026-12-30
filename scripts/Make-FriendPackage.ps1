@@ -38,6 +38,8 @@ try {
     Add-Text "@echo off`npowershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File `"%~dp0Setup-Squeegeeta.ps1`"`npause`n" 'Install.cmd'
     Add-File (Join-Path $PSScriptRoot 'Setup-Squeegeeta.ps1') 'Setup-Squeegeeta.ps1'
     Add-Text (([ordered]@{ name = $Name; first = $first }) | ConvertTo-Json) 'files/pc.json'
+    $logo = Join-Path $down 'gta-vi-logo.ico'   # (the desktop shortcut's picture)
+    if (Test-Path -LiteralPath $logo) { Add-File $logo 'files/gta-vi-logo.ico' } else { Write-Warning "No gta-vi-logo.ico in ${down}: the shortcut gets the Trainer's picture." }
     $root = (Resolve-Path -LiteralPath $Runtime).Path.TrimEnd('\')
     foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File) { Add-File $f.FullName ('files/runtime/' + $f.FullName.Substring($root.Length + 1).Replace('\', '/')) }
     # (Only the files the launcher knows: nothing else that may lie there.)
@@ -66,7 +68,7 @@ INSTALL
    permission), gets the launcher, asks for your game_scarlett_master.exe, checks your PC and opens the launcher.
 5. In the launcher press Check my PC and fix what it lists.
 6. Press Play. The first time it builds the engine, 10 to 30 minutes. After that the game starts right away.
-   From then on use the SqueeGTA VI shortcut on the desktop.
+   From then on use the SqueeGTA VI icon on the desktop. The Desktop icon button at the bottom makes it again.
 
 SETTINGS
 The launcher picks settings for your card, processor and screen by itself. Change anything you like: it is saved on your PC, and

@@ -127,6 +127,8 @@ if (-not $CheckOnly -and $packed) {
         foreach ($z in Get-ChildItem -LiteralPath (Join-Path $Package 'downloads') -File -ErrorAction SilentlyContinue) {
             if (-not (Test-Path -LiteralPath (Join-Path $down $z.Name))) { Copy-Item -LiteralPath $z.FullName -Destination $down -ErrorAction Stop }
         }
+        $logo = Join-Path $Package 'gta-vi-logo.ico'
+        if (Test-Path -LiteralPath $logo) { Copy-Item -LiteralPath $logo -Destination $home_ -Force -ErrorAction Stop }
         if (-not (Test-Path -LiteralPath (Join-Path $home_ 'pc.json'))) { Copy-Item -LiteralPath (Join-Path $Package 'pc.json') -Destination $home_ -ErrorAction Stop }
     } catch { Say "The package could not be put in: $($_.Exception.Message)" 'Red'; Read-Host 'Press Enter to close'; exit 1 }
 }

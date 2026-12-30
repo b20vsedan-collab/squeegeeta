@@ -2350,6 +2350,7 @@ $buttonAbout = @{
     'Check my PC' = 'Looks for anything missing on this PC: drivers, Resizable BAR, the game folder, build tools. It can fix most of it for you. Use it on a new PC, or when the game does not start.'
     'Update + reload' = 'Gets the newest version and opens this window again. Your settings and saves stay.'
     'Zip last run' = 'Puts the logs of your last session in one ZIP, for asking for help.'
+    'Desktop icon' = 'Puts the SqueeGTA VI and SqueeGTA VI Trainer shortcuts on your desktop, or repairs them after the launcher''s folder moved.'
     'Copy save from VODKA or LARP' = 'Brings your story save over from VODKA or LARP. It finds their folders or lets you pick one, and backs up your current save first.'
     'Trainer files' = 'Opens the folder with the Trainer''s mods, saves and settings.'
 }
@@ -2599,7 +2600,10 @@ Add-Button 'Zip last run' 565 {
     & $say 'Zipping the logs...'
     try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
 }
-Add-Button 'Copy save from VODKA or LARP' 675 -Wide 225 {
+Add-Button 'Desktop icon' 675 -Wide 96 {
+    try { [void](Invoke-SqFix 'shortcut' $here (Read-Settings) $say) } catch { & $say "The desktop icon could not be made: $($_.Exception.Message)" }
+}
+Add-Button 'Copy save from VODKA or LARP' 780 -Wide 210 {
     if ($script:run) { & $say 'The game is running: copy a save after it ends.'; return }
     & $say 'Looking for saves of VODKA and LARP...'
     try {

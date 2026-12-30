@@ -33,9 +33,11 @@ function New-SqueegeetaShortcuts($Repo,$Tools,$Desktop) {
         $link.WindowStyle = 7
         $link.WorkingDirectory = $Repo
         if ($isTrainer) { $link.IconLocation = "$icon,0" }
-        elseif (!$exists -or !$link.IconLocation) {
-            $logo = Join-Path $env:USERPROFILE 'Downloads\gta-vi-logo.ico'
-            $link.IconLocation = if (Test-Path $logo) { "$logo,0" } else { "$env:SystemRoot\System32\shell32.dll,137" }
+        elseif (!$exists -or !$link.IconLocation -or $link.IconLocation -match '^,|shell32\.dll' -or !(Test-Path -LiteralPath ($link.IconLocation -replace ',-?\d+$'))) {
+            # The logo a friend's package brought (kept with the settings, not in the public repository), else the player's own.
+            # An icon somebody picked stays.
+            $logo = @((Join-Path (Split-Path -Parent $Repo) 'squeegeeta-data\launcher\gta-vi-logo.ico'), (Join-Path $env:USERPROFILE 'Downloads\gta-vi-logo.ico')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            $link.IconLocation = if ($logo) { "$logo,0" } else { "$icon,0" }
         }
         $link.Save()
         if (!$shell.CreateShortcut($path).Arguments.Contains($scriptPath)) { throw "Shortcut verification failed for $name" }
