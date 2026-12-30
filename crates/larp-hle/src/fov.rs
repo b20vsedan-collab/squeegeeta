@@ -6,8 +6,9 @@
 //! each tick and makes the main viewport from the copy. The one call that
 //! does that is redirected and the copy's field of view widened: the
 //! projection, culling, the upscaler's and frame generation's camera all
-//! follow from the viewport, and the title's own frame is not written, so
+//! follow from the viewport, and the title's own frame does not get it, so
 //! nothing compounds. Cutscenes and cinematic cameras are left alone.
+//! The wheelie view ([`crate::wheelie_view`]) is the exception: [`Master`].
 //!
 //! A value chosen is the horizontal field of view at 16:9 that the title's
 //! normal view ([`TITLE_VERTICAL`]) becomes; other views are widened by the
@@ -33,13 +34,11 @@ const VIEWPORT_CALL_SITE: usize = 0x04a2_4896;
 const VIEWPORT_FROM_FRAME: usize = 0x0087_4e80;
 /// The vertical field of view in a camera frame, degrees (`f32`).
 const FRAME_FOV: usize = 0x50;
-/// The nearest distance drawn in a camera frame, metres (`f32`), then the farthest.
-const FRAME_NEAR: usize = 0x54;
-const FRAME_FAR: usize = 0x58;
-/// In a wheelie the first-person view is at the rider's eyes, within the helmet and hair
-/// that the title hides around ITS camera only: what is nearer than this is theirs, and
-/// showed as a speckled haze. Hands, bars and boots are twice as far and more.
-const EYES_NEAR: f32 = 0.20;
+/// The title's own camera frame, which the viewport's is a copy of. About fifty of its
+/// functions read it directly, the strand hair among them: with only the copy moved, the
+/// hair on the rider's arms was drawn where the title's camera would have had it, a
+/// speckled haze across the view. So a wheelie's view goes into both.
+const MASTER_FRAME: usize = 0x0a02_cf40;
 /// The translation column of the local viewport camera matrix.
 const FRAME_POSITION: usize = 0x30;
 
@@ -184,10 +183,63 @@ fn hold_horizon(frame: usize, share: f32) {
     }
 }
 
-/// The nearest distance to draw, if the frame's two are what they are taken for.
-fn near_for_eyes(near: f32, far: f32, share: f32) -> Option<f32> {
-    let known = (0.005..=1.0).contains(&near) && far > 100.0;
-    (known && share > 0.3 && near < EYES_NEAR).then_some(EYES_NEAR)
+/// A camera frame's three axes and position, without the fourth lanes (not ours).
+type Pose = [[f32; 3]; 4];
+
+/// # Safety
+/// `frame` is a camera frame of the verified title build.
+unsafe fn read_pose(frame: usize) -> Pose {
+    std::array::from_fn(|row| {
+        // SAFETY: the caller's promise.
+        unsafe { ((frame + row * 0x10) as *const [f32; 3]).read_unaligned() }
+    })
+}
+
+/// # Safety
+/// As [`read_pose`].
+unsafe fn write_pose(frame: usize, pose: &Pose) {
+    for (row, value) in pose.iter().enumerate() {
+        // SAFETY: the caller's promise.
+        unsafe { ((frame + row * 0x10) as *mut [f32; 3]).write_unaligned(*value) };
+    }
+}
+
+/// The title's own camera frame, kept in step with the viewport's in a wheelie.
+struct Master {
+    /// Where it is in memory; 0 before the hook.
+    at: usize,
+    /// Ticks on which it was the viewport's frame exactly; relied on from [`Master::SURE`].
+    same: u32,
+    /// What was written into it last, and what the title had there.
+    ours: Option<(Pose, Pose)>,
+}
+
+static MASTER: Mutex<Master> = Mutex::new(Master { at: 0, same: 0, ours: None });
+
+impl Master {
+    const SURE: u32 = 60;
+
+    /// Before the view is changed: the title's own values for this tick. A title that has
+    /// not written its frame since (a pause) still holds ours: taken back, or the change
+    /// would be added again every tick. `None` if there is nothing to take back.
+    fn before(&mut self, master: Pose, copy: Pose) -> Option<Pose> {
+        if let Some((made, was)) = self.ours.take()
+            && master == made
+        {
+            return Some(was);
+        }
+        self.same = if master == copy { self.same.saturating_add(1) } else if self.same < Self::SURE { 0 } else { self.same };
+        None
+    }
+
+    /// After it: what the title's frame is to hold, if anything was changed.
+    fn after(&mut self, was: Pose, made: Pose) -> Option<Pose> {
+        if self.same < Self::SURE || made == was || !made.iter().flatten().all(|v| v.is_finite()) {
+            return None;
+        }
+        self.ours = Some((made, was));
+        Some(made)
+    }
 }
 
 /// Before the viewport is made: the camera frame's field of view widened.
@@ -217,21 +269,30 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
                     && !vehicle::is_cinematic_camera_active()
                     && vehicle::seat() == Seat::Driver
             });
-            hold_horizon(frame, level);
-            // SAFETY: the title's local copy of the camera frame, as for the field of view.
-            let near = (frame + FRAME_NEAR) as *mut f32;
-            let (was, far) = unsafe { (near.read_unaligned(), ((frame + FRAME_FAR) as *const f32).read_unaligned()) };
-            if level > 0.3 {
-                static SAID: AtomicBool = AtomicBool::new(false);
-                let made = near_for_eyes(was, far, level);
-                if !SAID.swap(true, Ordering::Relaxed) {
-                    tracing::info!(was, far, ?made, "wheelie view: nearest distance drawn at the rider's eyes");
+            let mut master = MASTER.lock().unwrap_or_else(PoisonError::into_inner);
+            // SAFETY: the title's local copy and, once hooked, its own frame.
+            let mut was = unsafe { read_pose(frame) };
+            if master.at != 0 {
+                let own = unsafe { read_pose(master.at) };
+                let back = master.before(own, was);
+                static TICKS: AtomicU32 = AtomicU32::new(0);
+                if TICKS.fetch_add(1, Ordering::Relaxed) == 3000 && master.same < Master::SURE {
+                    tracing::warn!(?own, copy = ?was, "wheelie view: the title's own camera frame is not where it was, hair on the arms stays behind");
                 }
-                if let Some(made) = made {
+                if let Some(back) = back {
+                    static KEPT: AtomicBool = AtomicBool::new(false);
+                    if !KEPT.swap(true, Ordering::Relaxed) {
+                        tracing::info!("wheelie view: the title does not write its camera frame every tick; ours taken back first");
+                    }
                     // SAFETY: as above.
-                    unsafe { near.write_unaligned(made) };
+                    unsafe {
+                        write_pose(master.at, &back);
+                        write_pose(frame, &back);
+                    }
+                    was = back;
                 }
             }
+            hold_horizon(frame, level);
             if delta != [0.0; 3] {
                 // SAFETY: the verified title build's local camera frame.
                 let pos = (frame + FRAME_POSITION) as *mut [f32; 3];
@@ -243,6 +304,18 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
                     static REPORTED: AtomicBool = AtomicBool::new(false);
                     if !REPORTED.swap(true, Ordering::Relaxed) {
                         tracing::info!(?delta, "wheelie view: rider eye offset applied to first-person viewport");
+                    }
+                }
+            }
+            if master.at != 0 {
+                // SAFETY: as above.
+                let made = unsafe { read_pose(frame) };
+                if let Some(made) = master.after(was, made) {
+                    // SAFETY: as above; seen to be the frame the copy is made from.
+                    unsafe { write_pose(master.at, &made) };
+                    static SHARED: AtomicBool = AtomicBool::new(false);
+                    if !SHARED.swap(true, Ordering::Relaxed) {
+                        tracing::info!("wheelie view: shared with the title's own camera frame (hair on the arms follows)");
                     }
                 }
             }
@@ -265,6 +338,7 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
         Ok(()) => {
             // SAFETY: the caller's image, of the build checked above.
             unsafe { vehicle::know_image(base) };
+            MASTER.lock().unwrap_or_else(PoisonError::into_inner).at = base + MASTER_FRAME;
             crate::wheelie_view::start();
             if crate::wheelie_view::enabled() {
                 // SAFETY: as above, before any title thread.
@@ -318,13 +392,32 @@ mod tests {
     }
 
     #[test]
-    fn the_nearest_distance_moves_only_in_a_wheelie_and_only_if_known() {
-        assert_eq!(near_for_eyes(0.05, 7000.0, 1.0), Some(EYES_NEAR));
-        assert_eq!(near_for_eyes(0.05, 7000.0, 0.0), None);
-        assert_eq!(near_for_eyes(0.5, 7000.0, 1.0), None);
-        for (near, far) in [(0.0, 7000.0), (0.05, 0.0), (f32::NAN, 7000.0), (0.05, f32::NAN), (43.0, 0.05)] {
-            assert_eq!(near_for_eyes(near, far, 1.0), None);
+    fn the_titles_own_frame_gets_the_view_once_and_never_twice() {
+        let pose = |z: f32| [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [10.0, 20.0, z]];
+        let mut master = Master { at: 1, same: 0, ours: None };
+        // Not before it was seen to be the frame the copy is made from.
+        assert_eq!(master.before(pose(1.0), pose(1.0)), None);
+        assert_eq!(master.after(pose(1.0), pose(1.5)), None);
+        for _ in 0..Master::SURE {
+            assert_eq!(master.before(pose(1.0), pose(1.0)), None);
         }
+        assert_eq!(master.after(pose(1.0), pose(1.0)), None, "nothing changed, nothing written");
+        assert_eq!(master.after(pose(1.0), pose(1.5)), Some(pose(1.5)));
+        // The title wrote a new one: that is the base.
+        assert_eq!(master.before(pose(2.0), pose(2.0)), None);
+        assert_eq!(master.after(pose(2.0), pose(2.5)), Some(pose(2.5)));
+        // It did not: ours is taken back, however often.
+        for _ in 0..5 {
+            assert_eq!(master.before(pose(2.5), pose(2.5)), Some(pose(2.0)));
+            assert_eq!(master.after(pose(2.0), pose(2.5)), Some(pose(2.5)));
+        }
+        assert_eq!(master.after(pose(2.0), pose(f32::NAN)), None);
+        // Another frame altogether is never written.
+        let mut other = Master { at: 1, same: 0, ours: None };
+        for _ in 0..500 {
+            assert_eq!(other.before(pose(7.0), pose(1.0)), None);
+        }
+        assert_eq!(other.after(pose(1.0), pose(1.5)), None);
     }
 
     #[test]

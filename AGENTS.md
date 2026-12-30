@@ -2449,7 +2449,7 @@ quicker transitions, "it takes a while for the camera to level out ... maintain 
 
 The user on Batch 202: "it looks so much better", "the poses seemed accurate". Left: Jason's "pants, top half of his pants"; "after alot of up and downs eventually the camera started tweaking"; "weird haze clipping in my pov ... like arm hair".
 
-- **(The clothes' cause below was wrong, the view and the haze were seen fixed in the user's next clip: Batch 204.)**
+- **(The clothes' cause below was wrong: Batch 204. The haze's too, and it was NOT gone: Batch 210. Never call a picture fixed from a log line.)**
 - **Clothes:** the pelvis kept its seated lean in every pose, so standing legs were bent far back at the hip and spread ones 130 degrees forward; the shirt left the shorts at the back (knee and stand). vise.log of the clip: the helper bones
   follow the thigh, "(carried)" never came. Now ROOT turns about the hips (`hipTilt`): most of the way with the back, thighs within `HIP_BACK`..`HIP_FORWARD`, and in the knee pose on until the kneeling thigh is no longer behind the hips
   (at most `HOLLOW` more). ROOT's rotation was never written before: the script eases it in, reads it back and logs "hips turn with the pose" or "hips can't be turned; left as seated". If the shirt still gapes with the first of
@@ -2530,3 +2530,22 @@ The user: "make sure trainer mode and the mods etc are in parity with story mode
   in beside, noted in `trainer-files.txt`, and taken out before the next session (`Clear-SqTrainerFiles`). One ViceHook.dll: the Trainer's. No story mod on: as before.
 - Tested on scratch folders (33 checks, with a program that says its own path) and by drawing every tab. **Not seen in the game with both kinds of mods.** To watch: Better GPS on the Trainer's ViceHook, Homestead beside
   Vice Living, keys two mods share (trainer/MODS.md).
+
+## Batch 210 - Wheelies: the neck, the knee-knocker, arm hair, first person seated (user's five-minute clip of 30 December)
+
+The user: "my neck locks and tweaks out", "unable to do knee knocker and it bugs out for good", "you can see the haze alot i think its arm hair", in first person the buttons did not appear, and seated the view should be the game's own.
+Batch 204's clothes were seen right in that clip (Jason, side views of every pose).
+
+- **Knee-knocker and neck were one fault.** `advance_fit` threw away a good pose when the knee landed more than 6 mm from its mark; Jason on the CBR lands 9 mm off. All three seat profiles failed, or a fallback at the end of
+  his reach was taken: it failed about once a second on the road and he folded onto the tank, face down, and came up again (195-203 s). Now 3 cm, and a knee pose must also solve at 40 and 80 degrees with the body pushed both
+  ways. Every measured rider takes the first choice (16 tries); a failed solve is bridged .30 s.
+- The head turns towards the camera at most 50 degrees and comes round to the road again as the camera goes further to the side.
+- **Buttons gone in first person:** a body that was off for four ticks ended poses AND buttons for the lift and forgot the fitted poses; the switch of view (a cut) did it, and each lift after it was measured from the
+  first-person clip. In first person, and 1 s after it, that is no reason any more, once the hips were seen to follow. From outside: seated at once, buttons stay, third time off for the lift. Why the body is off in
+  first person is not known: look for "off by hands and right foot" in the log.
+- **First person seated is the game's own spot**, only held level. The way to the eyes follows the pose's share: up with the pose, down with it, at once when switched to in a pose.
+- **The haze is strand hair on the arms.** The title's camera frame is a global (RVA 0xA02CF40, 0xB0 bytes); about 50 functions read it, the viewport is made from a copy. We moved only the copy, so the hair stayed on the
+  screen where the title's camera had the arm. `fov.rs` `Master` puts the same axes and position into the global, once it was seen equal to the copy for 60 ticks, and takes them back first if the title has not written it
+  since. What writes it each tick was not found (nothing refers to it directly but a start-up copy at 0x5715807 and 0x5DB2BD0). The raised nearest distance of Batch 203 is gone: it cut the forearm.
+- Tested: Lua tests with new cases, Rust units, Windows compile, 8 s of rough riding per pose for six measured riders. **Not seen in the game.** Look at: hair with the arm in view, shadows and sound in a first-person pose
+  (they read the same frame), log lines "shared with the title's own camera frame" or "is not where it was".

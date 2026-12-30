@@ -532,9 +532,22 @@ function M.advance_fit(job,budget)
         if job.validation then
             local k,j=job.validation,job.blend
             local pose=M.solve(r,ref.ROOT,1,k,j/10,job.pitch,job.hands,0)
-            if not pose or (j==10 and k.kind=="knee" and length(sub(pose.world.L_Calf.p,k.knee))>=0.006) then
+            -- Rest on the cushion, not a millimetre fit: 6 mm threw away every pose of a
+            -- rider whose knee landed 9 mm off (Jason on the CBR), and the button was gone.
+            if not pose or (j==10 and k.kind=="knee" and length(sub(pose.world.L_Calf.p,k.knee))>=0.03) then
                 job.validation=nil
+            elseif j==10 and k.kind=="knee" and (job.ride or 0)<4 then
+                -- It must also carry the ride: a pose at the end of an arm's or a leg's
+                -- reach failed about once a second on the road, and each time the rider
+                -- folded onto the tank, face down, and came up again.
+                job.ride=(job.ride or 0)+1
+                local low,push=job.ride%2==1,job.ride<3 and 1 or -1
+                if not M.solve(r,ref.ROOT,1,k,1,low and 40 or 80,job.hands,0,nil,
+                    {pitch=low and 40 or 80,roll=0,bob=.03*push,lean=9*push,side=8*push,nod=0,yaw=0,tilt=0}) then
+                    job.validation=nil;job.ride=0
+                end
             elseif j==10 then
+                job.ride=0
                 local vertical=v(0,sin(rad(job.pitch)),cos(rad(job.pitch)))
                 k.headLift=dot(pose.head,vertical);k.hipLift=dot(k.shift,vertical)
                 return true,k
@@ -608,7 +621,9 @@ function M.live(s,dt,u)
     dip[2]=clamp(dip[2]-clamp(u.jolt or 0,-3,3)*.16,-.5,.5)
     local look=u.look or 0
     -- Looking back past the shoulder is the camera's business, not the neck's.
-    if abs(look)>75 then look=look>0 and math.max(0,150-look) or math.min(0,-150-look) end
+    -- From well to the side on the head comes round to the road again: held against its
+    -- stop for as long as the camera stood there, the neck looked locked.
+    if abs(look)>50 then look=(look>0 and 1 or -1)*math.max(0,50-(abs(look)-50)*.8) end
     if abs(look)<6 then look=steer*22 end
     return {pitch=u.pitch,rate=0,
         roll=roll,
@@ -616,7 +631,7 @@ function M.live(s,dt,u)
         lean=clamp(spring(s,"lean",7*brake-5*gas-rate*.16,1.15,.42,dt),-11,11)+1.1*sin(1.31*t)+.7*sin(2.77*t+1),
         side=clamp(spring(s,"side",5*steer-roll*.45,.95,.45,dt),-10,10)+1.0*sin(.93*t+.5)+.6*sin(2.13*t),
         nod=clamp(spring(s,"nod",-rate*.22+dip[2]*22+4*brake,1.9,.40,dt),-12,12)+1.0*sin(1.9*t+2),
-        yaw=clamp(spring(s,"yaw",look,1.25,.62,dt),-65,65)+2.2*sin(.53*t)+1.3*sin(1.21*t+2),
+        yaw=clamp(spring(s,"yaw",look,1.25,.62,dt),-55,55)+2.2*sin(.53*t)+1.3*sin(1.21*t+2),
         tilt=clamp(spring(s,"tilt",-roll*.4+steer*5,1.4,.45,dt),-14,14)}
 end
 -- Turn a movement into a body pose. Hands, feet and the knee stay on their

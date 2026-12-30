@@ -499,13 +499,14 @@ pitch=9;onground=true;step(24,1/30);freezeHelper=true;freezeHair=true;watchParke
 -- Simulate the actual VISE shared-channel behavior: the ROOT row may
 -- be accepted but ignored. No body overrides or misleading prompt may follow.
 R.reset() -- new mount, require fresh capability check
-rootWritable=false
+rootWritable=false;fp=false
 local prev=standingBatches
 pitch=60;onground=false
 step(90,1/30);pressed=true;step(60,1/30)
-assert(standingBatches-prev<40 and not label and not activeRows.ROOT,"a body that cannot be moved kept a distorted stance")
+assert(standingBatches-prev<40 and not activeRows.ROOT,"a body that cannot be moved kept a distorted stance")
 assert(not posed and not next(activeRows),"failed root should release all pose rows")
-prev=standingBatches
+prev=standingBatches;fp=true;step(20,1/30)
+assert(storage.sq_wheelie_view and storage.sq_wheelie_view:match("^%-?0%.00000,%-?0%.00000,%-?0%.00000,.*r1%.00$"),"seated in first person the view leaves the game's place")
 assert(storage.sq_wheelie_view,"seated in first person the horizon is held too")
 -- Failure must affect one lift only. After touching down, the next lift
 -- with a writable channel must automatically stand again.
@@ -556,9 +557,15 @@ assert(activeRows.ROOT and activeRows.ROOT.weight>.99)
 -- The bike moving on by a frame between two reads is not a mismatch, however often.
 for i=1,60 do jumpAfter=6+i%9;step(1) end;jumpAfter=nil;step(2)
 assert(next(activeRows) and has("SIT DOWN"),"a frame's travel between two reads sat the rider down")
-corruptRig=true;step(5)
+-- In first person, and for a second after the view was switched, a body that is off is
+-- no reason to give the pose up; seen from outside it is, but the buttons stay.
+corruptRig=true;step(30);assert(next(activeRows) and has("SIT DOWN"),"first person lost the pose and its buttons")
+corruptRig=false;fp=false;corruptRig=true;step(20);assert(next(activeRows),"the switch of view sat the rider down")
+corruptRig=false;step(90);assert(next(activeRows));corruptRig=true;step(5)
 assert(not next(activeRows),"gross mismatch did not release")
-corruptRig=false;step(15);assert(not next(activeRows) and not label,"corrupt stance reactivated")
+corruptRig=false;step(15);assert(not next(activeRows) and has("STAND UP"),"corrupt stance reactivated or its buttons gone")
+for i=1,2 do squarePressed=true;step(80);assert(has("SIT DOWN") and next(activeRows),"no second try");corruptRig=true;step(5);corruptRig=false end
+step(15);assert(not next(activeRows) and not label,"a body that is always off is offered for ever")
 -- A fresh ride for what the user asked for after seeing Batch 198 in the game.
 R.reset();pitch=9;onground=true;connected=true;fp=false;step(30,1/30)
 local function hairBehind()
@@ -648,8 +655,10 @@ for _,posing in ipairs({false,true}) do
  assert(not posing or has("SIT DOWN"),"a hop sat the rider down")
 end
 -- Cut short and up again at once: the view waits. Not up again: it goes back.
-do squarePressed=true;step(120);local was=eyes();pitch=89.5;step(3);pitch=60
- for i=1,60 do step(1);assert(storage.sq_wheelie_view and M.length(M.sub(eyes(),was))<.35 and M.length(eyes())>.1,"the view fell between two lifts "..i) end
+do if not has("SIT DOWN") then squarePressed=true end;step(120);assert(has("SIT DOWN"));local was=eyes();pitch=89.5;step(3);pitch=60
+ local jump=0
+ for i=1,60 do step(1);assert(storage.sq_wheelie_view,"no view between two lifts "..i);local e=eyes();jump=math.max(jump,M.length(M.sub(e,was)));was=e;if os.getenv("SHOW") then print(i,storage.sq_wheelie_view) end end
+ assert(jump<.40 and M.length(was)<.01,"the view did not ease down to the seat: "..jump)
  pitch=4;onground=true;step(90);assert(not storage.sq_wheelie_view,"the view stayed after the landing") end
 -- Clothes that the game itself moves with the pose are left alone.
 R.reset();freezeCloth=false;pitch=9;onground=true;step(30);pitch=60;onground=false;step(130);squarePressed=true;step(150)
