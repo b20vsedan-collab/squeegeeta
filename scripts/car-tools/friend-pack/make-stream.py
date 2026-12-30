@@ -49,19 +49,44 @@ def apply(d,b):
     b=bytearray(b);at=32
     for _ in range(u(d,24)):o,l=struct.unpack_from('<II',d,at);b[o:o+l]=d[at+8:at+8+l];at+=8+l
     assert at==len(d);return bytes(b)
-# ---- the checksum of a table two mods change
+# ---- the checksum of a table several mods change
 def psum(b):
     c=b.index(b'CHKS',len(b)-64);h=0x3FAC7125
     for i,x in enumerate(b):
         x=0 if c+8<=i<c+16 else x-256 if x>127 else x;h=(h+x)*1025&0xFFFFFFFF;h^=h>>6
     h=h*9&0xFFFFFFFF;h^=h>>11;return h*32769&0xFFFFFFFF,struct.unpack_from('>I',b,c+12)[0],c
-# Filler (the places of pointers that the game writes itself) that leaves the game's own checksum right with the first, the second or both: steer.c.
-# first mod: bytes 4 to 12, second: 0 to 4 and 12 to 20, from the first BB of the table's end.
-STEER={'113A37D950E3BEC5':('zx6r','cbr',bytes.fromhex('145682d2bd78d8971156587552440065c55e824e'))}
-def steered(h,me,b):
-    a,z,x=STEER[h];b=bytearray(b);s=stock(h);c=s.index(b'CHKS',len(s)-64);b[c:]=s[c:];f=s.index(b'\xbb'*32,len(s)-112)
-    for i,j in(((4,12),) if me==a else ((0,4),(12,20))):b[f+i:f+j]=x[i:j]
-    got,want,_=psum(b);assert got==want,('the checksum: run steer.c again',h,me);return bytes(b)
+# Every block of changes leaves the running sum as it found it, by the lowest bits of its own last six sizes (about a millionth of each). So the game's own
+# checksum stays right with any set of the mods, in whatever number.
+QUIET={'113A37D950E3BEC5'}
+def quiet(h,me,b):
+    import numpy as np
+    U=np.uint32;inv=U(pow(1025,-1,1<<32));sx=lambda v:v.astype(np.int8).astype(np.int32).astype(U)
+    def fw(x,v):x=(x+sx(v))*U(1025);return x^x>>U(6)
+    def bw(x,v):
+        z=x
+        for _ in range(5):z=x^z>>U(6)
+        return z*inv-sx(v)
+    s=stock(h);b=bytearray(b);c=s.index(b'CHKS',len(s)-64);b[c:]=s[c:];runs=[]
+    for k in range(c):
+        if b[k]!=s[k]:
+            if runs and k-runs[-1][1]<=64:runs[-1][1]=k+1
+            else:runs.append([k,k+1])
+    def walk(x,d,back=False):
+        for v in (reversed(d) if back else d):x=(bw if back else fw)(x,np.array([v],np.uint8))
+        return x
+    here=np.array([0x3FAC7125],U);at=0
+    for a,e in runs:
+        a&=~3;e=e+3&~3;own=[k for k in range(a,e,4) if b[k:k+4]!=s[k:k+4] and 1e-3<abs(struct.unpack_from('<f',b,k)[0])<1e3];assert len(own)>5,('too few sizes to change',me,a);k=own[-6:]
+        here=walk(here,s[at:a]);want=walk(here,s[a:e]);n=np.arange(1<<24,dtype=U);x=np.broadcast_to(walk(here,b[a:k[0]]),n.shape)
+        for t in range(3):x=fw(x,n>>U(8*t)&U(255));x=walk(x,b[k[t]+1:k[t+1]])
+        y=np.broadcast_to(walk(want,b[k[5]+1:e],True),n.shape)
+        for t in(5,4,3):
+            y=bw(y,n>>U(8*(t-3))&U(255))
+            if t>3:y=walk(y,b[k[t-1]+1:k[t]],True)
+        o=np.argsort(y);z=y[o];f=np.searchsorted(z,x);f[f==len(z)]=0;hit=np.flatnonzero(z[f]==x);assert len(hit),('no such bytes',me,a);i=hit[0];w=int(n[i])|int(n[o[f[i]]])<<24
+        for t in range(6):b[k[t]]=w>>8*t&255
+        assert walk(here,bytes(b[a:e]))[0]==want[0];here=want;at=e
+    got,want,_=psum(b);assert got==want,('the checksum',h,me);return bytes(b)
 # ---- the vehicles' information: ours is longer (lists of hidden bones at its end). Here it keeps its size: the lists go where the game has the
 # same one already, or in the room of the lists they replace.
 def blocks(b):t=q(b,0x38)-0x50000000;return [(u(b,t+16*k+4),q(b,t+16*k+8)-0x50000000) for k in range(struct.unpack_from('<H',b,0x4c)[0])],t
@@ -171,7 +196,7 @@ if __name__=='__main__':
                     while a>=0:
                         if not a%8:b[a:a+8]=struct.pack('<Q',nk);used.add(old)
                         a=b.find(x,a+1)
-                table(name,steered(name[3],i,b) if name[3] in STEER else bytes(b));continue
+                table(name,quiet(name[3],i,b) if name[3] in QUIET else bytes(b));continue
             v,g=u(r,0),u(r,4);gs=int(name[2],16)
             assert (v&15,g&15)==(gs&15,gs>>32&15),('another version than the game\'s',name);assert '/' not in name[0]
             open(k+'/stream/'+name[0],'wb').write(loose(v,g)+b)
