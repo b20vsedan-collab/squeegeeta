@@ -179,6 +179,9 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
   as one more (`-`) the vehicles' information grows by 1.1 MB each time.
 - **A second kind of design, the patterns** (slot 46268FEE, their paint in material 89BCCC12). They are drawn for the donor's own panels and land on yours as patches. Their records are of the same type (B07176AB) as the liveries', so
   they take pictures of your own too. Here: the default lettering in twelve colours; `livery-records.cs` takes `<record>=<picture>:<mask>`, so all share one mask. The Carbon RS has them too: not done for the ZX-6R. The Double-T wasn't looked at.
+- **A picture of one colour must be a small one** (64 x 64, streamed parts 0; `livery-pictures.cs` does it). Seen: scrolling the lettering colours crashed the game. The crash (`+0xfd193`, reading at index -1) is the
+  texture streamer giving parts back; its register rdx less r12, over 8, is the texture's place in the file: 1744, a silver of 4096 x 4096. All 12 were such. That the game's own small ones have no parts is in the files; why the
+  streamer lost count is a guess (a part of 800 bytes is there before the one before it is given back).
 - **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out.
 - **Hide lists of mirrors** hang in slots of their own (5A323121 left, 70E8DE62 right). The builder knows them now.
 - **Tail tidy:** all three plate mounts have `plate_r` in their lists; the third is cut to a short bracket with its two indicators, and its own `mod_plate_r` lies inside the tank.
