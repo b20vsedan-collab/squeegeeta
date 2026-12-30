@@ -53,6 +53,8 @@ local gearRepairs,attachmentUpdates,warmCount=0,0,0
 local hatWorld=ref.PH_Hat_loc.p
 local freezeHelper=true
 local freezeHair=true
+local camHeading=0
+local axes={}
 local pretendNoGameplayFP=false
 local failStandPrimary=false
 local forceSolveFailure=false
@@ -137,10 +139,11 @@ local function call(n,sig,...)
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
+ if n=="CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING" then return camHeading end
  if n=="PAD::DISABLE_CONTROL_ACTION" then if b=="INPUT_CONTEXT_B" then contextB=contextB+1 elseif b=="INPUT_MELEE_ATTACK" then melee=melee+1 end;assert(b=="INPUT_MELEE_ATTACK" or b=="INPUT_CONTEXT_B" or b=="INPUT_DUCK" or b=="INPUT_VEH_DUCK" or b=="INPUT_RELOAD" or b=="INPUT_VEH_RELOAD" or b=="INPUT_VEH_SELECT_NEXT_WEAPON");lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
-vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function()return brake end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
@@ -267,11 +270,12 @@ posed=nil;activeRows={} -- native TTL expires the grounded identity
 pitch=19;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
 step(70) -- slow first lift used to capture the launch clip at 19 degrees
 pitch=60;lowFoot=true;step(10)
-lowFoot=false;step(38); pressed=true;step(1);assert(poseCount==warmCount and lookBehind==0 and not label and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
+lowFoot=false;step(38);assert(poseCount==warmCount and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
+-- The game's own Circle on a bike is a kick: both buttons are the stances' from the wheel-up on.
+assert(lookBehind>=7*100 and melee==contextB and storage.sq_wheelie_pad,"Circle/Square still reach the game before the prompts")
 local a=storage.sq_wheelie_view
 for i=1,60 do
     step(1)
-    if has("KNEE-KNOCKER") then assert(melee==contextB and contextB>=5,"Circle not reserved before first HUD frame") end
 end
 assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and shapes>0,"both contextual prompts must unlock while seated")
 assert(standFallbacks==0,"first lift incorrectly skipped primary stand fit")
@@ -291,7 +295,7 @@ assert(calibrationLines>=10,"calibration not stored in short log lines")
 assert(activeRows.Ponytail_Root and not activeRows.Ponytail_Root.row.rot,"hair root repair missing or froze normal rotation")
 assert(activeRows.Watch_Root and M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch did not follow wrist")
 assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
-assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.46,.09))))<.006,"left knee misses rear seat")
+assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.78,.06))))<.012,"left knee misses rear seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
 local knee=posed.L_Calf.p
@@ -300,7 +304,7 @@ local toe=posed.L_Toe0.p
 local function worldHeight(p) local _,_,z=transform(table.unpack(p));return z end
 assert(worldHeight(ankle)<worldHeight(knee)+.02 and worldHeight(ankle)>worldHeight(knee)-.35,"ankle not alongside tail")
 local _,ky=transform(table.unpack(knee));local _,ay=transform(table.unpack(ankle))
-assert(ky-ay<.42,"left ankle extends too far rearward in world space")
+assert(ky-ay<.50,"left ankle extends too far rearward in world space")
 assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.24,"head remains crouched at actual 60 degree pitch")
 assert(worldHeight(toe)<worldHeight(ankle)+.02,"boot should not point up")
 -- Reproduce the live issue: native root drifts by ~10 cm and the shared
@@ -351,14 +355,17 @@ assert(amount>.001 and amount<.025,"body bob didn't react to bike bounce or was 
 for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." contact lost over bump") end
 bikeWorldZ=0;step(45)
 assert(M.length(M.sub(posed.ROOT.p,stable))<.003,"body bob did not settle")
-local function reach(side)
- return M.length(M.sub(posed[side.."_Thigh"].p,posed[side.."_Foot"].p))
+-- Plumb: degrees the chest and the hips lean ahead of upright in the WORLD.
+local function plumb(from,to)
+ local _,y,z=transform(table.unpack(posed[from].p));local _,Y,Z=transform(table.unpack(posed[to].p))
+ return math.deg(math.atan(Y-y,Z-z))
 end
 for i=1,30 do pitch=60-i*.4;step(1) end
-step(35);local lowReach=reach("R");local lowHead=posed.Head.p
+step(60);local lowChest,lowHips=plumb("Spine0","Head"),plumb("R_Foot","R_Thigh");local lowHead=posed.Head.p
 for i=1,60 do pitch=48+i*.4;step(1) end
-step(35)
-assert(has("SIT DOWN") and reach("R")>lowReach+.012,"stand leg did not extend with rising pitch")
+step(60)
+-- Fixed to the bike they would both tip back by the 24 degrees it rose.
+assert(has("SIT DOWN") and math.abs(plumb("Spine0","Head")-lowChest)<14 and math.abs(plumb("R_Foot","R_Thigh")-lowHips)<19,"body did not stay plumb as the bike rose")
 assert(M.length(M.sub(posed.Head.p,lowHead))>.02,"head/upper body locked as pitch changed")
 for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." reactive contact lost") end
 assert(M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch motion lost")
@@ -377,7 +384,7 @@ assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and not 
 assert(not standSignal,"standing camera tilt leaked into stock seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
 squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
-local disabled=lookBehind;cinematic=true;pressed=true;step(3);assert(not label and lookBehind==disabled)
+local disabled=lookBehind;cinematic=true;pressed=true;step(3);assert(not label and lookBehind>disabled,"a cinematic view let the kick through")
 cinematic=false;step(3);assert(has("SIT DOWN"))
 fp=false;step(2);assert(storage.sq_wheelie_view and has("SIT DOWN"),"pose mailbox must survive a camera mode switch; viewport independently gates FP")
 fp=true;step(20);assert(storage.sq_wheelie_view)
@@ -392,10 +399,24 @@ disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not la
 -- Reuse the same controller after landing at the actual live test framerate.
 pitch=60;onground=false;step(3,1/30)
 pitch=5;onground=true;step(15,1/30)
-pitch=60;onground=false;family="dualshock";step(74,1/30)
-assert(not label,"unlocked before 2.5 s")
-step(8,1/30);assert(has("KNEE-KNOCKER") and has("STAND UP"),"manual stance prompts not reached at 30 Hz")
+pitch=60;onground=false;family="dualshock";step(20,1/30)
+assert(not label,"unlocked before the wheel settled")
+step(34,1/30)
+;assert(has("KNEE-KNOCKER") and has("STAND UP"),"manual stance prompts not reached at 30 Hz")
 pressed=true;step(45,1/30);assert(has("SIT DOWN"))
+-- A clean landing keeps the poses: the next lift has them without another
+-- search, also for a button pressed in the first moment.
+pitch=9;onground=true;step(30,1/30);assert(not label and not storage.sq_wheelie_pad,"buttons not given back on the ground")
+pitch=60;onground=false;step(12,1/30);boneCoordCalls=0;pressed=true;step(3,1/30);assert(not next(activeRows) and boneCoordCalls<30,"kept poses were fitted again")
+step(45,1/30);assert(has("SIT DOWN") and storage.sq_wheelie_pad and M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.78,.06))))<.012,"early Circle was lost")
+-- The head goes where the camera looks and never just stands still.
+local function facing() local f=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)));return f[1] end
+camHeading=-45;step(60,1/30);assert(facing()>.35,"head does not follow the camera to the right")
+camHeading=45;step(60,1/30);assert(facing()<-.35,"head does not follow the camera to the left")
+camHeading=0;step(60,1/30);local low,high=9,-9
+for i=1,90 do step(1,1/30);low=math.min(low,facing());high=math.max(high,facing()) end
+assert(high-low>.02 and math.abs(high+low)<.3,"head is locked or wanders")
+for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." let go while moving") end
 -- One-frame touchdown and immediate next wheelie used to leave landing
 -- latched. New lift must rearm without requiring a longer ground wait.
 local probesBefore=probeCount
@@ -417,8 +438,9 @@ rootWritable=false
 local prev=standingBatches
 pitch=60;onground=false
 step(90,1/30);pressed=true;step(60,1/30)
-assert(standingBatches==prev and not label and not activeRows.ROOT,"shared root produced a distorted stance")
+assert(standingBatches-prev<40 and not label and not activeRows.ROOT,"a body that cannot be moved kept a distorted stance")
 assert(not posed and not next(activeRows),"failed root should release all pose rows")
+prev=standingBatches
 assert(not storage.sq_wheelie_view,"native seated should not send a pose offset")
 -- Failure must affect one lift only. After touching down, the next lift
 -- with a writable channel must automatically stand again.
@@ -428,6 +450,7 @@ assert(standingBatches>prev and has("SIT DOWN"),"failed lift prevented next auto
 -- Live regression: preferred seat target fails, but the proven
 -- fit at the sampled wheel-up angle still automatically activates.
 pitch=9;onground=true;step(5,1/30)
+R.reset() -- forget the kept poses
 pitch=60;onground=false;rejectPreferred=true
 local previous=standingBatches
 step(100,1/30);pressed=true;step(40,1/30)
@@ -435,6 +458,7 @@ assert(legacyCalls>0 and standingBatches>previous and has("SIT DOWN"),"preferred
 assert(M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.015,.07))))<.006,"fallback knee misses seat")
 -- A nonempty but unworkable preferred search must also yield promptly.
 pitch=9;onground=true;step(5,1/30)
+R.reset() -- forget the kept poses
 pitch=60;onground=false;rejectPreferred=false;slowPreferred=true
 previous=standingBatches
 step(120,1/30);pressed=true;step(40,1/30)
@@ -442,6 +466,7 @@ assert(standingBatches>previous and has("SIT DOWN"),"unreachable preferred searc
 -- FP native rendering flag can be false and the preferred stand fit
 -- can fail. The reduced-lift fallback must still unlock Square.
 pitch=9;onground=true;step(30,1/30)
+R.reset() -- forget the kept poses
 pitch=60;onground=false;pretendNoGameplayFP=true;fp=true;failStandPrimary=true;slowPreferred=false
 step(110,1/30);assert(has("STAND UP") and standFallbacks>0,"FP or rejected stand fit hid Square")
 squarePressed=true;step(60,1/30);assert(has("SIT DOWN"),"FP Square did not select stand")

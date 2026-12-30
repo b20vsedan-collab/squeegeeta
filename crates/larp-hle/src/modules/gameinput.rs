@@ -1072,7 +1072,7 @@ impl Hub {
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
         stats::poll_begins();
-        let (pads, keys) = {
+        let (mut pads, keys) = {
             let asked = Instant::now();
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
@@ -1096,6 +1096,13 @@ impl Hub {
         // Neutralise mapped mouse buttons as well as host keys/pads while
         // the settings overlay or pipeline prewarm owns input.
         let blocked = menu_input(&pads, &keys) || larp_gpu::pipeline::holding_input();
+        // Circle and Square belong to the rider's stances while a wheelie is on. The
+        // mod reads the pad itself, and our own menus (above) still get them.
+        for (slot, pad) in pads.iter_mut().enumerate() {
+            if let Some(pad) = pad {
+                pad.buttons = crate::wheelie_view::hold_buttons(slot, B | X, pad.buttons);
+            }
+        }
         let events = self.state().poll(&self.devices, pads, keys, blocked);
         stats::polled();
         self.deliver(events);

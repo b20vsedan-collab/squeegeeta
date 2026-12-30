@@ -5,7 +5,7 @@ local v=M.v
 local function near(a,b,t) assert(math.abs(a-b)<(t or 0.0001),tostring(a)..' vs '..tostring(b)) end
 for _,hz in ipairs({30,60,120}) do
     local s=M.new_state();local dt=1/hz;local both={knee=true,stand=true}
-    for i=1,math.floor(2.4*hz) do s=M.step(s,dt,true,true,65,0,i==10 and "knee" or nil,both,true) end
+    for i=1,math.floor(.8*hz) do s=M.step(s,dt,true,true,65,0,i==10 and "knee" or nil,both,true) end
     assert(s.active and not s.unlocked and s.k==0 and s.s==0 and s.lean==1)
     for i=1,math.ceil(.2*hz) do s=M.step(s,dt,true,true,65,0,nil,both,true) end
     assert(s.unlocked and s.target=="seated" and s.k+s.s==0)

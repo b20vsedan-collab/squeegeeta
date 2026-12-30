@@ -121,6 +121,10 @@ function M.prepare(ref)
     if length(sub(ref.Head.p,ref.Pelvis.p))<0.3 or length(sub(ref.Head.p,ref.Pelvis.p))>0.95 then return nil end
     return r
 end
+-- Measured in the reference clip: degrees of torso lean ahead of plumb, how far
+-- the knee's hip sits back of plumb, and metres the standing hips sit behind the
+-- pegs, all at the pitch the clip is ridden at.
+M.RIDE,M.LEAN,M.KNEE_BACK,M.STAND_BACK=60,27,2,.38
 local function rigid(ref,pivot,shift,rot,name)
     local a=ref[name]; return frame(add(add(pivot,shift),rotate(rot,sub(a.p,pivot))),qmul(rot,a.q))
 end
@@ -217,13 +221,13 @@ end
 -- A fitting job first rejects hip positions that cannot preserve both leg lengths.
 -- Search toward the desired pose first, then validate one blend sample per work item.
 local function foldedLeg(knee,calf,pitch)
-    -- The video shows the shin following the tail in BIKE space, not
-    -- pointing up into the world. Keep the ankle beside the tail and the
-    -- toe angled downward/outboard (rather than a high heel kick).
-    local ankle=add(knee,mul(unit(v(-.32,-.49,.81)),calf))
+    -- The reference clip: the shin lies straight back over the tail, level or
+    -- a little down in the WORLD at a riding pitch near 60 degrees, the boot
+    -- close to the middle of the tail and its toe hanging down behind.
+    local ankle=add(knee,mul(unit(v(-.10,-.52,.80)),calf))
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
     local forward=v(0,cos(rad(pitch)),-sin(rad(pitch)))
-    local toe=unit(add(add(mul(vertical,-.90),mul(forward,-.25)),v(-.25,0,0)))
+    local toe=unit(add(add(mul(vertical,-.90),mul(forward,-.25)),v(-.10,0,0)))
     return ankle,toe
 end
 function M.begin_fit(r,rear,pitch,hands,profile)
@@ -235,8 +239,8 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     -- A pillion often sits higher than the native seated hips. Do not
     -- reject it using a fixed bike-local pelvis plane. Let the actual two
     -- limb lengths and arm reach decide whether a pose is possible.
-    local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.14,.015,.065) or clamp((r.seatSpan or .42)*.46,.05,.20))
-    local knee=rear and add(rear,v(-0.07,forward,legacy and .07 or .09)) or ref.L_Calf.p
+    local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.30,.03,.13) or clamp((r.seatSpan or .42)*.78,.09,.34))
+    local knee=rear and add(rear,v(-0.07,forward,legacy and .07 or .06)) or ref.L_Calf.p
     if not isStand and length(sub(knee,ref.Pelvis.p))>1.0 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
     local calf=length(sub(ref.L_Foot.p,ref.L_Calf.p))
@@ -249,38 +253,38 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     local rthigh=length(sub(ref.R_Calf.p,ref.R_Thigh.p))
     local rcalf=length(sub(ref.R_Foot.p,ref.R_Calf.p))
     local oldtorso=sub(ref.Head.p,ref.Spine0.p)
-    -- Rank support in the typical riding attitude, independently of the
-    -- extreme pitch used for reach validation.
-    local support=clamp((r.samplePitch or 42)+14,52,65)
-    local want=clamp(pitch+5,25,85)
-    local standPitch=clamp((r.samplePitch or pitch)+16,48,68)
-    if isStand then want=clamp(standPitch-12,30,60) end
+    -- Poses are ranked at the pitch a wheelie is really ridden at, not at the
+    -- highest one the slider allows: ranking at 78 degrees gave a rider bolt
+    -- upright over the bars. Both leans are measured from the reference clip,
+    -- M.reactive keeps them there while the bike's own pitch changes.
+    local support=M.RIDE-(legacy and 0 or M.KNEE_BACK)
+    local want=legacy and clamp(pitch+5,25,85) or M.RIDE+M.LEAN
+    local standPitch=M.RIDE
     local vertical=v(0,sin(rad(pitch)),cos(rad(pitch)))
-    local oldTorsoHeight=dot(oldtorso,vertical)
     local hips,angles={},{}
     if isStand then
         -- Both verified native rider pegs remain fixed. No fabricated
         -- passenger peg on models that don't expose one. Raise the hips
         -- by real leg reach and choose torso by grip contact.
-        -- The previous "tallest" score put the hips and shoulders
-        -- towards the handlebar at typical 50-65 degree live pitches.
-        -- Rank the hips against the observed balance range, not the
-        -- maximum configured wheelie angle. Keep some arm extension.
-        for h=20,85,5 do angles[#angles+1]=h end
-        local up=v(0,sin(rad(standPitch)),cos(rad(standPitch)))
+        for h=20,110,5 do angles[#angles+1]=h end
         local fw=v(0,cos(rad(standPitch)),-sin(rad(standPitch)))
-        for h=15,profile=="stand-relaxed" and 75 or 60,15 do
-            for _,dz in ipairs(profile=="stand-relaxed" and {.10,.15,.20,.25} or {.24,.30,.36,.40,.44,.48}) do
+        local peg=mix(ref.L_Foot.p,ref.R_Foot.p,.5)
+        local seat=mix(ref.L_Thigh.p,ref.R_Thigh.p,.5)
+        local relaxed=profile=="stand-relaxed"
+        for h=0,75,15 do
+            for _,dz in ipairs(relaxed and {.10,.15,.20,.25} or {.16,.20,.24,.28,.32,.36,.40,.44}) do
                 local shift=mul(v(0,sin(rad(h)),cos(rad(h))),dz)
                 local lk=bend(add(ref.L_Thigh.p,shift),nil,ref.L_Foot.p,ref.L_Calf.p,thigh,calf)
                 local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
-                if lk and rk and (profile=="stand-relaxed" or shift[3]>=.175) then
+                if lk and rk and (relaxed or shift[3]>=.10) then
                     local lreach=length(sub(add(ref.L_Thigh.p,shift),ref.L_Foot.p))/(thigh+calf)
                     local rreach=length(sub(add(ref.R_Thigh.p,shift),ref.R_Foot.p))/(rthigh+rcalf)
-                    -- Leave real joint travel for suspension and pitch response.
+                    -- Hips behind the pegs, knees soft: room for the ride to
+                    -- move the body before a leg runs out.
                     local reach=(lreach+rreach)*.5
+                    local behind=-dot(sub(add(seat,shift),peg),fw)
                     if math.max(lreach,rreach)<.965 then
-                        hips[#hips+1]={shift=shift,cost=-dot(shift,up)*2+math.max(0,dot(shift,fw))*3+abs(reach-.87)*4}
+                        hips[#hips+1]={shift=shift,cost=abs(behind-M.STAND_BACK)*4+abs(reach-.88)*4}
                     end
                 end
             end
@@ -302,7 +306,7 @@ function M.begin_fit(r,rear,pitch,hands,profile)
             local rk=bend(add(ref.R_Thigh.p,shift),nil,ref.R_Foot.p,ref.R_Calf.p,rthigh,rcalf)
             if lk and rk and length(sub(lk,knee))<0.006 then
                 local cost=legacy and (abs(h-want)*0.008+abs(shift[1])*3+abs(shift[2])*0.5)
-                    or (abs(h-support)*.055+abs(shift[1])*.4-hipLift)
+                    or (abs(h-support)*.03+abs(shift[1])*.4)
                 hips[#hips+1]={shift=shift,cost=cost}
             end
         end
@@ -313,28 +317,9 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     table.sort(angles,function(a,b) return abs(a-want)<abs(b-want) end)
     -- A cheap priority ordering, not an exhaustive IK pass in the tick callback.
     local candidates={}
-    local angleScore={}
-    local up=v(0,sin(rad(standPitch)),cos(rad(standPitch)))
-    local fw=v(0,cos(rad(standPitch)),-sin(rad(standPitch)))
-    local grip=hands and hands.R.p or ref.R_Hand.p
-    local torsoLen=length(oldtorso)
-    for _,t in ipairs(angles) do
-        local head=add(ref.Spine0.p,mul(v(0,sin(rad(t)),cos(rad(t))),torsoLen))
-        angleScore[t]={height=torsoLen*cos(rad(t-pitch))-oldTorsoHeight,
-            up=dot(sub(head,ref.Head.p),up),behind=dot(sub(head,grip),fw)}
-    end
-    local clearance=profile=="stand-relaxed" and -.16 or -.28
     for i,h in ipairs(hips) do
-        local rise=dot(h.shift,vertical)
-        local standRise,standBehind=dot(h.shift,up),dot(h.shift,fw)
         for _,t in ipairs(angles) do
-            local a=angleScore[t]
-            local cost=legacy and (h.cost+abs(t-want)*.015) or (h.cost-(rise+a.height)*5+abs(t-want)*.001)
-            if not isStand and not legacy then cost=h.cost+abs(t-support-6)*.024-rise end
-            if isStand then
-                cost=h.cost-2*(a.up+standRise)+abs(a.behind+standBehind-clearance)*8+abs(t-want)*.018
-            end
-            candidates[#candidates+1]={i=i,angle=t,cost=cost}
+            candidates[#candidates+1]={i=i,angle=t,cost=h.cost+abs(t-want)*(legacy and .015 or .02)}
         end
     end
     table.sort(candidates,function(a,b) return a.cost<b.cost end)
@@ -369,7 +354,7 @@ function M.advance_fit(job,budget)
             local rot=arc(job.oldtorso,v(0,sin(rad(c.angle)),cos(rad(c.angle))))
             local axis=v(0,sin(rad(c.angle)),cos(rad(c.angle)))
             local isStand=job.profile=="stand" or job.profile=="stand-relaxed"
-            local straight=(job.profile=="height" or isStand) and .8 or 0
+            local straight=(job.profile=="height" or isStand) and .5 or 0
             local out=body(r,shift,rot,nil,nil,straight,axis)
             local delta=sub(out.Head.p,ref.Head.p)
             local highEnough=job.profile=="legacy" and delta[3]>.08 or
@@ -398,39 +383,86 @@ function M.seated(r)
     return {bones={},head=v(0,0,0),world=r.ref,stockHead=r.ref.Head.p,stockQ=r.ref.Head.q,shift=v(0,0,0)}
 end
 
--- Pose response is driven by actual bike movement. No authored oscillation.
--- All displacement stays within measured reach and is solved back to the
--- same contacts. A knee-on-seat rider pivots the hip around the knee rather
--- than sliding the knee along the seat.
+-- What keeps the rider alive. Every part of the body is a mass on a spring that
+-- the ride pushes: it lags, swings past and comes to rest, none of them together.
+-- u: pitch, rate (deg, deg/s), roll (deg), jolt (m/s the bike was just thrown up),
+-- steer (-1..1, right +), gas and brake (0..1), look (deg the camera looks right).
+local function spring(s,name,target,hz,damp,dt)
+    local a=s[name];if not a then a={0,0};s[name]=a end
+    local w=6.2831853*hz
+    a[2]=(a[2]+(target-a[1])*w*w*dt)/(1+2*damp*w*dt)
+    a[1]=a[1]+a[2]*dt
+    return a[1]
+end
+function M.new_life() return {t=0} end
+function M.live(s,dt,u)
+    dt=clamp(dt,.001,.05);s.t=s.t+dt
+    local t,rate,roll=s.t,clamp(u.rate or 0,-60,60),clamp(u.roll or 0,-25,25)
+    local gas,brake,steer=clamp(u.gas or 0,0,1),clamp(u.brake or 0,0,1),clamp(u.steer or 0,-1,1)
+    local dip=s.dip;if not dip then dip={0,0};s.dip=dip end
+    dip[2]=clamp(dip[2]-clamp(u.jolt or 0,-3,3)*.16,-.5,.5)
+    local look=u.look or 0
+    -- Looking back past the shoulder is the camera's business, not the neck's.
+    if abs(look)>75 then look=look>0 and math.max(0,150-look) or math.min(0,-150-look) end
+    if abs(look)<6 then look=steer*22 end
+    return {pitch=u.pitch,rate=0,
+        roll=roll,
+        bob=clamp(spring(s,"dip",0,2.1,.38,dt),-.035,.035)+.002*sin(1.7*t),
+        lean=clamp(spring(s,"lean",7*brake-5*gas-rate*.16,1.15,.42,dt),-11,11)+1.1*sin(1.31*t)+.7*sin(2.77*t+1),
+        side=clamp(spring(s,"side",5*steer-roll*.45,.95,.45,dt),-10,10)+1.0*sin(.93*t+.5)+.6*sin(2.13*t),
+        nod=clamp(spring(s,"nod",-rate*.22+dip[2]*22+4*brake,1.9,.40,dt),-12,12)+1.0*sin(1.9*t+2),
+        yaw=clamp(spring(s,"yaw",look,1.25,.62,dt),-65,65)+2.2*sin(.53*t)+1.3*sin(1.21*t+2),
+        tilt=clamp(spring(s,"tilt",-roll*.4+steer*5,1.4,.45,dt),-14,14)}
+end
+-- Turn a movement into a body pose. Hands, feet and the knee stay on their
+-- contacts: hips swing about the pegs or the knee, never slide along the seat.
 function M.reactive(r,knock,motion)
     if type(motion)~="table" then return knock end
-    local p=M.clamp(motion.pitch or 60,28,82)
-    local change=clamp(p-58,-25,22)
-    local bob=clamp(motion.bob or 0,-.018,.018)
-    local rate=clamp(motion.rate or 0,-45,45)
+    local p=clamp(motion.pitch or M.RIDE,35,86)
+    local change=clamp(p-M.RIDE,-20,22)
+    local bob=clamp(motion.bob or 0,-.037,.037)
+    local lean,side=motion.lean or 0,motion.side or 0
     local share=knock.kind=="stand" and 0 or (knock.kneeShare or 1)
     local shift=knock.shift
-    local up=v(0,sin(rad(p)),cos(rad(p)))
+    local function about(point,hip,turn)
+        local rel=sub(add(hip,knock.shift),point)
+        return sub(rotate(axisq(v(1,0,0),rad(turn)),rel),rel)
+    end
+    -- The body stays plumb in the world as the bike comes up and goes down.
     if share<1 then
-        -- Rising wheelie: extend legs progressively; dip: absorb with knees.
-        local amount=clamp(change*.0017+bob,-.043,.043)*(1-share)
-        shift=add(shift,mul(unit(knock.shift) or up,amount))
+        local hip=mix(r.ref.L_Thigh.p,r.ref.R_Thigh.p,.5)
+        local peg=mix(r.ref.L_Foot.p,r.ref.R_Foot.p,.5)
+        local legs=unit(sub(add(hip,knock.shift),peg)) or v(0,0,1)
+        -- Knees soak up a bump and give a little as the body leans on the bars.
+        local move=add(about(peg,hip,clamp(-change*.42+lean*.25,-9,9)),mul(legs,bob-abs(lean)*.0012))
+        shift=add(shift,mul(add(move,v(side*.0022,0,0)),1-share))
     end
     if share>0 then
-        local hip=add(r.ref.L_Thigh.p,knock.shift)
-        local rel=sub(hip,knock.knee)
-        local turn=rad(clamp(-change*.35-rate*.045+bob*150,-5,5)*share)
-        shift=add(shift,sub(rotate(axisq(v(1,0,0),turn),rel),rel))
+        shift=add(shift,mul(about(knock.knee,r.ref.L_Thigh.p,clamp(-change*.40+lean*.35+bob*130,-9,9)),share))
+    end
+    -- A leg on its peg runs out gradually, instead of the whole solve failing
+    -- on one frame and the body jumping to a smaller movement.
+    for _,s in ipairs({"R","L"}) do
+        local weight=s=="R" and 1 or 1-share
+        if weight>0 then
+            local ref=r.ref;local hip,peg=ref[s.."_Thigh"].p,ref[s.."_Foot"].p
+            local most=length(sub(ref[s.."_Calf"].p,hip))+length(sub(peg,ref[s.."_Calf"].p))
+            local way=sub(add(hip,shift),peg);local far=length(way)
+            local soft,limit=.94*most,.99*most
+            if far>soft then
+                local kept=soft+(limit-soft)*(1-math.exp(-(far-soft)/(limit-soft)))
+                shift=sub(shift,mul(way,(far-kept)/far*weight))
+            end
+        end
     end
     local out={}
     for key,value in pairs(knock) do out[key]=value end
     out.shift=shift
-    -- Upper body subtly shifts relative to the seat as pitch changes;
-    -- wrists and feet remain constrained by the IK.
-    out.angle=knock.angle+clamp(change*.27-rate*.065+bob*105,-8,8)
+    out.angle=knock.angle+clamp(change*.62,-13,13)+lean+bob*140
+    out.side=side
     out.gazePitch=p
-    out.gazeRate=rate
-    out.gazeRoll=clamp(motion.roll or 0,-14,14)
+    out.gazeRoll=motion.tilt or clamp(motion.roll or 0,-14,14)
+    out.gazeYaw,out.gazeNod=motion.yaw or 0,motion.nod or 0
     return out
 end
 
@@ -445,7 +477,12 @@ local function trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     local bounce=mul(v(0,sin(rad(pitch)),cos(rad(pitch))),clamp(type(motion)=="number" and motion or 0,-.018,.018)*k)
     shift=add(shift,bounce)
     local torso=sub(ref.Head.p,ref.Spine0.p)
-    local dir=mix(torso,mul(v(0,sin(rad(knock.angle)),cos(rad(knock.angle))),length(torso)),k)
+    -- The chest does not travel in step with the hips: it folds towards the
+    -- bars while the legs are pushing and opens again as they arrive.
+    local fold=sin(math.pi*clamp(k,0,1))*7
+    local chest,over=rad(knock.angle+fold),rad(knock.side or 0)
+    local late=k*k*(3-2*k)*.35+k*.65
+    local dir=mix(torso,mul(v(sin(over),sin(chest)*cos(over),cos(chest)*cos(over)),length(torso)),late)
     local rot=arc(torso,dir)
     local rootTarget=knock.rootBase and add(mix(knock.rootBase,add(ref.ROOT.p,knock.shift),k),bounce) or nil
     local out=body(r,shift,rot,shared,rootTarget,(knock.straight or 0)*k,dir)
@@ -463,7 +500,7 @@ local function trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     -- Use the same arc for stand-to-knee and for the reverse transition.
     local phase=k*(knock.kind=="stand" and 0 or (knock.kneeShare or 1))
     local sweep=4*phase*(1-phase)
-    lefttip=add(lefttip,v(-.065*sweep,0,.045*sweep))
+    lefttip=add(lefttip,v(-.115*sweep,0,.045*sweep))
     leftpole=add(leftpole,v(-.15*sweep*phase*phase,0,.11*sweep*phase))
     local rq=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1)*k)),ref.R_Foot.q))
     if not chain(r,out,"L_Thigh","L_Calf","L_Foot",lefttip,leftpole,nil)
@@ -479,35 +516,28 @@ local function trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
         local target=normq(qmul(arc(rotate(q,toeLocal),toeDir),q))
         out.L_Foot.q=blendq(ref.L_Foot.q,target,k*(knock.kneeShare or 1))
     end
-    -- Build the neck from its native local joint frames. Use a compliant
-    -- distributed correction, not a rigid neck block aimed at a fixed point.
+    -- The neck hangs off the live chest from its native local joints, then the
+    -- four joints share a turn towards where the rider looks. The look lags the
+    -- bike and swings with it (M.live), so the head is carried, not pinned.
     for _,n in ipairs(necks) do out[n]=worldof(out[par[n]],r.loc[n]) end
     local gaze=knock.gazePitch or pitch
     local vertical=v(0,sin(rad(gaze)),cos(rad(gaze)))
     local forward=v(0,cos(rad(gaze)),-sin(rad(gaze)))
-    local nd=unit(sub(out.Head.p,out.Neck0.p))
-    local roll=knock.gazeRoll or 0
-    local lag=knock.gazeRate or 0
-    if nd then
-        local desired=unit(add(add(vertical,mul(forward,.14)),v(-roll*.012,0,0)))
-        local angle=math.acos(clamp(dot(nd,desired),-1,1))
-        local q=blendq({0,0,0,1},arc(nd,desired),k*math.min(.38,rad(12)/math.max(angle,1e-6)))
-        for i,n in ipairs(necks) do
-            local base=worldof(out[par[n]],r.loc[n])
-            if i<4 then
-                local part=blendq({0,0,0,1},q,i==1 and .52 or (i==2 and .31 or .17))
-                base.q=normq(qmul(part,base.q))
-            end
-            out[n]=base
-        end
-    end
-    -- Allow the head to lag a little behind balance corrections rather than
-    -- pinning it to one world heading. Keep the correction bounded.
+    local yaw,nod=rad(clamp(knock.gazeYaw or 0,-70,70)),rad(clamp(knock.gazeNod or 0,-15,15)-4)
     local look=unit(v(.055267,.278055,-.000191))
     local face=unit(rotate(out.Head.q,look))
-    local wanted=unit(add(add(forward,mul(vertical,clamp(-lag*.003,-.12,.12))),v(-roll*.008,0,0)))
+    local wanted=add(mul(add(mul(forward,cos(yaw)),v(sin(yaw),0,0)),cos(nod)),mul(vertical,sin(nod)))
     local angle=math.acos(clamp(dot(face,wanted),-1,1))
-    local correction=blendq({0,0,0,1},arc(face,wanted),k*math.min(.68,rad(36)/math.max(angle,1e-6)))
+    local turn=arc(face,wanted)
+    -- Keep the crown up (its own tilt on top), a bare arc rolls the head over.
+    local crown=rotate(qmul(turn,out.Head.q),v(1,0,0))
+    local lean=rad(knock.gazeRoll or 0)
+    local top=add(mul(vertical,cos(lean)),mul(cross(wanted,vertical),sin(lean)))
+    top=unit(sub(top,mul(wanted,dot(top,wanted)))); crown=unit(sub(crown,mul(wanted,dot(crown,wanted))))
+    if top and crown then
+        turn=qmul(axisq(wanted,clamp(atan2(dot(wanted,cross(crown,top)),dot(crown,top)),-.6,.6)),turn)
+    end
+    local correction=blendq({0,0,0,1},normq(turn),k*math.min(.92,rad(58)/math.max(angle,1e-6)))
     -- Share gaze across the chain. Rebuild child offsets after each
     -- rotation so head helpers follow the same transform as the skull.
     local parent=out.Spine6
@@ -535,11 +565,12 @@ end
 function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     local pose=trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     if pose or type(motion)~="table" then return pose end
-    -- At reach limits relax body travel while keeping gaze and contacts.
-    local fixed={}
-    for key,value in pairs(knock) do fixed[key]=value end
-    fixed.gazePitch, fixed.gazeRate, fixed.gazeRoll=motion.pitch,motion.rate,motion.roll
-    return trySolve(r,root,lean,fixed,k,pitch,hands,brake,shared,nil)
+    -- Out of reach: the same movement, half as far. Contacts always win.
+    local less={}
+    for key,value in pairs(motion) do less[key]=value end
+    for _,key in ipairs({"bob","lean","side"}) do less[key]=(motion[key] or 0)*.35 end
+    less.pitch=M.RIDE+((motion.pitch or M.RIDE)-M.RIDE)*.4
+    return trySolve(r,root,lean,knock,k,pitch,hands,brake,shared,less)
 end
 
 function M.solve_styles(r,root,lean,knee,stand,wk,ws,pitch,hands,brake,shared,motion)
@@ -554,6 +585,7 @@ function M.solve_styles(r,root,lean,knee,stand,wk,ws,pitch,hands,brake,shared,mo
     return M.solve(r,root,lean,blend,total,pitch,hands,brake,shared,motion)
 end
 
+M.UNLOCK=.9
 -- State separate from the physics controller. Landing is latched until contact.
 function M.new_state() return {active=false,time=0,unlocked=false,standing=false,target="seated",landing=false,touched=false,down=0,contact=0,lean=0,k=0,s=0} end
 local function approach(a,b,dt,duration)
@@ -578,7 +610,7 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
         if pitch<12 then s.landing=true end
         if pitch<29 and rate< -4 then s.down=s.down+dt else s.down=math.max(0,s.down-dt*2) end
         if s.down>=0.16 then s.landing=true end
-        if not s.landing and s.time>=2.5 and ready and (ready.knee or ready.stand) then s.unlocked=true end
+        if not s.landing and s.time>=M.UNLOCK and ready and (ready.knee or ready.stand) then s.unlocked=true end
         if s.unlocked and not s.landing and toggle and ready and ready[toggle] then
             s.target=s.target==toggle and "seated" or toggle
         end
