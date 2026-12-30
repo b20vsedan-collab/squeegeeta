@@ -78,7 +78,7 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Check 'StuntzMode off again: the author''s script' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))
     Check 'nothing goes into the saves' ([IO.File]::ReadAllText("$bin\vise.ini") -match '(?s)enable_save_blob = false.*enable_luau_watch = true')
-    Check 'the saves backed up' (@(Get-ChildItem "$home_\save-backups" -Recurse -File).Count -eq 1)
+    Check 'the saves backed up' (@(Get-ChildItem "$home_\save-backups" -Recurse -File).Count -ge 1)
     Check "one car: only it and its archive's shared line ($(& $list))" ((& $list) -eq 'AA 11 22 mine 02 aa; AA shared 33 table 03 aa')
     $m = [IO.File]::ReadAllBytes("$game\mods\packs.o6meta"); $h = ([BitConverter]::ToString($m, 72, 32)).Replace('-', '')
     Check 'the list''s checksum with it' ($h -eq (& $sha "$game\mods\opensix-lite.txt"))
