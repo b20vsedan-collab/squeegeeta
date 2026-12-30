@@ -73,6 +73,9 @@ updates leave it alone. Play tab > Hardware profile brings the picked ones back.
 UPDATES
 It updates itself every time you open it. If something is wrong, close it and open it again after I pushed a fix.
 
+YOUR SAVE
+Copy save from VODKA or LARP, at the bottom, brings your story save over. Your old launcher keeps its own.
+
 MODS
 Turn them on in the Mods and Cars tabs, then press Install / update. They are off to begin with. The cars download 3.6 GB once
 and add a "mods" folder beside the game's files. The game's own files are never changed. Uninstall all mods takes it away.

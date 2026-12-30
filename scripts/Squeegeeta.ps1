@@ -92,6 +92,7 @@ if ($script:runUpdated) {
 }
 # The PC check and hardware profiles (2026-12-23): Check my PC, the Play tab's profile, and Setup-Squeegeeta.ps1 for a new PC.
 . (Join-Path $PSScriptRoot 'SetupCheck.ps1')
+. (Join-Path $PSScriptRoot 'SaveCopy.ps1')
 # One folder (2026-12-23, user: one antivirus exception): settings, logs, saves, shader cache and the runtime in
 # squeegeeta-data beside this repository (SetupCheck.ps1 Get-SqDataRoot), moved there once from %LOCALAPPDATA%\squeegeeta
 # and %LOCALAPPDATA%\squeegeeta-test\larp. A move that cannot be done now (no room, a file in use) leaves that folder
@@ -2349,15 +2350,17 @@ $buttonAbout = @{
     'Check my PC' = 'Looks for anything missing on this PC: drivers, Resizable BAR, the game folder, build tools. It can fix most of it for you. Use it on a new PC, or when the game does not start.'
     'Update + reload' = 'Gets the newest version and opens this window again. Your settings and saves stay.'
     'Zip last run' = 'Puts the logs of your last session in one ZIP, for asking for help.'
+    'Copy save from VODKA or LARP' = 'Brings your story save over from VODKA or LARP. It finds their folders or lets you pick one, and backs up your current save first.'
     'Trainer files' = 'Opens the folder with the Trainer''s mods, saves and settings.'
 }
 $showButton = { $t = $buttonAbout[[string]$this.Text]; if ($t) { $helpName.Text = $this.Text; $helpText.Text = $t } }
-function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primary) {
+function Add-Button([string]$Text, [int]$X, [scriptblock]$Click, [switch]$Primary, [int]$Wide = 112) {
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $Text; if ($Primary) { $b.Tag = 'primary' }
-    $b.Size = New-Object System.Drawing.Size($(if ($Primary) { 120 } else { 112 }), 32)
+    $b.Size = New-Object System.Drawing.Size($(if ($Primary) { 120 } else { $Wide }), 32)
     $b.Location = New-Object System.Drawing.Point($script:buttonX, 12)
     $script:buttonX += $b.Width + 8
+    if ($script:buttonX + 8 -gt $form.ClientSize.Width) { $form.ClientSize = New-Object System.Drawing.Size(($script:buttonX + 8), $form.ClientSize.Height) }
     if ($Primary) { $b.Font = $headFont }
     $b.Add_Click({ $script:startupTouched = $true }); $b.Add_Click($Click); $b.Add_MouseEnter($showButton); $b.Add_Enter($showButton)
     $bottom.Controls.Add($b)
@@ -2595,6 +2598,18 @@ Add-Button 'Zip last run' 565 {
     $note = [Microsoft.VisualBasic.Interaction]::InputBox('In a line: how did it go? (OK with nothing is fine)', 'Squeegeeta', '')
     & $say 'Zipping the logs...'
     try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
+}
+Add-Button 'Copy save from VODKA or LARP' 675 -Wide 225 {
+    if ($script:run) { & $say 'The game is running: copy a save after it ends.'; return }
+    & $say 'Looking for saves of VODKA and LARP...'
+    try {
+        $found = @(Find-SqSaves $gameDir $home_)
+        $from = Select-SqSave $found $form
+        if (-not $from) { & $say 'No save was copied.'; return }
+        & $say 'Copying the save...'
+        $kept = Copy-SqSave $from $gameDir $home_
+        & $say $(if ($kept) { 'Save copied. Your old one is in this button''s list if you want it back.' } else { 'Save copied. Press Play.' })
+    } catch { & $say "The save was not copied. $($_.Exception.Message)" }
 }
 if ($firstRun -and $script:hwRows) {
     try { Invoke-HardwareDetect; Save-Settings (Get-Chosen); & $say 'Settings picked for this PC (Play tab, Hardware profile).' } catch { & $say "This PC could not be read: $($_.Exception.Message)" }

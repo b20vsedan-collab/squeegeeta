@@ -24,13 +24,14 @@ param(
     [string]$Branch = 'rtx3080-baseline',
     [string]$Repo = 'https://github.com/b20vsedan-collab/squeegeeta.git',
     # What a package from another PC brings along (scripts/Make-FriendPackage.ps1): the folder files\ beside this script.
-    [string]$Package = (Join-Path $PSScriptRoot 'files'),
+    [string]$Package = '',
     # Only the check, no installing (what Check my PC shows, in this window).
     [switch]$CheckOnly
 )
 # (Not 'Stop': git writes its progress to stderr, which Windows PowerShell 5.1 can turn into a terminating error. Each
 # step checks its own result instead.)
 $ErrorActionPreference = 'Continue'
+if (-not $Package -and $PSScriptRoot) { $Package = Join-Path $PSScriptRoot 'files' }   # (empty while the parameters are read)
 function Say([string]$t, [string]$c = 'Gray') { Write-Host $t -ForegroundColor $c }
 function Ask([string]$q) { (Read-Host "$q [Y/n]").Trim() -notmatch '^(n|no)$' }
 function Refresh-Path {
@@ -95,7 +96,7 @@ if (-not $CheckOnly) { [void](Move-SqLegacyData $RepoDir ${function:Say}) }
 if (-not $CheckOnly -and -not (Set-SqScriptPolicy)) { Say 'A policy of this PC keeps PowerShell scripts blocked: the shortcut keeps the bypass flag.' 'Yellow' }
 # The package's own part: the runtime, the converted vehicles, the mods that come only by hand, this PC's name and first
 # settings. Run again with a newer package it brings what is newer; settings and saves are never touched.
-if (-not $CheckOnly -and (Test-Path -LiteralPath (Join-Path $Package 'pc.json'))) {
+if (-not $CheckOnly -and $Package -and (Test-Path -LiteralPath (Join-Path $Package 'pc.json'))) {
     $home_ = Join-Path (Get-SqDataRoot $RepoDir) 'launcher'; New-Item -ItemType Directory -Force $home_ | Out-Null
     if (Get-Process squeegta, larp, game_scarlett_master -ErrorAction SilentlyContinue) { Say 'Close the game first, then run this again.' 'Red'; Read-Host 'Press Enter to close'; exit 1 }
     try {
