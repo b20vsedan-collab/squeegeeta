@@ -46,6 +46,7 @@ Patch '$here = (Resolve-Path (Join-Path $PSScriptRoot ''..'')).Path' @"
 "@
 # The launcher's check module from the repository (the generated script runs from trainer\).
 Patch ". (Join-Path `$PSScriptRoot 'SetupCheck.ps1')" ". (Join-Path `$here 'scripts\SetupCheck.ps1')"
+Patch ". (Join-Path `$PSScriptRoot 'SaveCopy.ps1')" ". (Join-Path `$here 'scripts\SaveCopy.ps1')"
 # Its own settings, saves and mods: squeegeeta-data\trainer once moved there, else where they were.
 Patch "`$home_ = Join-Path `$dataRoot 'launcher'" "`$home_ = `$(if (Test-Path (Join-Path `$dataRoot 'trainer')) { Join-Path `$dataRoot 'trainer' } else { Join-Path `$env:LOCALAPPDATA 'SqueegeetaTrainer' })"
 # Story mode's mods, vehicles and pc.json, in its folder.
@@ -140,8 +141,12 @@ Set-SqSkin $form
 [void]$form.ShowDialog()
 '@
 # (One line, so a checkout with CRLF line ends matches too.)
-Patch "    & `$PSCommandPath -Updated" "    & (Join-Path `$PSScriptRoot 'Trainer.ps1') -NoUpdate"
-Patch "`$script:updateNote = 'Updated to the latest build.'" "`$script:updateNote = `$env:SQ_TRAINER_UPDATE_NOTE"
+# (By its whole line: since 12-28 the launcher has the same call for Play without the window, with more behind it; the
+# Trainer did not open until 12-30.)
+$again='(?m)^    & \$PSCommandPath -Updated(?=\r?$)'
+if ([regex]::Matches($src,$again).Count -ne 1) { throw 'Launcher changed. Cannot safely locate its reload.' }
+$src=[regex]::Replace($src,$again,"    & (Join-Path `$PSScriptRoot 'Trainer.ps1') -NoUpdate")
+Patch "} elseif (`$Updated) { `$script:updateNote = 'Updated to the latest build.' }" "} elseif (`$Updated) { `$script:updateNote = `$env:SQ_TRAINER_UPDATE_NOTE }"
 if (!$src.Contains('New-SqueegeetaShortcuts') -and $src.Contains("'Squeegeeta.lnk'")) {
     Patch "'Squeegeeta.lnk'" "'Squeegeeta Trainer.lnk'"
 }

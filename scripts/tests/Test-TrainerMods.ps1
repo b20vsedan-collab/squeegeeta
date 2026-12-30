@@ -6,6 +6,14 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . "$here\scripts\StoryMods.ps1"
 . "$here\trainer\Runtime.ps1"
+# The Trainer is made from the launcher at every opening: every place it changes must be there (12-28 to 12-30 one was not, and
+# the Trainer did not open), and every script the result loads.
+$maker = [IO.File]::ReadAllText("$here\trainer\Trainer.ps1"); $a = $maker.IndexOf('$src=Get-Content'); $b = $maker.IndexOf('if ($CheckOnly) {'); if ($a -lt 0 -or $b -lt $a) { throw 'Trainer.ps1: its making part was not found.' }
+$repo = $here; . ([scriptblock]::Create($maker.Substring($a, $b - $a)))
+foreach ($m in [regex]::Matches($src, "(?m)^\s*\. (?:\(Join-Path )?[`"']?(\`$PSScriptRoot|\`$here)[\\ ]+'?([\w\\]+\.ps1)")) {
+    $file = $(if ($m.Groups[1].Value -eq '$here') { "$here\" } else { "$here\trainer\" }) + $m.Groups[2].Value
+    if (!(Test-Path -LiteralPath $file)) { throw "The Trainer would load $file, which is not there." }
+}
 $t = Join-Path ([IO.Path]::GetTempPath()) ('sq-join-' + [guid]::NewGuid().ToString('N')); $n = 0
 function Is($Name, $Got, $Want) { if ([string]$Got -cne [string]$Want) { throw "${Name}: got '$Got', want '$Want'" }; $script:n++ }
 try {
