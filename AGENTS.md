@@ -1840,7 +1840,7 @@ Weather installed once scripts were no longer unpacked; Camera failed. Fixes, al
   tint the light; Tequila has a replacement on promoted views we lack). The two CB versions are for checkerboarded 4K.
   Cost not measured in play.
 - Batch 140 (Dec 25, user: "i wanna make this cooler", two mods in the story launcher "with toggles"). scripts/StoryMods.ps1:
-  the Mods tab, story launcher only (Runtime.ps1 storyKeepOwn keeps the switches out of the Trainer). Both off: nothing
+  the Mods tab, story launcher only (the Trainer too since Batch 209). Both off: nothing
   changes, the engine starts from where it was built. On: a copy of its folder in launcher\mods-session\bin, still named
   squeegta.exe (the NVIDIA heap goes by the name). **Real cars** (Politohh/gta6-real-vehicles-pack v1.0.0-wip, pinned by
   checksum: its loader is a third party's DLL): OpenSix Lite in bin\mods\opensix_lite.dll, not as xinput1_4.dll (VISE's
@@ -2517,3 +2517,16 @@ The user: "write up a markdown to make these little packs ... so ... they dont b
 - Tested: package made and set up in an empty folder up to the build tools, all tabs drawn there, `Test-PcSettings` (297), `Test-SaveCopy` (19). **Not tested: the installs of Git, Rust and the build tools, a first
   build and the mods on the friend's PC, a real VODKA save.** Next: his first install; if something stops, ask for the window's text.
 - Button "Desktop shortcut" (user; "Zip last run" moved to the Logs tab): the shortcuts of `trainer/Shortcuts.ps1`, again or repaired. The logo is not in this public repository: it comes with the friend's ZIP into `squeegeeta-data\launcher`, else from Downloads.
+
+## Batch 209 - Story mode's mods in the Trainer too (30 December)
+
+The user: "make sure trainer mode and the mods etc are in parity with story mode launcher".
+
+- **The Trainer had not opened since 28 December**: the launcher's new update check (1ab63f05) has the line `& $PSCommandPath -Updated` twice, which Trainer.ps1 looked for once; and since Batch 208 it
+  looked for SaveCopy.ps1 in `trainer\`. **After any change to `Squeegeeta.ps1` run `scripts/tests/Test-TrainerMods.ps1`**: it makes the Trainer from the launcher and fails when a place is gone.
+- Mods and Cars tabs, Truekeys and logos in both launchers: one download (`launcher\mods-session`, `$modsHome`) and one set of switches, in story mode's settings.json (Runtime.ps1 `$storyModKeys`; a new story
+  mod's key goes there too). VISF stays story mode only, a session of its own. The Trainer's own mods are on the tab Trainer mods, with "Story mods > Leave out of the Trainer".
+- A session with both: `trainer\storybin` is a link to `mods-session\bin`, so larp finds the Trainer's `mods` above it and story mode's in it (apps/larp/src/mods.rs), as larp.exe for ViceHook. Vice Living's VISE files are put
+  in beside, noted in `trainer-files.txt`, and taken out before the next session (`Clear-SqTrainerFiles`). One ViceHook.dll: the Trainer's. No story mod on: as before.
+- Tested on scratch folders (33 checks, with a program that says its own path) and by drawing every tab. **Not seen in the game with both kinds of mods.** To watch: Better GPS on the Trainer's ViceHook, Homestead beside
+  Vice Living, keys two mods share (trainer/MODS.md).
