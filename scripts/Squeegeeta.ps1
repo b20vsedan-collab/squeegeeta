@@ -2495,17 +2495,21 @@ function Show-PcCheck {
         if (-not $list.SelectedItems.Count) { $tipLabel.Text = 'Select a row first.'; return }
         $c = $list.SelectedItems[0].Tag
         if (-not $c.Action) { $tipLabel.Text = "$($c.Name): $(if ($c.Fix) { $c.Fix } else { 'nothing to fix here.' })"; return }
+        $why = ''
         try {
             $ok = Invoke-SqFix $c.Action $here (Read-Settings) $sayHere
             if ($ok -and $c.Action -eq 'nvprofile') { $s = Read-Settings; $s.NvProfile1 = '1'; $s.NvProfile2 = '1'; Save-Settings $s }
-        } catch { & $sayHere "$($c.Name): $($_.Exception.Message)" }
+        } catch { $why = "$($c.Name): $($_.Exception.Message)" }
         & $fill
+        if ($why) { $tipLabel.Text = $why }   # (After the new list, which had wiped the reason away.)
     }
     & $addButton 'Install missing software' {
         $todo = @($script:pcChecks | Where-Object { $_.Status -eq 'fail' -and $_.Action -in 'git', 'rust', 'buildtools' })
         if (-not $todo) { $tipLabel.Text = 'Git, Rust and the C++ build tools are all installed.'; return }
-        foreach ($c in $todo) { try { [void](Invoke-SqFix $c.Action $here (Read-Settings) $sayHere) } catch { & $sayHere "$($c.Name): $($_.Exception.Message)" } }
+        $why = @()
+        foreach ($c in $todo) { try { [void](Invoke-SqFix $c.Action $here (Read-Settings) $sayHere) } catch { $why += "$($c.Name): $($_.Exception.Message)" } }
         & $fill
+        if ($why) { $tipLabel.Text = $why -join ' ' }
     }
     & $addButton 'Antivirus exceptions' { try { [void](Invoke-SqFix 'antivirus' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message } }
     & $addButton 'Export runtime' { try { [void](Invoke-SqFix 'runtime-export' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message } }

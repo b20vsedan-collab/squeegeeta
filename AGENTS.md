@@ -2563,3 +2563,13 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - vise.log says "StuntzMode: ready"; the launcher's line after a session says whether each of the two worked.
 - **No CR-X question any more:** the "CR-X V2" popup the user kept seeing was `Install-SqCrx91` (batch 156), asked whenever a launcher's data folder had no `own-cars-before-crx91`. In the user's own launcher
   that folder is there; `Test-StoryView.ps1` opens the launcher with an empty one, so every test run put it on their screen. Function and call removed. Tests that open the launcher must not raise a message box.
+
+## Batch 212 - Knee Down's settings in the launcher; Check my PC could not install C++ (30 December)
+
+- The user: settings for Knee Down outside the game, first person FOV too, "so my friend can adjust it if hed like without prompting an ai". Mods > Knee Down > **Change settings** (`Show-SqKneeTune`,
+  `$script:sqKneeTune`): 28 settings written into the mod's own script (kept copy and session copy, one time stamp), which VISE reloads in a running game, and `fov_first_vehicle` in the game's settings.ini
+  (the same row as the Picture tab; next Play, F10 for at once). No key in settings.json: the script and settings.ini stay the only place.
+- A width the player picked is no longer put back to 120 at the first Play with Knee Down (`Set-SqMotorcycleFovOnce` alone decides, by its marker).
+- **C++ build tools:** `Start-Process -ArgumentList` with a list quotes nothing in Windows PowerShell, so winget got `--override --quiet --wait ...` in pieces and refused (-1978335230) on every PC. Now
+  Microsoft's bootstrapper with its progress window, `setup.exe modify` where Build Tools are there without C++, and the row says when a restart is needed. A failed fix's reason stays on the screen (the new
+  list used to wipe it). 32 GB of memory reads as 31: no warning any more.

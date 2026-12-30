@@ -177,6 +177,10 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
         Check 'Knee Down there, its every-frame log lines stopped, the kept file as its author made it' ((Test-SqFile (Get-SqKneeFile $stage) $script:sqKnee.Sha) -and $text.Contains('last_veh = if vise') -and -not $text.Contains('then last_veh = nil end') -and (Test-Path "$bin\plugins\vise-luau.asi"))
         [IO.File]::AppendAllText($f, "`n-- mine"); [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
         Check 'its changed settings kept' ([IO.File]::ReadAllText($f).EndsWith('-- mine'))
+        $r = Read-SqKneeTune $stage
+        Check "every setting the launcher offers is in the real script" (-not @($script:sqKneeTune.Keys | Where-Object { $null -eq $r[$_] }))
+        Set-SqKneeTune $stage @{ REST_LOOK_DOWN = '6' }; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+        Check 'a setting from the launcher is there at the next Play' ([IO.File]::ReadAllText($f) -match 'local REST_LOOK_DOWN = 6' -and (Read-SqKneeTune $stage).REST_LOOK_DOWN -eq '6')
         [IO.File]::WriteAllText("$bin\vise.log", "bike_camera: loaded`n")
         $said = Get-SqModResult @{ Settings = $s; Engine = 'squeegeeta'; Started = (Get-Date).AddMinutes(-1) } $home_ $game
         Check "judged ($said)" ($said -match 'Knee Down worked\.')

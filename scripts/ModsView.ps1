@@ -21,7 +21,87 @@ function Show-SqModDetails($id) {
     $script:sqKeys.Text=$info[2].Replace('|',[Environment]::NewLine)
     $script:sqExtra.Text=$info[3]
     $script:sqMusic.Visible=$id -eq 'CustomRadio'
-    $script:sqExtra.Height=$(if ($id -eq 'CustomRadio') {81} else {112})
+    $script:sqTune.Visible=$id -eq 'KneeDown'
+    $script:sqExtra.Height=$(if ($id -in 'CustomRadio','KneeDown') {81} else {112})
+}
+# Knee Down's settings, and the width of the first-person view it is seen through. $Test: as built, for scripts\tests.
+function Show-SqKneeTune([scriptblock]$Test) {
+    $stage=Get-SqStage $modsHome
+    $now=Read-SqKneeTune $stage
+    $fov=Read-SqRideFov $stage $gameIni
+    $f=New-Object System.Windows.Forms.Form
+    $f.Text='Knee Down settings'; $f.StartPosition='CenterParent'; $f.Font=$form.Font; $f.ClientSize=New-Object Drawing.Size(836,652)
+    $f.FormBorderStyle='FixedDialog'; $f.MaximizeBox=$false; $f.MinimizeBox=$false
+    $f.BackColor=[SqSkin]::Page
+    $note=New-SqModWidget $f Label '' 16 562 804 40
+    $note.ForeColor=[SqSkin]::Muted
+    $first=if ($null -eq $now) { 'Install Knee Down first (Install / update) to change the rest. First person width works already.' } else { 'Point at a setting to see what it does. Values marked * are the ones we start with.' }
+    $note.Text=$first
+    $rows=@{}
+    $groups=[ordered]@{
+        'View'='FOV','REST_LOOK_DOWN','STRENGTH'
+        'Corners'='LOOK_INTO_TURN','LOOK_AHEAD','HANG_LOOK_DOWN','FULL_LEAN'
+        'Throttle, brakes, bumps'='ACCEL_TILT','BRAKE_DIP','BUMPS'
+        'Looking around'='LOOK_SPEED','LOOK_MAX_YAW','RECENTER_DELAY','RECENTER_TIME'
+        'At speed'='WIND_PRESSURE','GAZE_LIFT','HIGH_SPEED_CALM'
+        'Smoothness'='RESPONSE','SETTLE','REACT_DELAY','RAMP_SPEED'
+        'Speed shake'='SPEED_WOBBLE','WOBBLE_FROM','WOBBLE_AT_TOP','WOBBLE_HZ_START','WOBBLE_HZ_TOP','BUZZ_SIZE','WEAVE_HZ','WEAVE_SIZE'
+    }
+    $x=16; $y=10
+    foreach ($g in $groups.Keys) {
+        if ($g -eq 'At speed') { $x=428; $y=10 }
+        $h=New-SqModWidget $f Label $g $x $y 380 24
+        $h.Font=$headFont; $h.ForeColor=[SqSkin]::Pink
+        $y+=26
+        foreach ($n in $groups[$g]) {
+            if ($n -eq 'FOV') {
+                $label='First person width (FOV)'; $about='How wide you see in first person on bikes and in cars. Higher shows more and feels faster. On foot is on the Picture tab.'
+                $is=$fov; $start='120'
+                $items=@(Item 'Game default' 'default')+@(80,85,90,95,100,105,110,115,120 | ForEach-Object { Item ("$_ deg"+$(if ($_ -eq 120) {' *'})) "$_" })
+            } else {
+                $t=$script:sqKneeTune[$n]; $label=$t[0]; $about=$t[4]; $start=$t[2]
+                $is=if ($now) { $now[$n] } else { $start }
+                $list=@($t[1] -split ' ')
+                # (A value someone wrote by hand stays, in its place.)
+                if ($is -and $list -notcontains $is) { $list=@(@($list)+$is | Sort-Object { [double]::Parse($_,[Globalization.CultureInfo]::InvariantCulture) }) }
+                $items=@($list | ForEach-Object { Item ("$_ $($t[3])"+$(if ($_ -eq $start) {' *'})) $_ })
+            }
+            $l=New-SqModWidget $f Label $label $x $y 190 26
+            $c=New-Combo $items $is
+            $c.SetBounds(($x+194),$y,186,26); $c.AccessibleName=$label; $f.Controls.Add($c)
+            foreach ($w in $l,$c) { $w.Tag="${label}: $about"; $w.Add_MouseEnter({ $note.Text=$this.Tag }.GetNewClosure()) }
+            $c.Add_Enter({ $note.Text=$this.Tag }.GetNewClosure())
+            if ($n -ne 'FOV') { $c.Enabled=($null -ne $now -and $null -ne $is) }
+            $rows[$n]=@($c,$is,$start)
+            $y+=30
+        }
+        $y+=6
+    }
+    $save={
+        try {
+            $change=@{}
+            foreach ($n in $rows.Keys) { $v=$rows[$n][0].SelectedItem.Value; if ($n -ne 'FOV' -and $rows[$n][0].Enabled -and $v -ne $rows[$n][1]) { $change[$n]=$v } }
+            $wide=$rows.FOV[0].SelectedItem.Value
+            if ($change.Count) { Set-SqKneeTune $stage $change }
+            if ($wide -ne $fov) {
+                Set-SqRideFov $stage $gameIni $wide
+                if ($script:run) { $script:sqFovWanted=$wide }
+                # The Picture tab has the same setting: kept the same.
+                foreach ($r in $script:fileRows) { if ($r[2] -eq 'fov_first_vehicle') { for ($i=0;$i -lt $r[3].Items.Count;$i++) { if ($r[3].Items[$i].Value -eq $wide) { $r[3].SelectedIndex=$i } }; $r[4]=$wide } }
+            }
+            $f.DialogResult='OK'; $f.Close()
+            & $say $(if (!$change.Count -and $wide -eq $fov) { 'Knee Down: nothing changed.' }
+                elseif ($script:run -and $wide -ne $fov) { 'Saved. The camera changes now; the first person width from the next Play (or F10 in the game).' }
+                elseif ($script:run) { 'Saved. The camera changes now, in the running game.' } else { 'Knee Down settings saved for the next Play.' })
+        } catch { $note.Text="Not saved: $($_.Exception.Message)" }
+    }
+    $reset={ foreach ($n in $rows.Keys) { $c=$rows[$n][0]; if ($c.Enabled) { for ($i=0;$i -lt $c.Items.Count;$i++) { if ($c.Items[$i].Value -eq $rows[$n][2]) { $c.SelectedIndex=$i } } } }; $note.Text='Back to the values we start with. Press Save to keep them.' }
+    $ok=New-SqModWidget $f Button 'Save' 16 608 120 32; $ok.Tag='primary'; $ok.Add_Click({ & $save })
+    $back=New-SqModWidget $f Button 'Reset all to *' 146 608 150 32; $back.Add_Click({ & $reset })
+    $no=New-SqModWidget $f Button 'Cancel' 710 608 110 32; $f.CancelButton=$no
+    Set-SqWindowSkin $f; Set-SqSkin $f
+    if ($Test) { & $Test $f $rows $save $reset } else { [void]$f.ShowDialog($form) }
+    $f.Dispose()
 }
 function Update-SqModSummary {
     $solo=$script:sqSession.SelectedIndex -eq 1
@@ -56,7 +136,7 @@ function Add-SqModLibrary($Settings) {
     $script:sqCards=[ordered]@{
         Wheelies=@('Twelve O''Clock','Slow, controlled wheelies. Balance a bike, quad or bicycle on one wheel. Invite a crew to ride with you.','Lift   Stick back + gas or Ctrl + W|Swerve   Hold horn and flick the stick|Crew   Hold D-pad right and tap L1|Settings   F12 or D-pad down + L1','The wheelie mod itself, by ywsav. Install / update downloads it from its own page; uses VISE. StuntzMode below adds rider poses to it.')
         StuntzMode=@('StuntzMode','Rider poses for your wheelies, by SqueeGTA. An add-on: Twelve O''Clock has to be on for it to work.','Circle   Knee-knocker|Square   Stand up on the back seat|Triangle   Spreader, up on the gas tank|Same button again   Sit back down','Use them once the wheel is up. The rider moves with the bike and watches the road. No kicking, braking or jumping off by accident until you land. With Knee Down on, first person follows your head. Nothing to download: it comes with Update + reload.')
-        KneeDown=@('Knee Down','A first-person motorcycle camera that follows turns, braking, bumps and lean.','F7   Switch first and third person|Right stick   Look around','Manual download. Leave the Knee Down ZIP from libertycity.net in Downloads. Tune bike_camera.luau in mods-session\bin\scripts. By mrbobmac.')
+        KneeDown=@('Knee Down','A first-person motorcycle camera that follows turns, braking, bumps and lean.','F7   Switch first and third person|Right stick   Look around','Manual download. Leave the Knee Down ZIP from libertycity.net in Downloads, then Install / update. The button below changes the view, head movement and shake, with the game open or closed. By mrbobmac.')
         BetterGps=@('Better GPS','Route guidance with road arrows, shorter routes and minimap zoom.','Home   Open navigation settings|Arrow keys   Move and adjust','Smart routing can send you against one-way traffic. Choose Legal to follow road rules. x3GPS by Alexr03.')
         Dashboard=@('Dashboard','Speed, revs, fuel and warning lights for the vehicle you are driving.','\   Edit or save layout|Arrows and J / K   Move and resize|L   Switch units in edit mode|J / K   Indicators    L   Lights    ]   Lock','Seat belt is apostrophe. Unbuckle before exiting. Semicolon turns on hazards. US keyboard bindings. By Valenza.dev.')
         Homestead=@('Homestead','Buy, furnish and sell homes and garages using story money. Save manually after buying.','H on foot   Open menu|Hold H or L3 + R3   Open wheel','Keep Large vehicle collection off. Loading without Homestead can lose cars beyond 38. Furnished homes add CPU work. By seven, 93 MB.')
@@ -130,6 +210,8 @@ function Add-SqModLibrary($Settings) {
         $dir=Join-Path (Get-SqRadioFolder (Get-SqStage $modsHome)) 'music'
         if (Test-Path -LiteralPath $dir) { Start-Process explorer.exe -ArgumentList ('"'+$dir+'"') } else { & $say 'Enable Custom radio and install it first.' }
     })
+    $script:sqTune=New-SqModWidget $info Button 'Change settings...' 16 286 190 30
+    $script:sqTune.Add_Click({ try { Show-SqKneeTune } catch { & $say "Knee Down: $($_.Exception.Message)" } })
     $script:sqVisfBox=New-SqModWidget $box Panel '' 409 46 421 326
     $solo=$script:sqVisfBox
     $solo.BackColor=[SqSkin]::Field

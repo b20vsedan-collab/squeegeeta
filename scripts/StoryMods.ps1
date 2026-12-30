@@ -1443,8 +1443,90 @@ function Set-SqKneeComfortOnce([string]$Stage, [string]$Data) {
     # Both copies have the same time so Save-SqKneeSettings will only copy future user edits.
     $time = [DateTime]::UtcNow
     foreach ($file in $files) { [IO.File]::SetLastWriteTimeUtc($file, $time) }
-    Set-KeyLines (Join-Path $Data '7952987A\settings.ini') 'picture' @{ fov_first_vehicle = '120' }
-    [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25, vehicle FOV 120.')
+    # (The view's width is Set-SqMotorcycleFovOnce's, right after this: it leaves a width the player chose.)
+    [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25.')
+}
+
+# ---- Knee Down's settings from the launcher (user 12-30: "so my friend can adjust it if hed like without prompting an ai").
+# Its settings are the lines at the top of its own script. Each: label, choices, what this launcher starts with, what it does.
+# (Left out: "own" mode and what only counts in it. StuntzMode works with the game's camera.)
+$script:sqKneeTune = [ordered]@{
+    STRENGTH = @('All effects', '0 0.25 0.5 0.75 1 1.25 1.5', '1', 'x', 'Every effect at once. 0 is a still camera, 0.5 is subtle.')
+    REST_LOOK_DOWN = @('Look down', '0 2 4 6 8 10 12 14 16 18 20', '10', 'deg', 'How far you look down at the bike, arms and hands. 0 looks straight ahead.')
+    LOOK_INTO_TURN = @('Look into turns', '0 3 5 8 10 15 20 25 30', '5', 'deg', 'The most your head turns towards a corner.')
+    LOOK_AHEAD = @('Look ahead by', '0.1 0.2 0.3 0.45 0.6 0.8 1', '0.45', 's', 'How early your head turns into the corner.')
+    HANG_LOOK_DOWN = @('Look down in lean', '0 3 6 9 12 15 20 25 30', '6', 'deg', 'How much more you look down when leaned over.')
+    FULL_LEAN = @('Full lean at', '20 25 30 35 40 45 50 55 60', '40', 'deg', 'The lean where the effect above is at its most.')
+    ACCEL_TILT = @('Tilt on throttle', '0 1 2 3 4 6 8 10 12', '4', 'deg', 'How far the view tips up when you accelerate hard.')
+    BRAKE_DIP = @('Dip on brakes', '0 2 4 6 8 10 12 15', '6', 'deg', 'How far the view dips when you brake hard.')
+    BUMPS = @('Bumps and landings', '0 0.25 0.5 0.75 1 1.25 1.5 2', '1', 'x', 'The jolt from bumps and landings.')
+    LOOK_SPEED = @('Stick look speed', '60 80 100 130 160 190 220 260 300', '160', 'deg/s', 'How fast the right stick turns your head.')
+    LOOK_MAX_YAW = @('Look back limit', '45 60 90 120 150 170', '150', 'deg', 'How far around you can look.')
+    RECENTER_DELAY = @('Wait before centering', '0.1 0.3 0.6 1 1.5 2', '0.6', 's', 'How long the view takes to start swinging back in full after you let go of the stick.')
+    RECENTER_TIME = @('Centering time', '0.1 0.2 0.35 0.5 0.75 1 1.5', '0.35', 's', 'How quickly it comes back to straight ahead. Lower is faster.')
+    WIND_PRESSURE = @('Wind on your head', '0 0.25 0.5 0.75 1 1.5 2', '0.25', 'x', 'A slow drift of your head from about 55 mph.')
+    GAZE_LIFT = @('Look up at speed', '0 1 2 3 4 5 6 8', '3', 'deg', 'How far your eyes lift up the road near top speed.')
+    HIGH_SPEED_CALM = @('Calmer at speed', '0 0.2 0.35 0.5 0.65 0.8', '0.35', 'x', 'How much less your head turns into corners near top speed.')
+    RESPONSE = @('Camera reaction', '1 1.1 1.25 1.5 2 2.5 3 4', '1.1', 'x', 'Higher is snappier, lower is smoother.')
+    SETTLE = @('Steadiness', '0.4 0.5 0.6 0.7 0.8 0.9 1', '1', 'x', 'Lower bounces more before it settles. 1 does not bounce.')
+    REACT_DELAY = @('Input smoothing', '0.08 0.15 0.25 0.35 0.5', '0.35', 's', 'How long it takes to notice throttle, brakes and steering.')
+    RAMP_SPEED = @('Fastest movement', '0 10 20 30 45 60 90 120', '20', 'deg/s', 'The most the effects turn the view each second. 0 is no limit.')
+    SPEED_WOBBLE = @('Speed shake', '0 0.25 0.5 0.75 1 1.5 2', '0', 'x', 'A shake that builds towards top speed. 0 is off, and then the rows below do nothing.')
+    WOBBLE_FROM = @('Shake starts at', '0.3 0.4 0.5 0.6 0.7 0.8 0.95', '0.5', 'of top speed', 'The share of the bike''s top speed where the shake starts.')
+    WOBBLE_AT_TOP = @('Shake at top speed', '0.6 0.8 1 1.25 1.5 2', '1.25', 'x', 'How strong it is at top speed.')
+    WOBBLE_HZ_START = @('Buzz rate, start', '3 5 7 9 12', '7', '/s', 'How fast it buzzes where it starts.')
+    WOBBLE_HZ_TOP = @('Buzz rate, top speed', '5 7 9 11 13 15', '11', '/s', 'How fast it buzzes at top speed.')
+    BUZZ_SIZE = @('Buzz size', '0 0.06 0.12 0.2 0.3 0.4', '0.12', 'deg', 'How big the fast up and down buzz is.')
+    WEAVE_HZ = @('Weave rate', '1 1.5 2.2 3 4', '2.2', '/s', 'How fast the slow side to side weave is.')
+    WEAVE_SIZE = @('Weave size', '0 0.09 0.18 0.3 0.45 0.6', '0.18', 'deg', 'How big the side to side weave is.')
+}
+function Get-SqKneePattern([string]$Name) { '(?m)^(local[ \t]+' + $Name + '[ \t]*=[ \t]*)([0-9]*\.?[0-9]+)' }
+# What it is set to now (a change made in the session's script by hand counts), or $null while it is not installed.
+function Read-SqKneeTune([string]$Stage) {
+    if (-not (Test-SqKnee $Stage)) { return $null }
+    $file = Get-Item -LiteralPath (Get-SqKneeFile $Stage); $mine = Get-Item -LiteralPath "$Stage\bin\scripts\$($script:sqKnee.File)" -ErrorAction SilentlyContinue
+    if ($mine -and $mine.Length -gt 0 -and $mine.LastWriteTimeUtc -gt $file.LastWriteTimeUtc) { $file = $mine }
+    $text = [IO.File]::ReadAllText($file.FullName); $now = @{}; $us = [Globalization.CultureInfo]::InvariantCulture
+    foreach ($n in $script:sqKneeTune.Keys) { $m = [regex]::Match($text, (Get-SqKneePattern $n)); if ($m.Success) { $now[$n] = [double]::Parse($m.Groups[2].Value, $us).ToString($us) } }
+    # (What the first Play sets: Set-SqKneeComfortOnce.)
+    if (-not (Test-Path -LiteralPath "$Stage\kneedown\comfort-v1.applied")) { foreach ($n in 'SPEED_WOBBLE', 'WIND_PRESSURE') { $now[$n] = $script:sqKneeTune[$n][2] } }
+    return $now
+}
+# Into the kept script and the session's: VISE takes the session's up at once, also in a running game.
+function Set-SqKneeTune([string]$Stage, [hashtable]$Changes) {
+    Save-SqKneeSettings $Stage
+    $marker = "$Stage\kneedown\comfort-v1.applied"; $first = -not (Test-Path -LiteralPath $marker); $want = @{}
+    if ($first) { foreach ($n in 'SPEED_WOBBLE', 'WIND_PRESSURE') { $want[$n] = $script:sqKneeTune[$n][2] } }
+    foreach ($n in $Changes.Keys) {
+        if (-not $script:sqKneeTune.Contains($n) -or $Changes[$n] -notmatch '^\d+(\.\d+)?$') { throw "Knee Down: $n cannot be $($Changes[$n])." }
+        $want[$n] = $Changes[$n]
+    }
+    $files = @(@((Get-SqKneeFile $Stage), "$Stage\bin\scripts\$($script:sqKnee.File)") | Where-Object { Test-Path -LiteralPath $_ }); $new = @{}
+    foreach ($f in $files) {
+        $text = [IO.File]::ReadAllText($f)
+        foreach ($n in $want.Keys) {
+            $p = Get-SqKneePattern $n
+            if ([regex]::Matches($text, $p).Count -ne 1) { throw "Knee Down setting not found: $n" }
+            $text = [regex]::Replace($text, $p, '${1}' + $want[$n])
+        }
+        $new[$f] = $text
+    }
+    foreach ($f in $files) { [IO.File]::WriteAllText($f, $new[$f]) }
+    # (One time for both: only a later change by hand is a newer one.)
+    $time = [DateTime]::UtcNow; foreach ($f in $files) { [IO.File]::SetLastWriteTimeUtc($f, $time) }
+    if ($first) { [IO.File]::WriteAllText($marker, 'Applied speed wobble 0, wind 0.25.') }
+}
+# The width of the first-person view in vehicles, in the game's own settings.ini.
+function Read-SqRideFov([string]$Stage, [string]$Ini) {
+    $v = [string](Read-KeyFile $Ini)['fov_first_vehicle']; if (-not $v) { $v = 'default' }
+    # (What Play makes of it the first time: Set-SqMotorcycleFovOnce.)
+    if (-not (Test-Path -Path (Join-Path $Stage 'motorcycle-fov-*.applied')) -and $v -in 'default', '105', '110', '115') { $v = '120' }
+    return $v
+}
+function Set-SqRideFov([string]$Stage, [string]$Ini, [string]$Value) {
+    Set-KeyLines $Ini 'picture' @{ fov_first_vehicle = $Value }
+    $marker = Join-Path $Stage 'motorcycle-fov-120.applied'
+    if (-not (Test-Path -LiteralPath $marker)) { [void][IO.Directory]::CreateDirectory($Stage); [IO.File]::WriteAllText($marker, 'Chosen in the launcher.') }
 }
 
 # Twelve O'Clock does not own a camera FOV: it shares the engine's first-person vehicle view
@@ -1779,6 +1861,8 @@ function Show-SqModState {
         $badge.Text=if ($there) {'Installed'} elseif ($id -in 'KneeDown', 'SpotifyApp') {'Local ZIP'} else {'Not installed'}
         $badge.ForeColor=if ($there) {[SqSkin]::Teal} else {[SqSkin]::Muted}
     }
+    # (The game keeps its settings in memory while it runs and may write them over: a width picked meanwhile goes in again.)
+    if ($script:sqFovWanted -and -not $script:run) { try { Set-SqRideFov (Get-SqStage $modsHome) $gameIni $script:sqFovWanted; $script:sqFovWanted = '' } catch { } }
     $tk=$false
     try { $tk=Test-SqTrueKeys (Get-SqStage $modsHome) } catch {}
     $script:modState.Text="Car loader $(& $word $cars)  /  Logos $(& $word $logos)" + [Environment]::NewLine + "Truekeys $(& $word $tk)"

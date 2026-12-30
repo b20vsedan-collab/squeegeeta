@@ -169,6 +169,15 @@ function Get-SqVsTools {
     return $null
 }
 
+# The Visual Studio installs that are not usable yet: one waiting for a restart, or Build Tools put in without C++.
+function Get-SqVsHalf {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere)) { return $null }
+    try { $all = @(((& $vswhere -all -products * -format json 2>$null) -join "`n" | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { return $null }
+    $bt = $all | Where-Object { $_.productId -eq 'Microsoft.VisualStudio.Product.BuildTools' } | Select-Object -First 1
+    [pscustomobject]@{ Restart = [bool]($all | Where-Object { $_.isRebootRequired }); BuildTools = $(if ($bt) { [string]$bt.installationPath }) }
+}
+
 function Get-SqNvidiaSmi {
     foreach ($p in @((Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'), (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'))) {
         if (Test-Path -LiteralPath $p) { return $p }
@@ -281,7 +290,8 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     if (-not $Hw.Avx2) { $c += New-SqCheck 'Hardware' 'Processor' 'fail' "$cpuText, no AVX2" 'This build needs a processor with AVX2 (Ryzen, or Intel from 2013 on).' }
     elseif ($Hw.Threads -lt 12) { $c += New-SqCheck 'Hardware' 'Processor' 'warn' $cpuText 'Fewer than 12 threads: expect low FPS in the city.' }
     else { $c += New-SqCheck 'Hardware' 'Processor' 'ok' $cpuText }
-    if ($Hw.RamGB -ge 32) { $c += New-SqCheck 'Hardware' 'Memory' 'ok' "$($Hw.RamGB) GB" }
+    # (32 GB sticks read as 31: Windows leaves out what the hardware keeps.)
+    if ($Hw.RamGB -ge 30) { $c += New-SqCheck 'Hardware' 'Memory' 'ok' "$($Hw.RamGB) GB" }
     elseif ($Hw.RamGB -ge 16) { $c += New-SqCheck 'Hardware' 'Memory' 'warn' "$($Hw.RamGB) GB" '32 GB is recommended; with 16 GB close other programs.' }
     else { $c += New-SqCheck 'Hardware' 'Memory' 'fail' "$($Hw.RamGB) GB" 'At least 16 GB of memory is needed.' }
 
@@ -325,7 +335,12 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     else { $c += New-SqCheck 'Software' 'Rust' 'fail' 'Not installed' 'Install Rust (rustup): it builds squeegta.exe.' 'rust' }
     $vs = Get-SqVsTools
     if ($vs) { $c += New-SqCheck 'Software' 'C++ build tools' 'ok' $vs }
-    else { $c += New-SqCheck 'Software' 'C++ build tools' 'fail' 'Not installed' 'Install Visual Studio Build Tools with the C++ workload (about 6 GB, one admin prompt).' 'buildtools' }
+    else {
+        $half = Get-SqVsHalf
+        if ($half -and $half.Restart) { $c += New-SqCheck 'Software' 'C++ build tools' 'fail' 'Restart needed' 'Its install is waiting for Windows. Restart the PC, then Check again.' 'buildtools' }
+        elseif ($half -and $half.BuildTools) { $c += New-SqCheck 'Software' 'C++ build tools' 'fail' 'Build Tools are there, C++ is not' 'Press Fix selected: it adds "Desktop development with C++" (about 6 GB, one admin prompt).' 'buildtools' }
+        else { $c += New-SqCheck 'Software' 'C++ build tools' 'fail' 'Not installed' 'Press Fix selected: it installs Microsoft''s compiler (about 6 GB, one admin prompt). The C++ Redistributable is something else and does not count.' 'buildtools' }
+    }
     if (-not (Test-SqCommand winget)) {
         $c += New-SqCheck 'Software' 'winget' 'warn' 'Not found' 'Install "App Installer" from the Microsoft Store so missing software can install by itself.' 'winget'
     }
@@ -372,10 +387,12 @@ function Get-SqChecks([string]$Repo, $Settings, $Hw = $null) {
     return $c
 }
 
+function Join-SqArguments([string[]]$List) { @($List | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' ' }
 function Invoke-SqWinget([string]$Id, [string[]]$Extra = @()) {
     $args_ = @('install', '--id', $Id, '-e', '--source', 'winget', '--accept-package-agreements', '--accept-source-agreements') + $Extra
     # (A window of its own: the launcher's console is hidden, and a long install would look frozen without its progress.)
-    $p = Start-Process -FilePath 'winget' -ArgumentList $args_ -Wait -PassThru
+    # (Windows PowerShell joins the list with spaces and quotes nothing: a value with a space arrived in pieces.)
+    $p = Start-Process -FilePath 'winget' -ArgumentList (Join-SqArguments $args_) -Wait -PassThru
     Update-SqPath
     return ($p.ExitCode -eq 0 -or $p.ExitCode -eq -1978335189)   # 0x8A15002B: already installed
 }
@@ -397,6 +414,7 @@ function Invoke-SqDownloadRun([string]$Url, [string]$Name, [string[]]$Arguments,
     }
     $p = $(if ($Elevate) { Start-Process -FilePath $file -ArgumentList $Arguments -Verb RunAs -Wait -PassThru } else { Start-Process -FilePath $file -ArgumentList $Arguments -Wait -PassThru })
     Update-SqPath
+    $script:sqSetupExit = $p.ExitCode
     return ($p.ExitCode -in 0, 3010)
 }
 
@@ -423,9 +441,18 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
         }
         'buildtools' {
             & $Say 'Installing Visual Studio Build Tools with C++ (about 6 GB; Windows asks for permission once; this takes a while)...'
-            $vsArgs = '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
-            if ($hasWinget) { return (Invoke-SqWinget 'Microsoft.VisualStudio.2022.BuildTools' @('--override', $vsArgs)) }
-            return (Invoke-SqDownloadRun 'https://aka.ms/vs/17/release/vs_BuildTools.exe' 'vs_BuildTools.exe' ($vsArgs -split ' ') -Elevate)
+            # Microsoft's own installer, with its progress window. (Not through winget: that call failed at once on every PC,
+            # its options in pieces, and where Build Tools are already there winget has nothing to do.)
+            $vsArgs = '--passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+            $half = Get-SqVsHalf; $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+            if ($half -and $half.Restart) { throw 'its install is waiting for a restart. Restart the PC, then Check again.' }
+            if ($half -and $half.BuildTools -and (Test-Path -LiteralPath $setup)) {
+                $p = Start-Process -FilePath $setup -ArgumentList "modify --installPath `"$($half.BuildTools)`" $vsArgs" -Verb RunAs -Wait -PassThru
+                $script:sqSetupExit = $p.ExitCode
+            } else { [void](Invoke-SqDownloadRun 'https://aka.ms/vs/17/release/vs_BuildTools.exe' 'vs_BuildTools.exe' @("--wait $vsArgs") -Elevate) }
+            if ($script:sqSetupExit -eq 3010) { & $Say 'C++ is installed. Restart the PC, then Check again.'; return $true }
+            if (Get-SqVsTools) { & $Say 'C++ is installed.'; return $true }
+            throw "the installer ended without C++ (code $script:sqSetupExit). Restart the PC and try again, or get Build Tools from visualstudio.microsoft.com/visual-cpp-build-tools and tick `"Desktop development with C++`"."
         }
         'antivirus' {
             # The explanation, with both folders on the clipboard (one per line) to paste into the antivirus.
