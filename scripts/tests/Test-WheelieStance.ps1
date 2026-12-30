@@ -33,6 +33,10 @@ Check ((Set-SqTwelveStance $legacy $true) -ceq $text) 'Legacy auto-stance help t
 
 $off=Set-SqTwelveStance $text $false
 Check ($off.Contains('up ~= nil, false, dial.height)') -and ([regex]::Matches($off,'-- sq-wheelie-stance begin').Count -eq 1)) 'Knee Down disabled: no camera offset; one stance controller'
+$with=Set-SqTwelveStance $text $true 'double=own.cbr600rr,x="),os.exit(,carbonrs=own.zx6r'
+Check ($with.Contains('sqPose.bikes("double=own.cbr600rr,carbonrs=own.zx6r")') -and $text.Contains('sqPose.bikes("")')) 'Picked bikes reach the poses, and nothing else does'
+$seats=[IO.File]::ReadAllText((Join-Path $root 'mods\bike_seats.luau'))
+Check ($seats.Contains('["own.cbr600rr"]') -and $seats.Contains('["own.zx6r"]')) 'Both converted bikes have measured seats'
 $rejected=$false; try { Set-SqTwelveStance 'unknown' $true } catch { $rejected=$true }
 Check $rejected 'Unknown vendor revision rejected'
 $stance=[IO.File]::ReadAllText((Join-Path $root 'mods\wheelie_stance.luau'))
@@ -49,7 +53,7 @@ try {
     Repair-SqTwelveStance $stage $true
     Check ([IO.File]::ReadAllText($file) -ceq $text) 'Session staged correctly'
     Check ([IO.File]::GetLastWriteTimeUtc($file) -eq $time) 'Vendor timestamp preserved'
-    foreach ($name in 'wheelie_pose_math.luau','wheelie_stance.luau') {
+    foreach ($name in 'bike_seats.luau','wheelie_pose_math.luau','wheelie_stance.luau') {
         Check ((Get-FileHash (Join-Path $stage "bin\scripts\lib\$name")).Hash -eq (Get-FileHash (Join-Path $root "mods\$name")).Hash) "$name staged through existing launcher"
     }
     Repair-SqTwelveStance $stage $true

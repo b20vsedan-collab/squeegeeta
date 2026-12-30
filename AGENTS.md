@@ -4,6 +4,10 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## SFB1000 Fireblade local test
+
+The launcher upgrades the verified ZX-6R V2 pack to fbshop/full and backs it up. Existing fireblade key, separate cbr1000rrr unchanged. Combined sticker file enabled for Fireblade alone. Tested two disposable installs, nine distinct choices, 31 shop combinations and name generation. Check visuals and shop swaps in game. Conversion source on codex/fireblade-shop. No model files in Git.
+
 ## Wheelie launch after 8be40b19
 Staged Lua matched. Log sampled 18.98 degrees after timeout. Require 42 degrees or 35 after 1.1s, block INPUT_MELEE_ATTACK during Circle reservation, sweep boot around pillion. Test-WheelieStanceRuntime covers low pitch, low foot, melee timing and sweep. Both Lua tests and 900 geometry cases passed. Verify actual kick and rendered clearance in game. Camera unchanged.
 
@@ -2386,7 +2390,7 @@ The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, no
   first proven on 90 of the title's own level frames, else nothing is done ("the camera's axes are as expected" in the log). Also: head sway three quarters off in first person, slower eyes once in a pose, .13 s look-ahead for
   the mailbox's delay, easing in two stages. Simulated with the player's delay, 5 degrees of rocking: eyes move 3.8 cm (7.0 before, the game's camera 12).
 - `D.shape` has no triangle: drawn from thin `D.rect` bars.
-- Checked: lua tests with new cases, 7 mailbox tests, Windows compile, 20 s of rough riding per pose at 42 to 76 degrees without a failed solve, all changes between poses under 4 cm a frame. **Not seen in the game yet.**
+- Checked: lua tests with new cases, 7 mailbox tests, Windows compile, 20 s of rough riding per pose at 42 to 76 degrees without a failed solve, all changes between poses under 4 cm a frame. Seen in the game: "they all look good and are smooth"; what was left is Batch 202.
 
 ## Batch 200 - Kawasaki Ninja ZX-6R (2005) in place of the Carbon RS
 
@@ -2420,7 +2424,59 @@ a plain spray, and a dark ghost "99" or "72" on the race designs' side fairing.
   forks were not looked at.
 - Tested: renders with a tyre in V1 and V2, distances to fork and fairing, pack read back (126 of 126), V1 to V2 with a copy of the live pack in a scratch folder. **V2 not seen in the game yet.**
 
-## Batch 202 - ZX-6R as a package of its own
+## Batch 202 - Poses on the bike's real seats, the look on the road, Jason (user's clips of 29 December)
+
+The user: knee not on the back seat (636, CBR matters most; "some sort of anchor point in common with each bike"), "feet are wierd on the stand up phase", "jump into the spreader position", "sitting on the gas tank not lower than it",
+quicker transitions, "it takes a while for the camera to level out ... maintain focus on whats in front of them", Jason's shorts "deforming and locking into place even though his body was moving, didnt happen on lucia".
+
+- **No common anchor in the game's data, measured:** the back seat's bone is 7 cm over the pad on the Carbon RS, on it on the 636, 4 cm under it on the CBR. The seated rider's hips differ by 12 cm between Lucia and Jason on one bike.
+  VISE's shape test works but the collision hulls are up to 13 cm off the seat. So `scripts/mods/bike_seats.luau`: step, cushion, back seat, tank, read off the model with `prep/seat-shape.py`; a bike is known by its rear seat bone
+  (a converted bike keeps the donor's) and the launcher's pick (`sqPose.bikes`). **A new converted bike needs its line there.** Any other bike: `M.shape`'s estimate from the bones, within 7 cm. vise.log says which ("seats of this bike").
+- **Boots** (`M.planted`): the sole's plane is measured in the foot bone (both bodies). Standing: balls of the feet on the pad, toe joint flat, heel up, legs nearly straight, back bent at the waist. They lay along the tipped pad before, shins
+  folded onto the boots. Re-planted as the bike's angle changes. Knee-knocker: the knee is on the pad's step, shin on the pad.
+- **Spreader:** hips 10 cm over the tank's top (the hip joint; sat on it), a hop on the way up and down, legs along the tank and out past the bars. Matched to the cover picture of the user's Instagram post and the earlier short.
+- **Times** (`M.TIME`): spreader .52 s, stand .60, knee .56, sitting down .40 to .48. Stand and spreader change over the seat, like knee and spreader (a leg can't swing from behind the rider to over the bars).
+- **Poses let go of for nothing:** the log's "gross contact mismatch" was every limb off by the same 17 cm: the bike moves on between two reads of one tick. `steady` and `together` tell that from a real fault; a real one needs 4 ticks.
+- **First person:** the horizon's share followed the pose's fade, so it was 0 while seated and swung at every button. It has its own ramp now (`levelled`), from 11 degrees of wheel-up, seated too, in a quarter second. `levelled` in
+  `wheelie_view.rs` holds the look as well: free from 25 degrees down to 4 up, at most 10 up, however steep the bike.
+- **Jason's shorts: this theory was wrong, see Batch 203 (the helpers do follow the thigh).** The cloth hangs on helper bones (`RB_*_Hip`, `_Thigh01..03`, `_ThighRoll`) that the game sets for its own riding pose. The script reads them seated and again in a settled stand or spreader:
+  still where they were (under 3 degrees) while the thigh turned over 20 = carried along by the share of bend and twist seen seated (`M.follow`); else left alone. vise.log: "thigh moved N deg, its helpers: ...", "(carried)" when
+  taken over. If the shorts still stick and none is carried, it is the cloth's own simulation, which no native reaches.
+- `rotate` unrolled: the heaviest tick went from 84,800 to 69,900 VM steps (VISE stops at 120,000). A fit and a pose never share a tick.
+- Checked: both bikes, Lucia and Jason, measured and estimated: every pose reachable at 42 to 76 degrees, every change between poses without a failed solve; lua tests, 8 view tests, Windows compile, launcher test. **Not seen in the game yet.**
+
+## Batch 203 - Jason's clothes, the view that fell, the haze (user's daylight clip of 29 December, Batch 202)
+
+The user on Batch 202: "it looks so much better", "the poses seemed accurate". Left: Jason's "pants, top half of his pants"; "after alot of up and downs eventually the camera started tweaking"; "weird haze clipping in my pov ... like arm hair".
+
+- **(The clothes' cause below was wrong, the view and the haze were seen fixed in the user's next clip: Batch 204.)**
+- **Clothes:** the pelvis kept its seated lean in every pose, so standing legs were bent far back at the hip and spread ones 130 degrees forward; the shirt left the shorts at the back (knee and stand). vise.log of the clip: the helper bones
+  follow the thigh, "(carried)" never came. Now ROOT turns about the hips (`hipTilt`): most of the way with the back, thighs within `HIP_BACK`..`HIP_FORWARD`, and in the knee pose on until the kneeling thigh is no longer behind the hips
+  (at most `HOLLOW` more). ROOT's rotation was never written before: the script eases it in, reads it back and logs "hips turn with the pose" or "hips can't be turned; left as seated". If the shirt still gapes with the first of
+  the two in the log, the rest is the cloth's own simulation.
+- **The view that fell:** at 131.4 and 144.9 s of the clip the view dropped to the tank and came back within half a second, wheel still up, prompts gone meanwhile; the log has "this rider and bike are known" each time. Any short
+  gap (bike off the ground for a moment, pitch over 89, basis unread) made `reset` clear the pose and the view. A hop of up to .9 s is part of the wheelie now, and `reset(true)` leaves the view for .4 s, waiting for the next lift.
+  The bob was not touched (the user likes it).
+- **The haze:** a speckled patch that keeps its place to the shoes, not to the scenery: hair or helmet, 6 to 13 cm from the eye by the rig. The title hides them round its own camera; ours is at the rider's eyes. `fov.rs` moves the nearest
+  distance drawn to 20 cm in the title's local copy of the camera frame (+0x54, far at +0x58), only in a wheelie's first-person view and only if both numbers are plausible. larp's log: "nearest distance drawn at the rider's eyes".
+- Tested: all rigs and changes between poses without a failed solve, hops and cut lifts in the runtime test, near-distance test, Windows compile. **Not seen in the game yet.**
+
+## Batch 204 - Loose clothes follow the pose (user's picture of the spreader, 29 December)
+
+The user, on Jason in the spreader: "HOW DOES THIS LOOK RIGHT TO YOU". The T-shirt hung as a sack behind the tank, over the tail; the shorts the same in all three poses. Lucia's tight clothes are bones only and were fine.
+
+- **Cause:** a loose shirt or pair of shorts is cloth. The title moves it in a job of its own (`0x48b0590`) from the ped's animation frame, before it makes the skeleton (`eval_pose`, `0x4da5740`). VISE writes a pose into that frame only as the
+  skeleton is made. So the cloth hung round the title's own seated rider. No native, helper bone or hip angle reaches it (Batches 202 and 203 tried).
+- **Fix:** `crates/larp-hle/src/clothes.rs`, build 1.0.2.1, only with the Wheelies mod, only the local player, only while the script publishes a pose. The frame is read before and after the skeleton is made (= what VISE wrote), that is put
+  into the next clothes job's frame, and what stood there is put back before the skeleton is made again: the body, VISE's blending and the bob are as before. The cloth lags the body by one frame. When a pose far from the last has come to rest,
+  the title's own "start the cloth afresh" bit (`solver+0x207`, 0x10) is set for one job, so cloth the legs went through doesn't stay caught.
+- `callhook::redirect_named`: points a `lea rcx,[function]` at a thunk; the job's own first bytes stay, so VI Emotes' plugin can still hook them. The four calls of `eval_pose` are redirected at the call, VISE's hook of its entry stays.
+- **Credit:** the way and the jobs' layouts are from VI Emotes (skicarver522, MIT) and VISE's `docs/re-deep/skeleton-pose-1.0.2.1.md` (sections 3 and 6). The code is ours.
+- larp's log: "clothes: hook installed", then every 5 s of a pose "the pose's bones given to the clothes" with `rows`, `fed` (jobs), `missed`, `afresh`. fed 0 = the job isn't reached; rows 0 is never logged.
+- With the mod's own camera switched off the script still publishes (zeros), so the clothes work without it.
+- Tested: unit tests on Windows (a whole round on a laid-out job, frame and skeleton; the thunk), script and launcher tests, Windows compile. **Not seen in the game yet.**
+
+## Batch 205 - ZX-6R as a package of its own
 
 The user: "package it up the same way you did the cbr in a folder in downloads". Same layout as the CBR600RR's: install, uninstall, check, readme, credits, data, zip. Built from V2's pack by `zx6r/share/make.py` on the user's PC; nothing of it is in git.
 
@@ -2429,7 +2485,7 @@ The user: "package it up the same way you did the cbr in a folder in downloads".
 - Order: CBR first, then ZX-6R; the CBR's installer refuses the other way round and changes nothing. After taking the CBR out, install the ZX-6R again (its check says so).
 - Tested in a scratch game folder with the CBR and CR-X packages: alone, together, each taken out first, a foreign sticker file. After the last uninstall the sticker file's hash is the game's own. **Not started in a game, and not on another PC.**
 
-## Batch 203 - the three packages crashed the game: places made for the launcher's list
+## Batch 206 - the three packages crashed the game: places made for the launcher's list
 
 A friend's first start of the ZX-6R package (VODKA 0.9.1): `0xC0000005` after `archive="levels.rpf" offset=79749437568 ... read=0 hr=0x80070026` (end of file). Our fault, in all three packages (CBR600RR, CR-X, ZX-6R).
 

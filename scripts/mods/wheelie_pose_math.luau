@@ -5,14 +5,14 @@ local sqrt,abs,sin,cos,rad=math.sqrt,math.abs,math.sin,math.cos,math.rad
 local atan2=math.atan2 or math.atan
 local function clamp(x,a,b) return math.max(a, math.min(b,x)) end
 local function v(x,y,z) return {x,y,z} end
-local function add(a,b) return v(a[1]+b[1],a[2]+b[2],a[3]+b[3]) end
-local function sub(a,b) return v(a[1]-b[1],a[2]-b[2],a[3]-b[3]) end
-local function mul(a,s) return v(a[1]*s,a[2]*s,a[3]*s) end
+local function add(a,b) return {a[1]+b[1],a[2]+b[2],a[3]+b[3]} end
+local function sub(a,b) return {a[1]-b[1],a[2]-b[2],a[3]-b[3]} end
+local function mul(a,s) return {a[1]*s,a[2]*s,a[3]*s} end
 local function dot(a,b) return a[1]*b[1]+a[2]*b[2]+a[3]*b[3] end
 local function cross(a,b) return v(a[2]*b[3]-a[3]*b[2],a[3]*b[1]-a[1]*b[3],a[1]*b[2]-a[2]*b[1]) end
 local function length(a) return sqrt(dot(a,a)) end
 local function unit(a) local l=length(a); if l<1e-7 then return nil end; return mul(a,1/l) end
-local function mix(a,b,t) return add(a,mul(sub(b,a),t)) end
+local function mix(a,b,t) return {a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t,a[3]+(b[3]-a[3])*t} end
 local function normq(q)
     local n=sqrt(q[1]^2+q[2]^2+q[3]^2+q[4]^2)
     if n<1e-7 then return {0,0,0,1} end
@@ -25,8 +25,10 @@ local function qmul(a,b)
 end
 local function inv(q) return {-q[1],-q[2],-q[3],q[4]} end
 local function rotate(q,p)
-    local a=v(q[1],q[2],q[3]); local t=mul(cross(a,p),2)
-    return add(add(p,mul(t,q[4])),cross(a,t))
+    -- Unrolled: a solve does hundreds, and VISE counts every step of a tick.
+    local x,y,z,w,a,b,c=q[1],q[2],q[3],q[4],p[1],p[2],p[3]
+    local i,j,k=2*(y*c-z*b),2*(z*a-x*c),2*(x*b-y*a)
+    return {a+w*i+y*k-z*j,b+w*j+z*i-x*k,c+w*k+x*j-y*i}
 end
 local function arc(a,b)
     a,b=unit(a),unit(b)
@@ -125,6 +127,7 @@ function M.prepare(ref)
             if l<0.12 or l>0.65 then return nil end
         end
     end
+    if ref.L_Toe0 then r.toe=localof(ref.L_Foot,ref.L_Toe0) end
     if length(sub(ref.Head.p,ref.Pelvis.p))<0.3 or length(sub(ref.Head.p,ref.Pelvis.p))>0.95 then return nil end
     return r
 end
@@ -137,6 +140,41 @@ M.RIDE,M.LEAN,M.KNEE_BACK,M.STAND_BACK=60,27,8,.38
 -- and the hair fell past the throat. So the neck itself comes up straight, the chin
 -- with it: degrees of chin, and the most degrees the neck may lean ahead of plumb.
 M.CHIN,M.NECK=7,6
+-- What the rider touches, the same few places on every bike: the rider's cushion and
+-- the step up to the back seat, the back seat's top and the tank's top. `known` is
+-- measured (bike_seats.luau); the rest is estimated from the bike's seat bones, halfway
+-- between the bikes that were measured. Never from the rider: Jason's seated hips are
+-- 12 cm higher than Lucia's on the same bike.
+function M.shape(ref,rear,known,front)
+    known=known or {}
+    local y=rear and rear[2] or -.62
+    local z=front and front[3] or rear and rear[3]-.105 or .385
+    return {step=known.step or y+.14,seat=known.seat or z-.065,
+        pad=known.pad or (rear and rear[3]-.02 or z+.08),
+        tank=known.tank or {.08,z+.075}}
+end
+-- A boot in the skeleton's own standing pose: which way the sole's normal and the toes
+-- point in the foot bone, the same in both bodies and on both sides.
+local SOLE,AHEAD=v(-.3894,.9211,0),v(.9211,.3894,0)
+local FLAT=inv(qbasis(AHEAD,SOLE,cross(AHEAD,SOLE)))
+-- The boot of a leg that stands on the pad: the ball of the foot on it, the toes flat,
+-- the heel up as far as an ankle needs. A sole flat on a seat that is tipped 60
+-- degrees would fold the shin onto the boot.
+M.ANKLE=12
+local function planted(r,leg,pitch)
+    local t=rad(clamp((pitch or M.RIDE)-M.ANKLE,8,54))
+    local way=leg.ball.way
+    local function boot(tilt)
+        local ahead=add(mul(way,cos(tilt)),v(0,0,-sin(tilt)))
+        local up=add(mul(way,sin(tilt)),v(0,0,cos(tilt)))
+        return normq(qmul(qbasis(ahead,up,cross(ahead,up)),FLAT))
+    end
+    local out={}
+    for key,value in pairs(leg) do out[key]=value end
+    out.boot=boot(t);out.flat=boot(0)
+    out.p=sub(leg.ball.at,rotate(out.boot,leg.ball.toe))
+    return out
+end
 local function rigid(ref,pivot,shift,rot,name)
     local a=ref[name]; return frame(add(add(pivot,shift),rotate(rot,sub(a.p,pivot))),qmul(rot,a.q))
 end
@@ -144,15 +182,24 @@ end
 -- Rebase the target around their CURRENT frames (not the early lift sample).
 -- This lets absolute child rotations close the IK chains even as the clip
 -- continues changing the pelvis and spine orientations at balance.
-local function body(r,shift,rot,shared,rootTarget,straight,axis)
+local function body(r,shift,rot,shared,rootTarget,straight,axis,tilt)
     local out={}
     local ref=r.ref
     shared=shared or ref
     local rp=rootTarget or add(ref.ROOT.p,shift)
     local move=sub(rp,shared.ROOT.p)
-    out.ROOT=frame(rp,shared.ROOT.q)
-    out.Pelvis=frame(add(shared.Pelvis.p,move),shared.Pelvis.q)
-    out.Spine_Root=frame(add(shared.Spine_Root.p,move),shared.Spine_Root.q)
+    if tilt then
+        -- ROOT is ours to turn; the two that hang on it come along as they are.
+        -- About the hips themselves (the same spot as ROOT on the game's own bodies).
+        local turn=axisq(v(1,0,0),rad(-tilt))
+        local hip=sub(ref.Pelvis.p,ref.ROOT.p)
+        out.ROOT=frame(add(rp,sub(hip,rotate(turn,hip))),normq(qmul(turn,ref.ROOT.q)))
+        for _,n in ipairs({"Pelvis","Spine_Root"}) do out[n]=worldof(out.ROOT,localof(shared.ROOT,shared[n])) end
+    else
+        out.ROOT=frame(rp,shared.ROOT.q)
+        out.Pelvis=frame(add(shared.Pelvis.p,move),shared.Pelvis.q)
+        out.Spine_Root=frame(add(shared.Spine_Root.p,move),shared.Spine_Root.q)
+    end
     local p=ref.Spine0.p
     local spinePivot=worldof(out.Spine_Root,r.loc.Spine0).p
     local torsoShift=sub(spinePivot,p)
@@ -182,6 +229,38 @@ local function body(r,shift,rot,shared,rootTarget,straight,axis)
         out[s.."_Thigh"]=worldof(out.Pelvis,r.loc[s.."_Thigh"])
     end
     return out
+end
+-- How far the hips lean forward with a pose, degrees from the seated lean. Left as they
+-- sit, standing legs bend 40 degrees too far back and spread ones 130 forward, which wrings
+-- the clothes round the hips. They go most of the way with the back; the legs then
+-- must be within what a hip does.
+M.HIP_BACK,M.HIP_FORWARD,M.HOLLOW=5,95,28
+local function hipTilt(r,pose,chest)
+    local ref=r.ref
+    local up=rotate(ref.ROOT.q,v(0,0,1))
+    local lean=math.deg(atan2(up[2],up[3]))
+    local flex,n,kneel=0,0,nil
+    for _,s in ipairs({"L","R"}) do
+        local leg=pose[s]
+        if leg and leg.folded then
+            local d=sub(leg.pole,add(ref[s.."_Thigh"].p,pose.shift))
+            kneel=math.deg(atan2(d[2],-d[3]))
+        else
+            local d=sub(leg and leg.p or ref[s.."_Foot"].p,add(ref[s.."_Thigh"].p,pose.shift))
+            local a=math.deg(atan2(d[2],-d[3]))
+            flex,n=flex+(a<-120 and a+360 or a),n+1
+        end
+    end
+    local torso=sub(ref.Head.p,ref.Spine0.p)
+    local turn=.8*(chest-math.deg(atan2(torso[2],torso[3])))
+    if n>0 then
+        flex=lean+flex/n+turn
+        turn=turn+math.max(0,M.HIP_BACK-flex)-math.max(0,flex-M.HIP_FORWARD)
+    end
+    -- A kneeling thigh behind the hips drags the shorts off the shirt: the hips follow it,
+    -- as far as the back can hollow.
+    if kneel then turn=turn+clamp(M.HIP_BACK-lean-kneel-turn,0,M.HOLLOW) end
+    return clamp(turn,-60,60)
 end
 local function chain(r,out,a,b,c,tip,pole,tipq)
     local ref=r.ref; local pa=out[a].p
@@ -256,11 +335,9 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     local forward=legacy and .015 or (profile=="middle" and clamp((r.seatSpan or .42)*.30,.03,.13) or clamp((r.seatSpan or .42)*.76,.09,.34))
     local knee=rear and add(rear,v(-0.07,forward,legacy and .07 or .06)) or ref.L_Calf.p
     if rear and profile=="height" then
-        -- ON the rider's seat, not above it: the seat's surface is 16 cm under the
-        -- seated pelvis (measured on the CBR's mesh: .335 at .498), rises 2 cm
-        -- towards the back, and a bent knee's joint is 6 cm above its skin. The
-        -- pillion anchor's height says nothing about it (19 cm of air there).
-        knee=v(rear[1]-.045,rear[2]+forward,ref.Pelvis.p[3]-.07)
+        -- ON the rider's cushion, just before the step up to the back seat.
+        local shape=r.shape or M.shape(ref,rear)
+        knee=v(rear[1]-.045,shape.step+.125,shape.seat-.003)
     end
     if not isStand and length(sub(knee,ref.Pelvis.p))>1.0 then return nil end
     local thigh=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
@@ -349,16 +426,18 @@ function M.begin_fit(r,rear,pitch,hands,profile)
         hips=hips,candidates=candidates,next_candidate=1}
 end
 -- The two show poses, from the user's clip of a stunt rider.
--- "seat": both boots on the pillion seat, legs nearly straight, hips over or behind
--- the boots, arms out to the bars. "spread": sat back against the seat with both
--- legs thrown up past the ends of the bars in a wide V.
+-- "seat": the balls of both feet on the pillion seat, legs nearly straight, hips over or
+-- behind the boots, arms out to the bars. "spread": up on top of the tank, laid back as
+-- far as the arms reach, both legs along the tank and past the bars in a wide V.
 function M.begin_trick(r,rear,pitch,hands,profile)
     if profile=="seat" and not rear then return nil end
     local ref=r.ref
     local seat=profile=="seat"
     local hipL,hipR=ref.L_Thigh.p,ref.R_Thigh.p
     local middle=mix(hipL,hipR,.5)
-    local want=seat and 77 or 42
+    -- Stood up: legs near plumb over the boots, bent at the waist to reach the bars.
+    local want=seat and 92 or 12
+    local shape=r.shape or M.shape(ref,rear)
     local torso=sub(ref.Head.p,ref.Spine0.p)
     -- Shoulder to grip decides nearly everything here: throw out the rest cheaply.
     local arm={}
@@ -366,42 +445,48 @@ function M.begin_trick(r,rear,pitch,hands,profile)
         arm[s]=length(sub(ref[s.."_Forearm"].p,ref[s.."_UpperArm"].p))+length(sub(ref[s.."_Hand"].p,ref[s.."_Forearm"].p))
     end
     local angles={}
-    for h=seat and 45 or 22,seat and 125 or 72,seat and 8 or 5 do
+    for h=seat and 45 or 2,seat and 125 or 62,seat and 8 or 5 do
         local rot=arc(torso,v(0,sin(rad(h)),cos(rad(h))))
         angles[#angles+1]={h=h,L=rotate(rot,sub(ref.L_UpperArm.p,ref.Spine0.p)),R=rotate(rot,sub(ref.R_UpperArm.p,ref.Spine0.p))}
     end
     local hips={}
     if seat then
-        -- The anchor is where a pillion's hips are: the pad is 3.5 cm above it on the
-        -- CBR's mesh, an ankle 10 cm above its sole.
-        local at=v(0,rear[2]+.02,rear[3]+.135)
-        local toe=v(.12,.83,-.55)
-        local L={p=add(at,v(-.085,0,0)),toe=v(-toe[1],toe[2],toe[3]),lead=.62,out=v(-.15,0,.05),bow=v(-.10,0,.05)}
-        local R={p=add(at,v(.085,0,0)),toe=toe,lead=-.40,out=v(.15,0,.05),bow=v(.10,0,.05)}
+        local toe=r.toe and r.toe.p or v(.13,0,0)
+        local ground=length(toe)*.24+.012 -- the toe joint over the ground, with a shoe's sole
+        local function side(sign,lead)
+            return planted(r,{lead=lead,out=v(sign*.15,0,.05),bow=v(sign*.10,0,.05),
+                ball={at=v(sign*.072,shape.step-.11,shape.pad+ground),way=unit(v(sign*.14,1,0)),toe=v(toe[1],toe[2],-sign*toe[3])}},M.RIDE)
+        end
+        local L,R=side(-1,.62),side(1,-.40)
+        local at=mix(L.p,R.p,.5)
         local most=length(sub(ref.L_Calf.p,hipL))+length(sub(ref.L_Foot.p,ref.L_Calf.p))
-        for h=38,98,10 do
-            for _,reach in ipairs({.90,.84,.77,.70}) do
+        for h=42,90,8 do
+            for _,reach in ipairs({.955,.90,.80}) do
                 local up=v(0,sin(rad(h)),cos(rad(h)))
                 local hip=add(at,mul(up,most*reach))
-                local pole=add(mix(at,hip,.5),v(0,.24,-.10))
-                hips[#hips+1]={shift=sub(hip,middle),cost=abs(h-48)*.012+abs(reach-.90)*1.5,
-                    L={p=L.p,toe=L.toe,lead=L.lead,out=L.out,bow=L.bow,pole=add(pole,v(-.13,0,0))},
-                    R={p=R.p,toe=R.toe,lead=R.lead,out=R.out,bow=R.bow,pole=add(pole,v(.13,0,0))}}
+                local pole=add(mix(at,hip,.5),v(0,.16,-.12))
+                hips[#hips+1]={shift=sub(hip,middle),cost=abs(h-58)*.016+abs(reach-.955)*2,
+                    L={p=L.p,ball=L.ball,boot=L.boot,flat=L.flat,lead=L.lead,out=L.out,bow=L.bow,pole=add(pole,v(-.13,0,0))},
+                    R={p=R.p,ball=R.ball,boot=R.boot,flat=R.flat,lead=R.lead,out=R.out,bow=R.bow,pole=add(pole,v(.13,0,0))}}
             end
         end
     else
-        for _,y in ipairs({.02,.06,-.02}) do
-            for _,z in ipairs({.03,.06}) do
-                local shift=v(0,y,z);local side={}
+        -- Sat ON the tank: the joint of her seated hips is 9.5 cm over what she
+        -- sits on, his by as much more as his thighs are longer.
+        local thighs=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
+        local tank=sub(v(0,shape.tank[1],shape.tank[2]+.095*clamp(thighs/.418,.9,1.2)),ref.Pelvis.p)
+        for _,y in ipairs({0,.05,.09,-.05}) do
+            for _,z in ipairs({0,.03}) do
+                local shift=add(tank,v(0,y,z));local side={}
                 for _,s in ipairs({"L","R"}) do
                     local sign=s=="L" and -1 or 1
                     local hip=add(ref[s.."_Thigh"].p,shift)
                     local most=length(sub(ref[s.."_Calf"].p,ref[s.."_Thigh"].p))+length(sub(ref[s.."_Foot"].p,ref[s.."_Calf"].p))
-                    local way=unit(v(sign*.52,.83,.17))
-                    side[s]={p=add(hip,mul(way,most*.955)),pole=add(add(hip,mul(way,most*.5)),v(0,-.05,.3)),
+                    local way=unit(v(sign*.50,.83,.16))
+                    side[s]={p=add(hip,mul(way,most*.945)),pole=add(add(hip,mul(way,most*.5)),v(0,-.05,.3)),
                         lead=s=="L" and .45 or -.25,out=v(sign*.16,.06,.05),bow=v(sign*.12,0,.10)}
                 end
-                hips[#hips+1]={shift=shift,cost=abs(y-.02)*3+abs(z-.03)*3,L=side.L,R=side.R}
+                hips[#hips+1]={shift=shift,cost=abs(y)*2+abs(z)*3,L=side.L,R=side.R}
             end
         end
     end
@@ -411,7 +496,7 @@ function M.begin_trick(r,rear,pitch,hands,profile)
         for _,a in ipairs(angles) do
             local far=math.max(length(sub(add(base,a.L),ref.L_Hand.p))-arm.L,length(sub(add(base,a.R),ref.R_Hand.p))-arm.R)
             if far<.05 then
-                candidates[#candidates+1]={i=i,angle=a.h,cost=h.cost+abs(a.h-want)*.014+math.max(0,far+.01)*6}
+                candidates[#candidates+1]={i=i,angle=a.h,cost=h.cost+abs(a.h-want)*(seat and .017 or .022)+math.max(0,far+.01)*6}
             end
         end
     end
@@ -473,7 +558,7 @@ function M.advance_fit(job,budget)
             if trick then
                 local hip=job.hips[c.i]
                 if arms(r,out,job.hands) then
-                    job.validation={shift=shift,angle=c.angle,L=hip.L,R=hip.R,straight=straight,fitPitch=job.pitch,kind=job.profile}
+                    job.validation={shift=shift,angle=c.angle,L=hip.L,R=hip.R,straight=straight,fitPitch=job.pitch,kind=job.profile,hop=job.profile=="spread" and .10 or .03}
                     job.blend=0
                 end
             elseif highEnough and arms(r,out,job.hands) then
@@ -545,6 +630,12 @@ function M.reactive(r,knock,motion)
     local lean,side=motion.lean or 0,motion.side or 0
     local shift=knock.shift
     local ref=r.ref
+    if knock.kind=="seat" then
+        local set={}
+        for key,value in pairs(knock) do set[key]=value end
+        for _,s in ipairs({"L","R"}) do set[s]=planted(r,knock[s],p) end
+        knock=set
+    end
     local function about(point,hip,turn)
         local rel=sub(add(hip,knock.shift),point)
         return sub(rotate(axisq(v(1,0,0),rad(turn)),rel),rel)
@@ -572,7 +663,7 @@ function M.reactive(r,knock,motion)
             local most=length(sub(ref[s.."_Calf"].p,hip))+length(sub(ref[s.."_Foot"].p,ref[s.."_Calf"].p))
             local way=sub(add(hip,shift),foot(s));local far=length(way)
             local soft,limit=.94*most,.99*most
-            if knock.kind=="spread" then soft=.965*most end
+            if knock.kind=="spread" or knock.kind=="seat" then soft=.965*most end
             if far>soft then
                 local kept=soft+(limit-soft)*(1-math.exp(-(far-soft)/(limit-soft)))
                 shift=sub(shift,mul(way,(far-kept)/far))
@@ -614,6 +705,13 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
     end
     local shift=mul(knock.shift,k)
     local bounce=mul(v(0,sin(rad(pitch)),cos(rad(pitch))),clamp(type(motion)=="number" and motion or 0,-.018,.018)*k)
+    -- Up off the seat and onto the next place, not dragged across the bike to it.
+    local hop=0
+    for _,e in ipairs(live) do
+        local phase=k*e[2]
+        hop=hop+(e[1].hop or 0)*4*phase*(1-phase)
+    end
+    bounce=add(bounce,v(0,0,hop))
     shift=add(shift,bounce)
     local torso=sub(ref.Head.p,ref.Spine0.p)
     -- The chest does not travel in step with the hips: it folds towards the
@@ -624,7 +722,14 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
     local dir=mix(torso,mul(v(sin(over),sin(chest)*cos(over),cos(chest)*cos(over)),length(torso)),late)
     local rot=arc(torso,dir)
     local rootTarget=knock.rootBase and add(mix(knock.rootBase,add(ref.ROOT.p,knock.shift),k),bounce) or nil
-    local out=body(r,shift,rot,shared,rootTarget,knock.straight*k,dir)
+    local tilt=0
+    for _,e in ipairs(live) do tilt=tilt+hipTilt(r,e[1],e[1].angle)*e[2] end
+    tilt=tilt*late
+    -- Offline the hips are taken to turn; live, only once the game was seen to do it
+    -- (`turns`, how much of it arrives). Else everything is solved on where they are.
+    local turns=not shared and 1 or shared.turns
+    local out=body(r,shift,rot,shared,rootTarget,knock.straight*k,dir,turns and tilt*turns)
+    local toes
     for _,s in ipairs({"L","R"}) do
         local thigh,calf,boot=s.."_Thigh",s.."_Calf",s.."_Foot"
         local at,pole,lead,onpeg=v(0,0,0),v(0,0,0),0,0
@@ -649,6 +754,10 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         -- One leg goes first, the other follows.
         local plant=k+lead*k*(1-k)
         local tip=add(mix(ref[boot].p,at,plant),aside)
+        -- On the way a leg may be asked for more than it has: it comes along instead.
+        local span=sub(tip,out[thigh].p);local far=length(span)
+        local most=.985*(length(sub(ref[calf].p,ref[thigh].p))+length(sub(ref[boot].p,ref[calf].p)))
+        if far>most and onpeg<1 and (k<1 or #live>1) then tip=add(out[thigh].p,mul(span,most/far)) end
         local seated=sub(ref[calf].p,mix(ref[thigh].p,ref[boot].p,.5))
         pole=add(add(mix(out[thigh].p,tip,.5),mix(seated,pole,plant)),bow)
         -- Two poses can want the knee on opposite sides: it goes round the outside.
@@ -664,7 +773,13 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         for _,e in ipairs(live) do
             local leg=e[1][s]
             if leg then
-                local target=leg.toe and normq(qmul(arc(rotate(follow,toeLocal),leg.toe),follow)) or follow
+                if leg.boot and r.toe then
+                    local loc=r.toe.q
+                    if s=="R" then loc={-loc[1],-loc[2],loc[3],loc[4]} end
+                    toes=toes or {}
+                    toes[s]=blendq(loc,normq(qmul(qmul(inv(leg.boot),leg.flat),loc)),clamp(k*e[2],0,1))
+                end
+                local target=leg.boot or leg.toe and normq(qmul(arc(rotate(follow,toeLocal),leg.toe),follow)) or follow
                 q=blendq(q,target,k*e[2])
             end
         end
@@ -726,11 +841,13 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
             if n~="Pelvis" and n~="Spine_Root" then bones[#bones+1]=rotrow(n,l.q) end
         end
     end
-    return {bones=bones,head=sub(out.Head.p,ref.Head.p),world=out,shift=shift,rootTarget=out.ROOT.p}
+    for s,q in pairs(toes or {}) do bones[#bones+1]=rotrow(s.."_Toe0",q) end
+    return {bones=bones,toes=toes,head=sub(out.Head.p,ref.Head.p),world=out,shift=shift,rootTarget=out.ROOT.p,tilt=tilt}
 end
 
 -- Convex blend of the two world-space stance targets. Limb lengths and
 -- contact points are re-solved, rather than snapping between joint batches.
+function M.root_turned(r,tilt) return normq(qmul(axisq(v(1,0,0),rad(-tilt)),r.ref.ROOT.q)) end
 function M.solve_poses(r,root,lean,poses,pitch,hands,brake,shared,motion)
     local pose=trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
     if pose or type(motion)~="table" then return pose end
@@ -746,7 +863,34 @@ function M.solve(r,root,lean,knock,k,pitch,hands,brake,shared,motion)
     return M.solve_poses(r,root,lean,{{knock,k}},pitch,hands,brake,shared,motion)
 end
 
+-- The small bones that carry the cloth and flesh round a hip turn with the thigh by a
+-- share of its bend and a share of its twist. Those shares are read off one measured
+-- pose (`thigh0`, `helper0`), then answer for another thigh. All local rotations.
+local THIGH_AT_REST={-.0227,.0375,-.0154,.9989} -- standing, left; the right one mirrored
+function M.follow(side,thigh0,helper0,thigh1)
+    local rest=THIGH_AT_REST
+    if side=="R" then rest={-rest[1],-rest[2],rest[3],rest[4]} end
+    local function parts(q)
+        if q[4]<0 then q={-q[1],-q[2],-q[3],-q[4]} end
+        local twist=normq({q[1],0,0,q[4]})
+        local swing=qmul(q,inv(twist))
+        if swing[4]<0 then swing={-swing[1],-swing[2],-swing[3],-swing[4]} end
+        return swing,twist
+    end
+    local s0,t0=parts(qmul(inv(rest),thigh0));local s1,t1=parts(qmul(inv(rest),thigh1));local hs,ht=parts(helper0)
+    local bend=2*atan2(sqrt(s0[1]^2+s0[2]^2+s0[3]^2),s0[4]);local turned=2*atan2(t0[1],t0[4])
+    local n=s0[1]^2+s0[2]^2+s0[3]^2
+    local along=n>1e-6 and (hs[1]*s0[1]+hs[2]*s0[2]+hs[3]*s0[3])/sqrt(n) or 0
+    local bent=bend>.2 and clamp(2*math.asin(clamp(along,-1,1))/bend,-1.2,1.2) or 0
+    local twisted=abs(turned)>.12 and clamp(2*atan2(ht[1],ht[4])/turned,-1.2,1.2) or 0
+    local function guess(sw,tw) return qmul(share(sw,bent),share(tw,twisted)) end
+    return normq(qmul(guess(s1,t1),qmul(inv(guess(s0,t0)),helper0))),bent,twisted
+end
+function M.angle(a,b) return math.deg(2*math.acos(clamp(abs(a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4]),0,1))) end
+
 M.UNLOCK=.9
+-- Seconds from the press to being there. off: back from the spreader.
+M.TIME={spread=.52,stand=.60,knee=.56,off=.40,down=.48}
 -- State separate from the physics controller. Landing is latched until contact.
 function M.new_state() return {active=false,time=0,unlocked=false,standing=false,target="seated",landing=false,touched=false,down=0,contact=0,lean=0,k=0,s=0,x=0,again=0} end
 local function approach(a,b,dt,duration)
@@ -784,18 +928,18 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
     local target=rootReady and s.target or "seated"
     s.standing=target~="seated"
     local tk,ts,tx=target=="knee" and 1 or 0,target=="stand" and 1 or 0,target=="spread" and 1 or 0
-    -- A folded leg does not go over the bars in one swing: down on the seat first.
-    if tx==1 and s.k>.3 then tx=0 elseif tk==1 and s.x>.3 then tk=0 end
+    -- Legs do not go from behind the rider to over the bars in one swing, or back: by
+    -- way of the seat.
+    if tx==1 and s.k+s.s>.3 then tx=0 elseif tk==1 and s.x>.3 then tk=0 elseif ts==1 and s.x>.3 then ts=0 end
     if s.tk~=tk or s.ts~=ts or s.tx~=tx or (s.landing and not s.fadeLanding) then
         s.fromK,s.fromS,s.fromX=s.k,s.s,s.x
-        -- Getting both boots up behind, or both legs over the bars, takes longer.
-        local far=tx==1 or s.x>0 or ts==1 or s.s>0
+        -- A rider jumps into these: a second of travel looked like slow motion.
         s.tk,s.ts,s.tx=tk,ts,tx
         s.fade=0
         s.fadeLanding=s.landing
-        s.duration=s.landing and .48 or (far and .98 or .82)
+        s.duration=s.landing and .40 or M.TIME[tx==1 and "spread" or ts==1 and "stand" or tk==1 and "knee" or s.x>.3 and "off" or "down"]
     end
-    s.fade=math.min(1,(s.fade or 0)+dt/(s.duration or .82))
+    s.fade=math.min(1,(s.fade or 0)+dt/(s.duration or .55))
     local a=s.fade*s.fade*(3-2*s.fade)
     s.k=s.fromK+(tk-s.fromK)*a
     s.s=s.fromS+(ts-s.fromS)*a

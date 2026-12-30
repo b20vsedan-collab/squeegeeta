@@ -23,6 +23,8 @@ param(
     [string]$Folder = (Join-Path $env:USERPROFILE 'Squeegeeta'),
     [string]$Branch = 'rtx3080-baseline',
     [string]$Repo = 'https://github.com/b20vsedan-collab/squeegeeta.git',
+    # What a package from another PC brings along (scripts/Make-FriendPackage.ps1): the folder files\ beside this script.
+    [string]$Package = (Join-Path $PSScriptRoot 'files'),
     # Only the check, no installing (what Check my PC shows, in this window).
     [switch]$CheckOnly
 )
@@ -91,6 +93,35 @@ if (-not (Test-Path -LiteralPath $module)) { Say "No Squeegeeta in $RepoDir." 'R
 if (-not $CheckOnly) { [void](Move-SqLegacyData $RepoDir ${function:Say}) }
 # Local scripts allowed for this user (RemoteSigned), so the launcher starts without a policy bypass.
 if (-not $CheckOnly -and -not (Set-SqScriptPolicy)) { Say 'A policy of this PC keeps PowerShell scripts blocked: the shortcut keeps the bypass flag.' 'Yellow' }
+# The package's own part: the runtime, the converted vehicles, the mods that come only by hand, this PC's name and first
+# settings. Run again with a newer package it brings what is newer; settings and saves are never touched.
+if (-not $CheckOnly -and (Test-Path -LiteralPath (Join-Path $Package 'pc.json'))) {
+    $home_ = Join-Path (Get-SqDataRoot $RepoDir) 'launcher'; New-Item -ItemType Directory -Force $home_ | Out-Null
+    if (Get-Process squeegta, larp, game_scarlett_master -ErrorAction SilentlyContinue) { Say 'Close the game first, then run this again.' 'Red'; Read-Host 'Press Enter to close'; exit 1 }
+    try {
+        $rt = Join-Path $Package 'runtime'; $to = Get-SqRuntimeRoot $RepoDir
+        if ((Test-Path -LiteralPath $rt) -and -not (Test-Path -LiteralPath $to)) { Say 'Putting in the larp runtime...' 'Cyan'; New-Item -ItemType Directory -Force $to | Out-Null; Copy-Item -Path (Join-Path $rt '*') -Destination $to -Recurse -Force -ErrorAction Stop }
+        $cars = Join-Path $Package 'own-cars'; $to = Join-Path $home_ 'own-cars'
+        if (Test-Path -LiteralPath (Join-Path $cars 'own-cars.txt')) {
+            $have = Join-Path $to 'own-cars.txt'
+            if (-not (Test-Path -LiteralPath $have) -or (Get-FileHash -LiteralPath $have).Hash -ne (Get-FileHash -LiteralPath (Join-Path $cars 'own-cars.txt')).Hash) {
+                Say 'Putting in the converted cars and bikes (Cars tab)...' 'Cyan'
+                $new = "$to.new"; if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force }
+                Copy-Item -LiteralPath $cars -Destination $new -Recurse -ErrorAction Stop
+                if (Test-Path -LiteralPath $to) { Move-Item -LiteralPath $to -Destination "$to-before-$(Get-Date -Format yyyyMMdd-HHmmss)" -ErrorAction Stop }
+                Move-Item -LiteralPath $new -Destination $to -ErrorAction Stop
+            }
+        }
+        # (The launcher looks for these in Downloads, as if the player had fetched them.)
+        $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+        $down = (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).'{374DE290-123F-4565-9164-39C4925E467B}'
+        $down = $(if ($down) { [Environment]::ExpandEnvironmentVariables($down) } else { "$env:USERPROFILE\Downloads" })
+        foreach ($z in Get-ChildItem -LiteralPath (Join-Path $Package 'downloads') -File -ErrorAction SilentlyContinue) {
+            if (-not (Test-Path -LiteralPath (Join-Path $down $z.Name))) { Copy-Item -LiteralPath $z.FullName -Destination $down -ErrorAction Stop }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $home_ 'pc.json'))) { Copy-Item -LiteralPath (Join-Path $Package 'pc.json') -Destination $home_ -ErrorAction Stop }
+    } catch { Say "The package could not be put in: $($_.Exception.Message)" 'Red'; Read-Host 'Press Enter to close'; exit 1 }
+}
 $settingsFile = Join-Path (Get-SqDataRoot $RepoDir) 'launcher\settings.json'
 $settings = $null
 if (Test-Path -LiteralPath $settingsFile) { try { $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json } catch { } }

@@ -539,10 +539,40 @@ $defaults = [ordered]@{
     Ordered101 = '0'
     MergeWatch = '0'
     ReuseSlots = '0'
+    PcChanges = ''                # the ids of scripts/pc-changes.json already applied on this PC
+}
+# ---- More than one PC uses this launcher (12-30, user: updates for one must not change the other's settings). pc.json
+# beside settings.json names this PC (the friend's package writes it); without one it is 'main', the PC this was made on.
+# $defaults are for a PC that has no such setting yet. A changed wish for one PC goes into scripts/pc-changes.json with
+# that PC's name, never into $defaults or under a new key: scripts/tests/Test-PcSettings.ps1 holds that.
+$pcName = 'main'; $pcFirst = $null; $pcFile = Join-Path $home_ 'pc.json'
+if (Test-Path -LiteralPath $pcFile) {
+    try { $pc_ = Get-Content -LiteralPath $pcFile -Raw | ConvertFrom-Json; if ($pc_.name) { $pcName = [string]$pc_.name }; $pcFirst = $pc_.first } catch { $pcName = 'other' }
+}
+function Set-PcSettings($s, $saved) {
+    if ($pcName -ne 'main') {
+        # Settings this PC has not saved yet: its own first ones and those of its card and processor, not the main PC's.
+        $own = @{}
+        foreach ($k in 'GpuPick', 'CpuPick') { if ($null -eq $saved -and $pcFirst -and $pcFirst.$k) { $s[$k] = [string]$pcFirst.$k } }
+        if ($s.GpuPick -and $s.GpuPick -ne 'other') { $v = Get-SqGpuValues $s.GpuPick (Get-SqScreenHeight); foreach ($k in $v.Keys) { $own[$k] = [string]$v[$k] } }
+        if ($s.CpuPick -and $s.CpuPick -ne 'other') { $v = Get-SqCpuValues $s.CpuPick; foreach ($k in $v.Keys) { $own[$k] = [string]$v[$k] } }
+        if ($pcFirst) { foreach ($p in $pcFirst.PSObject.Properties) { $own[$p.Name] = [string]$p.Value } }
+        foreach ($k in $own.Keys) { if ($s.Contains($k) -and ($null -eq $saved -or $null -eq $saved.PSObject.Properties[$k])) { $s[$k] = $own[$k] } }
+    }
+    $done = @($s.PcChanges -split ',' | Where-Object { $_ })
+    try {
+        $list = Get-Content -LiteralPath (Join-Path $here 'scripts\pc-changes.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+        foreach ($c in $list.changes) {
+            if ($c.id -in $done -or $c.pc -notin $pcName, 'all') { continue }
+            foreach ($p in $c.set.PSObject.Properties) { if ($s.Contains($p.Name)) { $s[$p.Name] = [string]$p.Value } }
+            $done += $c.id
+        }
+        $s.PcChanges = $done -join ','
+    } catch { Write-Warning "pc-changes.json could not be read: $($_.Exception.Message)" }
 }
 
 function Read-Settings {
-    $s = [ordered]@{}
+    $s = [ordered]@{}; $saved = $null
     foreach ($k in $defaults.Keys) { $s[$k] = $defaults[$k] }
     if (Test-Path -LiteralPath $settingsFile) {
         try {
@@ -601,6 +631,7 @@ function Read-Settings {
             }
         } catch { Write-Warning "settings.json could not be read; using the defaults: $($_.Exception.Message)" }
     }
+    Set-PcSettings $s $saved
     return $s
 }
 
@@ -1045,7 +1076,7 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {   # the CBR600RR's and the ZX-6R's own designs in the shop
-        $logosOn = $s.RealLogos -eq '1'; $t = ''; try { $t = Set-SqOwnPicture (Get-SqStage $home_) (Split-Path -Parent $game) ($s.RealCars -ne '0' -and (@($s.CarPicks -split ',') -match '^(double=own\.cbr600rr|carbonrs=own\.zx6r)$').Count) $logosOn } catch { & $Say "The own bikes' designs are left out this time: $($_.Exception.Message)" }
+        $logosOn = $s.RealLogos -eq '1'; $t = ''; try { $t = Set-SqOwnPicture (Get-SqStage $home_) (Split-Path -Parent $game) ($s.RealCars -ne '0' -and (@($s.CarPicks -split ',') -match '^(double=own\.cbr600rr|carbonrs=own\.zx6r|sfb1000=own\.fireblade)$').Count) $logosOn } catch { & $Say "The own bikes' designs are left out this time: $($_.Exception.Message)" }
         if ($t -and -not $logosOn) { $env_.LARP_REAL_LOGOS = $t }
     }
     # Ours: the replacement shaders built with this engine. GIMZZY's package finds its own beside its larp.exe.
