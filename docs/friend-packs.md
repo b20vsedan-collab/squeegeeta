@@ -119,3 +119,26 @@ A test that uses the same wrong number as the pack finds everything right (that 
 Python's `truncate` fills a file with real zeros on Windows, 76 GB of them: `seek` and write the end instead.
 
 **Changing `Mod.ps1`:** if the way of tagging or the folder changes, raise `format` in `pack.txt`: an installer refuses a mod of another format instead of guessing. Then make and test all packs again, with the packs before it as old ones.
+
+## Stream versions (VISE, no loader)
+
+`make-stream.py` turns the finished packs into one VISE package folder each: `packages/<id>/` with `stream/`, `textures/`, `tables/` and
+`vise.mod.json`. No OpenSix Lite, no installer, and no file of the game is changed or shipped. Needs VISE 1.2.2 (the first with `tables/`).
+
+| In the pack | In the stream version |
+| --- | --- |
+| Models (`.zft`, `.zdr`) by redirect | the same data as loose files under their own names. In front: `RSC8`, the version, both sizes |
+| `vehicles_*.psin`, the liveries' palette file | `tables/*.s21diff`: only the bytes that differ from the game's |
+| `lights_and_vehicleinfo` | the same. A diff must keep the size, so nothing is added at the end: a list of hidden bones points at the same set somewhere else in the block, or is written over the list it replaces, if no other record reads that |
+| Pictures added to the sticker file | `textures/*.dgtex` (add). A new picture's name must sort after the pool's last one, so they get new names, also in the palette file |
+
+- **A table two mods change:** `vehicles_motorbikes.psin` ends in a checksum, and VISE only makes it again for the tables it knows. So each
+  bike's change also sets a few filler bytes (the places of pointers the game writes itself) that bring the checksum back to the game's own:
+  with the first bike, the second, or both. `steer.c` finds them (20 seconds); run it again when a bike's table changes. A third bike by us
+  needs a new search for all sets.
+- **Entries whose name isn't known** (`00f08010`, `018c8010`: names from OpenSix, not the game's) go by number, with the number of the
+  archive they are in.
+- Make them: `names.cs` (names, kinds and numbers of the packs' entries, and the game's own tables, which stay on the PC), then
+  `make-stream.py`. It checks every set of the mods: tables, lists, checksums.
+- `vise-test.cpp` runs VISE's own code (its source on the include path) on the result and the game's files: packages, names, versions,
+  merged tables, picture pool. All right for each and for the three together with 1.2.2 (December 30, 2026). Not yet seen in the game.
