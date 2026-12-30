@@ -3,7 +3,7 @@ using OpenSix.Core.Archives.Rpf9;
 using OpenSix.Core.Formats.Gta6;
 using OpenSix.Core.Formats.Gta6.Port;
 // livpack <packs folder> <key> <file joaat> <from record> <record>=<colour picture> ... : gives a model's painted designs their own
-// pictures. Each named palette record (type B07176AB, 208 bytes) becomes the full-colour one's, with the picture and its mask (name + 1).
+// pictures. Each named palette record (type B07176AB, 208 bytes) becomes the full-colour one's, with the picture and its mask (name + 1, or the one after a colon).
 var game=Environment.GetEnvironmentVariable("GTA6_PACKS")??"packs.rpf";var folder=args[0];var who=args[1];var id=Convert.ToUInt32(args[2],16);
 using var ar=Rpf9Archive.Open(game,Rpf9Keys.Load(Rpf9Keys.DefaultFile),Rpf9Names.Shared());
 var nested=ar.Entries.Single(e=>e.IsArchive&&e.NameHash==Rpf9Names.Hash(Gta6VehicleMetadata.NestedPath));
@@ -11,8 +11,8 @@ using var inner=ar.OpenNested(nested);var file=inner.EntriesByJoaat()[id];var da
 var block=Gta6Pso.LoadResource(data,flags).Blocks.Single(b=>b.TypeHash==0xB07176AB);
 int Record(uint h)=>Enumerable.Range(0,block.Length/208).Select(k=>block.Offset+8+k*208).Single(i=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i))==h);
 int from=Record(Convert.ToUInt32(args[3],16));
-foreach(var a in args.Skip(4)){var p=a.Split('=');int into=Record(Convert.ToUInt32(p[0],16));ulong pic=Convert.ToUInt64(p[1],16);data.AsSpan(from+4,196).ToArray().CopyTo(data,into+4);
- BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),pic+1);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+16),0);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+24),pic);Console.WriteLine($"{p[0]} at {into}: {Convert.ToHexString(data.AsSpan(into,64))}");}
+foreach(var a in args.Skip(4)){var p=a.Split('=');int into=Record(Convert.ToUInt32(p[0],16));ulong pic=Convert.ToUInt64(p[1].Split(':')[0],16),mask=p[1].Contains(':')?Convert.ToUInt64(p[1].Split(':')[1],16):pic+1;data.AsSpan(from+4,196).ToArray().CopyTo(data,into+4);
+ BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),mask);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+16),0);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+24),pic);Console.WriteLine($"{p[0]} at {into}: {Convert.ToHexString(data.AsSpan(into,64))}");}
 Gta6Pso.LoadResource(data,flags);{var o=inner.Extract(file);var ch=Enumerable.Range(0,o.Length).Where(i=>o[i]!=data[i]).ToList();Console.WriteLine($"{ch.Count} bytes differ, {ch[0]}..{ch[^1]}");}
 var place=inner.TablePlace(file);var size=(int)(flags&0xFFFFFFF0);if(size!=data.Length)throw new Exception("resource size");
 var (chain,streams)=Gta6AddonParts.Chain(data,flags,true);

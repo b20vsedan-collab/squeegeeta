@@ -255,7 +255,7 @@ A cabin comes out one dull gray when every trim part gets one of a few guessed f
   invisible in the game. Now `blista2_dmg_mod_bumper_f_003`, `_r_003` and `bonnet_01`. They have fewer lamps (front: 4, rear: 4): the names of
   their bones are changed to the lamps wanted, and what is over only looks the part.
 - **Full kits** (slot 9BBFB64C): an item with a label and one list (type F5E9D7DF) of parts and upgrades. `kit <list> <items>` in `.parts` takes items out.
-- `.parts` lines: `part`, `hide` (takes the place of the game's whole list), `label` (a text key, below), `attach` (a model item's bone), `model` (what a shop item shows), `kit`, `seat`, `liverydrop` (a painted design without its extra pieces, such as a race number).
+- `.parts` lines: `part`, `hide` (takes the place of the game's whole list), `label` (a text key, below), `attach` (a model item's bone), `model` (what a shop item shows), `kit`, `seat`, `liverydrop` (a painted design or, with its slot as a third word, another item without its extra pieces, such as a race number), `preset` (what a bike or car in traffic wears), `modelreplace` (another of the game's models in one's place).
 - The game reads the lists from one file for all vehicles, `lights_and_vehicleinfo` in packs.rpf's `vehicle_metadata` (each vehicle's
   own `<name>/vehicleinfo` is there too and isn't what is read). `squeecars` writes it with the longer lists: `own-packs.bin`.
 - Lamps in a part light when their bones are named `<lamp>_mod` (`headlight_l_mod`, `indicator_lf_mod`, `taillight_l_mod` ...). A base with them:

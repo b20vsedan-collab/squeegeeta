@@ -12,4 +12,7 @@ return {
     {bike="carbonrs",rear={-.5666,.4995},
         stock={step=-.422,seat=.288,pad=.424},
         ["own.zx6r"]={step=-.575,seat=.325,pad=.481,tank={.08,.447}}},
+    {bike="sfb1000",rear={-.7162,.4784},
+        stock={step=-.563,seat=.324,pad=.473,tank={.03,.441}},
+        ["own.fireblade"]={step=-.488,seat=.295,pad=.434,tank={.03,.403}}},
 }
