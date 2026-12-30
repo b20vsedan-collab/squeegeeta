@@ -2495,3 +2495,24 @@ A friend's first start of the ZX-6R package (VODKA 0.9.1): `0xC0000005` after `a
 - **For such a test:** the loader wants the archives' first bytes and their ends (sparse files with both do), logs beside the program, and serves only reads on a synchronous handle that name their offset; overlapped handles go past it.
 - Order: the CBR refuses to go in after the ZX-6R (it sees the sticker file changed). CBR first.
 - **Not seen in a real game yet.** Tools stay on the PC (`zx6r/share`: `rebase.py`, `host.cs`, `loader-test.py`, `rigtest.ps1`).
+
+## Batch 207 - Friend packs in any order, one installer, a guide (30 December)
+
+The user: "write up a markdown to make these little packs ... so ... they dont break everytime", "installed or uninstalled in any order". Guide: [docs/friend-packs.md](docs/friend-packs.md). Tools:
+`scripts/car-tools/friend-pack` (installer `Mod.ps1`, `make-pack.py`, `test-pack.py`, `host.cs`, `packs.json`). Supersedes Batches 205 and 206's order rules and tools.
+
+- What the mods share (list, tails, sticker file) is made whole again from the set that is there; nothing is patched in place. Shared lines carry the group of mods they know.
+- Tested on the PC through the real loader, all three packs: see the end of the guide for what the test covers. Not in a real game yet.
+
+## Batch 208 - The launcher for a friend, settings per PC, saves from VODKA and LARP (30 December)
+
+- **Two PCs now follow `rtx3080-baseline`: the user's (`main`) and a friend's (`friend-5080`, 7800X3D). RULE, from the user: an update for one must not change the other's settings.** Never change a value in
+  `$defaults`, never rename a key so a new default takes over, no one-time change without a PC's name. A wish for one PC goes into `scripts/pc-changes.json`:
+  `{"id": "2026-12-31-crowd", "pc": "main", "set": {"Crowd": "0.7"}}`, applied once there. `scripts/tests/Test-PcSettings.ps1` fails otherwise. New settings start as the launcher was without them.
+- `pc.json` beside `settings.json` names a PC; without it `main`. On another PC a setting it has not saved yet comes from its own card and processor.
+- `scripts/Make-FriendPackage.ps1` and `Setup-Squeegeeta.ps1` (its `files\` folder): [docs/setup-new-pc.md](docs/setup-new-pc.md). All of the launcher in the extracted folder (user: one antivirus exception).
+- Button "Copy save from VODKA or LARP" (`scripts/SaveCopy.ps1`): `saves` and `storage` together, copied beside ours, compared, swapped; ours to `save-backups\before-copy-*`, offered in the same list.
+- Modded cars refuse while a friend pack is in `<game>\mods` (same loader, same files). Spotify's ZIP is looked for in the real Downloads folder.
+- Mod downloads checked by address and size on 30 December: all there. **VODKA's repository is taken down (451)**: that engine choice can't be downloaded any more; ours doesn't need it.
+- Tested: package made and set up in an empty folder up to the build tools, all tabs drawn there, `Test-PcSettings` (297), `Test-SaveCopy` (19). **Not tested: the installs of Git, Rust and the build tools, a first
+  build and the mods on the friend's PC, a real VODKA save.** Next: his first install; if something stops, ask for the window's text.

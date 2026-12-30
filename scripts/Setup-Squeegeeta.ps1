@@ -20,7 +20,7 @@ the game must be your own copy. ASCII only; Windows PowerShell 5.1.
 [CmdletBinding()]
 param(
     # The folder for everything: the repository goes in its squeegeeta\ subfolder, the data beside it.
-    [string]$Folder = (Join-Path $env:USERPROFILE 'Squeegeeta'),
+    [string]$Folder = '',
     [string]$Branch = 'rtx3080-baseline',
     [string]$Repo = 'https://github.com/b20vsedan-collab/squeegeeta.git',
     # What a package from another PC brings along (scripts/Make-FriendPackage.ps1): the folder files\ beside this script.
@@ -32,6 +32,9 @@ param(
 # step checks its own result instead.)
 $ErrorActionPreference = 'Continue'
 if (-not $Package -and $PSScriptRoot) { $Package = Join-Path $PSScriptRoot 'files' }   # (empty while the parameters are read)
+# From a package everything stays in the folder it was extracted to: one antivirus exception, made before the install.
+$packed = [bool]($Package -and (Test-Path -LiteralPath (Join-Path $Package 'pc.json')))
+if (-not $Folder) { $Folder = $(if ($packed) { $PSScriptRoot } else { Join-Path $env:USERPROFILE 'Squeegeeta' }) }
 function Say([string]$t, [string]$c = 'Gray') { Write-Host $t -ForegroundColor $c }
 function Ask([string]$q) { (Read-Host "$q [Y/n]").Trim() -notmatch '^(n|no)$' }
 function Refresh-Path {
@@ -43,6 +46,10 @@ $RepoDir = Join-Path $Folder 'squeegeeta'
 Say ''
 Say 'Squeegeeta setup' 'Cyan'
 Say "Folder: $Folder"
+if ($packed) {
+    if ($Folder -like "$env:TEMP*" -or $Folder -match '\\AppData\\Local\\Temp\\') { Say 'Extract the whole ZIP to a folder first, then run Install.cmd there.' 'Red'; Read-Host 'Press Enter to close'; exit 1 }
+    $gameHere = $Folder; while ($gameHere) { if (Test-Path -LiteralPath (Join-Path $gameHere 'levels.rpf')) { Say 'This folder is inside the game''s own folder. Move it somewhere else first.' 'Red'; Read-Host 'Press Enter to close'; exit 1 }; $gameHere = Split-Path -Parent $gameHere }
+}
 Say ''
 if (-not [Environment]::Is64BitOperatingSystem) { Say 'Squeegeeta needs 64-bit Windows.' 'Red'; Read-Host 'Press Enter to close'; exit 1 }
 # (Windows PowerShell 5.1 can default to TLS 1.0, which GitHub refuses.)
@@ -96,7 +103,7 @@ if (-not $CheckOnly) { [void](Move-SqLegacyData $RepoDir ${function:Say}) }
 if (-not $CheckOnly -and -not (Set-SqScriptPolicy)) { Say 'A policy of this PC keeps PowerShell scripts blocked: the shortcut keeps the bypass flag.' 'Yellow' }
 # The package's own part: the runtime, the converted vehicles, the mods that come only by hand, this PC's name and first
 # settings. Run again with a newer package it brings what is newer; settings and saves are never touched.
-if (-not $CheckOnly -and $Package -and (Test-Path -LiteralPath (Join-Path $Package 'pc.json'))) {
+if (-not $CheckOnly -and $packed) {
     $home_ = Join-Path (Get-SqDataRoot $RepoDir) 'launcher'; New-Item -ItemType Directory -Force $home_ | Out-Null
     if (Get-Process squeegta, larp, game_scarlett_master -ErrorAction SilentlyContinue) { Say 'Close the game first, then run this again.' 'Red'; Read-Host 'Press Enter to close'; exit 1 }
     try {

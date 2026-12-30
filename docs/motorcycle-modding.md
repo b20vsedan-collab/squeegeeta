@@ -181,3 +181,7 @@ and the collision hulls are up to 13 cm off.
 
 Every mirror, screen, exhaust, cap, plate, handguard, mudguard and fork: one piece, in place, from both sides. Tail tidy: no plate, the lamp whole. Flames at the pipe's mouth of each exhaust. Blinkers with each mirror. Both hands on the grips. Discs, chain, dash lit and moving. Frame and engine material each in a loud colour. Seats: unchanged. Respray without livery: all fairings one colour,
 frame and engine not. Each livery on red and on white: only black and logos added. Each livery close, at 10 m and from far. Lamps left and right. Wheelie, lean, get on and off.
+
+## A pack for a friend
+
+To send a finished vehicle to somebody without our launcher: [friend-packs.md](friend-packs.md).

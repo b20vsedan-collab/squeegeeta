@@ -4,6 +4,13 @@ You need your own copy of the game (the Xbox Series build with `game_scarlett_ma
 PC with an AVX2 processor, 16 GB of memory or more, and a DirectX 12 graphics card (NVIDIA RTX recommended). Nothing
 from the game is downloaded.
 
+## A ZIP for a friend
+
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Make-FriendPackage.ps1` on the PC that plays makes `SqueeGTA-Launcher.zip` in Downloads: the setup below
+with larp's runtime, the converted vehicles, the mods that are downloaded by hand, and first settings for the friend's card and processor (`-Gpu`, `-Cpu`: keys in
+`SetupCheck.ps1`; `-Name`: that PC's name for `scripts/pc-changes.json`). No game files, saves or settings of this PC. The friend extracts it, runs `Install.cmd`, and
+everything stays in that folder; the launcher itself comes from GitHub, so it updates at every opening. Converted vehicles don't come with updates: make a new ZIP.
+
 ## 1. Run the setup
 
 Open **PowerShell** (Start menu, type PowerShell) and paste these three lines:

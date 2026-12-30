@@ -377,3 +377,7 @@ The selected replacement model's display name is supplied through `Set-SqCarName
 ### Stable launcher vehicle identity
 
 The user does not want vehicle build numbers in the launcher, nor a second selection for a revised conversion. Keep one existing vehicle id + replacement key (e.g. elegy/r34, blista2/crx91, double/cbr600rr); use the real model name without a release suffix when building the pack. The launcher normalizes legacy trailing Forza V35 / V5-style suffixes when reading the names, not the stored hash-guarded pack list. Preserve actual model designations (V-Spec II, model year, etc.), existing choices, redirects and hashes. Future edits replace the same vehicle, not a new choice. Internal hash and backup history is for rollback only, not displayed to the player.
+
+## A pack for a friend
+
+To send a finished vehicle to somebody without our launcher: [friend-packs.md](friend-packs.md).

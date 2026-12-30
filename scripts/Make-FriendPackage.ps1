@@ -58,12 +58,14 @@ YOU NEED
 - Resizable BAR on in the BIOS. Without it the game is much slower.
 
 INSTALL
-1. Extract the whole folder first. Don't run it from inside the zip.
-2. If you have my CBR600RR, CR-X or ZX-6R zip installed, run its 2-Uninstall.cmd. They are in this launcher, on the Cars tab.
-3. Double-click Install.cmd. It installs Git, Rust and Microsoft's C++ build tools if they are missing (Windows asks for
+1. Extract the zip to where the launcher can stay, for example D:\SqueeGTA-Launcher. Not into the game's folder or OneDrive.
+   Everything of the launcher lives in that folder: engine, saves, settings, mods.
+2. Add that folder to your antivirus exceptions, and the folder of your game too (modded cars need a loader there).
+3. If you have my CBR600RR, CR-X or ZX-6R zip installed, run its 2-Uninstall.cmd. They are in this launcher, on the Cars tab.
+4. Double-click Install.cmd. It installs Git, Rust and Microsoft's C++ build tools if they are missing (Windows asks for
    permission), gets the launcher, asks for your game_scarlett_master.exe, checks your PC and opens the launcher.
-4. In the launcher press Check my PC and fix what it lists.
-5. Press Play. The first time it builds the engine, 10 to 30 minutes. After that the game starts right away.
+5. In the launcher press Check my PC and fix what it lists.
+6. Press Play. The first time it builds the engine, 10 to 30 minutes. After that the game starts right away.
    From then on use the SqueeGTA VI shortcut on the desktop.
 
 SETTINGS
@@ -72,6 +74,11 @@ updates leave it alone. Play tab > Hardware profile brings the picked ones back.
 
 UPDATES
 It updates itself every time you open it. If something is wrong, close it and open it again after I pushed a fix.
+New cars come as a new zip: extract it over this folder and run Install.cmd again. Your saves and settings stay.
+
+OUTSIDE THIS FOLDER
+Git, Rust and Microsoft's build tools (ordinary Windows programs), two desktop shortcuts, three mod zips in Downloads, and the
+"mods" folder in your game's folder while modded cars are in.
 
 YOUR SAVE
 Copy save from VODKA or LARP, at the bottom, brings your story save over. Your old launcher keeps its own.
@@ -81,7 +88,7 @@ Turn them on in the Mods and Cars tabs, then press Install / update. They are of
 and add a "mods" folder beside the game's files. The game's own files are never changed. Uninstall all mods takes it away.
 
 ANTIVIRUS
-It may block the launcher's files. Check my PC > Antivirus exceptions says which two folders to except.
+The two exceptions above are all it needs, for scans and for behaviour protection. Check my PC > Antivirus exceptions shows them.
 If a problem stays: Zip last run in the launcher, and send me the zip.
 '@ 'README.txt'
 } finally { $zip.Dispose() }
