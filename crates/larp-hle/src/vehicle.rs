@@ -381,6 +381,17 @@ pub fn playing() -> bool {
     base != 0 && in_play(base)
 }
 
+/// The local player's ped, in play.
+pub(crate) fn local_player() -> Option<usize> {
+    let base = BASE.load(Ordering::Acquire);
+    if base == 0 || !in_play(base) {
+        return None;
+    }
+    // SAFETY: the 1.0.2.1 image's pointer to the local player.
+    let player = unsafe { ((base + LOCAL_PLAYER) as *const u64).read_unaligned() };
+    ptr_ok(player).then_some(player as usize)
+}
+
 /// Where the local player sits: none on foot, out of play, or when neither
 /// feature nor another reader ([`know_image`]) is on.
 pub fn seat() -> Seat {

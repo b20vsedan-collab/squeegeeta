@@ -105,6 +105,14 @@ pub(crate) fn enabled() -> bool {
     INBOX.get().is_some()
 }
 
+/// The script has the rider up in a wheelie now, or had a moment ago.
+pub(crate) fn posing() -> bool {
+    INBOX
+        .get()
+        .and_then(|inbox| *inbox.lock().unwrap_or_else(|e| e.into_inner()))
+        .is_some_and(|s| s.at.elapsed() <= EXPIRES)
+}
+
 /// The way to the rider's eyes, metres, and how much of the lean to take out.
 pub(crate) fn offset(active: impl FnOnce() -> bool) -> (Vec3, f32) {
     const NOTHING: [f32; 4] = [0.0; 4];

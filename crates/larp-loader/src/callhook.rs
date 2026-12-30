@@ -160,6 +160,33 @@ pub unsafe fn redirect_call(site: usize, target: usize, before: Before) -> Resul
     unsafe { write_code(site, &call) }
 }
 
+/// Whether `code` (7 bytes at address `site`) is `lea rcx, [target]`.
+pub fn is_name_of(code: &[u8], site: usize, target: usize) -> bool {
+    code.len() >= 7
+        && code[..3] == [0x48, 0x8D, 0x0D]
+        && (site as i64 + 7 + i64::from(i32::from_le_bytes([code[3], code[4], code[5], code[6]]))) as usize == target
+}
+
+/// Points the `lea rcx, [target]` at `site`, which hands a function to a
+/// job queue, at a thunk that runs `before`, then `target`. The function's
+/// own bytes stay as they are, for a plugin that hooks its entry. Refuses
+/// (and changes nothing) unless the 7 bytes there are that `lea`.
+///
+/// # Safety
+/// `site` is mapped title code that no thread runs yet, `target` a function.
+pub unsafe fn redirect_named(site: usize, target: usize, before: Before) -> Result<()> {
+    // SAFETY: the caller's mapped code.
+    let found = unsafe { std::slice::from_raw_parts(site as *const u8, 7) };
+    if !is_name_of(found, site, target) {
+        bail!("bytes at {site:#x} are {found:02x?}, not the address of {target:#x}");
+    }
+    let thunk = place(site, &before_thunk(before as usize, &[], target))?;
+    let mut lea = vec![0x48, 0x8D, 0x0D];
+    lea.extend(rel32(site + 7, thunk)?);
+    // SAFETY: the caller's promise.
+    unsafe { write_code(site, &lea) }
+}
+
 /// Turns the function entry at `entry`, whose first bytes must be
 /// `prologue` (whole instructions, position independent, at least 5
 /// bytes), into a jump to a thunk that runs `before`, then the prologue,
@@ -312,6 +339,36 @@ mod tests {
         assert_eq!((seen[0].rcx, seen[0].rdx, seen[0].r8, seen[0].r9), (1, 2, 3, 4));
         assert_eq!(seen[0].ret as usize, site + 5);
         assert_eq!((seen[1].rcx, seen[1].r9), (5, 8));
+    }
+
+    #[test]
+    fn a_function_named_to_a_queue_runs_the_routine_first() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn count(_: *mut Regs) {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+        }
+        let t = target as *const () as usize;
+        let probe = crate::tls::near(t, 0).unwrap() as usize;
+        // lea rcx, [target]; mov rax, rcx; ret
+        let mut code = vec![0x48, 0x8D, 0x0D];
+        code.extend(rel32(probe + 7, t).unwrap());
+        code.extend([0x48, 0x89, 0xC8, 0xC3]);
+        // SAFETY: our fresh page.
+        unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), probe as *mut u8, code.len()) };
+        let mut old = 0;
+        // SAFETY: our page.
+        unsafe { VirtualProtect(probe as _, 4096, PAGE_EXECUTE_READ, &mut old) };
+        // SAFETY: our executable page with that routine.
+        let named: extern "C" fn() -> usize = unsafe { std::mem::transmute(probe) };
+        assert_eq!(named(), t);
+        // SAFETY: our page, not running.
+        assert!(unsafe { redirect_named(probe, t + 1, count) }.is_err());
+        // SAFETY: as above.
+        unsafe { redirect_named(probe, t, count) }.unwrap();
+        // SAFETY: the thunk ends in `target`.
+        let f: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { std::mem::transmute(named()) };
+        assert_eq!(f(1, 2, 3, 4), 1234);
+        assert_eq!(CALLS.load(Ordering::Relaxed), 1);
     }
 
     #[test]

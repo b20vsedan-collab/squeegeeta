@@ -210,6 +210,7 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
     // Preserve the native camera and existing horizon correction.
     if crate::wheelie_view::enabled() {
         let _ = std::panic::catch_unwind(|| {
+            crate::clothes::note_player();
             let (delta, level) = crate::wheelie_view::offset(|| {
                 crate::firstperson::on()
                     && vehicle::playing()
@@ -265,6 +266,10 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
             // SAFETY: the caller's image, of the build checked above.
             unsafe { vehicle::know_image(base) };
             crate::wheelie_view::start();
+            if crate::wheelie_view::enabled() {
+                // SAFETY: as above, before any title thread.
+                unsafe { crate::clothes::install(base) };
+            }
             tracing::info!("field of view: hook installed (F10, the four FOV rows)");
         }
         Err(e) => tracing::warn!(error = %e, "field of view: not hooked, the FOV options do nothing"),

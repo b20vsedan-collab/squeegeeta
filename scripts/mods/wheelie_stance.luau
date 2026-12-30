@@ -1089,7 +1089,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
         end
     end
-    if cameraEnabled then viewOut(f,basisBefore,dt,result.world.Head) else publish(nil) end
+    -- Nothing asked of the view then, but the player's program still hears of the pose (the clothes).
+    if cameraEnabled then viewOut(f,basisBefore,dt,result.world.Head) else publish(v(0,0,0),0) end
 end
 -- Do not carry a previous session's head displacement into a new ride.
 pcall(vise.storage.remove,"sq_wheelie_view")

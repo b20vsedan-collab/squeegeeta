@@ -2449,6 +2449,7 @@ quicker transitions, "it takes a while for the camera to level out ... maintain 
 
 The user on Batch 202: "it looks so much better", "the poses seemed accurate". Left: Jason's "pants, top half of his pants"; "after alot of up and downs eventually the camera started tweaking"; "weird haze clipping in my pov ... like arm hair".
 
+- **(The clothes' cause below was wrong, the view and the haze were seen fixed in the user's next clip: Batch 204.)**
 - **Clothes:** the pelvis kept its seated lean in every pose, so standing legs were bent far back at the hip and spread ones 130 degrees forward; the shirt left the shorts at the back (knee and stand). vise.log of the clip: the helper bones
   follow the thigh, "(carried)" never came. Now ROOT turns about the hips (`hipTilt`): most of the way with the back, thighs within `HIP_BACK`..`HIP_FORWARD`, and in the knee pose on until the kneeling thigh is no longer behind the hips
   (at most `HOLLOW` more). ROOT's rotation was never written before: the script eases it in, reads it back and logs "hips turn with the pose" or "hips can't be turned; left as seated". If the shirt still gapes with the first of
@@ -2459,3 +2460,18 @@ The user on Batch 202: "it looks so much better", "the poses seemed accurate". L
 - **The haze:** a speckled patch that keeps its place to the shoes, not to the scenery: hair or helmet, 6 to 13 cm from the eye by the rig. The title hides them round its own camera; ours is at the rider's eyes. `fov.rs` moves the nearest
   distance drawn to 20 cm in the title's local copy of the camera frame (+0x54, far at +0x58), only in a wheelie's first-person view and only if both numbers are plausible. larp's log: "nearest distance drawn at the rider's eyes".
 - Tested: all rigs and changes between poses without a failed solve, hops and cut lifts in the runtime test, near-distance test, Windows compile. **Not seen in the game yet.**
+
+## Batch 204 - Loose clothes follow the pose (user's picture of the spreader, 29 December)
+
+The user, on Jason in the spreader: "HOW DOES THIS LOOK RIGHT TO YOU". The T-shirt hung as a sack behind the tank, over the tail; the shorts the same in all three poses. Lucia's tight clothes are bones only and were fine.
+
+- **Cause:** a loose shirt or pair of shorts is cloth. The title moves it in a job of its own (`0x48b0590`) from the ped's animation frame, before it makes the skeleton (`eval_pose`, `0x4da5740`). VISE writes a pose into that frame only as the
+  skeleton is made. So the cloth hung round the title's own seated rider. No native, helper bone or hip angle reaches it (Batches 202 and 203 tried).
+- **Fix:** `crates/larp-hle/src/clothes.rs`, build 1.0.2.1, only with the Wheelies mod, only the local player, only while the script publishes a pose. The frame is read before and after the skeleton is made (= what VISE wrote), that is put
+  into the next clothes job's frame, and what stood there is put back before the skeleton is made again: the body, VISE's blending and the bob are as before. The cloth lags the body by one frame. When a pose far from the last has come to rest,
+  the title's own "start the cloth afresh" bit (`solver+0x207`, 0x10) is set for one job, so cloth the legs went through doesn't stay caught.
+- `callhook::redirect_named`: points a `lea rcx,[function]` at a thunk; the job's own first bytes stay, so VI Emotes' plugin can still hook them. The four calls of `eval_pose` are redirected at the call, VISE's hook of its entry stays.
+- **Credit:** the way and the jobs' layouts are from VI Emotes (skicarver522, MIT) and VISE's `docs/re-deep/skeleton-pose-1.0.2.1.md` (sections 3 and 6). The code is ours.
+- larp's log: "clothes: hook installed", then every 5 s of a pose "the pose's bones given to the clothes" with `rows`, `fed` (jobs), `missed`, `afresh`. fed 0 = the job isn't reached; rows 0 is never logged.
+- With the mod's own camera switched off the script still publishes (zeros), so the clothes work without it.
+- Tested: unit tests (rows, putting back, thunk), script tests, Windows compile. **Not seen in the game yet.**
