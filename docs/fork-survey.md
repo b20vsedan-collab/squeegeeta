@@ -64,3 +64,24 @@ GitHub copies of many forks are gone; git.gtahub.st carries mirrors. Read as sou
 | larp-more-better | v0.8.1, Dec 21 | No replacement shaders; memory and Ray Reconstruction work |
 | VIctory Bogdy (Radicle, iris.radicle.network) | 2.7.0, Dec 19 | AMD work; its notes say its NVIDIA items have not run on an NVIDIA card |
 | PengVIn (git.gtahub.st/joshdude/PengVIn) | 0.3.0, Dec 18 | Linux only, by its README; NVIDIA "later". A GitHub "PengVIn" with a Windows download is not this project |
+
+## 2026-12-30 review (changes since December 26)
+
+Read as source only; nothing run, nothing brought over yet. Gains are the authors' own figures.
+
+| Fork | At | For an RTX 3080 |
+|---|---|---|
+| Vodka Continued (git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.4, Dec 29 | VODKA's successor. "Native" (the title made into a Windows program) is its default now; the old way is "Legacy". Its own figures: 4K flight, RTX 4070 SUPER, Native as fast as Legacy with ~0.5 GB more card memory; NVIDIA cards that stop after 20 to 50 minutes, cause unknown |
+| Tequila (github.com/recompdev/tequila) | 1.0.0, Dec 30 | Classic stays its default. Classic work that fits ours: 8720379 (far trees and water at dusk, in 34fb51b8a0312e82, which we have), 497c2db (power cables under upscalers), ae7d99a (weather fades), 07fdd6c (crash guards; we have 0x2279daa already) |
+| Darner (git.gtahub.st/TrustNo1/Darner) | Dec 29 | Native only now. Portable by program: 312967f63 (ab5455fc6abb804f by hand, 0.56 to 0.18 ms on an RTX 3060 Ti; ours is still translated), 9b25fa7a3 (hair strands one pixel wide with DLSS; not seen in the game by its author), 01fd6663e (light behind a moving car). 986d7e624 (hair in the sun's shadow) is what our batch 134 switched off for looks |
+| Clancy (ka1qux/clancy-larp) | 3.1.10, Dec 30 | Native; the same hair change; abcfd73 four crash guards |
+| larp-more-better | 0.9.1, Dec 26 | Native port ("Moonshot") |
+| VODKA (skuza) | not reachable | |
+| larp (gamingwithhomie, larpcity), foxhound, mandy, delusionfix, VISF, vodka-rdna | not reachable | GitHub copies ask for a sign-in |
+| PengVIn, Leila, NVIctory, SandBar, XSEmu, victory-lowend, port-gellhorn | | nothing for this card |
+
+- 8 recording threads with async compute off (Tequila f95d06f, 43.8 to 51.1 fps on a 7800X3D) is what we run already.
+- Mods we pin that moved: Truekeys (0.6.2, many key fixes since), x3GPS 0.3.3 to 0.4.0, Extended Shops 1.3.2 to 1.3.4, Custom Radio 2.0.4 to
+  2.1.0 (wants VISE 1.2.0), Real Car Logos 1.9 to 2.3, Real Florida Lite 2.9.6 to 3.2.3, VISE to 1.2.2, ViceHook to 0.38.0.
+- New mods looked at (readme only): DriveHUD 3.0.0, First Person Enhanced 2.1.1 (would meet our own first person view), Rotating Quicksave
+  0.1.12, VI-CopBlips, Two-Car Garages 1.1.9 (changes saves), Epilogue VI 0.4.2 (early), Leaveret's QoL 2.8.0.
