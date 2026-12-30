@@ -11,7 +11,7 @@ local lastBikeZ,lastClimb,jolt=nil,nil,0
 local life,lifeDt=M.new_life(),0
 -- The last clean lift's fitted poses, and a press made before they are ready.
 local kept,wanted=nil,nil
-local padHeld,rootMisses=nil,0
+local padHeld,rootMisses=false,0
 local smoothPitch,smoothRate,smoothRoll=nil,0,0
 local watchFit,watchSampled,watchRejected
 local lastSolved,solveFailAt,viewLogged
@@ -42,32 +42,30 @@ local fitProfiles={"height","legacy","middle"}
 local promptLabel,promptStandLabel,promptHud,poseReadback,promptMenuOpen,promptRendered
 local promptReady=false
 local promptGateLogged=false
--- Default controller scheme's Circle/B action is duck/crouch. Do not touch
--- R3 (look behind), L3, or any frontend/back action.
-local CIRCLE_DRIVING={vise.joaat("INPUT_VEH_DUCK"),vise.joaat("INPUT_DUCK"),vise.joaat("INPUT_CONTEXT_B"),vise.joaat("INPUT_MELEE_ATTACK")}
-local SQUARE_DRIVING={vise.joaat("INPUT_RELOAD"),vise.joaat("INPUT_VEH_RELOAD"),vise.joaat("INPUT_VEH_SELECT_NEXT_WEAPON")}
+-- What the game does with Circle and Square on a bike. VEHICLE_MELEE is the kick.
+-- From Truekeys' dump of the game's own bindings: reload's button (Square, on the
+-- user's layout Circle), jump's (Cross, there Square) and the default Circle's.
+-- Menus, camera and look behind stay the game's.
+local STANCE_BUTTONS={}
+for _,name in ipairs({"VEHICLE_MELEE","VEH_RELOAD","RELOAD","VEH_SMASH_WINDOW","VEH_COUNTER_JACKING","VEHICLE_CALLOUT","VEH_TRANSITION",
+    "MELEE_ATTACK","MELEE_ATTACK_LIGHT","MELEE_ATTACK_HEAVY","SHOVE","CONTEXT_X","EMOTE_GREET",
+    "VEH_HANDBRAKE","VEH_JUMP","JUMP","VEH_TRAVERSAL","VEH_DROP_PROJECTILE","CONTEXT_A","CONTEXT_ACTION_ALT","EMOTE_COMM",
+    "VEH_DUCK","DUCK","VEH_AUTODRIVE_TOGGLE","VEH_CAR_BOOST","CONTEXT_B","CONTEXT_ACTION","EMOTE_TAUNT","VEH_SELECT_NEXT_WEAPON"}) do
+    STANCE_BUTTONS[#STANCE_BUTTONS+1]=vise.joaat("INPUT_"..name)
+end
 local function num(x) return type(x)=="number" and x==x and math.abs(x)<1e7 end
 local function native(name,sig,...)
     return N.call(name,sig,...)
 end
--- Circle is the game's own kick on a bike, Square its reload. From the moment the
--- wheel is up until it is down again both belong to the stances, also while the
--- poses are still being fitted. Disabling the actions is not enough (the kick has
--- its own), so the player is told as well and leaves the two buttons out of what
--- the title reads (crates/larp-hle/src/wheelie_view.rs). One write a second: each
--- is a file on the disk.
-local function holdButtons(on)
-    if not on then
-        if padHeld then padHeld=nil;pcall(vise.storage.remove,"sq_wheelie_pad") end
-        return
-    end
-    for _,action in ipairs(CIRCLE_DRIVING) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
-    for _,action in ipairs(SQUARE_DRIVING) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
-    if not padHeld or clock-padHeld>=1 then
-        padHeld=clock
-        pcall(vise.storage.set,"sq_wheelie_pad",string.format("@%d",math.floor(clock*1000)))
-    end
+-- From the moment the wheel is up until it is down again both buttons belong to
+-- the stances, also while the poses are still being fitted. Only the game's ACTIONS
+-- are switched off: the pad itself must stay as it is, VISE reads the same one
+-- (hiding the buttons in the player hid them from this script too).
+local function blockButtons()
+    if not I.pad_connected() then return end
+    for _,action in ipairs(STANCE_BUTTONS) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
 end
+local function stanceButtonDown() return I.pad_connected() and (I.pad_is_down("B") or I.pad_is_down("X")) end
 local function gameplayPrompt()
     -- A missing optional camera/UI native must never disable the rider pose.
     local ok1,game=pcall(native,"CAMERA::IS_GAMEPLAY_CAM_RENDERING","->b")
@@ -325,7 +323,7 @@ local function reset(cleanLanding)
     if cleanLanding and rootSupport and balanced and ped0 and (knock or stand) then
         kept={ped=ped0,bike=bike0,rig=rig,rear=rear,knock=knock,stand=stand,gripIds=gripIds,seatGrip=seatGrip,watch=watchFit}
     elseif not cleanLanding then kept=nil end
-    holdButtons(false);wanted=nil
+    wanted=nil
     clearPose()
     publish(nil)
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
@@ -384,6 +382,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     clock=clock+M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     dt=M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     if failed then return end
+    -- A button still down as the wheel lands would reach the game as a fresh press.
+    if padHeld and not state.active then
+        if stanceButtonDown() then blockButtons() else padHeld=false end
+    end
     if #calibrationQueue>0 then vise.log(table.remove(calibrationQueue,1)) end
     if not enabled or uiOpen or not b or (kind~="street" and kind~="dirt") then if rig or state.active or kept then reset() end; blockedBike=nil;return end
     -- The FK bridge is lazily installed on the first set_many call. An
@@ -425,7 +427,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if not assistUp then up=false end
     if not state.active and not (assistUp and up and pitch>=15) then return end
     if pitch>89 then reset();return end
-    holdButtons(true)
+    blockButtons();padHeld=true
     local pad=I.pad_connected()
     local uiAvailable=promptReady and (not promptMenuOpen or not promptMenuOpen())
     do
@@ -835,7 +837,6 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
 end
 -- Do not carry a previous session's head displacement into a new ride.
 pcall(vise.storage.remove,"sq_wheelie_view")
-pcall(vise.storage.remove,"sq_wheelie_pad")
 local R={}
 -- Reuse the installed UI kit's native game-frame HUD layer; its vendor tick
 -- already draws this, so no extra UI thread, asset pack or game interaction.

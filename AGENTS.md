@@ -2346,14 +2346,15 @@ The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, no
 
 "The pose locks things like neck into place and it looks stiff, the first time i press circle after a wheelie it will 'kick' before doing knee knocker."
 
-- **The kick, two causes.** Circle was only kept from the game from 2.4 s on and once a pose was fitted, and `DISABLE_CONTROL_ACTION` on the names we know does not cover the bike's own kick. Now the script writes `sq_wheelie_pad`
-  from the wheel-up to the landing and the player leaves B and X out of what the title reads (`wheelie_view::hold_buttons`, called in `gameinput.rs`; VISE reads the pad itself). A button still down at the landing stays
-  hidden until let go. `LARP_WHEELIE_VIEW_FILE` is therefore set with Twelve O'Clock alone, without Knee Down too. Second, the "root probe" moved the whole rider 7.5 cm out and back before the first pose: gone, the
-  same check is made on the pose itself (`rootMisses`).
+- **The kick, two causes.** The action is `INPUT_VEHICLE_MELEE`, which nobody blocked (names and buttons: `truekeys-bindings-dump.tsv` in the session's `truekeys` folder; on the user's layout Circle has reload's actions, Square
+  jump's, so the HANDBRAKE too). `STANCE_BUTTONS` are switched off from the wheel-up to the landing, and until a held button is let go. **Do not hide pad buttons in the player instead:** VISE reads the pad through our
+  GameInput (seen with the user's DualShock 4), so the first version of this batch hid them from the stance script as well and Circle/Square did nothing. Second, the "root probe" moved the whole rider 7.5 cm out and
+  back before the first pose: gone, the same check is made on the pose itself (`rootMisses`).
 - **Poses** are ranked at 60 degrees (`M.RIDE`), not at the slider's 78, with leans measured from the reference clip: chest 27 degrees ahead of plumb, hips behind the pegs, knee on the back of the rider's seat, shin straight
   back over the tail. `M.reactive` keeps body and hips plumb in the world as the pitch changes. Legs run out softly.
 - **Not stiff:** `M.live` is a set of springs pushed by the ride (climb, pitch rate, roll, stick, gas, brake); neck and head follow the camera's heading, else the stick. All rows stay one absolute batch.
 - **Transitions** (.82 s): hips first, chest folds and opens (`late`, `fold`), the boot swings round the seat.
 - **Sooner:** prompts from .9 s; a press before the poses are ready is remembered 2.5 s; a clean landing keeps the poses for the next lift on the same bike (`kept`).
 - Checked: both lua tests with new cases, engine tests, poses and all six transitions drawn as stick figures from the rider rows in the user's `vise.log` ("SQ wheelie ref"), a 20 s rough ride at 42 to 78 degrees without a solve
-  failing. **Not seen in the game yet.** The CBR's dash is still dead; its file is the same as the stock Double-T's, so ask first whether any stock vehicle's dash is live.
+  failing. **Not seen in the game yet.** The CBR's dash is still dead; its file is the same as the stock Double-T's, and the user
+  confirmed stock dashes are dead too: a fault of the player (nothing is drawn on the dials' texture), not of the pack.

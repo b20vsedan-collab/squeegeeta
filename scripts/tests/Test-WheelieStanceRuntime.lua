@@ -55,6 +55,8 @@ local freezeHelper=true
 local freezeHair=true
 local camHeading=0
 local axes={}
+local buttonsDown=false
+local kick,handbrake=0,0
 local pretendNoGameplayFP=false
 local failStandPrimary=false
 local forceSolveFailure=false
@@ -117,7 +119,7 @@ local function transform(x,y,z)
  local c,s=math.cos(math.rad(pitch)),math.sin(math.rad(pitch))
  return x,y*c-z*s,y*s+z*c+bikeWorldZ
 end
-local lowFoot,contextB,melee=false,0,0
+local lowFoot=false
 local boneCoordCalls=0
 local function call(n,sig,...)
  local h,b,x,y,z=...
@@ -140,10 +142,11 @@ local function call(n,sig,...)
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
  if n=="CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING" then return camHeading end
- if n=="PAD::DISABLE_CONTROL_ACTION" then if b=="INPUT_CONTEXT_B" then contextB=contextB+1 elseif b=="INPUT_MELEE_ATTACK" then melee=melee+1 end;assert(b=="INPUT_MELEE_ATTACK" or b=="INPUT_CONTEXT_B" or b=="INPUT_DUCK" or b=="INPUT_VEH_DUCK" or b=="INPUT_RELOAD" or b=="INPUT_VEH_RELOAD" or b=="INPUT_VEH_SELECT_NEXT_WEAPON");lookBehind=lookBehind+1;return end
+ if n=="PAD::DISABLE_CONTROL_ACTION" then assert(b:match("^INPUT_") and not b:match("CAMERA") and not b:match("MENU") and not b:match("LOOK") and not b:match("FRONTEND"),b)
+   if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
-vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)assert(b=="B" or b=="X");return buttonsDown end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
@@ -272,7 +275,7 @@ step(70) -- slow first lift used to capture the launch clip at 19 degrees
 pitch=60;lowFoot=true;step(10)
 lowFoot=false;step(38);assert(poseCount==warmCount and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
 -- The game's own Circle on a bike is a kick: both buttons are the stances' from the wheel-up on.
-assert(lookBehind>=7*100 and melee==contextB and storage.sq_wheelie_pad,"Circle/Square still reach the game before the prompts")
+assert(kick>=100 and handbrake==kick,"the kick or the handbrake still answers Circle/Square before the prompts")
 local a=storage.sq_wheelie_view
 for i=1,60 do
     step(1)
@@ -406,9 +409,10 @@ step(34,1/30)
 pressed=true;step(45,1/30);assert(has("SIT DOWN"))
 -- A clean landing keeps the poses: the next lift has them without another
 -- search, also for a button pressed in the first moment.
-pitch=9;onground=true;step(30,1/30);assert(not label and not storage.sq_wheelie_pad,"buttons not given back on the ground")
+pitch=9;onground=true;step(30,1/30);assert(not label,"prompts on the ground")
+local given=kick;step(3,1/30);assert(kick==given,"buttons not given back on the ground")
 pitch=60;onground=false;step(12,1/30);boneCoordCalls=0;pressed=true;step(3,1/30);assert(not next(activeRows) and boneCoordCalls<30,"kept poses were fitted again")
-step(45,1/30);assert(has("SIT DOWN") and storage.sq_wheelie_pad and M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.78,.06))))<.012,"early Circle was lost")
+step(45,1/30);assert(has("SIT DOWN") and M.length(M.sub(posed.L_Calf.p,M.add(rear,M.v(-.07,.42*.78,.06))))<.012,"early Circle was lost")
 -- The head goes where the camera looks and never just stands still.
 local function facing() local f=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)));return f[1] end
 camHeading=-45;step(60,1/30);assert(facing()>.35,"head does not follow the camera to the right")
@@ -417,6 +421,10 @@ camHeading=0;step(60,1/30);local low,high=9,-9
 for i=1,90 do step(1,1/30);low=math.min(low,facing());high=math.max(high,facing()) end
 assert(high-low>.02 and math.abs(high+low)<.3,"head is locked or wanders")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." let go while moving") end
+-- Circle held through the landing must not become a kick on the ground.
+buttonsDown=true;pitch=9;onground=true;step(30,1/30);given=kick;step(5,1/30);assert(kick==given+5,"a held Circle kicks at the landing")
+buttonsDown=false;step(2,1/30);given=kick;step(5,1/30);assert(kick==given,"kick stays blocked on the ground")
+pitch=60;onground=false;step(50,1/30);pressed=true;step(45,1/30);assert(has("SIT DOWN"))
 -- One-frame touchdown and immediate next wheelie used to leave landing
 -- latched. New lift must rearm without requiring a longer ground wait.
 local probesBefore=probeCount

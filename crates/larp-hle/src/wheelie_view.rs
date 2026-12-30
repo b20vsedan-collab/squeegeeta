@@ -1,9 +1,5 @@
 //! Opt-in mailbox from the local Twelve O'Clock pose script. Never read a
 //! file on the viewport thread or change the title's own camera frame.
-//!
-//! It also says when a wheelie is on (`sq_wheelie_pad`): Circle and Square then
-//! pick the rider's stance, and the title, whose own Circle on a bike is a kick,
-//! must not see them (`hold_buttons`, asked by the pad's reading).
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -62,34 +58,6 @@ fn fresh(sample: Option<Sample>, now: Instant) -> Vec3 {
     sample
         .filter(|s| now.saturating_duration_since(s.at) <= EXPIRES)
         .map_or(ZERO, |s| s.value)
-}
-
-// Written once a second while the wheelie is on and taken out when it ends, so
-// this only matters for a script that died.
-const PAD_EXPIRES: Duration = Duration::from_millis(2500);
-static PAD_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
-static PAD_HELD: Mutex<[u32; 8]> = Mutex::new([0; 8]);
-
-fn pad_mark(text: &str) -> Option<u64> {
-    let (_, rest) = text.split_once("\"sq_wheelie_pad\"")?;
-    let rest = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix("\"@")?;
-    rest.split_once('"')?.0.parse().ok()
-}
-
-/// What of `buttons` the title may see. A button still down when the wheelie ends
-/// stays hidden until it is let go: it would arrive as a fresh press.
-fn seen(on: bool, held: &mut u32, own: u32, buttons: u32) -> u32 {
-    *held = if on { buttons & own } else { *held & buttons };
-    buttons & !*held
-}
-
-/// Pad `slot`'s `buttons` without the stance's `own` buttons while a wheelie is on.
-pub(crate) fn hold_buttons(slot: usize, own: u32, buttons: u32) -> u32 {
-    if INBOX.get().is_none() {
-        return buttons;
-    }
-    let on = PAD_UNTIL.lock().is_ok_and(|until| until.is_some_and(|at| Instant::now() < at));
-    PAD_HELD.lock().map_or(buttons, |mut held| seen(on, &mut held[slot & 7], own, buttons))
 }
 
 struct Eased {
@@ -161,7 +129,6 @@ fn start_path(path: PathBuf) {
         .name("wheelie-view".into())
         .spawn(move || {
             let mut previous = None;
-            let mut mark = None;
             loop {
                 if let Ok(info) = fs::metadata(&path)
                     && let Ok(modified) = info.modified()
@@ -171,14 +138,6 @@ fn start_path(path: PathBuf) {
                     && let Ok(text) = fs::read_to_string(&path)
                 {
                     previous = Some(modified);
-                    // Another key's write leaves this one as it was: only a new mark counts.
-                    let now = pad_mark(&text);
-                    if now != mark {
-                        mark = now;
-                        if let Ok(mut until) = PAD_UNTIL.lock() {
-                            *until = now.map(|_| Instant::now() + PAD_EXPIRES);
-                        }
-                    }
                     let value = parse(&text).map(|value| Sample {
                         value,
                         at: Instant::now(),
@@ -218,24 +177,6 @@ mod tests {
         ] {
             assert_eq!(parse(bad), None);
         }
-    }
-    #[test]
-    fn the_title_never_sees_a_stance_button() {
-        let (b, x, a) = (8, 16, 4);
-        let mut held = 0;
-        assert_eq!(seen(false, &mut held, b | x, b | a), b | a);
-        assert_eq!(seen(true, &mut held, b | x, b | a), a);
-        // Still down as the wheel lands: hidden until it is let go, then its own again.
-        assert_eq!(seen(false, &mut held, b | x, b | x), x);
-        assert_eq!(seen(false, &mut held, b | x, 0), 0);
-        assert_eq!(seen(false, &mut held, b | x, b), b);
-    }
-    #[test]
-    fn reads_the_wheelie_mark_beside_the_view() {
-        assert_eq!(pad_mark(r#"{"sq_wheelie_pad":"@1200","sq_wheelie_view":"0,0,0"}"#), Some(1200));
-        assert_eq!(pad_mark(r#"{"sq_wheelie_pad" : "@7"}"#), Some(7));
-        assert_eq!(pad_mark(r#"{"sq_wheelie_pad":"no"}"#), None);
-        assert_eq!(pad_mark("{}"), None);
     }
     #[test]
     fn an_interrupted_script_expires() {
