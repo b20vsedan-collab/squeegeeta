@@ -753,7 +753,9 @@ $script:sqCarLabels = @{
     blista2 = '0x2EF0B157', '0x3DEE5EDA', '0x616AAD01'; chavosxs = '0xC089CE72', '0x16186345', '0x87A27C3B'; sugoi = '0x0F6B1440', '0x3ADB9758', '0xF0ED4BFC'
     double = '0x476DDB38', '0x9C669788', '0xFB64CD11'; sfb1000 = '0xDB32E778', '0x0881C14E'; sovereign107 = '0x0794A2F3', '0x0AAA8B43', '0xF703A778'
     elegy = '0x6C96B42C', '0x0BBA2261', '0xF856EFDB'
+    carbonrs = '0x780A94AF', '0x00ABB0C0', '0xA0ABD19C', '0xE45CDD23', '0xABBF56DC', '0x7737E70B'
 }
+$script:sqCarLong = '0xE45CDD23', '0xABBF56DC', '0x7737E70B'   # (these too have the maker's name in the game)
 function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vise) {
     $file = "$Stage\bin\scripts\squeegta_car_names.luau"; $rows = @(); $taken = @()
     foreach ($c in Get-SqOwnCars $Stage) {
@@ -761,7 +763,7 @@ function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vi
         $long = $c.Name -replace '\s*[(,].*$', '' -replace '["\\]', ''; $short = $long -replace '^\S+\s+', ''
         if ($c.Id -eq 'elegy' -and $c.Key -eq 'r34') { $long = 'Nissan R34 Skyline'; $short = 'R34 Skyline' }
         $at = $script:sqCarLabels[$c.Id]; $taken += $at
-        for ($i = 0; $i -lt $at.Count; $i++) { $rows += "    { $($at[$i]), `"$(if ($i) { $short } else { $long })`" }," }
+        for ($i = 0; $i -lt $at.Count; $i++) { $rows += "    { $($at[$i]), `"$(if ($i -and $at[$i] -notin $script:sqCarLong) { $short } else { $long })`" }," }
     }
     # (And their shop parts' names, own-names.txt: key, label, name, the vehicle's model number, tab between. @ before the label: it is
     # the part's item number, and the script asks the running game for its label.)
@@ -1113,6 +1115,16 @@ function Install-SqLogos([string]$GameDir, [string]$Stage, [string]$Engine, $Sha
 # own-cars\own-picture.bin says which bytes of the game's sticker file change, and where, those past its end added. The engine
 # opens a changed copy as it does for the real logos (LARP_REAL_LOGOS): the logos' own copy when those are on, else one of ours. The game's file is only read. With $On false the
 # logos' copy gets its bytes back. Returns the folder for the engine, '' without a design.
+# A run of a length below 0 comes first: the table of blocks outgrew its room, so everything from there on goes down by that much, and the other runs are against that file.
+function Move-SqTail([IO.FileStream]$File, [long]$From, [long]$To) {
+    $b = New-Object byte[] 8MB; $left = $File.Length - $From; $done = [long]0; $new = $File.Length + $To - $From
+    while ($left -gt 0) {
+        $n = [int][Math]::Min($left, $b.Length); $at = $(if ($To -gt $From) { $left - $n } else { $done })
+        $File.Position = $From + $at; $got = 0; while ($got -lt $n) { $k = $File.Read($b, $got, $n - $got); if ($k -lt 1) { throw 'The sticker file ended early.' }; $got += $k }
+        $File.Position = $To + $at; $File.Write($b, 0, $n); $left -= $n; $done += $n
+    }
+    $File.SetLength($new)
+}
 function Set-SqOwnPicture([string]$Stage, [string]$GameDir, [bool]$On, [bool]$Logos) {
     $src = "$(Get-SqOwnFolder $Stage)\own-picture.bin"; $On = $On -and (Test-Path -LiteralPath $src)
     $r = $null; $name = 'ttdb_vehicles_loose_0_1.ttpf'
@@ -1131,8 +1143,8 @@ function Set-SqOwnPicture([string]$Stage, [string]$GameDir, [bool]$On, [bool]$Lo
             if ($m -eq $file -and ($now -or -not $Logos)) { continue }
             if (-not $Logos) { if ($On) { Remove-Item -LiteralPath $m, "$m.own" -Force -ErrorAction SilentlyContinue }; continue }
             if ((Test-Path -LiteralPath "$m.old") -and (Test-Path -LiteralPath $m)) {
-                $b = [IO.File]::ReadAllBytes("$m.old"); $at = 0; $w = [IO.File]::OpenWrite($m)
-                try { while ($at -lt $b.Length) { $p = [BitConverter]::ToInt64($b, $at); $n = [int][BitConverter]::ToInt64($b, $at + 8); if ($n) { $w.Position = $p; $w.Write($b, $at + 16, $n) } else { $w.SetLength($p) }; $at += 16 + $n } } finally { $w.Dispose() }
+                $b = [IO.File]::ReadAllBytes("$m.old"); $at = 0; $w = [IO.File]::Open($m, 'Open', 'ReadWrite')
+                try { while ($at -lt $b.Length) { $p = [BitConverter]::ToInt64($b, $at); $n = [int][BitConverter]::ToInt64($b, $at + 8); if ($n -gt 0) { $w.Position = $p; $w.Write($b, $at + 16, $n) } elseif ($n) { Move-SqTail $w ($p - $n) $p; $n = 0 } else { $w.SetLength($p) }; $at += 16 + $n } } finally { $w.Dispose() }
             }
             Remove-Item -LiteralPath "$m.old", "$m.own" -Force -ErrorAction SilentlyContinue
         }
@@ -1146,14 +1158,21 @@ function Set-SqOwnPicture([string]$Stage, [string]$GameDir, [bool]$On, [bool]$Lo
             [IO.File]::Copy($game, $file, $true); (Get-Item -LiteralPath $file).IsReadOnly = $false
         } elseif ((Get-Item -LiteralPath $file).Length -ne $size) { throw "$name is not the file the design was made for." }
         $f = [IO.File]::Open($file, 'Open', 'ReadWrite'); $keep = $(if ($Logos) { [IO.File]::Create($old) }); $end = $size
-        if ($keep) { foreach ($x in [BitConverter]::GetBytes([long]$size), [BitConverter]::GetBytes([long]0)) { $keep.Write($x, 0, $x.Length) } }
+        $moved = [long]0
         try {
             for ($i = 0; $i -lt $runs; $i++) {
-                $at = $r.ReadInt64(); $n = $r.ReadInt64(); $b = $r.ReadBytes([int]$n)
-                if ($b.Length -ne $n -or $at -lt 0 -or $n -lt 1 -or ($at + $n -gt $end -and $at -ne $end)) { throw 'own-picture.bin is damaged.' }
+                $at = $r.ReadInt64(); $n = $r.ReadInt64()
+                if ($i -eq 0) {
+                    if ($n -lt 0) { if ($at -lt 0 -or $at -gt $size -or $n -lt -1MB) { throw 'own-picture.bin is damaged.' }; Move-SqTail $f $at ($at - $n); $from = $at; $moved = $n; $end -= $n }
+                    if ($keep) { foreach ($x in [BitConverter]::GetBytes([long]$end), [BitConverter]::GetBytes([long]0)) { $keep.Write($x, 0, $x.Length) } }
+                    if ($n -lt 0) { continue }
+                }
+                if ($n -lt 1) { throw 'own-picture.bin is damaged.' }; $b = $r.ReadBytes([int]$n)
+                if ($b.Length -ne $n -or $at -lt 0 -or ($at + $n -gt $end -and $at -ne $end)) { throw 'own-picture.bin is damaged.' }
                 if ($at -eq $end) { $end += $n } elseif ($keep) { $was = New-Object byte[] $n; $f.Position = $at; [void]$f.Read($was, 0, $n); foreach ($x in [BitConverter]::GetBytes($at), [BitConverter]::GetBytes($n), $was) { $keep.Write($x, 0, $x.Length) } }
                 $f.Position = $at; $f.Write($b, 0, $b.Length)
             }
+            if ($keep -and $moved) { foreach ($x in [BitConverter]::GetBytes([long]$from), [BitConverter]::GetBytes($moved)) { $keep.Write($x, 0, $x.Length) } }
         } finally { $f.Dispose(); if ($keep) { $keep.Dispose() } }
         [IO.File]::WriteAllText($mark, "$want $((Get-Item -LiteralPath $file).LastWriteTimeUtc.Ticks)")
         return $dir

@@ -230,9 +230,14 @@ void Hidden()
         // one, made 9 MB of information 47).
         int Record(byte[] d, uint part)
         {
-            byte[] find = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(find, part); BinaryPrimitives.WriteUInt32LittleEndian(find.AsSpan(4), 0xD418625E);
-            int i = d.AsSpan().IndexOf(find);
-            return i >= 0 && d.AsSpan(i + 4).IndexOf(find) < 0 ? i : throw new Exception($"No one part model {part:X8} in the vehicles' information.");
+            // (97ADA064: the slot of a bike's forks, which hide the leg they replace.)
+            foreach (uint slot in (uint[])[0xD418625E, 0x97ADA064])
+            {
+                byte[] find = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(find, part); BinaryPrimitives.WriteUInt32LittleEndian(find.AsSpan(4), slot);
+                int i = d.AsSpan().IndexOf(find);
+                if (i >= 0 && d.AsSpan(i + 4).IndexOf(find) < 0) return i;
+            }
+            throw new Exception($"No one part model {part:X8} in the vehicles' information.");
         }
         var hides = mix.SelectMany(k => parts[k].Hide).ToList();
         ulong Pointer(uint part) => BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(Record(data, part) + 16));

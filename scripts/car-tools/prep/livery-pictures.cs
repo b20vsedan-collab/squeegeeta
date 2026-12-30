@@ -13,10 +13,13 @@ foreach(var a in args.Skip(3)){var p=a.Split('=',2);ulong id=Convert.ToUInt64(p[
  add.Add((id,c,size,size));shapes[id]=Shape(99);add.Add((id+1,m,size,size));shapes[id+1]=Shape(98);}
 var before=Gta6TexturePack.Open(src);foreach(var (id,_,_,_) in add)if(before.Find(id)!=null)throw new Exception($"{id:X} is taken");
 foreach(var l in Gta6TexturePack.AddTextures(tmp,add,shapes:shapes))Console.WriteLine(l);
-long old=new FileInfo(src).Length,now=new FileInfo(tmp).Length;var runs=new List<(long At,long N)>();
-using(var a=File.OpenRead(src))using(var b=File.OpenRead(tmp)){var x=new byte[1<<20];var y=new byte[1<<20];for(long at=0;at<old;at+=x.Length){int n=(int)Math.Min(x.Length,old-at);a.ReadExactly(x,0,n);b.ReadExactly(y,0,n);
- for(int i=0;i<n;i+=256){int k=Math.Min(256,n-i);if(x.AsSpan(i,k).SequenceEqual(y.AsSpan(i,k)))continue;if(runs.Count>0&&runs[^1].At+runs[^1].N==at+i)runs[^1]=(runs[^1].At,runs[^1].N+k);else runs.Add((at+i,k));}}}
-for(long at=old;at<now;at+=8<<20)runs.Add((at,Math.Min(8<<20,now-at)));
-using(var o=new BinaryWriter(File.Create(outp)))using(var n=File.OpenRead(tmp)){o.Write("SQPIC1\0\0"u8);var nm=new byte[64];System.Text.Encoding.ASCII.GetBytes(file).CopyTo(nm,0);o.Write(nm);o.Write(old);o.Write((long)runs.Count);foreach(var r in runs){o.Write(r.At);o.Write(r.N);var b=new byte[r.N];n.Position=r.At;n.ReadExactly(b);o.Write(b);}}
+static long Start(string f){using var r=new BinaryReader(File.OpenRead(f));r.ReadBytes(16);return(long)(r.ReadUInt64()&0xFFFFFF)*256;}
+// The table of blocks outgrew its room (4 rows a picture and as many for its mask): the data went down. One run (from, -by) says so, before the others: they are against the moved file.
+long old=new FileInfo(src).Length,now=new FileInfo(tmp).Length,from=Start(src),by=Start(tmp)-from,mid=old+by;var runs=new List<(long At,long N)>();if(by>0)runs.Add((from,-by));
+using(var a=File.OpenRead(src))using(var b=File.OpenRead(tmp)){var y=new byte[1<<20];var x=new byte[1<<20];for(long at=0;at<mid;at+=y.Length){int n=(int)Math.Min(y.Length,mid-at);b.ReadExactly(y,0,n);
+ int low=(int)Math.Clamp(from+by-at,0,n);if(low>0){a.Position=at;a.ReadExactly(x,0,low);}if(n>low){a.Position=at+low-by;a.ReadExactly(x,low,n-low);}
+ for(int i=0;i<n;i+=256){int k=Math.Min(256,n-i);if(x.AsSpan(i,k).SequenceEqual(y.AsSpan(i,k)))continue;if(runs.Count>0&&runs[^1].N>0&&runs[^1].At+runs[^1].N==at+i)runs[^1]=(runs[^1].At,runs[^1].N+k);else runs.Add((at+i,k));}}}
+for(long at=mid;at<now;at+=8<<20)runs.Add((at,Math.Min(8<<20,now-at)));
+using(var o=new BinaryWriter(File.Create(outp)))using(var n=File.OpenRead(tmp)){o.Write("SQPIC1\0\0"u8);var nm=new byte[64];System.Text.Encoding.ASCII.GetBytes(file).CopyTo(nm,0);o.Write(nm);o.Write(old);o.Write((long)runs.Count);foreach(var r in runs){o.Write(r.At);o.Write(r.N);if(r.N<0)continue;var b=new byte[r.N];n.Position=r.At;n.ReadExactly(b);o.Write(b);}}
 var back=Gta6TexturePack.Open(tmp);foreach(var (id,_,_,_) in add){var t=back.ReadTexture(back.Find(id)!,"x",out var first);Console.WriteLine($"{id:X} {back.Find(id)} level {first} {t.Data.Length}");}
-Console.WriteLine($"{runs.Count} runs, {runs.Sum(r=>r.N):N0} bytes, {old:N0} -> {now:N0}");
+Console.WriteLine($"{runs.Count} runs, {runs.Where(r=>r.N>0).Sum(r=>r.N):N0} bytes, {old:N0} -> {now:N0}");

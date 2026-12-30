@@ -142,7 +142,25 @@ The shop's words are looked up by a text key. `own-names.txt` (key of the bike, 
 
 - It is known: "Stock Mirrors" is `9919D7E9` (now "OEM").
 - It isn't: write `@` and the **item's** number instead (`@3E8D7A0A`, the pointed mirrors, "Mirror Delete"). `scripts/own-car-names.luau` asks the running game's item list for that part's own text, so the words follow the part.
-  It takes only keys from its list of mirror texts; for another kind of part add those. If the game gives no answer, the shop keeps its own name and the log says `no text of its own found`. **Not seen in the game yet.**
+  It takes only keys from its list of mirror texts; for another kind of part add those. If the game gives no answer, the shop keeps its own name and the log says `no text of its own found`. **It gave none**
+  (the user's `vise.log`, "Mirror Delete"): this way doesn't work. The part's label number (73B59518) is in no language file either. So: read the words in the shop, look up their key, or tell the player which entry is which.
+
+## A second bike: Kawasaki ZX-6R (2005) on the Carbon RS
+
+From a RIDE 6 model, not a GTA V one. Everything here is from files and renders; **nothing of it seen in the game yet.** What was different from the CBR:
+
+- **The donor's livery record is shared.** On the Carbon RS the frame and under-tail sit in the same shader record as the bodywork, so "a record of livery IDs only" finds none. `opensix-bike.patch` takes the one that is
+  mostly bodywork and sends all other paint to another record. Look where every ID ended up, for each geometry.
+- **A geometry holds about 60,000 vertices.** More metal than that spills over into the wrong record. `OPENSIX_BUDGET=1.75,1.52` (every level's share of the donor's triangles, then the closest level's); merge equal vertices first.
+- **The dials bone lies at the donor's origin:** `OPENSIX_DASH_AT=x,y,z,reach` says where the cluster is.
+- **Full-colour designs read texture slot 30** (files). A sheet of our own goes there on every level, `_mid` and far too.
+- **The number plate:** give the source model a plate face (`vehicle_licenseplate.sps`, two triangles) where the game's plate should hang. The converter moves `plate_r`, its lamp and its solid there and leaves the face out. Without it the
+  plate cut through the bike's own hanger. The bone isn't turned: compare the slopes first (21.6 degrees against 25 here).
+- **Exhausts from another game, as shop parts:** build each as a small vehicle of its own, take its files in place of the game's part, and give them the flame's place (`mod_exhaust` 1 cm inside the mouth), the part's centre (file +60)
+  and its sphere (+80 and drawable +20). One pipe under the tail takes the left entry; the right entry's models are shrunk away and hide nothing.
+- **Forks have their own slot (97ADA064)** in the hide lists. The Carbon's forks hide the brake caliper as well, because its caliper part comes with them; if that part is shrunk away, the forks hide only the leg.
+- **Last step: `prep/meshlet-owners.py check`, body and parts.** The converter without `opensix-crx.patch` leaves the meshlet numbers out: the model draws and casts no shadow. CBR600RR V4 has that fault too (213,031 of 214,364 triangles).
+- Tools: `prep/reshape-parts.cs` writes parts whose every vertex and bone a script has moved (a screen follows a profile along its length, not only a shift).
 
 ## In the game, once each
 

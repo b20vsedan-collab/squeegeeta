@@ -1,0 +1,74 @@
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -4308,7 +4308,8 @@
+     static readonly bool DashWhole = Environment.GetEnvironmentVariable("OPENSIX_DASH") is { Length: > 0 };
+     // (OPENSIX_DASH=size,up,forward: how large against the donor's own, and how far along the model's dial plane and out of it, in metres.)
+     static readonly float[] DashFit = [.. (Environment.GetEnvironmentVariable("OPENSIX_DASH") ?? "").Split(',').Select(x => float.TryParse(x, global::System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : 0), 0, 0, 0];
+-    static readonly float DashReach = DashWhole ? 0.3f : 0.2f;
++    static readonly float[] DashAt = [.. (Environment.GetEnvironmentVariable("OPENSIX_DASH_AT") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => float.Parse(x, global::System.Globalization.CultureInfo.InvariantCulture))];
++    static readonly float DashReach = DashAt.Length == 4 ? DashAt[3] : DashWhole ? 0.3f : 0.2f;
+     // (Squeegeeta: donor bones, by name, that keep the donor's own geometry whatever the model has there: a motorbike's discs,
+     // sprocket and chain, which the model drew as part of its wheels. OPENSIX_KEEP=bikedisc_f,chain_no_move,...)
+     static readonly HashSet<string> KeepBones = [.. (Environment.GetEnvironmentVariable("OPENSIX_KEEP") ?? "").ToLowerInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries)];
+@@ -4324,6 +4325,9 @@
+ 
+     static Vector3? DashPlace(Gta6Skeleton skeleton)
+     {
++        // (OPENSIX_DASH_AT=x,y,z,reach: the cluster of a donor whose dials bone lies at its origin, a Carbon RS.)
++        if (DashAt is { Length: 4 })
++            return new Vector3(DashAt[0], DashAt[1], DashAt[2]);
+         var global = skeleton.ToSkeleton();
+         foreach (string name in new[] { "dashglow", "dials" })
+             if (skeleton.Bones.FirstOrDefault(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } bone
+@@ -6392,8 +6396,18 @@
+             foreach (var group in level.Where(s => s.Template.ShaderIndex != paint && template.Shaders[s.Template.ShaderIndex].NameHash == template.Shaders[paint].NameHash).GroupBy(s => s.Template.ShaderIndex))
+                 if (DonorValues(resource, group, MaterialSlot) is { Count: > 500 } values && values.All(v => IsLiveryId(v.Value[3])))
+                     return group.Key;
+-            return -1;
+-        }
++            // (The Carbon RS has its frame and under-tail in the bodywork's record too: then the one that is mostly bodywork.)
++            var shares = level.GroupBy(s => s.Template.ShaderIndex)
++                .Select(group => (group.Key, Values: DonorValues(resource, group, MaterialSlot))).Where(x => x.Values is { Count: > 500 })
++                .Select(x => (x.Key, Share: x.Values!.Count(v => IsLiveryId(v.Value[3])) / (float)x.Values!.Count)).OrderByDescending(x => x.Share).ToList();
++            if (shares.Count > 0)
++                shares.RemoveAll(x => template.Shaders[x.Key].NameHash != template.Shaders[shares[0].Key].NameHash);
++            return shares.Count > 1 && shares[0].Share > 0.4f && shares[1].Share < 0.2f ? shares[0].Key : -1;
++        }
++        // (All other paint in a record that isn't the livery's, or the frame wears the livery.)
++        int MachineShader(List<Slot> level, Gta6VehiclePart part, int shader) => part.Category == Gta6VehiclePart.Paint && shader >= 0 && LiveryShaderOf(level) == shader
++            ? level.Where(s => s.Template.ShaderIndex != shader && template.Shaders[s.Template.ShaderIndex].NameHash == template.Shaders[shader].NameHash).GroupBy(s => s.Template.ShaderIndex)
++                .OrderByDescending(group => group.Sum(s => s.Template.VertexCount)).Select(group => group.Key).DefaultIfEmpty(shader).First() : shader;
+         int LiveryShader(List<Slot> level, Gta6VehiclePart part) => part.Category == Gta6VehiclePart.Paint && !part.IsLivery
+             && IsLiveryId(LayerId(part.Layer) is >= 0 and var id ? id : part.ColourId) ? LiveryShaderOf(level) : -1;
+         int PartShader(Gta6VehiclePart part, int bone)
+@@ -6585,7 +6599,10 @@
+                 continue;
+             // As detailed as the donor's own level, give or take: a model with many more triangles is simplified (its
+             // vertices merged on a grid, finer first) to at most twice the donor's count for the level.
+-            int budget = Math.Max(2000, 2 * slots.Sum(slot => slot.Template.Indices.Length / 3));
++            // (OPENSIX_BUDGET=1.75,1.6: every level's, and the closest one's: the bodies' limit against the donor's own, for a bike whose machine paint must fit its two geometries.)
++            var shares0 = (Environment.GetEnvironmentVariable("OPENSIX_BUDGET") ?? "2").Split(',').Select(x => float.Parse(x, global::System.Globalization.CultureInfo.InvariantCulture)).ToArray();
++            float share0 = shares0[slots.Sum(slot => slot.Template.Indices.Length / 3) > 60000 ? ^1 : 0];
++            int budget = (int)Math.Max(2000, share0 * slots.Sum(slot => slot.Template.Indices.Length / 3));
+             // The donor's own material IDs on its lamps and wheels, beside what ours get (VALUES).
+             if (audit != null)
+                 foreach (var slot in slots.Where(s => s.Layout.Find(MaterialSlot) != null))
+@@ -6807,7 +6824,7 @@
+             var byRole = levelParts.Where(part => part.Indices.Length > 0).Select(part => (part, bone: BoneIndex(skeleton, part.Bone)))
+                 .Select(x => BreakableModel(x.bone) >= 0 && x.part.Category is Gta6VehiclePart.Textured or Gta6VehiclePart.Tiled or Gta6VehiclePart.Trim or Gta6VehiclePart.Paint
+                     ? (part: x.part with { Kind = x.part.Category == Gta6VehiclePart.Paint ? Gta6VehiclePart.Paint : Gta6VehiclePart.Trim }, x.bone) : x)
+-                .GroupBy(x => (x.part.Category, Shader: LiveryShader(slots, x.part) is >= 0 and var skin ? skin : LevelShader(x.part.Category, PartShader(x.part, x.bone))))
++                .GroupBy(x => (x.part.Category, Shader: LiveryShader(slots, x.part) is >= 0 and var skin ? skin : MachineShader(slots, x.part, LevelShader(x.part.Category, PartShader(x.part, x.bone)))))
+                 .ToDictionary(g => g.Key, g => (List<List<Piece>>)[.. g.SelectMany(x => Pieces(x.part, x.bone))
+                     .GroupBy(piece => (BreakableModel(piece.Bone), lodModels[lod].Length > 1 ? piece.PlainOf : null)).SelectMany(Pack)]);
+             if (movedRoles.Count > 0)
+@@ -7001,7 +7018,8 @@
+                     // geometry, lamps on bones past 255 drew see-through, 2026-12-15), and windows and lenses never take an
+                     // opaque shader (they would draw as solid body).
+                     bool solid = role is not (Gta6VehiclePart.Glass or Gta6VehiclePart.Lens);
+-                    bool Allowed(int other) => (solid ? Opaque(other) : !Opaque(other)) && other != texturedShader && other != decalShader && !tiledShaderSet.Contains(other);
++                    int skinRecord = LiveryShaderOf(slots);
++                    bool Allowed(int other) => (solid ? Opaque(other) : !Opaque(other)) && (other != skinRecord || shader == skinRecord) && other != texturedShader && other != decalShader && !tiledShaderSet.Contains(other);
+                     (Slot? Slot, int Shader, int Merge) Pick(List<Piece> pieces, bool anyShader)
+                     {
+                         int top = pieces.Max(piece => piece.Bone);

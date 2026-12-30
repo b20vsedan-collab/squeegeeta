@@ -2387,3 +2387,19 @@ The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, no
   the mailbox's delay, easing in two stages. Simulated with the player's delay, 5 degrees of rocking: eyes move 3.8 cm (7.0 before, the game's camera 12).
 - `D.shape` has no triangle: drawn from thin `D.rect` bars.
 - Checked: lua tests with new cases, 7 mailbox tests, Windows compile, 20 s of rough riding per pose at 42 to 76 degrees without a failed solve, all changes between poses under 4 cm a frame. **Not seen in the game yet.**
+
+## Batch 200 - Kawasaki Ninja ZX-6R (2005) in place of the Carbon RS
+
+The user: "Convert the ZX6R to replace the Carbon RS model using as many mods as you can, mapping it off correctly for mods and collision." (RIDE 6 model; the SFB1000 and its models are another session's: not opened, not changed.)
+
+- **Bike:** all levels, on the Carbon's own bones; bodywork, frame, engine, calipers and mirrors in their own paint entries; discs, chain, sprocket, kickstand and lit dash from the donor; plate on the bike's own hanger. Collision: 58 solids
+  as in the donor, those of nose, tail, tank, mirrors and lamps fitted to the ZX; wheels, forks and swingarm unchanged.
+- **Shop:** 126 files. The game's mirrors, screens, caps, seats, mudguards, forks, sprockets, handguards and tidies fitted; three exhausts from RIDE (l_01 Akrapovic, l_05 Mivv, l_06 Yoshimura, single pipe under the tail, flame at the mouth);
+  fairing_r_05 is a tail tidy without plate. Look stock: the right-hand exhaust entries and the front caliper part.
+- **Liveries:** five designs of its own (4096): CF1BBF55 and 60576138 the 2005 factory graphics over the sprayed colour, 7A3AD1AD, 90D67EE4, F163433D race fairings in black, green, blue. The other five entries are the game's.
+- **Launcher:** `ZX-6R V1` in `scripts/CrxLocal.ps1` (pack local, `zx6r/packs`, own.bin 72B4C5E1, goes on CBR600RR V4); its names in `$sqCarLabels`; `Set-SqOwnPicture` is asked for with either bike and can move a sticker file's data
+  down (`Move-SqTail`), as seven designs outgrow the file's table. All 336 entries of other vehicles are the same.
+- **Found:** the exported triangles had no meshlet numbers (no shadow). Mended here with `prep/meshlet-owners.py`; **the installed CBR600RR V4 has the same fault, not touched.** `@item` names give nothing in the game (vise.log), so the
+  new parts and designs still carry the game's names in the shop.
+- Tools: `opensix-bike.patch` (on top of the others), `prep/reshape-parts.cs`, `prep/meshlet-owners.py`, `livery-pictures.cs`, `squeecars` (forks' slot). The fitting scripts of this bike stay with the model on the user's PC.
+- Tested: renders of every level and shop part, pack read back (126 of 126), the sticker file with and without the real logos, on, off and swapped. **Not seen in the game yet.**
