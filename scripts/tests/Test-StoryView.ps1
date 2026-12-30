@@ -82,5 +82,7 @@ Write-Host 'Story controls, save/readback, standalone switching and navigation p
 return
 '@
 if (!$src.Contains('[void]$form.ShowDialog()')) { throw 'Launcher changed' }
+# (A question at start would open on the player's screen: the old CR-X V2 offer did, with this test's empty data folder.)
+if ([IO.File]::ReadAllText("$dir\StoryMods.ps1") -match 'Install the local') { throw 'An install question at start' }
 [IO.File]::WriteAllText($file,$src.Replace('[void]$form.ShowDialog()',$verify))
 & $file -Updated

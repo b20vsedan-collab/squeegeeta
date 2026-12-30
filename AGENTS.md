@@ -2561,3 +2561,5 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Twelve O'Clock is pinned to v1.1.0** with its checksum (`$script:packages['Wheelies']`, entries 4 and 5; `trainer/Mods.ps1` Get-ModRelease). A newer release would have refused our part. To move: read it, run
   `Test-WheelieStance.ps1` on it, then change tag and checksum.
 - vise.log says "StuntzMode: ready"; the launcher's line after a session says whether each of the two worked.
+- **No CR-X question any more:** the "CR-X V2" popup the user kept seeing was `Install-SqCrx91` (batch 156), asked whenever a launcher's data folder had no `own-cars-before-crx91`. In the user's own launcher
+  that folder is there; `Test-StoryView.ps1` opens the launcher with an empty one, so every test run put it on their screen. Function and call removed. Tests that open the launcher must not raise a message box.

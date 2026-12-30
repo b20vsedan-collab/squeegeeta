@@ -69,6 +69,13 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $want = 'xinput1_4.dll', 'vise_core.dll', 'profiles\1.0.2.1.json', 'plugins\vise-luau.asi', 'scripts\lib\ui_kit.luau', 'scripts\TwelveOClock.luau', 'scripts\lib\TwelveCrew.luau'
     $miss = @($want | Where-Object { -not (Test-Path "$bin\$_") })
     Check "VISE and the script there $miss" (-not $miss)
+    $twelve = "$bin\scripts\TwelveOClock.luau"; $made = "$home_\mods-session\packages\Wheelies"
+    $vendor = @(Get-ChildItem $made -Recurse -Filter TwelveOClock.luau)[0].FullName; $was = & $sha $vendor
+    Check 'Twelve O''Clock alone: the author''s script as it came' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
+    $s.StuntzMode = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'StuntzMode on: on the session''s copy, the download untouched' ([IO.File]::ReadAllText($twelve).Contains('StuntzMode: ready') -and (Test-Path "$bin\scripts\lib\wheelie_stance.luau") -and (& $sha $vendor) -eq $was)
+    $s.StuntzMode = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'StuntzMode off again: the author''s script' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))
     Check 'nothing goes into the saves' ([IO.File]::ReadAllText("$bin\vise.ini") -match '(?s)enable_save_blob = false.*enable_luau_watch = true')
     Check 'the saves backed up' (@(Get-ChildItem "$home_\save-backups" -Recurse -File).Count -eq 1)
