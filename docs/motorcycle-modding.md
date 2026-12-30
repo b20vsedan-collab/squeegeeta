@@ -140,14 +140,14 @@ The general rules are in [vehicle-modding.md](vehicle-modding.md#wraps-and-liver
 
 The shop's words are looked up by a text key. `own-names.txt` (key of the bike, text key, words, the vehicle's number) changes them for that bike only. Two ways to know the key:
 
-- It is known: "Stock Mirrors" is `9919D7E9` (now "OEM").
+- It is known: "Stock Mirrors" is `9919D7E9` (now "OEM"), "Wire Mount Mirrors" `7D00780D` ("Mirror Delete" on the ZX-6R; not seen in the game yet).
 - It isn't: write `@` and the **item's** number instead (`@3E8D7A0A`, the pointed mirrors, "Mirror Delete"). `scripts/own-car-names.luau` asks the running game's item list for that part's own text, so the words follow the part.
   It takes only keys from its list of mirror texts; for another kind of part add those. If the game gives no answer, the shop keeps its own name and the log says `no text of its own found`. **It gave none**
   (the user's `vise.log`, "Mirror Delete"): this way doesn't work. The part's label number (73B59518) is in no language file either. So: read the words in the shop, look up their key, or tell the player which entry is which.
 
 ## A second bike: Kawasaki ZX-6R (2005) on the Carbon RS
 
-From a RIDE 6 model, not a GTA V one. Everything here is from files and renders; **nothing of it seen in the game yet.** What was different from the CBR:
+From a RIDE 6 model, not a GTA V one. V1 seen in the shop (a clip): shadow, dash, hands, exhaust flame, plate, liveries and material colours work. What was different from the CBR:
 
 - **The donor's livery record is shared.** On the Carbon RS the frame and under-tail sit in the same shader record as the bodywork, so "a record of livery IDs only" finds none. `opensix-bike.patch` takes the one that is
   mostly bodywork and sends all other paint to another record. Look where every ID ended up, for each geometry.
@@ -160,6 +160,11 @@ From a RIDE 6 model, not a GTA V one. Everything here is from files and renders;
   and its sphere (+80 and drawable +20). One pipe under the tail takes the left entry; the right entry's models are shrunk away and hide nothing.
 - **Forks have their own slot (97ADA064)** in the hide lists. The Carbon's forks hide the brake caliper as well, because its caliper part comes with them; if that part is shrunk away, the forks hide only the leg.
 - **Last step: `prep/meshlet-owners.py check`, body and parts.** The converter without `opensix-crx.patch` leaves the meshlet numbers out: the model draws and casts no shadow. CBR600RR V4 has that fault too (213,031 of 214,364 triangles).
+- **Check the front mudguard against the donor's, not against the model's own wheel** (seen: the tyre came through). Measure the inside radius from the `wheel_lf` bone: the Carbon's guard has 328 mm in the middle and 297 at 4 to 6 cm out,
+  RIDE's had 307 and 285, as its tyre is smaller. Move the shell outward from the axle and fade that out before the fork mounts.
+- **The donor can be two-tone:** on the Carbon IDs 0 and 1 (nose, tail) take a second colour and stay black under a plain spray, while 4, 108, 110 and 111 take the spray (seen). One-colour bodywork: use 4 in place of 0 and 1.
+- **A race design may bring its number along:** pieces beside the paint in the design's list (type 86CDF3DF, UNK_MEMBER_0x61E1E572). They show as a dark ghost number on your own art (seen). `liverydrop <design> <items>` takes them out.
+- **Mirror delete:** shrink one mirror pair away and keep its hide lines.
 - Tools: `prep/reshape-parts.cs` writes parts whose every vertex and bone a script has moved (a screen follows a profile along its length, not only a shift).
 
 ## In the game, once each

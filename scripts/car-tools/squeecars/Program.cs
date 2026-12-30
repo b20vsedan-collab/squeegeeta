@@ -9,6 +9,7 @@
 //   hide <part's model item> <bones> the bones that go while it is fitted, all of them, comma between
 //   label <hash> <text>              its name in the shop
 //   modeldrop <item> <models> <slot> a shop item without those models (the vehicle's own part shows)
+//   liverydrop <design> <items> a painted design without those of its extra pieces (the game's own race numbers)
 //   livery <one> <other>             two painted designs change places: each takes the other's pictures
 // The hidden bones are in a file of packs.rpf that holds every vehicle's information: own-packs.bin (as own.bin, for
 // packs.o6tail) and own-packs.txt (mix of keys, line); the names go in own-names.txt (key, hash, text).
@@ -150,7 +151,7 @@ Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {
         {
             case ["part", var entry, var model, var flags]: models.Add((entry, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, model)), Convert.ToUInt64(flags, 16))); break;
             case ["hide", var part, var bones]: hide.Add((Convert.ToUInt32(part, 16), [.. bones.Split(',').Select(OpenSix.Core.Hashing.GtaHash.Joaat)])); break;
-            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "livery", ..] edit: edits.Add(edit); break;
+            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "liverydrop" or "livery", ..] edit: edits.Add(edit); break;
             case ["label", ..]: labels.Add(l.Split(' ', 3)[1] + "\t" + l.Split(' ', 3)[2]); break;
         }
     return (models, hide, labels, edits);
@@ -194,12 +195,15 @@ void Hidden()
             else
             {
                 var pso = Gta6Pso.LoadResource(data, flags);
-                if (edit[0] == "modeldrop")
+                // A design's list (its paint, and pieces such as a race number) is 40 bytes on in its record, a part's 24.
+                if (edit[0] is "modeldrop" or "liverydrop")
                 {
                     var remove = edit[2].Split(',').Select(H).ToHashSet();
-                    int i = found.Single(i => i + 40 <= data.Length && U(i + 4) == H(edit[3]) && U(i + 24) > 0 && U(i + 24) <= U(i + 28));
-                    int n = (int)U(i + 24);
-                    ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + 32));
+                    int list = edit[0] == "liverydrop" ? 40 : 24;
+                    uint slot = edit[0] == "liverydrop" ? 0x805D8F10 : H(edit[3]);
+                    int i = found.Single(i => i + list + 16 <= data.Length && U(i + 4) == slot && U(i + list) > 0 && U(i + list) <= U(i + list + 4));
+                    int n = (int)U(i + list);
+                    ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + list + 8));
                     int block = (int)(p & 0xFFFFF), off = (int)((p >> 20) & 0x7FFFFFFFFFF);
                     if (block < 1 || block > pso.Blocks.Count) throw new Exception("Bad part model array.");
                     int a = pso.Blocks[block - 1].Offset + off;
@@ -207,9 +211,9 @@ void Hidden()
                     if (!remove.All(original.Contains)) throw new Exception($"Model list mismatch {edit[1]}");
                     var remaining = original.Where(x => !remove.Contains(x)).ToList();
                     for (int k=0;k<remaining.Count;k++) Put(a+4*k,remaining[k]);
-                    Put(i+24,(uint)remaining.Count);
-                    if (remaining.Count==0) { Put(i+28,0); BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(i+32),0); }
-                    Console.WriteLine($"OEM fallback {edit[1]}: {original.Count} -> {remaining.Count} models");
+                    Put(i+list,(uint)remaining.Count);
+                    if (remaining.Count==0) { Put(i+list+4,0); BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(i+list+8),0); }
+                    Console.WriteLine($"{(list == 40 ? "Design" : "OEM fallback")} {edit[1]}: {original.Count} -> {remaining.Count} {(list == 40 ? "items" : "models")}");
                     continue;
                 }
                 var drop = edit[2].Split(',').Select(H).ToHashSet(); int done = 0;

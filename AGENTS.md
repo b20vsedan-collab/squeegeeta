@@ -2405,3 +2405,17 @@ The user: "Convert the ZX6R to replace the Carbon RS model using as many mods as
 - Tested: renders of every level and shop part, pack read back (126 of 126), the sticker file with and without the real logos, on, off and swapped; CBR600RR V4 to ZX-6R V1 with a copy of the
   live pack in a scratch folder (right files, backup kept, a second start changes nothing); the bike's six name rows; the two design checks of `Test-StoryMods.ps1` alone. **The whole of that test doesn't run on the user's PC:** the antivirus
   takes VISE's file out of its temp folder, before the checks. **Not seen in the game yet.**
+
+## Batch 201 - ZX-6R V2, after the user's clip from the shop
+
+The user: "i see some clipping in the front mudguard (stock) with the front tire. Also you can change the "wire frame" mirrors to just be invisible so its more of a mirror delete." Seen in the clip as well: nose and tail stay black with
+a plain spray, and a dark ghost "99" or "72" on the race designs' side fairing.
+
+- **Front mudguard:** its shell 2 cm further from the wheel's axle, fading out by 20 cm from it, so the fork mounts stay. Inside radius now 326 to 333 mm in the middle (was 307 to 313; the Carbon's own guard 328 to 339). All levels.
+- **Mirror delete:** `mirror_l/r_sprtbk_03` shrunk away; they still hide the stock mirrors. "Wire Mount Mirrors" (text key 7D00780D) reads "Mirror Delete" on this bike.
+- **Paint:** nose and side strip (ID 0) and tail (ID 1) took the Carbon's second colour. Both are ID 4 now, the tank's. Liveries unaffected (4 is a livery ID).
+- **Race numbers:** the game's designs carry number pieces beside their paint. New `.parts` line `liverydrop <design> <items>` in `squeecars`; used on 60576138, 7A3AD1AD, 90D67EE4.
+- **Launcher:** `ZX-6R V2` in `scripts/CrxLocal.ps1` (`zx6r/packs2`, own.bin C24D0697, goes on V1). Only 9 of the pack's 462 entries differ: the body's three levels, those mirrors' six.
+- **Seen in the clip (V1):** name, shadow, hands on the grips, lit dash, three exhausts with flame, plate positions, seats, caps, mirrors, frame, engine and chain colours, liveries. The clip's first 90 seconds don't decode, so windscreens and
+  forks were not looked at.
+- Tested: renders with a tyre in V1 and V2, distances to fork and fairing, pack read back (126 of 126), V1 to V2 with a copy of the live pack in a scratch folder. **V2 not seen in the game yet.**
