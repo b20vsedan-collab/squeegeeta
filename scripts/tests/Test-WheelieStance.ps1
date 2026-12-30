@@ -27,7 +27,8 @@ Check ($text.Contains('stances = true') -and $text.Contains('toggle("Rider Stanc
 Check ($text.Contains('up ~= nil, true, dial.height)')) 'Camera enabled only at requested patch site'
 Check ($text.Contains('sqPose.bind_ui(UI, function()')) 'Contextual HUD registered through existing vendor UI tick'
 Check ((Set-SqTwelveStance $text $true) -ceq $text) 'Patch is idempotent'
-$legacy=$text.Replace('Enables seated wheelie pose and manual Circle/B knee-knocker or Square/X stand-up.','Enables seated head lean and automatic knee-knocker.')
+$legacy=[regex]::Replace($text,'(?<="stances", ")[^"\r\n]*','Enables manual Circle/B knee-knocker or Square/X stand-up. Sitting uses the stock animation.')
+Check ($legacy -cne $text) 'An older help text is what gets migrated'
 Check ((Set-SqTwelveStance $legacy $true) -ceq $text) 'Legacy auto-stance help text migrates without duplicate settings'
 
 $off=Set-SqTwelveStance $text $false
@@ -36,6 +37,7 @@ $rejected=$false; try { Set-SqTwelveStance 'unknown' $true } catch { $rejected=$
 Check $rejected 'Unknown vendor revision rejected'
 $stance=[IO.File]::ReadAllText((Join-Path $root 'mods\wheelie_stance.luau'))
 Check (-not $stance.Contains('coroutine.create') -and -not $stance.Contains('coroutine.resume')) 'Restricted VISE sandbox needs no coroutine API'
+Check ($stance.Contains('pad_just_pressed("Y")') -and $stance.Contains('"VEH_EXIT"') -and $stance.Contains('"ENTER"')) 'Triangle is a pose, not a jump off the bike'
 Check ($stance.Contains('pad_just_pressed("B")') -and $stance.Contains('pad_just_pressed("X")') -and -not $stance.Contains('pad_just_pressed("R3")') -and -not $stance.Contains('0x9959A6F0')) 'Circle/B and Square/X context, R3 look-back untouched'
 $tmp=[IO.Path]::GetTempPath()
 $stage=Join-Path $tmp ('sq-wheelie-stance-'+[guid]::NewGuid())

@@ -962,12 +962,9 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
     $defaultOld = 'local STANDARD = { on = true, height ='
     $defaultNew = 'local STANDARD = { on = true, stances = true, height ='
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
-    $menuRow = 'toggle("Rider Stances", "stances", "Enables manual Circle/B knee-knocker or Square/X stand-up. Sitting uses the stock animation. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
-    $menuNewLF = $menuOld + "`n                " + $menuRow
-    $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
-    $Text = $Text.Replace('Enables seated wheelie pose and manual Circle/B knee-knocker or Square/X stand-up. Off leaves stock riding animations, wheelie assistance and camera settings unchanged.', 'Enables manual Circle/B knee-knocker or Square/X stand-up. Sitting uses the stock animation. Off leaves stock riding animations, wheelie assistance and camera settings unchanged.')
-    $Text = $Text.Replace('Enables seated head lean and automatic knee-knocker. Off leaves stock riding animations, wheelie assistance and camera settings unchanged.', 'Enables manual Circle/B knee-knocker or Square/X stand-up. Sitting uses the stock animation. Off leaves stock riding animations, wheelie assistance and camera settings unchanged.')
-    $Text = $Text.Replace($defaultNew, $defaultOld).Replace($menuNewCRLF, $menuOld).Replace($menuNewLF, $menuOld)
+    $menuRow = 'toggle("Rider Stances", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader. Again to sit down. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    # Whatever an earlier version of ours wrote there goes first.
+    $Text = [regex]::Replace($Text.Replace($defaultNew, $defaultOld), '\r?\n                toggle\("Rider Stances", "stances", "[^"\r\n]*"\),', '')
     foreach ($anchor in $defaultOld, $menuOld) {
         if ([regex]::Matches($Text, [regex]::Escape($anchor)).Count -ne 1) { throw "Twelve O'Clock stance: settings anchors changed; leaving native mod unchanged" }
     }

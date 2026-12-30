@@ -1,4 +1,4 @@
--- Squeegeeta: native sitting, reactive stand-up and knee-knocker poses for Twelve O'Clock.
+-- Squeegeeta: native sitting, knee-knocker, stand-up on the back seat and spreader for Twelve O'Clock.
 -- Original code; native riding task, vehicle dynamics, and stock camera stay active.
 local M=require("wheelie_pose_math")
 local N,I=vise.native,vise.input
@@ -6,11 +6,13 @@ local P=vise.anim and vise.anim.pose
 local v,add,sub,mul,dot,cross,len,unit=M.v,M.add,M.sub,M.mul,M.dot,M.cross,M.length,M.unit
 local state=M.new_state()
 local ped0,bike0,rig,rear,knock,oldpitch,seatGrip,gripIds
-local stand,standJob,standDone,fitTurn,standProfile,fitPulse=nil,nil,false,false,1,0
+local stand,standJob,standDone,fitTurn,standProfile,fitPulse=nil,nil,false,0,1,0
+local spread,spreadJob,spreadDone=nil,nil,false
 local lastBikeZ,lastClimb,jolt=nil,nil,0
 local life,lifeDt=M.new_life(),0
--- The last clean lift's fitted poses, and a press made before they are ready.
-local kept,wanted=nil,nil
+-- Fitted poses by rider and bike MODEL, and a press made before they are ready.
+local proven,wanted={},nil
+local rough,waitedFrom=false,nil
 local padHeld,rootMisses=false,0
 local smoothPitch,smoothRate,smoothRoll=nil,0,0
 local watchFit,watchSampled,watchRejected
@@ -19,6 +21,8 @@ local lastPoseWeight=0
 local pegBias=v(0,0,0)
 local lastCamera,lastWrite,clock,poseSent,failed= nil,-10,0,false,false
 local lastStandSignal,eyeLevel,camBase,lastBasis=-1,nil,nil,nil
+local calm,viewRaw,viewRate=0,nil,nil
+local settledView,viewFP=false,false
 local function signalStand(active)
     if vise.events and vise.events.emit and (active and clock-lastStandSignal>.15 or not active and lastStandSignal>=0) then
         pcall(vise.events.emit,"sq.wheelie.stand",active)
@@ -39,17 +43,21 @@ local fitJob,blockedBike,unavailable,balanced,nextSampleAt,calibrationLogged
 local fitIndex,fitRetry,fitRetryAt=1,0,nil
 local firstFitRig,firstFitRear,firstFitIds,firstFitGrip,firstFitUsed
 local fitProfiles={"height","legacy","middle"}
-local promptLabel,promptStandLabel,promptHud,poseReadback,promptMenuOpen,promptRendered
+-- Both boots on the back seat; bikes without one get the stand on the pegs.
+local standProfiles={"seat","stand","stand-relaxed"}
+local promptLabel,promptStandLabel,promptSpreadLabel,promptHud,poseReadback,promptMenuOpen,promptRendered
 local promptReady=false
 local promptGateLogged=false
 -- What the game does with Circle and Square on a bike. VEHICLE_MELEE is the kick.
 -- From Truekeys' dump of the game's own bindings: reload's button (Square, on the
--- user's layout Circle), jump's (Cross, there Square) and the default Circle's.
+-- user's layout Circle), jump's (Cross, there Square), the default Circle's and
+-- Triangle's: VEH_EXIT is jumping off the bike.
 -- Menus, camera and look behind stay the game's.
 local STANCE_BUTTONS={}
 for _,name in ipairs({"VEHICLE_MELEE","VEH_RELOAD","RELOAD","VEH_SMASH_WINDOW","VEH_COUNTER_JACKING","VEHICLE_CALLOUT","VEH_TRANSITION",
     "MELEE_ATTACK","MELEE_ATTACK_LIGHT","MELEE_ATTACK_HEAVY","SHOVE","CONTEXT_X","EMOTE_GREET",
     "VEH_HANDBRAKE","VEH_JUMP","JUMP","VEH_TRAVERSAL","VEH_DROP_PROJECTILE","CONTEXT_A","CONTEXT_ACTION_ALT","EMOTE_COMM",
+    "VEH_EXIT","ENTER","VEH_RAPPEL","CONTEXT_Y","IGNITE","LOOT","LOOT2","DYNAMIC_SCENARIO","EMOTE_DANCE","INTERACT_LOCKON_Y","QUICK_SWAP_WEAPON",
     "VEH_DUCK","DUCK","VEH_AUTODRIVE_TOGGLE","VEH_CAR_BOOST","CONTEXT_B","CONTEXT_ACTION","EMOTE_TAUNT","VEH_SELECT_NEXT_WEAPON"}) do
     STANCE_BUTTONS[#STANCE_BUTTONS+1]=vise.joaat("INPUT_"..name)
 end
@@ -57,7 +65,7 @@ local function num(x) return type(x)=="number" and x==x and math.abs(x)<1e7 end
 local function native(name,sig,...)
     return N.call(name,sig,...)
 end
--- From the moment the wheel is up until it is down again both buttons belong to
+-- From the moment the wheel is up until it is down again the three buttons belong to
 -- the stances, also while the poses are still being fitted. Only the game's ACTIONS
 -- are switched off: the pad itself must stay as it is, VISE reads the same one
 -- (hiding the buttons in the player hid them from this script too).
@@ -65,7 +73,7 @@ local function blockButtons()
     if not I.pad_connected() then return end
     for _,action in ipairs(STANCE_BUTTONS) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
 end
-local function stanceButtonDown() return I.pad_connected() and (I.pad_is_down("B") or I.pad_is_down("X")) end
+local function stanceButtonDown() return I.pad_connected() and (I.pad_is_down("B") or I.pad_is_down("X") or I.pad_is_down("Y")) end
 local function gameplayPrompt()
     -- A missing optional camera/UI native must never disable the rider pose.
     local ok1,game=pcall(native,"CAMERA::IS_GAMEPLAY_CAM_RENDERING","->b")
@@ -173,18 +181,18 @@ local function getHands(b,f)
     end
     return h
 end
-local function publish(delta,force)
+local function publish(delta,level)
     -- VISE writes its own small atomic store. The renderer gates FP.
     -- 15 Hz while moving, 3 Hz heartbeat even at perfect balance.
     -- An incrementing timestamp ensures a stable pose is still a new
     -- write if the storage service deduplicates identical strings.
     if delta then
-        if not force and clock-lastWrite<0.065 then return end
-        if not force and lastCamera and len(sub(delta,lastCamera))<0.008 and clock-lastWrite<0.30 then return end
+        if clock-lastWrite<0.065 then return end
+        if lastCamera and len(sub(delta,lastCamera))<0.008 and clock-lastWrite<0.30 then return end
         local n=len(delta)
         if n>1.1 then delta=mul(delta,1.1/n) end
         lastWrite=clock
-        local ok,accepted=pcall(vise.storage.set,"sq_wheelie_view",string.format("%.5f,%.5f,%.5f,@%d",delta[1],delta[2],delta[3],math.floor(clock*1000)))
+        local ok,accepted=pcall(vise.storage.set,"sq_wheelie_view",string.format("%.5f,%.5f,%.5f,@%d,r%.2f",delta[1],delta[2],delta[3],math.floor(clock*1000),M.clamp(level or 0,0,1)))
         if ok and accepted~=false then
             lastCamera=delta
             if not viewLogged then
@@ -193,7 +201,7 @@ local function publish(delta,force)
             end
         end
     else
-        signalStand(false);eyeLevel=nil;camBase=nil
+        signalStand(false);eyeLevel=nil;camBase=nil;viewRaw=nil;viewRate=nil
         if not lastCamera then return end
         pcall(vise.storage.remove,"sq_wheelie_view")
         lastCamera=nil;lastWrite=clock
@@ -203,11 +211,14 @@ end
 -- eyes: about 18 cm behind the seated head, fixed to the bike, so a wheelie turns
 -- it down behind the screen. Measured in first person; that spot until then. The
 -- camera's place can be a frame old, so it is compared with the bike of both frames.
-local function cameraBase(f,before,dt)
+local function firstPerson()
+    local ok,fp=pcall(native,"CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE","->b")
+    return ok and fp==true
+end
+local function cameraBase(f,before,dt,fp)
     local usual=add(rig.ref.Head.p,v(0,-.175,.04))
     camBase=camBase or usual
-    local ok,fp=pcall(native,"CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE","->b")
-    if ok and fp==true then
+    if fp then
         local seen,cam=pcall(vec,"CAMERA::GET_GAMEPLAY_CAM_COORD","->v3")
         if seen and cam then
             local best,off=nil,.40
@@ -215,7 +226,7 @@ local function cameraBase(f,before,dt)
                 local at=localPoint(b,cam);local d=len(sub(at,usual))
                 if d<off then best,off=at,d end
             end
-            if best then camBase=add(camBase,mul(sub(best,camBase),1-math.exp(-dt/.25))) end
+            if best then camBase=add(camBase,mul(sub(best,camBase),1-math.exp(-dt/(settledView and .8 or .25)))) end
         end
     end
     return camBase
@@ -338,18 +349,26 @@ local function clearPose()
     pegBias=v(0,0,0)
     poseSent=false;poseHandle=nil;poseMode=nil;gearRows=nil;gearCheck=nil;gearVerify=nil;gearRefreshPending=false
 end
-local function reset(cleanLanding)
-    -- The fitted poses describe this rider on this bike: the next wheelie on it
-    -- has them at once instead of searching again. Never across a new rider or bike.
-    if cleanLanding and rootSupport and balanced and ped0 and (knock or stand) then
-        kept={ped=ped0,bike=bike0,rig=rig,rear=rear,knock=knock,stand=stand,gripIds=gripIds,seatGrip=seatGrip,watch=watchFit}
-    elseif not cleanLanding then kept=nil end
-    wanted=nil
+local function modelKey(p,b)
+    local ok1,rider=pcall(native,"ENTITY::GET_ENTITY_MODEL","h->u64",p)
+    local ok2,bike=pcall(native,"ENTITY::GET_ENTITY_MODEL","h->u64",b)
+    return ok1 and ok2 and tostring(rider)..":"..tostring(bike) or nil
+end
+local function reset()
+    -- The fitted poses describe this kind of rider on this kind of bike: every later
+    -- wheelie on it has them at once, in either view, also after a crash or a menu.
+    -- A guessed sample (`rough`) is good for its own lift only.
+    if rootSupport and balanced and rig and not rough and ped0 and N.handle_valid(ped0) and N.handle_valid(bike0) then
+        local key=modelKey(ped0,bike0)
+        if key then proven[key]={rig=rig,rear=rear,knock=knock,stand=stand,spread=spread,gripIds=gripIds,seatGrip=seatGrip} end
+    end
+    wanted=nil;rough=false;waitedFrom=nil
     clearPose()
     publish(nil)
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
     ped0,bike0=nil,nil
-    stand,standJob,standDone,fitTurn,standProfile,fitPulse=nil,nil,false,false,1,0
+    stand,standJob,standDone,fitTurn,standProfile,fitPulse=nil,nil,false,0,1,0
+    spread,spreadJob,spreadDone=nil,nil,false
     lastBikeZ,lastClimb,jolt=nil,nil,0;lastBasis=nil
     life,lifeDt,rootMisses=M.new_life(),0,0
     smoothPitch,smoothRate,smoothRoll=nil,0,0;watchFit,watchSampled,watchRejected=nil,nil,nil
@@ -358,10 +377,11 @@ local function reset(cleanLanding)
     fitIndex,fitRetry,fitRetryAt=1,0,nil
     nextSampleAt=nil;calibrationLogged=nil
     firstFitRig,firstFitRear,firstFitIds,firstFitGrip,firstFitUsed=nil,nil,nil,nil,nil
-    promptLabel=nil;promptStandLabel=nil;poseReadback=nil;promptRendered=false
+    promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;poseReadback=nil;promptRendered=false
     state=M.new_state()
 end
 local function fail(reason)
+    balanced=nil;proven={}
     reset()
     if not failed then vise.log("Squeegeeta wheelie stance: "..tostring(reason).." (native riding unchanged)") end
     failed=true
@@ -394,9 +414,9 @@ local function bonePoint(p,n,f)
 end
 local function stopStanding(reason)
     clearPose()
-    rootSupport=false;kept=nil;wanted=nil;knock=nil;fitJob=nil;stand=nil;standJob=nil;standDone=true;rear=nil;settledAt=nil
-    state.unlocked=false;state.standing=false;state.k=0;state.s=0;state.target="seated";contactFailures=0
-    promptLabel=nil;promptStandLabel=nil;promptRendered=false
+    rootSupport=false;proven={};wanted=nil;knock=nil;fitJob=nil;stand=nil;standJob=nil;standDone=true;spread=nil;spreadJob=nil;spreadDone=true;rear=nil;settledAt=nil
+    state.unlocked=false;state.standing=false;state.k=0;state.s=0;state.x=0;state.target="seated";contactFailures=0
+    promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false
     vise.log("Squeegeeta wheelie stance: "..reason.."; stock seated body retained")
 end
 local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
@@ -408,11 +428,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         if stanceButtonDown() then blockButtons() else padHeld=false end
     end
     if #calibrationQueue>0 then vise.log(table.remove(calibrationQueue,1)) end
-    if not enabled or uiOpen or not b or (kind~="street" and kind~="dirt") then if rig or state.active or kept then reset() end; blockedBike=nil;return end
+    if not enabled or uiOpen or not b or (kind~="street" and kind~="dirt") then if rig or state.active then reset() end; blockedBike=nil;return end
     -- The FK bridge is lazily installed on the first set_many call. An
     -- additive identity on the grounded rider is invisible, expires quickly
     -- and initializes it BEFORE the first assisted lift.
-    if kept and kept.bike~=b then reset() end
     if not assistUp and not state.active and not blockedBike then
         if not bridgeWarm and clock>=warmRetryAt and P and P.set_many and P.is_available and P.is_available() then
             warmRetryAt=clock+.5
@@ -428,7 +447,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         return
     end
     local p=native("PLAYER::PLAYER_PED_ID","->h")
-    if not canUse(p,b) then if rig or state.active or kept then reset() end;return end
+    if not canUse(p,b) then if rig or state.active then reset() end;return end
     if ped0 and (p~=ped0 or b~=bike0) then reset() end
     local fw=vec("ENTITY::GET_ENTITY_FORWARD_VECTOR","h->v3",b)
     if not fw then reset();return end
@@ -455,8 +474,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         -- Just-pressed lasts one tick: read it before anything below returns early.
         local circle=pad and I.pad_just_pressed("B")
         local square=pad and I.pad_just_pressed("X")
-        if circle~=square and uiAvailable and not state.landing and gameplayPrompt() then
-            wanted={kind=circle and "knee" or "stand",at=clock}
+        local triangle=pad and I.pad_just_pressed("Y")
+        if (circle and 1 or 0)+(square and 1 or 0)+(triangle and 1 or 0)==1 and uiAvailable and not state.landing and gameplayPrompt() then
+            wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
         end
     end
     local f=vehicleBasis(b)
@@ -481,11 +501,12 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         ped0,bike0=p,b
         -- No expensive skeletal native reads on the first lift frame.
         rig={samplePitch=pitch}
-        local had=kept;kept=nil
-        if had and had.ped==p and had.bike==b and native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)==0 then
-            rig,rear,knock,stand,gripIds,seatGrip,watchFit=had.rig,had.rear,had.knock,had.stand,had.gripIds,had.seatGrip,had.watch
-            balanced,watchSampled,standDone,rootSupport=true,true,true,true
-            fitRetryAt=nil
+        local key=modelKey(p,b);local had=key and proven[key]
+        if had and native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)==0 then
+            rig,rear,knock,stand,spread,gripIds,seatGrip=had.rig,had.rear,had.knock,had.stand,had.spread,had.gripIds,had.seatGrip
+            balanced,rootSupport=true,true
+            standDone,spreadDone=stand~=nil,spread~=nil
+            vise.log("Squeegeeta wheelie stance: this rider and bike are known; no new measurement")
         end
         state=M.step(state,dt,true,up,pitch,rate,false,false)
         return
@@ -504,20 +525,34 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- settled. Seated mode leaves every native joint untouched.
     -- A rejected fit is not a permanent property of this lift. If the
     -- native clip has moved substantially, allow one new sampled fit.
-    if fitRetryAt and clock>=fitRetryAt and math.abs(pitch-(rig.samplePitch or pitch))>=8 and fitRetry<2 and not state.landing and up and state.target=="seated" and state.k+state.s==0 then
-        balanced=false;fitIndex=1;fitRetry=fitRetry+1;fitRetryAt=nil;fitJob=nil;stand=nil;standJob=nil;standDone=false;standProfile=1
+    if fitRetryAt and clock>=fitRetryAt and math.abs(pitch-(rig.samplePitch or pitch))>=8 and fitRetry<2 and not state.landing and up and state.target=="seated" and state.k+state.s+state.x==0 then
+        balanced=false;fitIndex=1;fitRetry=fitRetry+1;fitRetryAt=nil;fitJob=nil;stand=nil;standJob=nil;standDone=false;standProfile=1;spread=nil;spreadJob=nil;spreadDone=false
     end
-    if not balanced and up and not state.landing and (not nextSampleAt or clock>=nextSampleAt) and state.time>=0.45 and (pitch>=42 or (state.time>=1.1 and pitch>=35)) then
+    if not balanced and up and not state.landing and (not nextSampleAt or clock>=nextSampleAt) and state.time>=0.45 and (pitch>=42 or (state.time>=1.1 and pitch>=35) or (state.time>=1.7 and pitch>=27)) then
         -- A launch with one leg still dropping to the road creates a false
         -- peg anchor for the entire lift. Compare in bike space (roll safe).
         local left,right=bonePoint(p,"L_Foot",f),bonePoint(p,"R_Foot",f)
-        if not left or not right or math.abs(left[3]-right[3])>.09 then
-            if not nextSampleAt then vise.log("Squeegeeta wheelie stance: waiting for level rider pegs") end
+        local even=left and right and math.abs(left[3]-right[3])<=.09
+        -- In first person the game never holds the feet level: waiting for that hid the
+        -- poses until the view was changed. Give a launching leg time to come up, then
+        -- take the higher boot as the one on its peg and mirror it to the other side.
+        waitedFrom=waitedFrom or clock
+        local patience=firstPerson() and .35 or 1.6
+        if not even and not (left and right and clock-waitedFrom>=patience) then
+            if not nextSampleAt then vise.log(string.format("Squeegeeta wheelie stance: waiting for level rider pegs (left %.2f right %.2f)",left and left[3] or -9,right and right[3] or -9)) end
             nextSampleAt=clock+.12
             state=M.step(state,dt,true,up,pitch,rate,false,false)
             return
         end
         local fresh,back,ids,gs=sample(p,b,f)
+        rough=not even
+        if fresh and not even then
+            local made=M.mirror_leg(fresh.ref,left[3]>right[3] and "L" or "R")
+            local again=made and M.prepare(made)
+            if again then again.seatSpan=fresh.seatSpan end
+            fresh=again
+            vise.log(string.format("Squeegeeta wheelie stance: feet at left %.2f,%.2f right %.2f,%.2f; lower leg mirrored: %s",left[2],left[3],right[2],right[3],tostring(fresh~=nil)))
+        end
         balanced=false
         if fresh then
                 fresh.samplePitch=pitch
@@ -530,7 +565,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         state=M.step(state,dt,true,up,pitch,rate,false,false)
         return
     end
-    if balanced and not watchSampled and state.k+state.s==0 then
+    if balanced and not watchSampled and state.k+state.s+state.x==0 then
         watchSampled=true
         local ok,w=pcall(sampleWatch,p,f)
         watchFit=ok and w or nil
@@ -540,34 +575,50 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local hands=getHands(b,f)
     local kneePending=balanced and not knock and rear and not state.landing and not fitRetryAt and rootSupport~=false
     local standPending=balanced and not stand and not standDone and not state.landing and rootSupport~=false
-    fitTurn=not fitTurn
+    local spreadPending=balanced and not spread and not spreadDone and not state.landing and rootSupport~=false
+    fitTurn=(fitTurn+1)%3
     fitPulse=(fitPulse or 0)+1
-    local fitWhilePosed=state.k+state.s>0
+    local fitWhilePosed=state.k+state.s+state.x>0
     local didFit=false
     -- Continue the missing stand fit even if the knee button was picked
     -- first. One fitting item every fourth posed frame; never run two
     -- expensive full-body solves in one posed callback.
-    if standPending and (not kneePending or fitTurn) and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
+    local turn=fitTurn==0 and kneePending and "knee" or fitTurn==1 and standPending and "stand" or fitTurn==2 and spreadPending and "spread"
+        or kneePending and "knee" or standPending and "stand" or spreadPending and "spread"
+    if turn=="spread" and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
+        didFit=true
+        if native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)~=0 then spreadDone=true
+        elseif not spreadJob then
+            spreadJob=M.begin_fit(rig,rear,designPitch,hands,"spread")
+            if not spreadJob or #spreadJob.candidates==0 then spreadJob=nil;spreadDone=true;vise.log("Squeegeeta wheelie stance: no spreader on this bike") end
+        else
+            local done,k=M.advance_fit(spreadJob,1)
+            if done or spreadJob.work>=60 then
+                spread=done and k or nil;spreadJob=nil;spreadDone=true
+                vise.log("Squeegeeta wheelie stance: spreader "..(spread and "selected" or "out of reach on this bike"))
+            end
+        end
+    elseif turn=="stand" and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
         didFit=true
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
         if passenger~=0 then standDone=true
         elseif not standJob then
-            local profile=standProfile==1 and "stand" or "stand-relaxed"
+            local profile=standProfiles[standProfile]
             standJob=M.begin_fit(rig,rear,designPitch,hands,profile)
             if not standJob or #standJob.candidates==0 then
-                standJob=nil;standProfile=standProfile+1;standDone=standProfile>2
+                standJob=nil;standProfile=standProfile+1;standDone=standProfile>#standProfiles
             end
         else
             local done,k=M.advance_fit(standJob,1)
             if done and k then
                 stand=k;standJob=nil;standDone=true
-                vise.log(string.format("Squeegeeta wheelie stance: selected stand; vertical head +%.2f m hip +%.2f m",stand.headLift,stand.hipLift))
-            elseif done or (standJob.work>=(standProfile==1 and 12 or 48) and not standJob.validation) then
-                vise.log("Squeegeeta wheelie stance: "..standJob.profile.." fit exhausted; trying reduced lift")
-                standJob=nil;standProfile=standProfile+1;standDone=standProfile>2
+                vise.log(string.format("Squeegeeta wheelie stance: selected stand (%s); vertical head +%.2f m hip +%.2f m",stand.kind=="seat" and "back seat" or "pegs",stand.headLift,stand.hipLift))
+            elseif done or (standJob.work>=(standJob.profile=="stand" and 12 or 48) and not standJob.validation) then
+                vise.log("Squeegeeta wheelie stance: "..standJob.profile.." fit exhausted; trying the next")
+                standJob=nil;standProfile=standProfile+1;standDone=standProfile>#standProfiles
             end
         end
-    elseif kneePending and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
+    elseif turn=="knee" and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
         didFit=true
         -- Try the raised target, then the original proven fit, then a
         -- middle seat position if the first two fail. All are real limb IK, not
@@ -583,7 +634,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                     -- try its previously supported legacy geometry once.
                     firstFitUsed=true
                     rig,rear,gripIds,seatGrip=firstFitRig,firstFitRear,firstFitIds,firstFitGrip
-                    fitIndex=2;stand=nil;standJob=nil;standDone=false;standProfile=1
+                    fitIndex=2;stand=nil;standJob=nil;standDone=false;standProfile=1;spread=nil;spreadJob=nil;spreadDone=false
                     vise.log("Squeegeeta wheelie stance: refreshed fit failed; trying original lift sample")
                 else
                     fitRetryAt=clock+.5
@@ -612,7 +663,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         else rear=nil;fitJob=nil;vise.log("Squeegeeta wheelie stance: rear passenger; seated only") end
     end
     local viewOK=pad and uiAvailable and up and pitch>=12 and gameplayPrompt()
-    local ready={knee=knock~=nil and rootSupport~=false,stand=stand~=nil and rootSupport~=false}
+    local ready={knee=knock~=nil and rootSupport~=false,stand=stand~=nil and rootSupport~=false,spread=spread~=nil and rootSupport~=false}
     local pressed=nil
     if wanted and (clock-wanted.at>2.5 or state.landing) then wanted=nil end
     if wanted and viewOK and state.active and state.time>=M.UNLOCK and ready[wanted.kind] then pressed,wanted=wanted.kind,nil end
@@ -622,19 +673,20 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if eligible then
         promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or "KNEE-KNOCKER") or nil
         promptStandLabel=ready.stand and (state.target=="stand" and "SIT DOWN" or "STAND UP") or nil
-    else promptLabel=nil;promptStandLabel=nil;promptRendered=false end
+        promptSpreadLabel=ready.spread and (state.target=="spread" and "SIT DOWN" or "SPREADER") or nil
+    else promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false end
     if state.unlocked and not wasUnlocked then
-        vise.log("Squeegeeta wheelie stance: controls unlocked; seated until Circle/B or Square/X")
+        vise.log("Squeegeeta wheelie stance: controls unlocked; seated until Circle, Square or Triangle")
     elseif pressed and state.target~=wasTarget then
-        if wasTarget=="seated" and state.k+state.s<=.06 and not poseSent then
+        if wasTarget=="seated" and state.k+state.s+state.x<=.06 and not poseSent then
             local base=bonePoint(p,"ROOT",f)
-            if base then if knock then knock.rootBase=base end;if stand then stand.rootBase=base end end
+            if base then for _,pose in pairs({knee=knock,stand=stand,spread=spread}) do pose.rootBase=base end end
             life,lifeDt,jolt=M.new_life(),dt,0
         end
         vise.log("Squeegeeta wheelie stance: "..pressed.." button -> "..state.target)
     end
-    if not state.active and not state.landing then reset(true);return end
-    if state.k+state.s<=0 then
+    if not state.active and not state.landing then reset();return end
+    if state.k+state.s+state.x<=0 then
         publish(nil)
         state.recoveryLimit=nil
         lastSolved=nil;solveFailAt=nil;lastPoseWeight=0;settledAt=nil;poseReadback=nil;contactFailures=0
@@ -683,10 +735,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         -- moving limb or feed the result back into the calibrated IK pose.
         local foot=bonePoint(p,"R_Foot",f)
         local root=bonePoint(p,"ROOT",f)
-        if foot and root and state.k+state.s>.98 then
+        if foot and root and state.k+state.s+state.x>.98 then
             local e=sub(lastSolved.world.R_Foot.p,foot)
             local re=sub(lastSolved.world.ROOT.p,root)
-            if state.s>.99 then
+            if state.s>.99 or state.x>.99 then
                 local other=bonePoint(p,"L_Foot",f)
                 if other then e=mul(add(e,sub(lastSolved.world.L_Foot.p,other)),.5) end
             end
@@ -702,14 +754,14 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         if bad>=2 or rootMisses>=4 then
             stopStanding(bad>=2 and "gross contact mismatch; stance released for this lift" or "the body did not follow; stance released for this lift")
             publish(nil);lastSolved=nil;lastPoseWeight=0
-            state.fromK,state.fromS,state.tk,state.ts=0,0,0,0
+            state.fromK,state.fromS,state.fromX,state.tk,state.ts,state.tx=0,0,0,0,0,0
             return
         end
     end
     local mode="standing"
     local brake=I.pad_connected() and I.pad_axis("LT") or 0
     local result
-    local total=state.k+state.s
+    local total=state.k+state.s+state.x
     local blend=M.clamp(total/.22,0,1)
     local poseWeight=blend*blend*(3-2*blend)
     -- Once a persistent failure has committed to sitting, do not revive
@@ -728,7 +780,14 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             local motion=M.live(life,lifeDt,{pitch=smoothPitch,rate=smoothRate,roll=smoothRoll,jolt=jolt,look=-heading,
                 steer=pad and I.pad_axis("LX") or 0,gas=pad and I.pad_axis("RT") or 0,brake=brake})
             lifeDt,jolt=0,0
-            result=M.solve_styles(rig,shared.ROOT,state.lean,knock,stand,state.k,state.s,pitch,hands,brake,shared,motion)
+            -- Through her own eyes the ride's movement is carried by the body, not by
+            -- the head: a rider looks at one point. Third person keeps all of it.
+            viewFP=firstPerson()
+            calm=calm+((viewFP and 1 or 0)-calm)*(1-math.exp(-dt/.25))
+            for _,n in ipairs({"bob","lean","side","nod","yaw","tilt"}) do motion[n]=motion[n]*(1-.75*calm) end
+            local poses={}
+            for _,e in ipairs({{knock,state.k},{stand,state.s},{spread,state.x}}) do if e[1] and e[2]>0 then poses[#poses+1]=e end end
+            result=M.solve_poses(rig,shared.ROOT,state.lean,poses,pitch,hands,brake,shared,motion)
         end
         if result then
             solveFailAt=nil;lastSolved=result
@@ -783,7 +842,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     elseif gearRefreshPending==true then gearRefreshPending="applied" end
     -- Read the actual rendered joint positions, not just the requested batch.
     -- Allow animation frames to consume a settled pose before checking.
-    local settled=not solveFailAt and state.lean>=0.99 and not state.landing and ((state.k==1 and "knee-knocker") or (state.s==1 and "stand-up"))
+    local settled=not solveFailAt and state.lean>=0.99 and not state.landing and ((state.k==1 and "knee-knocker") or (state.s==1 and "stand-up") or (state.x==1 and "spreader"))
     if not settled then settledAt=nil;poseReadback=nil;contactFailures=0
     elseif poseReadback~=settled then
         settledAt=settledAt or clock
@@ -795,7 +854,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                 vise.log(string.format("Squeegeeta wheelie stance readback %s: head target %.2f,%.2f,%.2f m; measured %.2f,%.2f,%.2f m; WORLD vertical target %.2f measured %.2f m at %.1f deg",settled,result.head[1],result.head[2],result.head[3],measured[1],measured[2],measured[3],worldVector(f,result.head)[3],worldVector(f,measured)[3],pitch))
             end
             poseReadback=settled;settledAt=nil;gearCheck=clock;gearVerify=nil
-            if settled=="knee-knocker" or settled=="stand-up" then
+            do
                 local knee,ankle=result.world.L_Calf.p,result.world.L_Foot.p
                 local hip,head=result.world.Pelvis.p,result.world.Head.p
                 local grip=result.world.R_Hand.p
@@ -830,17 +889,32 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         -- hook decides; never change the horizon/look controls here.
         local head=result.world.Head
         local eye=add(head.p,M.rotate(head.q,add(mul(unit(v(.055267,.278055,-.000191)),.12),v(.09,0,0))))
-        local seat=cameraBase(f,basisBefore,dt)
-        -- Bike origin, but level: the eyes stay plumb over the road while the bike
-        -- turns under them. Smoothed, so breathing and bumps do not shake the view.
-        local eyeWorld=worldVector(f,eye)
+        local seat=cameraBase(f,basisBefore,dt,viewFP)
+        -- Bike origin, but level and turned with the road only: the eyes stay plumb
+        -- while the bike turns under them.
+        local way=unit(v(f.y[1],f.y[2],0)) or v(0,1,0)
+        local across=v(way[2],-way[1],0)
+        local w=worldVector(f,eye)
         -- Near balance the nose stands up in front of the face: look over it, more so
         -- in the lower knee pose (its edge was 12 degrees over the horizon at 75).
-        eyeWorld=add(eyeWorld,v(0,0,.05+(.05+.15*state.k)*M.clamp((smoothPitch-50)/25,0,1)))
-        eyeLevel=eyeLevel and add(eyeLevel,mul(sub(eyeWorld,eyeLevel),1-math.exp(-dt/.16))) or eyeWorld
-        local world=mul(sub(eyeLevel,worldVector(f,seat)),poseWeight)
-        signalStand(state.k+state.s>.5 and not state.landing)
-        publish(world,false)
+        local lift=.05+(.05+.15*state.k)*M.clamp((smoothPitch-50)/25,0,1)
+        local level=v(dot(w,across),dot(w,way),w[3]+lift)
+        -- Quick while she moves into a pose, slow once she is in it.
+        settledView=state.k==1 or state.s==1 or state.x==1
+        local tau=settledView and .42 or .16
+        eyeLevel=eyeLevel and add(eyeLevel,mul(sub(level,eyeLevel),1-math.exp(-dt/tau))) or level
+        local want=add(add(mul(across,eyeLevel[1]),mul(way,eyeLevel[2])),v(0,0,eyeLevel[3]))
+        local raw=mul(sub(want,worldVector(f,seat)),poseWeight)
+        -- The view shows this up to a fifth of a second later, and the game's camera
+        -- swings with the bike meanwhile: send where it will be needed then.
+        if viewRaw then
+            local speed=mul(sub(raw,viewRaw),1/math.max(dt,.008))
+            local n=len(speed);if n>1.5 then speed=mul(speed,1.5/n) end
+            viewRate=viewRate and add(viewRate,mul(sub(speed,viewRate),1-math.exp(-dt/.10))) or v(0,0,0)
+        end
+        viewRaw=raw
+        signalStand(state.k+state.s+state.x>.5 and not state.landing)
+        publish(viewRate and add(raw,mul(viewRate,.13)) or raw,poseWeight)
     else publish(nil) end
 end
 -- Do not carry a previous session's head displacement into a new ride.
@@ -855,9 +929,10 @@ function R.bind_ui(UI,menuOpen)
     promptMenuOpen=menuOpen
     local ok,h=pcall(UI.hud,function()
         promptRendered=false
-        if (not promptLabel and not promptStandLabel) or (menuOpen and menuOpen()) then return end
+        if (not promptLabel and not promptStandLabel and not promptSpreadLabel) or (menuOpen and menuOpen()) then return end
         local x,capY=D.width()-H.right,H.cap_top
         local rows={}
+        if promptSpreadLabel then rows[#rows+1]={"btn_y",promptSpreadLabel} end
         if promptLabel then rows[#rows+1]={"btn_b",promptLabel} end
         if promptStandLabel then rows[#rows+1]={"btn_x",promptStandLabel} end
         -- XInput/TrueKeys reports the user's DualSense as Xbox. Show the
@@ -873,11 +948,21 @@ function R.bind_ui(UI,menuOpen)
             if rows[i][1]=="btn_b" then
                 D.shape("circle",x-b+b*.10,y+b*.10,b*.80,b*.80,white)
                 D.shape("circle",x-b+b*.25,y+b*.25,b*.50,b*.50,ink)
+            elseif rows[i][1]=="btn_y" and D.rect then
+                -- A triangle of thin bars: the layer has no such shape.
+                local bars=12
+                for part=1,2 do
+                    local top,tall,wide=part==1 and .13 or .33,part==1 and .62 or .32,part==1 and .74 or .37
+                    for n=1,bars do
+                        local w=b*wide*n/bars
+                        D.rect(x-b/2-w/2,y+b*(top+tall*(n-1)/bars),w,b*tall/bars+.4,part==1 and white or ink)
+                    end
+                end
             elseif D.rect then
                 D.rect(x-b+b*.19,y+b*.19,b*.62,b*.62,white)
                 D.rect(x-b+b*.32,y+b*.32,b*.36,b*.36,ink)
             else
-                D.text("X",x-b/2,y+b*.15,{size=size,face="heavy",color=white,align="center",capline=true})
+                D.text(rows[i][1]=="btn_y" and "Y" or "X",x-b/2,y+b*.15,{size=size,face="heavy",color=white,align="center",capline=true})
             end
             local right=x-b-H.word_gap
             for _,dx in ipairs({-H.outline,H.outline}) do
@@ -895,5 +980,5 @@ function R.tick(...)
     local ok,err=pcall(tick,...)
     if not ok then fail(err) end
 end
-function R.reset() reset() end
+function R.reset() balanced=nil;reset();proven={} end
 return R

@@ -31,10 +31,11 @@ math.atan2=math.atan
 coroutine=nil -- match the installed VISE sandbox
 local pitch=60
 local bikeWorldZ=0
+local bikeModel,wrongFeet="cbr",false
 local rootError=0
 local standSignal=false
 local onground,fp,pressed,brake=false,true,false,0
-local squarePressed=false
+local squarePressed,trianglePressed,jumpOff=false,false,0
 local labels={}
 local function has(t) return labels[t]==true end
 local menu,cinematic,connected,family=false,false,true,'dualshock'
@@ -62,8 +63,8 @@ local failStandPrimary=false
 local forceSolveFailure=false
 local standFallbacks=0
 local lowestWeight=1
-local realSolveStyles=M.solve_styles
-M.solve_styles=function(...) if forceSolveFailure then return nil end;return realSolveStyles(...) end
+local realSolveStyles=M.solve_poses
+M.solve_poses=function(...) if forceSolveFailure then return nil end;return realSolveStyles(...) end
 local calibrationLines=0
 local designPitch=78
 local rejectPreferred=false
@@ -71,7 +72,7 @@ local slowPreferred=false
 local legacyCalls=0
 local realAdvance=M.advance_fit
 M.advance_fit=function(job,budget)
-    if failStandPrimary and job and job.profile=="stand" then
+    if failStandPrimary and job and (job.profile=="stand" or job.profile=="seat") then
         job.work=job.work+budget
         return true,nil
     end
@@ -107,6 +108,8 @@ local function updateStock()
      local l=rig.loc[n];local q=l.q
      
      if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
+     -- What first person does: the left leg hangs, its bones as long as ever.
+     if wrongFeet and n=="L_Thigh" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(-28))) end
      out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
    end
  end
@@ -126,6 +129,7 @@ local function call(n,sig,...)
  local h,b,x,y,z=...
  if n=="PLAYER::PLAYER_PED_ID" or n=="VEHICLE::GET_DRIVER_OF_VEHICLE" then return "ped" end
  if n=="PED::IS_PED_DEAD_OR_DYING" or n=="PED::IS_PED_RAGDOLL" or n=="ENTITY::IS_ENTITY_IN_WATER" or n=="ENTITY::IS_ENTITY_IN_AIR" then return false end
+ if n=="ENTITY::GET_ENTITY_MODEL" then return h=="ped" and "rider" or bikeModel end
  if n=="CAMERA::IS_SCREEN_FADED_IN" then return true end
  if n=="CAMERA::IS_GAMEPLAY_CAM_RENDERING" then return not cinematic and not (fp and pretendNoGameplayFP) end
  if n=="CAMERA::IS_CINEMATIC_CAM_RENDERING" then return cinematic end
@@ -145,10 +149,10 @@ local function call(n,sig,...)
  if n=="CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING" then return camHeading end
  if n=="CAMERA::GET_GAMEPLAY_CAM_COORD" then assert(fp,"the third-person camera is not the rider's view");return transform(table.unpack(gameCam)) end
  if n=="PAD::DISABLE_CONTROL_ACTION" then assert(b:match("^INPUT_") and not b:match("CAMERA") and not b:match("MENU") and not b:match("LOOK") and not b:match("FRONTEND"),b)
-   if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
+   if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
-vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)assert(b=="B" or b=="X");return buttonsDown end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)assert(b=="B" or b=="X" or b=="Y");return buttonsDown end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
@@ -245,7 +249,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  -- helper recovery may require a one-time explicit refresh.
  if not freezeHelper or not activeRows.ROOT or activeRows.BM_Head then hatWorld=out.PH_Hat_loc.p end
  return true
- end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert((not lowFoot and pitch>=35) or not s:find("reference refreshed",1,true),"captured dangling launch foot");assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
+ end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not lowFoot and pitch>=35 or not s:find("reference refreshed",1,true),"captured dangling launch foot");assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
@@ -254,6 +258,7 @@ R.bind_ui({hud=function(fn)hud=fn;return {} end,hints=function(rows)error("virtu
  draw={width=function()return 1920 end,shape=function(n)assert(n=="circle");shapes=shapes+1 end,cap_size=function()return 22 end,rect=function()end,text=function(s)label=s;labels[s]=true end},
  look={hints={right=40,cap_top=991,cap=17,button=30,button_top=985,word_gap=10,outline=1,tracking=1}}},function()return menu end)
 local maxSteps=0
+local hold={L_Foot=M.v(-.085,rear[2]+.02,rear[3]+.135),R_Foot=M.v(.085,rear[2]+.02,rear[3]+.135),L_Hand=ref.L_Hand.p,R_Hand=ref.R_Hand.p}
 local function step(n,dt)
     for i=1,n do
         updateStock()
@@ -277,12 +282,12 @@ step(70) -- slow first lift used to capture the launch clip at 19 degrees
 pitch=60;lowFoot=true;step(10)
 lowFoot=false;step(38);assert(poseCount==warmCount and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
 -- The game's own Circle on a bike is a kick: both buttons are the stances' from the wheel-up on.
-assert(kick>=100 and handbrake==kick,"the kick or the handbrake still answers Circle/Square before the prompts")
+assert(kick>=100 and handbrake==kick and jumpOff==kick,"the kick or the handbrake still answers Circle/Square before the prompts")
 local a=storage.sq_wheelie_view
 for i=1,60 do
     step(1)
 end
-assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and shapes>0,"both contextual prompts must unlock while seated")
+assert(lookBehind>0 and has("KNEE-KNOCKER") and has("STAND UP") and has("SPREADER") and shapes>0,"both contextual prompts must unlock while seated")
 assert(standFallbacks==0,"first lift incorrectly skipped primary stand fit")
 assert(standingBatches==0 and rootAccepted==0,"automatic stance or root probe happened without a selection")
 pressed=true
@@ -333,7 +338,7 @@ local face=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)))
 assert(M.dot(face,forward)>.75,"head not facing the world horizon")
 pitch=60;step(18)
 local b=storage.sq_wheelie_view
-assert(b:match(",@%d+$"),"camera heartbeat missing")
+assert(b:match(",@%d+,r[%d%.]+$"),"camera heartbeat missing")
 -- In first person the view ends up at her eyes, wherever the game's camera sits.
 fp=true;step(120,1/60)
 do
@@ -356,19 +361,19 @@ for i=1,65 do
     previousHead=posed.Head.p
 end
 assert(cleared==beforeClear and has("SIT DOWN") and has("KNEE-KNOCKER"),"Square did not blend directly to stand")
-for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." contact lost in stand") end
+for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost in stand") end
 assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.2,"stand not raised")
 -- The body follows the bike's actual world-space movement; a brief bump
 -- changes the relative root by a bounded amount, without breaking contacts.
 assert(standSignal,"standing camera signal missing")
 rootError=.025;step(55)
-for _,n in ipairs({"L_Foot","R_Foot"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.003,"persistent peg drift") end
+for _,n in ipairs({"L_Foot","R_Foot"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.003,"persistent peg drift") end
 rootError=0;step(55)
 local stable=M.v(table.unpack(posed.ROOT.p))
 bikeWorldZ=.035;step(1)
 local amount=M.length(M.sub(posed.ROOT.p,stable))
 assert(amount>.001 and amount<.025,"body bob didn't react to bike bounce or was exaggerated")
-for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." contact lost over bump") end
+for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost over bump") end
 bikeWorldZ=0;step(45)
 assert(M.length(M.sub(posed.ROOT.p,stable))<.008,"body bob did not settle") -- the idle sway itself is a few mm
 -- Plumb: degrees the chest and the hips lean ahead of upright in the WORLD.
@@ -383,7 +388,7 @@ step(60)
 -- Fixed to the bike they would both tip back by the 24 degrees it rose.
 assert(has("SIT DOWN") and math.abs(plumb("Spine0","Head")-lowChest)<14 and math.abs(plumb("R_Foot","R_Thigh")-lowHips)<19,"body did not stay plumb as the bike rose")
 assert(M.length(M.sub(posed.Head.p,lowHead))>.02,"head/upper body locked as pitch changed")
-for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." reactive contact lost") end
+for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." reactive contact lost") end
 assert(M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch motion lost")
 for i=1,30 do pitch=72-i*.4;step(1) end;step(45)
 
@@ -412,6 +417,7 @@ step(90);assert(not posed and poseCount==beforeOff and not label)
 enabled=true;step(20);assert(poseCount==beforeOff and not next(activeRows),"seated should have no override after enable")
 pitch=9;onground=true;step(40);assert(cleared>0 and not storage.sq_wheelie_view and not label)
 disabled=lookBehind;pressed=true;step(10);assert(lookBehind==disabled and not label)
+pressed=false -- the mock keeps an unread press, a real one lasts a tick
 -- Reuse the same controller after landing at the actual live test framerate.
 pitch=60;onground=false;step(3,1/30)
 pitch=5;onground=true;step(15,1/30)
@@ -428,11 +434,12 @@ pitch=60;onground=false;step(12,1/30);boneCoordCalls=0;pressed=true;step(3,1/30)
 step(45,1/30);assert(has("SIT DOWN") and M.length(M.sub(posed.L_Calf.p,M.v(rear[1]-.045,rear[2]+.42*.76,ref.Pelvis.p[3]-.07)))<.012,"early Circle was lost")
 -- The head goes where the camera looks and never just stands still.
 local function facing() local f=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)));return f[1] end
-camHeading=-45;step(60,1/30);assert(facing()>.35,"head does not follow the camera to the right")
+fp=false;camHeading=-45;step(60,1/30);assert(facing()>.35,"head does not follow the camera to the right")
 camHeading=45;step(60,1/30);assert(facing()<-.35,"head does not follow the camera to the left")
 camHeading=0;step(60,1/30);local low,high=9,-9
 for i=1,90 do step(1,1/30);low=math.min(low,facing());high=math.max(high,facing()) end
 assert(high-low>.02 and math.abs(high+low)<.3,"head is locked or wanders")
+fp=true;step(10,1/30)
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.006,n.." let go while moving") end
 -- Circle held through the landing must not become a kick on the ground.
 buttonsDown=true;pitch=9;onground=true;step(30,1/30);given=kick;step(5,1/30);assert(kick==given+5,"a held Circle kicks at the landing")
@@ -512,6 +519,66 @@ assert(activeRows.ROOT and activeRows.ROOT.weight>.99)
 corruptRig=true;step(1)
 assert(not next(activeRows) and not storage.sq_wheelie_view,"gross mismatch did not release immediately")
 corruptRig=false;step(15);assert(not next(activeRows) and not label,"corrupt stance reactivated")
+-- A fresh ride for what the user asked for after seeing Batch 198 in the game.
+R.reset();pitch=9;onground=true;connected=true;fp=false;step(30,1/30)
+local function hairBehind()
+ local p=math.rad(pitch);local fw=M.v(0,math.cos(p),-math.sin(p))
+ return -M.dot(M.sub(M.add(posed.Head.p,M.rotate(posed.Head.q,M.v(.1549,-.0604,0))),posed.Neck0.p),fw)
+end
+failStandPrimary=false;pretendNoGameplayFP=false
+pitch=60;onground=false;step(110,1/30);assert(has("SPREADER"),"Triangle's pose not offered")
+trianglePressed=true;step(60,1/30)
+assert(has("SIT DOWN") and has("KNEE-KNOCKER") and has("STAND UP"),"Triangle did not select the spreader")
+for _,n in ipairs({"L","R"}) do
+ local sign=n=="L" and -1 or 1
+ assert(posed[n.."_Foot"].p[1]*sign>.40 and worldHeight(posed[n.."_Foot"].p)>worldHeight(posed.Pelvis.p)+.35,"legs not up and apart")
+ assert(M.length(M.sub(posed[n.."_Hand"].p,ref[n.."_Hand"].p))<.006,"spreader let go of the bars")
+end
+assert(M.length(M.sub(posed.Pelvis.p,ref.Pelvis.p))<.12,"spreader left the seat");assert(hairBehind()>.005,"hair falls past the throat (spreader)")
+squarePressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the throat (stand)")
+pressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the throat (knee)")
+trianglePressed=true;local before=posed.L_Calf.p
+for i=1,150 do step(1);assert(M.length(M.sub(posed.L_Calf.p,before))<.06,"knee flicks from knee-knocker to spreader");before=posed.L_Calf.p end
+assert(posed.L_Foot.p[1]<-.40,"knee-knocker to spreader did not arrive")
+-- Triangle is also how one jumps off: never with the wheel up, nor while it is held at the landing.
+local jumps=jumpOff;step(5,1/30);assert(jumpOff==jumps+5,"Triangle jumps off in a wheelie")
+buttonsDown=true;pitch=9;onground=true;step(30,1/30);jumps=jumpOff;step(5,1/30);assert(jumpOff==jumps+5,"held Triangle jumps off at the landing")
+buttonsDown=false;step(3,1/30);jumps=jumpOff;step(5,1/30);assert(jumpOff==jumps,"cannot get off the bike on the ground")
+-- The same bike again, as another entity or after a menu: no new measurement.
+enabled=false;step(3,1/30);enabled=true;pitch=60;onground=false;boneCoordCalls=0;step(33,1/30)
+assert(has("SPREADER") and has("STAND UP") and has("KNEE-KNOCKER") and boneCoordCalls<60,"known bike measured again: "..boneCoordCalls)
+-- The nose dips, is caught before the wheel touches: the buttons must come back.
+pitch=20;step(12,1/30);for i=1,8 do pitch=20-i;step(1,1/30) end;assert(not label,"no landing begun")
+pitch=60;step(75,1/30);assert(has("STAND UP"),"a caught wheelie left the buttons dead")
+-- First person holds one boot lower on every bike, for good: still offered, and the
+-- guess is not kept once the feet can be seen level.
+pitch=9;onground=true;step(30,1/30);R.reset();bikeModel="other";fp=true;wrongFeet=true
+pitch=60;onground=false;step(95,1/30);assert(has("STAND UP") and has("KNEE-KNOCKER") and has("SPREADER"),"no toggles when a wheelie starts in first person")
+squarePressed=true;step(60,1/30);assert(has("SIT DOWN"))
+for _,n in ipairs({"L_Foot","R_Foot"}) do assert(math.abs(posed[n].p[2]-hold[n][2])<.01,"first-person stand off the seat") end
+local _,_,level=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");assert(storage.sq_wheelie_view:match(",r1%.00$"),"horizon share missing")
+-- Steady: over a bobbing, turning ride her eyes in the world move far less than the bike.
+wrongFeet=false
+-- As the player shows it: read a little later, eased in two stages of .06 s.
+local shown,first,late=nil,nil,{}
+local lo,hi,clo,chi,jerk,last,lastV=9,-9,9,-9,0,nil,nil
+for i=1,480 do
+ local t=i/60
+ pitch=60+4*math.sin(t*2.2)+1.2*math.sin(t*7);step(1,1/60)
+ local _,_,z=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),")
+ late[#late+1]=tonumber(z);local to=late[math.max(1,#late-2)]
+ local part=1-math.exp(-1/60/.06)
+ first=first and first+(to-first)*part or to;shown=shown and shown+(first-shown)*part or to
+ local _,_,c=transform(table.unpack(gameCam))
+ local e=c+shown
+ if i>150 then
+  lo,hi,clo,chi=math.min(lo,e),math.max(hi,e),math.min(clo,c),math.max(chi,c)
+  local V=last and e-last;if V and lastV then jerk=math.max(jerk,math.abs(V-lastV)) end;lastV=V
+ end
+ last=e
+end
+print(string.format("first person over a rocking bike: eyes move %.3f m, the game's own camera %.3f m; worst change of speed %.4f m/frame",hi-lo,chi-clo,jerk))
+assert(hi-lo<.5*(chi-clo) and jerk<.004,"first person is not steadier than the game's camera")
 print("Maximum mocked callback instructions: "..maxSteps)
 print("PASS: stock seated without overrides, watch follows wrist, PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
 

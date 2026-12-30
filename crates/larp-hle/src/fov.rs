@@ -143,6 +143,40 @@ fn adjusted(fov: f32) -> f32 {
     widened(fov, factor)
 }
 
+/// In a wheelie pose, first person only: the camera's lean mostly taken out.
+fn hold_horizon(frame: usize, share: f32) {
+    use crate::wheelie_view::{Layout, levelled};
+    static LAYOUT: Mutex<Layout> = Mutex::new(Layout::new());
+    static KNOWN: AtomicBool = AtomicBool::new(false);
+    let known = KNOWN.load(Ordering::Relaxed);
+    if known && share <= 0.0 {
+        return;
+    }
+    // Three rows of four floats before the position (`FRAME_POSITION`).
+    let rows = [0usize, 0x10, 0x20].map(|at| (frame + at) as *mut [f32; 3]);
+    // SAFETY: the verified title build's local camera frame.
+    let axes = rows.map(|row| unsafe { row.read_unaligned() });
+    if !known {
+        let mut layout = LAYOUT.lock().unwrap_or_else(PoisonError::into_inner);
+        layout.look(axes);
+        if layout.known() {
+            KNOWN.store(true, Ordering::Relaxed);
+            tracing::info!("wheelie view: the camera's axes are as expected, the horizon can be held");
+        }
+        return;
+    }
+    if let Some(made) = levelled(axes, share) {
+        for (row, axis) in rows.into_iter().zip(made) {
+            // SAFETY: as above.
+            unsafe { row.write_unaligned(axis) };
+        }
+        static REPORTED: AtomicBool = AtomicBool::new(false);
+        if !REPORTED.swap(true, Ordering::Relaxed) {
+            tracing::info!(share, "wheelie view: horizon held in first person");
+        }
+    }
+}
+
 /// Before the viewport is made: the camera frame's field of view widened.
 unsafe extern "C" fn making_viewport(regs: *mut Regs) {
     // SAFETY: `callhook`'s saved registers.
@@ -163,12 +197,13 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
     // Preserve the native camera and existing horizon correction.
     if crate::wheelie_view::enabled() {
         let _ = std::panic::catch_unwind(|| {
-            let delta = crate::wheelie_view::offset(|| {
+            let (delta, level) = crate::wheelie_view::offset(|| {
                 crate::firstperson::on()
                     && vehicle::playing()
                     && !vehicle::is_cinematic_camera_active()
                     && vehicle::seat() == Seat::Driver
             });
+            hold_horizon(frame, level);
             if delta != [0.0; 3] {
                 // SAFETY: the verified title build's local camera frame.
                 let pos = (frame + FRAME_POSITION) as *mut [f32; 3];

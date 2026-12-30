@@ -2367,4 +2367,23 @@ The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, no
   `cameraBase` measures it (`GET_GAMEPLAY_CAM_COORD`, first person only, compared with the bike of this and of the last frame); the mailbox now holds the way from there to the solved eyes, up to 1.1 m, raised near balance to see
   over the nose. Eyes are smoothed in a level frame; the look tilts 3 degrees less up in both poses.
 - **View:** `fov_first_vehicle` 115 to 120 once (`motorcycle-fov-120.applied`); a value the user set by hand stays. To go back: F10, or 115 in the settings.
-- Blender decodes ShadowPlay files over 2 GB as black: use Windows' decoder (`MediaComposition.GetThumbnailAsync`). **The poses and view of this batch are not seen in the game yet.**
+- Blender decodes ShadowPlay files over 2 GB as black: use Windows' decoder (`MediaComposition.GetThumbnailAsync`). **Seen in the game: "actually really good changes i think its almost good".**
+
+### Batch 199: third pose, both boots on the back seat, hair, first person (user's clip of 18:35 and a stunt clip)
+
+- **"When i start in first person it doesnt always detect":** never, unless the poses were kept from before. First person holds the rider's feet at different heights on every bike, so "waiting for level rider pegs" waited until the
+  view was changed (three times in the log, "reference refreshed" right after "game camera off"). Now .35 s of patience there (1.6 s otherwise), then the higher boot counts as the one on its peg and `M.mirror_leg` makes the other;
+  such a guess (`rough`) is for that lift only. Fitted poses are remembered by rider and bike MODEL (`proven`), not by one clean landing. Second cause: a nose that dipped and was caught before the wheel touched stayed "landing"
+  for the whole next wheelie (`s.again`). Wheelies held at 27 to 35 degrees unlock too, after 1.7 s.
+- **Hair:** measured, not the hair's attachment (0.000 m off): seated, its root is 3 to 12 cm BEHIND the base of the neck; in both poses the neck followed the leaning chest and put it 6 to 7 cm in FRONT, so it fell past the
+  throat (seen with the helmet's hair). The neck is now stood up under the head (`M.NECK` most degrees ahead of plumb, `M.CHIN`): 4 to 5 cm behind. Tested in the runtime test (`hairBehind`). The game has no hair natives.
+- **Poses** (`M.begin_trick`): `seat`, both boots on the pillion pad, is Square's now; bikes without a pillion anchor get the old stand on the pegs. `spread`, sat back with both legs past the bar ends, is Triangle's. A pose carries
+  its own legs (`L`, `R`: spot, knee side, boot direction, who goes first, way round the bike); no entry is a boot on its peg. `M.solve_poses` takes any mix of them, so a change interrupted half-way works. Knees are aimed by the
+  side they point to, not at a spot (they flicked round); knee-knocker and spreader change over the seat.
+- **Triangle jumps off the bike** (`VEH_EXIT`, `ENTER`): in `STANCE_BUTTONS`, from the wheel-up until landed and let go.
+- **Steadier first person.** The horizon was the worst of it: the title hangs the camera on the bike, and up on the back wheel a slight lean threw the horizon 40 to 55 degrees within half a second. `fov.rs::hold_horizon` takes
+  most of the lean out of the camera frame's axes in a pose (the mailbox's `r` field); a quarter, at most 10 degrees, stays. The axes' order (right, forward, up at +0x00, +0x10, +0x20) is not from the disassembly, so it is
+  first proven on 90 of the title's own level frames, else nothing is done ("the camera's axes are as expected" in the log). Also: head sway three quarters off in first person, slower eyes once in a pose, .13 s look-ahead for
+  the mailbox's delay, easing in two stages. Simulated with the player's delay, 5 degrees of rocking: eyes move 3.8 cm (7.0 before, the game's camera 12).
+- `D.shape` has no triangle: drawn from thin `D.rect` bars.
+- Checked: lua tests with new cases, 7 mailbox tests, Windows compile, 20 s of rough riding per pose at 42 to 76 degrees without a failed solve, all changes between poses under 4 cm a frame. **Not seen in the game yet.**
