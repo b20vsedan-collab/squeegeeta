@@ -7,17 +7,19 @@ unresolved failures, and the next concrete step.
 ## CBR1000RR (Fireblade) V1 on the SFB 1000 (Batch 213)
 
 A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr1000rrr` entry are gone. One entry, key `fireblade`, "Honda CBR1000RR (Fireblade)". Work folder on the user's PC: `SqueeGTA\fireblade-v1`
-(`build.py` makes `packs`; `packs2` is that with the newer `own-picture.bin`). How and what was learned: docs/motorcycle-modding.md, "A third bike".
+(`build.py` makes `packs`; `packs3` is V1.2, a copy of it). How and what was learned: docs/motorcycle-modding.md, "A third bike".
 
-- `scripts/CrxLocal.ps1`: two rows, from the first Fireblade pack and from ZX-6R V2, both to `fireblade-v1\packs2` since V1.1, and one from V1, backup `own-cars-before-cbr1000rr`. A live older pack whose upgrade is missing keeps its own hash at Play.
-- 117 shop part files: three exhausts, tail tidy, mirror delete, everything else moved. Six designs (sprayed with black lettering, 2024 Fireblade, Fireblade 2020, matte black RR-R, white lettering, plain) and the lettering in 12 colours.
-  All traffic bikes without a design wear the first one.
+- `scripts/CrxLocal.ps1`: two rows, from the first Fireblade pack and from ZX-6R V2, backup `own-cars-before-cbr1000rr`, one from V1 (`...-v11`) and one from V1.1 (`...-v12`), all to `fireblade-v1\packs3`. A live older pack whose upgrade is missing keeps its own hash at Play.
+- 117 shop part files: three exhausts, tail tidy, mirror delete, everything else moved. Six designs (sprayed with black lettering, 2024 Fireblade, Fireblade 2020, matte black RR-R, white lettering, plain) and 12 in the player's own colours.
 - Tested: all 120 files read back from the pack, every other vehicle's model identical to ZX-6R V2's; meshlet numbers right; renders of four designs with different shop parts; grips, dash and lamps against the donor's;
   both upgrades in scratch folders; the sticker file on, off, swapped, with and without the real logos; Test-StoryMods, Test-TrainerMods, Test-WheelieStance, Test-MotorcycleFovAndCarNames.
 - **V1.1 (30 December):** the user's game crashed in the shop while choosing a lettering colour (V1 looked fine till then). 19 pictures of one colour (the 12 colours, the plain design, masks, also three of the ZX-6R's) were
   4096 x 4096 and streamed in parts; they are 64 x 64 now. Only `own-picture.bin` differs, folder `fireblade-v1\packs2`, backup `own-cars-before-cbr1000rr-v11`. How it was found: docs/motorcycle-modding.md, "A third bike".
-  Not tried in the game yet. If it crashes again at `+0xfd193`, work out the texture's number the same way first.
-- **Still to look at in the game:** shop names (their text keys are in no language file, so the game's words may stay), a lettering colour together with a design (which wins is unknown), traffic colours, flames, shadow, dash.
+  The user went through the shop with it, no crash. If it crashes again at `+0xfd193`, work out the texture's number the same way first.
+- **V1.2 (30 December), after the user's video of the shop:** every SFB 1000 wears the white lettering ("Doodle Rouge") over its paint until another livery is chosen: all 15 traffic presets, the random spawns (they took one of the 12
+  patterns) and, through the stock default sticker, bikes that have no livery. The customizable liveries turned the bike black; they have index pictures of their own now, in three tones. The other curated liveries are as they were.
+  Tested: pack built, lists read back, pictures read back from the sticker file, renders, all three upgrades, sticker file on, off, swapped, Test-StoryMods, Test-TrainerMods. **Not tried in the game.**
+- **Still to look at in the game:** the lettering on a bike without a livery (if it is missing, paint doesn't work from the sticker's slot: docs), its removal by each livery, the customizable colours, traffic colours, flames, shadow, dash.
 - Open: the Carbon RS's 12 patterns still have the game's pictures on the ZX-6R; traffic may show them as patches.
 
 ## Wheelie launch after 8be40b19

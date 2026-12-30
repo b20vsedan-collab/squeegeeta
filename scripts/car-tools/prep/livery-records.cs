@@ -11,7 +11,12 @@ using var inner=ar.OpenNested(nested);var file=inner.EntriesByJoaat()[id];var da
 var block=Gta6Pso.LoadResource(data,flags).Blocks.Single(b=>b.TypeHash==0xB07176AB);
 int Record(uint h)=>Enumerable.Range(0,block.Length/208).Select(k=>block.Offset+8+k*208).Single(i=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i))==h);
 int from=Record(Convert.ToUInt32(args[3],16));
-foreach(var a in args.Skip(4)){var p=a.Split('=');int into=Record(Convert.ToUInt32(p[0],16));ulong pic=Convert.ToUInt64(p[1].Split(':')[0],16),mask=p[1].Contains(':')?Convert.ToUInt64(p[1].Split(':')[1],16):pic+1;data.AsSpan(from+4,196).ToArray().CopyTo(data,into+4);
+foreach(var a in args.Skip(4)){var p=a.Split('=');int into=Record(Convert.ToUInt32(p[0],16));
+ // <record>=~<index picture>: one whose colours the player picks. It stays as it is but for that picture; the game's pattern of scales under it goes, and its own logos.
+ if(p[1][0]=='~'){BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+16),Convert.ToUInt64(p[1][1..],16));BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+24),0);
+  if(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(into+8))==0x8F7EB896EFF2D002)BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),0x790E7AE74F998CD9);
+  Console.WriteLine($"{p[0]} at {into}: {Convert.ToHexString(data.AsSpan(into,64))}");continue;}
+ ulong pic=Convert.ToUInt64(p[1].Split(':')[0],16),mask=p[1].Contains(':')?Convert.ToUInt64(p[1].Split(':')[1],16):pic+1;data.AsSpan(from+4,196).ToArray().CopyTo(data,into+4);
  BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),mask);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+16),0);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+24),pic);Console.WriteLine($"{p[0]} at {into}: {Convert.ToHexString(data.AsSpan(into,64))}");}
 Gta6Pso.LoadResource(data,flags);{var o=inner.Extract(file);var ch=Enumerable.Range(0,o.Length).Where(i=>o[i]!=data[i]).ToList();Console.WriteLine($"{ch.Count} bytes differ, {ch[0]}..{ch[^1]}");}
 var place=inner.TablePlace(file);var size=(int)(flags&0xFFFFFFF0);if(size!=data.Length)throw new Exception("resource size");

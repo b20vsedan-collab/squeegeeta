@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices; using OpenSix.Core.Formats.Gta6;
+// (A file .idx is an index picture itself, for a design in the player's own colours: R 128, G 0, B 8 + 16 x the colour's number.)
 // (A picture smaller than <size> gets no mask: it goes with another design's.)
 // pic4 <game> <out> <size> <name>=<raw rgba> ... : a design's pictures added to a copy of the sticker file, each as a colour picture and a
 // mask (R: 255 the design, 0 the bike's paint; G 255 and B 24 name the black of the palette for the edge between), 64-bit name and name+1.
@@ -17,6 +18,7 @@ Console.WriteLine($"like {like.Texture} A {like.A:X16} -> {Shape(99).A:X16} {Sha
 
 foreach(var a in args.Skip(3)){var p=a.Split('=',2);ulong id=Convert.ToUInt64(p[0],16);var s=File.ReadAllBytes(p[1]);int side=(int)Math.Sqrt(s.Length/4);bool flat=side<size;var c=new byte[s.Length];var m=new byte[s.Length];
  for(int i=0;i<s.Length;i+=4){c[i]=s[i+2];c[i+1]=s[i+1];c[i+2]=s[i];c[i+3]=255;m[i]=24;m[i+1]=255;m[i+2]=s[i+3];m[i+3]=255;}
+ if(p[1].EndsWith(".idx")){Add(id,c,side,98);continue;}
  Add(id,c,side,99);if(flat)continue;Add(id+1,m,size,98);}
 var before=Gta6TexturePack.Open(src);foreach(var (id,_,_,_) in add)if(before.Find(id)!=null)throw new Exception($"{id:X} is taken");
 foreach(var l in Gta6TexturePack.AddTextures(tmp,add,shapes:shapes))Console.WriteLine(l);

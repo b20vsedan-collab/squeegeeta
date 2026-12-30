@@ -12,6 +12,9 @@
 //   modelreplace <item> <old>:<new> <slot> a shop item with another of the game's models in one's place
 //   liverydrop <design> <items> [slot] a painted design without those of its extra pieces (the game's own race numbers)
 //   preset <preset> <from|-> <to>  a ready-made one (traffic) wears that shop item in the other's place, or as one more (-)
+//   design <item> <old>:<new>[,...] [slot]  other pieces in a painted design's list (or the default sticker's), in their places
+//   designswap <item> <item> <slot>:<slot>  two of those lists change places (for one that needs a longer list)
+//   default <slot> <first item> <new slot>:<item>  what a new bike picks at random for that slot becomes that one item
 //   livery <one> <other>             two painted designs change places: each takes the other's pictures
 // The hidden bones are in a file of packs.rpf that holds every vehicle's information: own-packs.bin (as own.bin, for
 // packs.o6tail) and own-packs.txt (mix of keys, line); the names go in own-names.txt (key, hash, text).
@@ -153,7 +156,7 @@ Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {
         {
             case ["part", var entry, var model, var flags]: models.Add((entry, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, model)), Convert.ToUInt64(flags, 16))); break;
             case ["hide", var part, var bones]: hide.Add((Convert.ToUInt32(part, 16), [.. bones.Split(',').Select(OpenSix.Core.Hashing.GtaHash.Joaat)])); break;
-            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "liverydrop" or "modelreplace" or "livery" or "preset", ..] edit: edits.Add(edit); break;
+            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "liverydrop" or "modelreplace" or "livery" or "preset" or "design" or "designswap" or "default", ..] edit: edits.Add(edit); break;
             case ["label", ..]: labels.Add(l.Split(' ', 3)[1] + "\t" + l.Split(' ', 3)[2]); break;
         }
     return (models, hide, labels, edits);
@@ -191,6 +194,47 @@ void Hidden()
                 var designs = Gta6Pso.LoadResource(data, flags).Blocks.Where(b => b.TypeHash == 0x44CC9D8C).SelectMany(b => Enumerable.Range(0, b.Length / 4 - 9).Select(k => b.Offset + k * 4)).Where(i => U(i + 4) == 0 && U(i + 8) != 0).ToList();
                 int one = designs.Single(i => U(i) == H(edit[1])), other = designs.Single(i => U(i) == H(edit[2])); var kept = data.AsSpan(one + 8, 32).ToArray();
                 data.AsSpan(other + 8, 32).CopyTo(data.AsSpan(one + 8)); kept.CopyTo(data.AsSpan(other + 8));
+            }
+            else if (edit[0] is "design" or "designswap" or "default")
+            {
+                var pso = Gta6Pso.LoadResource(data, flags);
+                ulong P(int i) => BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i));
+                // Where the list lies that the array at i (length, room, pointer) names; -1: no such array.
+                int List(int i, int each)
+                {
+                    if (i + 16 > data.Length || U(i) is 0 or > 64 || U(i) > U(i + 4) || U(i + 4) > 64) return -1;
+                    int b = (int)(P(i + 8) & 0xFFFFF); long a = (long)(P(i + 8) >> 20 & 0x7FFFFFFFFFF);
+                    return b < 1 || b > pso.Blocks.Count || a + U(i) * each > pso.Blocks[b - 1].Length ? -1 : (int)(pso.Blocks[b - 1].Offset + a);
+                }
+                // (A list two records share would change for both.)
+                void Alone(int i) { ulong p = P(i + 8); if (Enumerable.Range(0, data.Length / 8).Count(k => P(k * 8) == p) != 1) throw new Exception($"{string.Join(' ', edit)}: a shared list."); }
+                int Design(uint item, uint slot)
+                {
+                    int i = Enumerable.Range(0, data.Length / 4 - 15).Select(k => k * 4).Single(k => U(k) == item && U(k + 4) == slot && List(k + 40, 4) >= 0) + 40;
+                    Alone(i); return i;
+                }
+                if (edit[0] == "design")
+                {
+                    int i = Design(H(edit[1]), edit.Length > 3 ? H(edit[3]) : 0x805D8F10), l = List(i, 4);
+                    foreach (string[] pair in edit[2].Split(',').Select(x => x.Split(':')))
+                        Put(l + 4 * Enumerable.Range(0, (int)U(i)).Single(k => U(l + k * 4) == H(pair[0])), H(pair[1]));
+                    Console.WriteLine($"Design {edit[1]}: {string.Join(' ', Enumerable.Range(0, (int)U(i)).Select(k => U(l + k * 4).ToString("X8")))}");
+                }
+                else if (edit[0] == "designswap")
+                {
+                    string[] slots = edit[3].Split(':'); int one = Design(H(edit[1]), H(slots[0])), other = Design(H(edit[2]), H(slots[1]));
+                    var kept = data.AsSpan(one, 16).ToArray(); data.AsSpan(other, 16).CopyTo(data.AsSpan(one)); kept.CopyTo(data.AsSpan(other));
+                }
+                else
+                {
+                    // (slot, then an array of {item, chance}: 100 together)
+                    var picks = found.SelectMany(i => Enumerable.Range(1, 5).Select(o => (Slot: i, At: i + o * 4))).Where(x => List(x.At, 8) is var l && l >= 0 && U(l) == H(edit[2])
+                        && Enumerable.Range(0, (int)U(x.At)).Sum(k => BitConverter.UInt32BitsToSingle(U(l + k * 8 + 4))) is > 99 and < 101).ToList();
+                    if (picks.Count != 1) throw new Exception($"Default {edit[1]}: {picks.Count} lists.");
+                    var (slot, at2) = picks[0]; Alone(at2); int start = List(at2, 8); string[] wear = edit[3].Split(':');
+                    for (int k = 0; k < U(at2); k++) Put(start + k * 8, H(wear[1]));
+                    Put(slot, H(wear[0])); Console.WriteLine($"Default {edit[1]} -> {edit[3]}: {U(at2)} picks");
+                }
             }
             else if (edit[0] == "preset")
             {

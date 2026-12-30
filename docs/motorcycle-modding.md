@@ -169,7 +169,7 @@ From a RIDE 6 model, not a GTA V one. V1 seen in the shop (a clip): shadow, dash
 
 ## A third bike: Honda CBR1000RR (Fireblade) on the SFB 1000
 
-A GTA V model with a RIDE 6 bike of the same type as second source (paint, one exhaust). **Not seen in the game yet;** all of it from the files and from renders.
+A GTA V model with a RIDE 6 bike of the same type as second source (paint, one exhaust). Body, shop parts and the full-colour designs were seen in the game's shop and look right; the rest is from the files and from renders.
 
 - **One design sheet of our own.** The bodywork is cut into new charts (4096, texture slot 30) and each design is baked onto it, from either model. `opensix-sheet.patch`, `OPENSIX_PAINT_SHEET=1`: the painted panels keep that
   sheet's cuts on every level as they are simplified. Without it, lettering tears along the seams on `_mid` and far. Islands under 1.5 cm2 are left out of it: holding their cuts costs triangles and shows nothing.
@@ -177,14 +177,22 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
 - **Stickers in layers** in a GTA V model (decal shaders over the paint) are baked one over the other in the source's order, else white backgrounds win.
 - **Presets are the bikes in traffic** (type 51019114, items in UNK_MEMBER_0xE89B8540). Most wear no livery, some a *pattern*. `preset <preset> <from|-> <to>` in the `.parts` gives them one. In the place of another item it costs nothing;
   as one more (`-`) the vehicles' information grows by 1.1 MB each time.
-- **A second kind of design, the patterns** (slot 46268FEE, their paint in material 89BCCC12). They are drawn for the donor's own panels and land on yours as patches. Their records are of the same type (B07176AB) as the liveries', so
-  they take pictures of your own too. Here: the default lettering in twelve colours; `livery-records.cs` takes `<record>=<picture>:<mask>`, so all share one mask. The Carbon RS has them too: not done for the ZX-6R. The Double-T wasn't looked at.
+- **A second kind of design, the patterns** (shop: "Customizable Liveries"; slot 46268FEE, their paint in material 89BCCC12). They are drawn for the donor's own panels and land on yours as patches. The player picks their colours. Copying
+  a full-colour livery's record over theirs made the **whole bike black** (seen). Keep each record as it is and give it only an **index picture** of your own at +16 (8AA8268C): R 128 everywhere, G 0, B 8 + 16 x n for colour n
+  (hard edges, BC7, no empty places). The colours are entries 16 + n of the record's palette; the ones at +8 are entries n. Use the numbers the game's own picture for that record uses, 0 to 2 or 1 to 4. `livery-records.cs`:
+  `<record>=~<picture>`; it also takes out the game's pattern of scales (8F7EB896EFF2D002 at +8) and its logos (+24). `livery-pictures.cs`: a raw file named `.idx`. Three-tone versions of the finished liveries come out by
+  sorting their colours into 0, 1, 2. The Carbon RS has them too: not done for the ZX-6R. The Double-T wasn't looked at.
+- **A design on every bike by default.** Without a livery there is no picture on the paint at all. The stock bike has a *default sticker* (item 0C5CF9A9, slot 2B768E01) which every bike wears, and the liveries carry a piece that throws it out:
+  type 51AAB7C1, with A814E988 + an item (F9C5B06D) or B5B07125 + a slot (EE36D320). So: put a livery's paint (the 44CC9D8C record, EC0714F0) into the sticker's list, and one of those pieces into every livery that had none.
+  `design` and `designswap` do it in place, nothing grows. Bikes that spawn by chance get theirs from the vehicle's own definition (FC1C7000, 1725B490): on the SFB 1000 it always picks one of the twelve patterns. `default` makes that
+  one livery. Traffic's ready-made bikes: `preset`. **Not seen in the game yet:** whether paint works from the sticker's slot (`default` and `preset` don't need that).
 - **A picture of one colour must be a small one** (64 x 64, streamed parts 0; `livery-pictures.cs` does it). Seen: scrolling the lettering colours crashed the game. The crash (`+0xfd193`, reading at index -1) is the
   texture streamer giving parts back; its register rdx less r12, over 8, is the texture's place in the file: 1744, a silver of 4096 x 4096. All 12 were such. That the game's own small ones have no parts is in the files; why the
   streamer lost count is a guess (a part of 800 bytes is there before the one before it is given back).
-- **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out.
+- **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out; `design` puts something else there.
 - **Hide lists of mirrors** hang in slots of their own (5A323121 left, 70E8DE62 right). The builder knows them now.
 - **Tail tidy:** all three plate mounts have `plate_r` in their lists; the third is cut to a short bracket with its two indicators, and its own `mod_plate_r` lies inside the tank.
+- **The game's own names stay** for shop parts and liveries (seen); labels change nothing. White lettering is "Doodle Rouge" there, 2024 "Nagasaki Solar", 2020 "Ikaros", matte black "Raptorade Racer", plain "Finish Line".
 - **Shop parts can't have pictures** ("no shader drawing a colour map on bone-indexed geometry"): an exhaust from another game is metal IDs only (15, 13, 31, 17, 9).
 - Where the game's parts went (metres, y forward, z up): mirrors out .020, back .036, down .006; caps scaled .86, tilted 9 degrees; rear mudguards turned 9 degrees about the axle; plate mounts 01 and 02 up .010; front mudguards, forks and
   sprockets not at all; screens and seats need a profile along their length (`reshape-parts.cs`).
