@@ -33,7 +33,7 @@ int main(int c, char** v) {
         if (why || it == names.end()) { ++bad; std::printf("BAD %s: %s\n", n.c_str(), why ? why : "not in the game"); continue; }
         try {
             std::string ext; const auto g = title.read(it->second[6], std::stoull(it->second[7], nullptr, 16), std::stoull(it->second[5], nullptr, 16), 512u << 20, ext); const auto m = slurp(fs::path(e.local_utf8_path));
-            const auto w = [&](std::size_t i) { return table_merge::detail::rd32(m, i); };
+            const auto w = [&](std::size_t i) { return rpf9::detail::rd32(m, i); };
             if (ext != e.ext || std::memcmp(g.data(), m.data(), 8) != 0 || m.size() != 16u + (w(8) & 0x7FFFFFF0u) + (w(12) & 0xFFFFFFF0u)) { ++bad; std::printf("BAD %s: header or size (%s)\n", n.c_str(), ext.c_str()); } else ++same;
         } catch (const std::exception& x) { ++bad; std::printf("BAD %s: %s\n", n.c_str(), x.what()); }
     }
