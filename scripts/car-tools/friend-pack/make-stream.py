@@ -74,6 +74,12 @@ def lists(b):
             if r not in ptr and 0<k<=len(B0) and B1[k-1]!=B0[k-1] and (v>>20&0x7FFFFFFFFFF)>=B0[k-1][0] and (v>>20&0x7FFFFFFFFFF)<B1[k-1][0]:
                 ptr|={r};n=u(b,r-8);a=B1[k-1][1]+(v>>20&0x7FFFFFFFFFF);new.append((r,k,v>>63<<63,struct.unpack_from('<%dI'%n,b,a)))
     skip={r+d for r in ptr for d in(-8,-4,0,4)};return [(x,b[x:x+4]) for x in ch if x not in skip],new
+def joined(v):
+    out=[]
+    for a,n in sorted(map(tuple,v)):
+        if out and a<=out[-1][0]+out[-1][1]:out[-1][1]=max(out[-1][1],a+n-out[-1][0])
+        else:out.append([a,n])
+    return out
 def register(all_):
     """all_: {mod: its register}. The same for each mod whatever the others are."""
     s=stock(REG);B0,_=blocks(s);L={m:lists(b) for m,b in all_.items()};mine={r for _,n in L.values() for r,*_ in n};W=memoryview(s).cast('I')
@@ -88,11 +94,11 @@ def register(all_):
         for i in range(0,len(W)-1):
             if W[i]&0xFFFFF==k and i*4 not in mine:
                 v=q(s,i*4);o=v>>20&0x7FFFFFFFFFF
-                if o<B0[k-1][0] and v>>63==1 and i>1 and 0<W[i-2]<=W[i-1]<4096:used.append((o,o+W[i-1]*4))
+                if o<B0[k-1][0] and i>1 and 0<W[i-2]<=W[i-1]<4096 and not o%4 and o+W[i-1]*4<=B0[k-1][0]:used.append((o,o+W[i-1]*4))
         rooms[k]=sorted(x for x in rooms[k] if not any(a<x[0]+x[1] and x[0]<b for a,b in used));print('block',k,'rooms',len(rooms[k]),'other lists',len(used))
     out={}
     for m,(edit,new) in L.items():
-        b=bytearray(s);free={k:[[a,n] for a,n,o in v if o==m and not any(a==a2 and o2!=m for a2,_,o2 in v)] for k,v in rooms.items()};done={};how=[0,0]
+        b=bytearray(s);free={k:[[a,n] for a,n,o in v if o==m and not any(a==a2 and o2!=m for a2,_,o2 in v)] for k,v in rooms.items()};free={k:joined(v) for k,v in free.items()};done={};how=[0,0]
         for x,w in edit:b[x:x+4]=w
         for r,k,hi,w in sorted(new,key=lambda x:-len(x[3])):
             at=done.get((k,w))
@@ -102,7 +108,7 @@ def register(all_):
                 for j in range(len(blk)-n+1):
                     if blk[j] in ws and set(blk[j:j+n])==ws and not any(a<j*4+n*4 and j*4<a+c for a,c in old):at=j*4;how[0]+=1;break
                 else:
-                    f=min((x for x in free.get(k,[]) if x[1]>=n*4),key=lambda x:x[1],default=None);assert f,('no room for a list',m,n)
+                    f=min((x for x in free.get(k,[]) if x[1]>=n*4),key=lambda x:x[1],default=None);assert f,('no room for a list',m,k,n,free.get(k))
                     at=f[0];f[0]+=n*4;f[1]-=n*4;a=B0[k-1][1]+at;b[a:a+n*4]=struct.pack('<%dI'%n,*w);how[1]+=1
                 done[(k,w)]=at
             struct.pack_into('<IIQ',b,r-8,len(w),len(w),hi|at<<20|k)
@@ -197,7 +203,7 @@ if __name__=='__main__':
                     for x in range(2,len(W)-1):
                         if W[x]&0xFFFFF==k and x*4 not in ours and 0<W[x-2]<=W[x-1]<4096:
                             v=q(S,x*4);o=v>>20&0x7FFFFFFFFFF
-                            assert not(v>>63 and any(o<e and a<o+4*W[x-2] for a,e in c)),('somebody else\'s list',x*4)
+                            assert o%4 or o+4*W[x-1]>B[k-1][0] or not(any(o<e and a<o+4*W[x-2] for a,e in c)),('somebody else\'s list',x*4)
     print('every set of the mods: tables, lists and checksums right')
     for m in M:
         p=O+'/'+m['folder'].replace('-Mod','-Stream');z=p+'.zip'
