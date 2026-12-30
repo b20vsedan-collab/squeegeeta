@@ -2573,3 +2573,4 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **C++ build tools:** `Start-Process -ArgumentList` with a list quotes nothing in Windows PowerShell, so winget got `--override --quiet --wait ...` in pieces and refused (-1978335230) on every PC. Now
   Microsoft's bootstrapper with its progress window, `setup.exe modify` where Build Tools are there without C++, and the row says when a restart is needed. A failed fix's reason stays on the screen (the new
   list used to wipe it). 32 GB of memory reads as 31: no warning any more.
+- Play says so and stops when the C++ tools are missing and nothing was ever built (`Get-SqBuildNeed`), instead of cargo's "link.exe not found".

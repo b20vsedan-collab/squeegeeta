@@ -178,6 +178,14 @@ function Get-SqVsHalf {
     [pscustomobject]@{ Restart = [bool]($all | Where-Object { $_.isRebootRequired }); BuildTools = $(if ($bt) { [string]$bt.installationPath }) }
 }
 
+# Before Play builds: what is missing for it, in a line, or ''. (A PC that built the engine once has a linker, wherever it is.)
+function Get-SqBuildNeed([string]$Built) {
+    if ((Test-Path -LiteralPath $Built) -or $env:VCINSTALLDIR -or (Get-SqVsTools)) { return '' }
+    $half = Get-SqVsHalf
+    if ($half -and $half.Restart) { return 'the C++ build tools are waiting for a restart. Restart the PC, then press Play again.' }
+    return 'the C++ build tools are missing. Press Check my PC, then Install missing software (about 6 GB, once), then Play again.'
+}
+
 function Get-SqNvidiaSmi {
     foreach ($p in @((Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'), (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'))) {
         if (Test-Path -LiteralPath $p) { return $p }

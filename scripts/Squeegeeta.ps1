@@ -921,6 +921,9 @@ function Start-Game($s, [scriptblock]$Say) {
                 }
             } catch { } finally { $ErrorActionPreference = $oldEap }
         }
+        # (12-30, another PC: without the C++ tools cargo ran into a wall of "link.exe not found".)
+        $need = Get-SqBuildNeed (Join-Path $here 'target\release\squeegta.exe')
+        if ($need) { throw $need }
         # Which build: plain, the PGO training one, or the one built with the counts (Optimize for my PC).
         $script:larpExe = Join-Path $here 'target\release\squeegta.exe'
         $cargoArgs = @('build', '--release', '--locked', '-p', 'larp')
