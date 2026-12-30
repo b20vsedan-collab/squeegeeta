@@ -1,15 +1,17 @@
 """Installs the finished zips into a scratch game folder with the real loader, in every order, and reads every file back through it.
-python -I test-pack.py <folder with the packs> <game folder> <scratch folder> [folder with old packs]. Needs about 6 GB free. The game folder is only read."""
+python -I test-pack.py <folder with the packs> <game folder> <scratch folder> [folder with old packs]. Close the game first. Add 'rest' to leave out the orders (parts 1-3), while
+looking for a mistake: that ends without ALL GOOD. Needs about 6 GB free. The game folder is only read."""
 import sys,os,json,hashlib,shutil,subprocess,zipfile,time
 H=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,H)
 from friendpack import *
+REST='rest' in sys.argv;sys.argv=[a for a in sys.argv if a!='rest']
 D,G,X=[os.path.abspath(a) for a in sys.argv[1:4]];OLD=os.path.abspath(sys.argv[4]) if len(sys.argv)>4 else None
 assert not os.path.exists(X) or os.path.exists(X+'/.friend-pack-scratch'),'the scratch folder has something else in it'
 shutil.rmtree(X,ignore_errors=True);os.makedirs(X);open(X+'/.friend-pack-scratch','w').close()
 M={m['id']:m for m in json.load(open(H+'/packs.json'))['mods']};g=X+'\\GTA6';lau=X+'\\launcher';TT='\\data\\ttdb\\vehicles\\ttdb_vehicles_loose_1_1.ttpf';os.makedirs(os.path.dirname(g+TT));os.makedirs(lau)
 for n in SIZE:
     f=g+'\\'+n+'.rpf';open(f,'wb').close();subprocess.run(['fsutil','sparse','setflag',f],check=True,capture_output=True)
-    with open(G+'/'+n+'.rpf','rb') as a,open(f,'r+b') as b:b.write(a.read(4<<20));b.truncate(SIZE[n]);a.seek(-END[n],2);b.seek(-END[n],2);b.write(a.read())
+    with open(G+'/'+n+'.rpf','rb') as a,open(f,'r+b') as b:b.write(a.read(4<<20));a.seek(-END[n],2);b.seek(SIZE[n]-END[n]);b.write(a.read())   # (truncate would write 76 GB of zeros)
 shutil.copyfile(G+TT,g+TT)
 subprocess.run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','-nologo','-platform:x64','-out:'+lau+'\\vodka.exe',H+'\\host.cs'],check=True)
 for m in M.values():zipfile.ZipFile(D+'/'+m['folder']+'/'+m['folder']+'.zip').extractall(X)
@@ -43,7 +45,7 @@ def clean(why):
     right([],why)
 t0=time.time();say=lambda *a:print('%4d s'%(time.time()-t0),*a,flush=True)
 # 1. Every step there is between two sets of mods, both ways: with that every order is covered.
-todo={(s,i) for s in subsets(M) for i in M};at=frozenset();steps=0
+todo=set() if REST else {(s,i) for s in subsets(M) for i in M};at=frozenset();steps=0
 while todo:
     q=[(at,[])];been={at};way=None
     while q and way is None:
@@ -57,10 +59,10 @@ while todo:
 clean('after the walk');say(steps,'steps: every order is right')
 ids=sorted(M);st=[i for i in ids if M[i].get('stickers')];no=[i for i in ids if not M[i].get('stickers')]
 # 2. Twice in, twice out, out without being in.
-for i in ids:mod(i,'Uninstall');mod(i,'Install');mod(i,'Install');right([i],'twice in');mod(i,'Uninstall');mod(i,'Uninstall');right([],'twice out')
+for i in ids if not REST else []:mod(i,'Uninstall');mod(i,'Install');mod(i,'Install');right([i],'twice in');mod(i,'Uninstall');mod(i,'Uninstall');right([],'twice out')
 say('twice in and out')
 # 3. Stopped half way: the next installer or uninstaller, whichever it is, mends it.
-for a in ids:
+for a in ids if not REST else []:
     for b in ids:
         if a==b:continue
         mod(a,'Install');open(g+'/mods/friend-mods/made.txt','w').write('not finished');os.remove(g+'/mods/opensix-lite.txt');os.remove(g+'/mods/levels.o6tail');assert 'did not finish' in mod(a,'Check');mod(b,'Install');right([a,b],'stopped, then another in')
@@ -69,7 +71,7 @@ say('stopped half way')
 # 4. Somebody else's pack for the same loader was there first: aside, and back at the end.
 os.makedirs(g+'/mods');files={f:f.encode()*999 for f in('levels.o6tail','packs.o6tail','levels.o6meta','packs.o6meta','opensix-lite.txt')}
 for f,b in files.items():open(g+'/mods/'+f,'wb').write(b)
-os.makedirs(lau+'/mods');open(lau+'/mods/opensix_lite.dll','wb').write(b'another build')
+assert not os.path.exists(lau+'/mods'),'an empty folder stayed in the launcher';os.makedirs(lau+'/mods');open(lau+'/mods/opensix_lite.dll','wb').write(b'another build')
 for i in ids:mod(i,'Install')
 right(ids,'over another pack')
 for i in ids:mod(i,'Uninstall')
@@ -102,4 +104,4 @@ if OLD:
             for i in was:run(o+'\\'+M[i]['folder'],'Install',ps[i])
         mod(was[0],'Uninstall');right([],'old out with the new uninstaller')
     say('old packs')
-shutil.rmtree(X);print('ALL GOOD')
+shutil.rmtree(X);print('the rest is right, now without "rest"' if REST else 'ALL GOOD')

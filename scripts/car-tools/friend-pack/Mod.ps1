@@ -259,6 +259,7 @@ function Remove-Loader {
         $to = "$l\mods\opensix_lite.dll"; $mark = "$l\mods\friend-mods-loader.txt"
         if (-not (Test-File $mark)) { continue }
         Remove-File $to; if (Test-File "$to.before") { [IO.File]::Move("$to.before", $to) }; Remove-File $mark
+        if (-not [IO.Directory]::GetFileSystemEntries("$l\mods")) { [IO.Directory]::Delete("$l\mods") }
     }
 }
 
