@@ -2435,8 +2435,23 @@ quicker transitions, "it takes a while for the camera to level out ... maintain 
 - **Poses let go of for nothing:** the log's "gross contact mismatch" was every limb off by the same 17 cm: the bike moves on between two reads of one tick. `steady` and `together` tell that from a real fault; a real one needs 4 ticks.
 - **First person:** the horizon's share followed the pose's fade, so it was 0 while seated and swung at every button. It has its own ramp now (`levelled`), from 11 degrees of wheel-up, seated too, in a quarter second. `levelled` in
   `wheelie_view.rs` holds the look as well: free from 25 degrees down to 4 up, at most 10 up, however steep the bike.
-- **Jason's shorts: cause likely, not proven.** The cloth hangs on helper bones (`RB_*_Hip`, `_Thigh01..03`, `_ThighRoll`) that the game sets for its own riding pose. The script reads them seated and again in a settled stand or spreader:
+- **Jason's shorts: this theory was wrong, see Batch 203 (the helpers do follow the thigh).** The cloth hangs on helper bones (`RB_*_Hip`, `_Thigh01..03`, `_ThighRoll`) that the game sets for its own riding pose. The script reads them seated and again in a settled stand or spreader:
   still where they were (under 3 degrees) while the thigh turned over 20 = carried along by the share of bend and twist seen seated (`M.follow`); else left alone. vise.log: "thigh moved N deg, its helpers: ...", "(carried)" when
   taken over. If the shorts still stick and none is carried, it is the cloth's own simulation, which no native reaches.
 - `rotate` unrolled: the heaviest tick went from 84,800 to 69,900 VM steps (VISE stops at 120,000). A fit and a pose never share a tick.
 - Checked: both bikes, Lucia and Jason, measured and estimated: every pose reachable at 42 to 76 degrees, every change between poses without a failed solve; lua tests, 8 view tests, Windows compile, launcher test. **Not seen in the game yet.**
+
+## Batch 203 - Jason's clothes, the view that fell, the haze (user's daylight clip of 29 December, Batch 202)
+
+The user on Batch 202: "it looks so much better", "the poses seemed accurate". Left: Jason's "pants, top half of his pants"; "after alot of up and downs eventually the camera started tweaking"; "weird haze clipping in my pov ... like arm hair".
+
+- **Clothes:** the pelvis kept its seated lean in every pose, so standing legs were bent far back at the hip and spread ones 130 degrees forward; the shirt left the shorts at the back (knee and stand). vise.log of the clip: the helper bones
+  follow the thigh, "(carried)" never came. Now ROOT turns about the hips (`hipTilt`): most of the way with the back, thighs within `HIP_BACK`..`HIP_FORWARD`, and in the knee pose on until the kneeling thigh is no longer behind the hips
+  (at most `HOLLOW` more). ROOT's rotation was never written before: the script eases it in, reads it back and logs "hips turn with the pose" or "hips can't be turned; left as seated". If the shirt still gapes with the first of
+  the two in the log, the rest is the cloth's own simulation.
+- **The view that fell:** at 131.4 and 144.9 s of the clip the view dropped to the tank and came back within half a second, wheel still up, prompts gone meanwhile; the log has "this rider and bike are known" each time. Any short
+  gap (bike off the ground for a moment, pitch over 89, basis unread) made `reset` clear the pose and the view. A hop of up to .9 s is part of the wheelie now, and `reset(true)` leaves the view for .4 s, waiting for the next lift.
+  The bob was not touched (the user likes it).
+- **The haze:** a speckled patch that keeps its place to the shoes, not to the scenery: hair or helmet, 6 to 13 cm from the eye by the rig. The title hides them round its own camera; ours is at the rider's eyes. `fov.rs` moves the nearest
+  distance drawn to 20 cm in the title's local copy of the camera frame (+0x54, far at +0x58), only in a wheelie's first-person view and only if both numbers are plausible. larp's log: "nearest distance drawn at the rider's eyes".
+- Tested: all rigs and changes between poses without a failed solve, hops and cut lifts in the runtime test, near-distance test, Windows compile. **Not seen in the game yet.**

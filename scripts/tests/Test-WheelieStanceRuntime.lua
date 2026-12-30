@@ -33,6 +33,7 @@ coroutine=nil -- match the installed VISE sandbox
 local pitch=60
 local bikeWorldZ=0
 local activeRows={}
+local airborne=false
 local jumpAfter=nil -- the bike moves on by a frame after so many reads
 local bikeModel,wrongFeet="cbr",false
 local rootError=0
@@ -106,6 +107,11 @@ local toeLocal=M.localof(ref.L_Foot,ref.L_Toe0)
 -- The helper bones of the hips: set by the game for its own riding pose, and left there
 -- when a pose moves the thigh (freezeCloth) or not. Their share here: .4 of the bend.
 local freezeCloth=true
+local rootTurns,rootTurned=true,false -- does the game take a turn of the hips
+local function blendq(a,b,t)
+ local s=a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4]<0 and -1 or 1
+ local o,n={},0;for i=1,4 do o[i]=a[i]*(1-t)+s*b[i]*t;n=n+o[i]*o[i] end;for i=1,4 do o[i]=o[i]/math.sqrt(n) end;return o
+end
 local clothSeated
 local function clothLocal(out,s) return M.follow(s,rig.loc[s.."_Thigh"].q,clothSeated[s],M.localof(out.Pelvis,out[s.."_Thigh"]).q) end
 local function extras(out)
@@ -150,7 +156,8 @@ local boneCoordCalls=0
 local function call(n,sig,...)
  local h,b,x,y,z=...
  if n=="PLAYER::PLAYER_PED_ID" or n=="VEHICLE::GET_DRIVER_OF_VEHICLE" then return "ped" end
- if n=="PED::IS_PED_DEAD_OR_DYING" or n=="PED::IS_PED_RAGDOLL" or n=="ENTITY::IS_ENTITY_IN_WATER" or n=="ENTITY::IS_ENTITY_IN_AIR" then return false end
+ if n=="PED::IS_PED_DEAD_OR_DYING" or n=="PED::IS_PED_RAGDOLL" or n=="ENTITY::IS_ENTITY_IN_WATER" then return false end
+ if n=="ENTITY::IS_ENTITY_IN_AIR" then return airborne end
  if n=="ENTITY::GET_ENTITY_MODEL" then return h=="ped" and "rider" or bikeModel end
  if n=="CAMERA::IS_SCREEN_FADED_IN" then return true end
  if n=="CAMERA::IS_GAMEPLAY_CAM_RENDERING" then return not cinematic and not (fp and pretendNoGameplayFP) end
@@ -216,7 +223,12 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
              d=M.mul(M.sub(M.v(x,y*c+z*s,-y*s+z*c),stock.ROOT.p),op.weight)
              rootAccepted=rootAccepted+1
          end
-         out[n]={p=M.add(stock.ROOT.p,d),q=stock.ROOT.q}
+         local q=stock.ROOT.q
+         if row and row.rot and rootTurns then
+             local a=row.rot;rootTurned=true
+             q=blendq(q,M.qmul(M.axisq(M.v(1,0,0),math.rad(-pitch)),{a.x,a.y,a.z,a.w}),op.weight)
+         end
+         out[n]={p=M.add(stock.ROOT.p,d),q=q}
      else
          local l=rig.loc[n];local q=l.q
          
@@ -276,9 +288,10 @@ local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
 
-R.bind_ui({hud=function(fn)hud=fn;return {} end,hints=function(rows)error("virtual XInput must not choose Xbox glyphs") end,
+local ui={hud=function(fn)hud=fn;return {} end,hints=function(rows)error("virtual XInput must not choose Xbox glyphs") end,
  draw={width=function()return 1920 end,shape=function(n)assert(n=="circle");shapes=shapes+1 end,cap_size=function()return 22 end,rect=function()end,text=function(s)label=s;labels[s]=true end},
- look={hints={right=40,cap_top=991,cap=17,button=30,button_top=985,word_gap=10,outline=1,tracking=1}}},function()return menu end)
+ look={hints={right=40,cap_top=991,cap=17,button=30,button_top=985,word_gap=10,outline=1,tracking=1}}}
+R.bind_ui(ui,function()return menu end)
 local maxSteps=0
 local shape=M.shape(ref,rear,nil,M.v(0,rear[2]+.42,rear[3]))
 local ground=M.length(toeLocal.p)*.24+.012
@@ -608,6 +621,36 @@ for i=1,480 do
 end
 print(string.format("first person over a rocking bike: eyes move %.3f m, the game's own camera %.3f m; worst change of speed %.4f m/frame",hi-lo,chi-clo,jerk))
 assert(hi-lo<.5*(chi-clo) and jerk<.004,"first person is not steadier than the game's camera")
+-- The hips turn with the pose once the game was seen to take it; a game that doesn't is
+-- found out and every contact holds all the same.
+local function hipBend(s) local a=M.unit(M.sub(posed[s.."_Foot"].p,posed[s.."_Thigh"].p));local u=M.rotate(posed.ROOT.q,M.v(0,0,1))
+ return math.deg(math.atan(u[2],u[3])+math.atan(a[2],-a[3])) end
+assert(rootTurned,"hips never turned")
+for _,takes in ipairs({true,false}) do
+ rootTurns=takes;R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
+ R.bind_ui(ui,function()return menu end)
+ fp=false;posed=nil;activeRows={};pitch=9;onground=true;step(30);pitch=60;onground=false;step(130);squarePressed=true;step(60)
+ for i=1,150 do step(1);if i>20 then for _,n in ipairs({"L_Toe0","R_Toe0","L_Hand","R_Hand"}) do local e=M.length(M.sub(posed[n].p,hold[n]));assert(e<.03,n.." slipped while the hips turned "..e) end end end
+ for _,s in ipairs({"L","R"}) do local b=hipBend(s);assert(takes==(b>-8),"standing hip bent "..b) end
+ trianglePressed=true;local last;for i=1,150 do step(1);if last then assert(M.length(M.sub(posed.ROOT.p,last))<.06) end;last=posed.ROOT.p end
+ local b=hipBend("L");assert(not takes or b<108,"spread hip bent "..b)
+ for _,n in ipairs({"L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,"spreader let go of the bars") end
+end
+rootTurns=true
+-- A hop in the middle of a pose, and seated, in first person: pose and view stay.
+local function eyes() local x,y,z=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");return M.v(tonumber(x),tonumber(y),tonumber(z)) end
+R.reset();fp=true;pitch=9;onground=true;step(30);pitch=60;onground=false;step(150)
+for _,posing in ipairs({false,true}) do
+ if posing then squarePressed=true;step(90);assert(has("SIT DOWN")) end
+ local was=eyes()
+ airborne=true;step(18);airborne=false
+ for i=1,40 do assert(storage.sq_wheelie_view and M.length(M.sub(eyes(),was))<.08,"the view fell in a hop");step(1) end
+ assert(not posing or has("SIT DOWN"),"a hop sat the rider down")
+end
+-- Cut short and up again at once: the view waits. Not up again: it goes back.
+do squarePressed=true;step(120);local was=eyes();pitch=89.5;step(3);pitch=60
+ for i=1,60 do step(1);assert(storage.sq_wheelie_view and M.length(M.sub(eyes(),was))<.35 and M.length(eyes())>.1,"the view fell between two lifts "..i) end
+ pitch=4;onground=true;step(90);assert(not storage.sq_wheelie_view,"the view stayed after the landing") end
 -- Clothes that the game itself moves with the pose are left alone.
 R.reset();freezeCloth=false;pitch=9;onground=true;step(30);pitch=60;onground=false;step(130);squarePressed=true;step(150)
 assert(has("SIT DOWN") and not activeRows.RB_L_Hip,"helpers taken from the game although it moves them")

@@ -33,6 +33,13 @@ const VIEWPORT_CALL_SITE: usize = 0x04a2_4896;
 const VIEWPORT_FROM_FRAME: usize = 0x0087_4e80;
 /// The vertical field of view in a camera frame, degrees (`f32`).
 const FRAME_FOV: usize = 0x50;
+/// The nearest distance drawn in a camera frame, metres (`f32`), then the farthest.
+const FRAME_NEAR: usize = 0x54;
+const FRAME_FAR: usize = 0x58;
+/// In a wheelie the first-person view is at the rider's eyes, within the helmet and hair
+/// that the title hides around ITS camera only: what is nearer than this is theirs, and
+/// showed as a speckled haze. Hands, bars and boots are twice as far and more.
+const EYES_NEAR: f32 = 0.20;
 /// The translation column of the local viewport camera matrix.
 const FRAME_POSITION: usize = 0x30;
 
@@ -177,6 +184,12 @@ fn hold_horizon(frame: usize, share: f32) {
     }
 }
 
+/// The nearest distance to draw, if the frame's two are what they are taken for.
+fn near_for_eyes(near: f32, far: f32, share: f32) -> Option<f32> {
+    let known = (0.005..=1.0).contains(&near) && far > 100.0;
+    (known && share > 0.3 && near < EYES_NEAR).then_some(EYES_NEAR)
+}
+
 /// Before the viewport is made: the camera frame's field of view widened.
 unsafe extern "C" fn making_viewport(regs: *mut Regs) {
     // SAFETY: `callhook`'s saved registers.
@@ -204,6 +217,20 @@ unsafe extern "C" fn making_viewport(regs: *mut Regs) {
                     && vehicle::seat() == Seat::Driver
             });
             hold_horizon(frame, level);
+            // SAFETY: the title's local copy of the camera frame, as for the field of view.
+            let near = (frame + FRAME_NEAR) as *mut f32;
+            let (was, far) = unsafe { (near.read_unaligned(), ((frame + FRAME_FAR) as *const f32).read_unaligned()) };
+            if level > 0.3 {
+                static SAID: AtomicBool = AtomicBool::new(false);
+                let made = near_for_eyes(was, far, level);
+                if !SAID.swap(true, Ordering::Relaxed) {
+                    tracing::info!(was, far, ?made, "wheelie view: nearest distance drawn at the rider's eyes");
+                }
+                if let Some(made) = made {
+                    // SAFETY: as above.
+                    unsafe { near.write_unaligned(made) };
+                }
+            }
             if delta != [0.0; 3] {
                 // SAFETY: the verified title build's local camera frame.
                 let pos = (frame + FRAME_POSITION) as *mut [f32; 3];
@@ -283,6 +310,16 @@ mod tests {
         let next = eased.step(Some(FovView::ThirdVehicle), 2.0, 0.016);
         assert!(next > 1.5 && next < 2.0, "{next}");
         assert_eq!(eased.step(None, 1.0, 0.016), 1.0);
+    }
+
+    #[test]
+    fn the_nearest_distance_moves_only_in_a_wheelie_and_only_if_known() {
+        assert_eq!(near_for_eyes(0.05, 7000.0, 1.0), Some(EYES_NEAR));
+        assert_eq!(near_for_eyes(0.05, 7000.0, 0.0), None);
+        assert_eq!(near_for_eyes(0.5, 7000.0, 1.0), None);
+        for (near, far) in [(0.0, 7000.0), (0.05, 0.0), (f32::NAN, 7000.0), (0.05, f32::NAN), (43.0, 0.05)] {
+            assert_eq!(near_for_eyes(near, far, 1.0), None);
+        }
     }
 
     #[test]

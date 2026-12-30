@@ -24,6 +24,9 @@ local lastStandSignal,eyeLevel,camBase,lastBasis=-1,nil,nil,nil
 local calm,viewRaw,viewRate=0,nil,nil
 local settledView,viewFP=false,false
 local lastLevel,levelled,viewTurn,viewTick=0,0,0,false
+-- The view is not dropped with everything else when a lift is cut short (a hop, a blip in
+-- the readings): it waits a moment for the next one, else it fell to the tank and back.
+local viewDue,eyesIn,airFor=nil,1,0
 -- The seats' real heights by bike, and which modded bike is picked for which
 -- ("double=own.cbr600rr,..."), given by the launcher.
 local seatsOK,SEATS=pcall(require,"bike_seats")
@@ -420,7 +423,8 @@ local function modelKey(p,b)
     local ok2,bike=pcall(native,"ENTITY::GET_ENTITY_MODEL","h->u64",b)
     return ok1 and ok2 and tostring(rider)..":"..tostring(bike) or nil
 end
-local function reset()
+local function cameraShown() return lastCamera~=nil end
+local function reset(soft)
     -- The fitted poses describe this kind of rider on this kind of bike: every later
     -- wheelie on it has them at once, in either view, also after a crash or a menu.
     -- A guessed sample (`rough`) is good for its own lift only.
@@ -430,12 +434,13 @@ local function reset()
     end
     wanted=nil;rough=false;waitedFrom=nil
     clearPose()
-    publish(nil)
+    if soft and cameraShown() and levelled>.2 then viewDue=viewDue or clock+.4
+    else publish(nil);levelled=0;viewDue=nil end
     rig,rear,knock,oldpitch,seatGrip,gripIds=nil,nil,nil,nil,nil,nil
     ped0,bike0=nil,nil
     stand,standJob,standDone,fitTurn,standProfile,fitPulse=nil,nil,false,0,1,0
     spread,spreadJob,spreadDone=nil,nil,false
-    lastBikeZ,lastClimb,jolt=nil,nil,0;lastBasis=nil;levelled=0
+    lastBikeZ,lastClimb,jolt=nil,nil,0;lastBasis=nil;airFor=0
     life,lifeDt,rootMisses,grossMisses=M.new_life(),0,0,0
     smoothPitch,smoothRate,smoothRoll=nil,0,0;watchFit,watchSampled,watchRejected=nil,nil,nil
     lastSolved,solveFailAt,viewLogged=nil,nil,nil;lastPoseWeight=0
@@ -468,11 +473,19 @@ end
 -- Absolute root position in the ped entity's local frame. Convert the
 -- complete target point, including origins. A small additive shift based
 -- on an EARLY clip pose left 8-11 cm of live root error at balance.
-local function addRootRow(bones,target,p,f)
+-- Turning the hips: `ok` once the game was seen to follow, false once it was seen not to.
+local hips={mix=0,shown=0,wait=0}
+local function addRootRow(bones,target,p,f,turned)
     local pedBasis=vehicleBasis(p)
     if not pedBasis then return false end
     local t=localPoint(pedBasis,add(f.p,worldVector(f,target)))
-    bones[#bones+1]={bone="SKEL_ROOT",pos={x=t[1],y=t[2],z=t[3]}}
+    local row={bone="SKEL_ROOT",pos={x=t[1],y=t[2],z=t[3]}}
+    if turned then
+        local function axis(a) return localVector(pedBasis,worldVector(f,M.rotate(turned,a))) end
+        local q=M.qbasis(axis(v(1,0,0)),axis(v(0,1,0)),axis(v(0,0,1)))
+        row.rot={x=q[1],y=q[2],z=q[3],w=q[4]}
+    end
+    bones[#bones+1]=row
     return true
 end
 -- The bike can move on between two reads of one tick: a frame's travel, 17 cm at a jog
@@ -521,7 +534,8 @@ viewOut=function(f,before,dt,head)
     local tau=settledView and .42 or .10
     eyeLevel=eyeLevel and add(eyeLevel,mul(sub(level,eyeLevel),1-math.exp(-dt/tau))) or level
     local want=add(add(mul(across,eyeLevel[1]),mul(way,eyeLevel[2])),v(0,0,eyeLevel[3]))
-    local raw=mul(sub(want,worldVector(f,seat)),levelled)
+    viewDue=nil;eyesIn=eyesIn+(1-eyesIn)*(1-math.exp(-dt/.12))
+    local raw=mul(sub(want,worldVector(f,seat)),levelled*eyesIn)
     -- The view shows this up to a fifth of a second later, and the game's camera
     -- swings with the bike meanwhile: send where it will be needed then.
     if viewRaw then
@@ -537,6 +551,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     clock=clock+M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     dt=M.clamp(type(dt)=="number" and dt or 0.016,0,0.1)
     if failed then return end
+    if viewDue and clock>viewDue then viewDue=nil;levelled=0;publish(nil) end
     -- A button still down as the wheel lands would reach the game as a fresh press.
     if padHeld and not state.active then
         if stanceButtonDown() then blockButtons() else padHeld=false end
@@ -564,7 +579,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if not canUse(p,b) then if rig or state.active then reset() end;return end
     if ped0 and (p~=ped0 or b~=bike0) then reset() end
     local fw=vec("ENTITY::GET_ENTITY_FORWARD_VECTOR","h->v3",b)
-    if not fw then reset();return end
+    if not fw then reset(true);return end
     local pitch=math.deg(math.atan2(fw[3],math.sqrt(fw[1]^2+fw[2]^2)))
     local designPitch=M.clamp(num(targetPitch) and targetPitch or math.max(pitch,60),50,82)
     local rate=oldpitch and (pitch-oldpitch)/math.max(dt,0.005) or 0
@@ -575,12 +590,17 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local up=false
     if pitch>=10 or state.active then
         up=native("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS","h->b",b)==false
-        if native("ENTITY::IS_ENTITY_IN_AIR","h->b",b)==true then reset();return end
+        -- A hop off a kerb or a crest is part of the wheelie; a jump is not.
+        if native("ENTITY::IS_ENTITY_IN_AIR","h->b",b)==true then
+            airFor=airFor+dt
+            if airFor>.9 or not state.active then reset(true);return end
+            up=true
+        else airFor=0 end
     end
     -- Respect vendor cancellation even at a high pitch. M.step debounces brief gaps.
-    if not assistUp then up=false end
+    if not assistUp and airFor==0 then up=false end
     if not state.active and not (assistUp and up and pitch>=15) then return end
-    if pitch>89 then reset();return end
+    if pitch>89 then reset(true);return end
     blockButtons();padHeld=true
     local pad=I.pad_connected()
     local uiAvailable=promptReady and (not promptMenuOpen or not promptMenuOpen())
@@ -594,7 +614,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         end
     end
     local f=vehicleBasis(b)
-    if not f then reset();return end
+    if not f then reset(true);return end
     -- What the road just did to the bike: the change of its climb, for M.live.
     if lastBikeZ then
         local climb=M.clamp((f.p[3]-lastBikeZ)/math.max(dt,.008),-6,6)
@@ -624,7 +644,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local head=viewFP and levelled>0 and (viewTick or not fitting) and boneFrame(p,"Head",f,false)
         if head then viewOut(f,basisBefore,fitting and dt*3 or dt,head) elseif not (viewFP and fitting) then publish(nil) end
         viewTick=viewTick and head~=nil
-    elseif cameraEnabled and not (rig and rig.ref) and levelled>0 and firstPerson() then
+    elseif cameraEnabled and not (rig and rig.ref) and levelled>0 and not viewDue and firstPerson() then
+        eyesIn=0
         publish(v(0,0,0),levelled) -- not measured yet: the horizon at least
     end
     if not rig then
@@ -825,7 +846,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         end
         vise.log("Squeegeeta wheelie stance: "..pressed.." button -> "..state.target)
     end
-    if not state.active and not state.landing then reset();return end
+    if not state.active and not state.landing then reset(true);return end
     if state.k+state.s+state.x<=0 then
         if not cameraEnabled then publish(nil) end
         state.recoveryLimit=nil
@@ -949,6 +970,24 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             for _,n in ipairs({"bob","lean","side","nod","yaw","tilt"}) do motion[n]=motion[n]*(1-.75*calm) end
             local poses={}
             for _,e in ipairs({{knock,state.k},{stand,state.s},{spread,state.x}}) do if e[1] and e[2]>0 then poses[#poses+1]=e end end
+            local settled=poseWeight>.99 and (state.k==1 or state.s==1 or state.x==1)
+            if hips.ok==nil and hips.sent and settled then
+                -- The first time ever: eased in over a settled pose, solved on the hips as
+                -- they are, and watched.
+                if M.angle(hips.sent,rig.ref.ROOT.q)>8 then
+                    hips.wait=hips.wait+dt
+                    local off=M.angle(hips.sent,shared.ROOT.q)
+                    hips.shown=off<4 and hips.shown+1 or 0
+                    if hips.shown>=4 or hips.wait>.7 then
+                        hips.ok=hips.shown>=4
+                        if not hips.ok then hips.mix=0 end
+                        vise.log(string.format("Squeegeeta wheelie stance: hips %s (%.1f deg off)",hips.ok and "turn with the pose" or "can't be turned; left as seated",off))
+                    end
+                end
+            end
+            hips.sent=nil
+            if hips.ok or hips.ok==nil and settled then hips.mix=math.min(1,hips.mix+dt*(hips.ok and 2 or .8)) end
+            shared.turns=hips.ok and hips.mix*poseWeight or nil
             result=M.solve_poses(rig,shared.ROOT,state.lean,poses,pitch,hands,brake,shared,motion)
         end
         if result then
@@ -976,7 +1015,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- One absolute batch. Mixing additive neck rows with absolute body
     -- rows caused severe whole-rig distortion in the live bridge.
     for _,row in ipairs(result.bones) do rows[#rows+1]=row end
-    if not addRootRow(rows,add(result.rootTarget,mul(pegBias,total)),p,f) then
+    if hips.ok~=false and hips.mix>0 and result.tilt then hips.sent=M.root_turned(rig,result.tilt*hips.mix) end
+    if not addRootRow(rows,add(result.rootTarget,mul(pegBias,total)),p,f,hips.sent) then
         stopStanding("ped entity basis unavailable");return
     end
     local baseCount=#rows

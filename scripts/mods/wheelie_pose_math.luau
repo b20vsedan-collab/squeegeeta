@@ -182,15 +182,24 @@ end
 -- Rebase the target around their CURRENT frames (not the early lift sample).
 -- This lets absolute child rotations close the IK chains even as the clip
 -- continues changing the pelvis and spine orientations at balance.
-local function body(r,shift,rot,shared,rootTarget,straight,axis)
+local function body(r,shift,rot,shared,rootTarget,straight,axis,tilt)
     local out={}
     local ref=r.ref
     shared=shared or ref
     local rp=rootTarget or add(ref.ROOT.p,shift)
     local move=sub(rp,shared.ROOT.p)
-    out.ROOT=frame(rp,shared.ROOT.q)
-    out.Pelvis=frame(add(shared.Pelvis.p,move),shared.Pelvis.q)
-    out.Spine_Root=frame(add(shared.Spine_Root.p,move),shared.Spine_Root.q)
+    if tilt then
+        -- ROOT is ours to turn; the two that hang on it come along as they are.
+        -- About the hips themselves (the same spot as ROOT on the game's own bodies).
+        local turn=axisq(v(1,0,0),rad(-tilt))
+        local hip=sub(ref.Pelvis.p,ref.ROOT.p)
+        out.ROOT=frame(add(rp,sub(hip,rotate(turn,hip))),normq(qmul(turn,ref.ROOT.q)))
+        for _,n in ipairs({"Pelvis","Spine_Root"}) do out[n]=worldof(out.ROOT,localof(shared.ROOT,shared[n])) end
+    else
+        out.ROOT=frame(rp,shared.ROOT.q)
+        out.Pelvis=frame(add(shared.Pelvis.p,move),shared.Pelvis.q)
+        out.Spine_Root=frame(add(shared.Spine_Root.p,move),shared.Spine_Root.q)
+    end
     local p=ref.Spine0.p
     local spinePivot=worldof(out.Spine_Root,r.loc.Spine0).p
     local torsoShift=sub(spinePivot,p)
@@ -220,6 +229,38 @@ local function body(r,shift,rot,shared,rootTarget,straight,axis)
         out[s.."_Thigh"]=worldof(out.Pelvis,r.loc[s.."_Thigh"])
     end
     return out
+end
+-- How far the hips lean forward with a pose, degrees from the seated lean. Left as they
+-- sit, standing legs bend 40 degrees too far back and spread ones 130 forward, which wrings
+-- the clothes round the hips. They go most of the way with the back; the legs then
+-- must be within what a hip does.
+M.HIP_BACK,M.HIP_FORWARD,M.HOLLOW=5,95,28
+local function hipTilt(r,pose,chest)
+    local ref=r.ref
+    local up=rotate(ref.ROOT.q,v(0,0,1))
+    local lean=math.deg(atan2(up[2],up[3]))
+    local flex,n,kneel=0,0,nil
+    for _,s in ipairs({"L","R"}) do
+        local leg=pose[s]
+        if leg and leg.folded then
+            local d=sub(leg.pole,add(ref[s.."_Thigh"].p,pose.shift))
+            kneel=math.deg(atan2(d[2],-d[3]))
+        else
+            local d=sub(leg and leg.p or ref[s.."_Foot"].p,add(ref[s.."_Thigh"].p,pose.shift))
+            local a=math.deg(atan2(d[2],-d[3]))
+            flex,n=flex+(a<-120 and a+360 or a),n+1
+        end
+    end
+    local torso=sub(ref.Head.p,ref.Spine0.p)
+    local turn=.8*(chest-math.deg(atan2(torso[2],torso[3])))
+    if n>0 then
+        flex=lean+flex/n+turn
+        turn=turn+math.max(0,M.HIP_BACK-flex)-math.max(0,flex-M.HIP_FORWARD)
+    end
+    -- A kneeling thigh behind the hips drags the shorts off the shirt: the hips follow it,
+    -- as far as the back can hollow.
+    if kneel then turn=turn+clamp(M.HIP_BACK-lean-kneel-turn,0,M.HOLLOW) end
+    return clamp(turn,-60,60)
 end
 local function chain(r,out,a,b,c,tip,pole,tipq)
     local ref=r.ref; local pa=out[a].p
@@ -681,7 +722,13 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
     local dir=mix(torso,mul(v(sin(over),sin(chest)*cos(over),cos(chest)*cos(over)),length(torso)),late)
     local rot=arc(torso,dir)
     local rootTarget=knock.rootBase and add(mix(knock.rootBase,add(ref.ROOT.p,knock.shift),k),bounce) or nil
-    local out=body(r,shift,rot,shared,rootTarget,knock.straight*k,dir)
+    local tilt=0
+    for _,e in ipairs(live) do tilt=tilt+hipTilt(r,e[1],e[1].angle)*e[2] end
+    tilt=tilt*late
+    -- Offline the hips are taken to turn; live, only once the game was seen to do it
+    -- (`turns`, how much of it arrives). Else everything is solved on where they are.
+    local turns=not shared and 1 or shared.turns
+    local out=body(r,shift,rot,shared,rootTarget,knock.straight*k,dir,turns and tilt*turns)
     local toes
     for _,s in ipairs({"L","R"}) do
         local thigh,calf,boot=s.."_Thigh",s.."_Calf",s.."_Foot"
@@ -795,11 +842,12 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         end
     end
     for s,q in pairs(toes or {}) do bones[#bones+1]=rotrow(s.."_Toe0",q) end
-    return {bones=bones,toes=toes,head=sub(out.Head.p,ref.Head.p),world=out,shift=shift,rootTarget=out.ROOT.p}
+    return {bones=bones,toes=toes,head=sub(out.Head.p,ref.Head.p),world=out,shift=shift,rootTarget=out.ROOT.p,tilt=tilt}
 end
 
 -- Convex blend of the two world-space stance targets. Limb lengths and
 -- contact points are re-solved, rather than snapping between joint batches.
+function M.root_turned(r,tilt) return normq(qmul(axisq(v(1,0,0),rad(-tilt)),r.ref.ROOT.q)) end
 function M.solve_poses(r,root,lean,poses,pitch,hands,brake,shared,motion)
     local pose=trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
     if pose or type(motion)~="table" then return pose end
