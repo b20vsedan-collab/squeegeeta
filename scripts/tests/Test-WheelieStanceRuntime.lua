@@ -15,6 +15,7 @@ for _,side in ipairs({"L","R"}) do
  p(side.."_Thigh",s*.11,0,.23);p(side.."_Calf",s*.23,.35,.13);p(side.."_Foot",s*.20,.07,-.20)
 end
 p("L_Toe0",-.20,.17,-.26)
+for _,s in ipairs({"L","R"}) do ref[s.."_Thigh"].q=M.axisq(M.v(0,.2,1),math.rad(80)) end -- seated, as the helper bones read it
 local gearNames={"BM_Head","PH_Head","PH_Hat","PH_Hat_loc","OH_Head","Ponytail_Root"}
 local gearParents={BM_Head="Head",PH_Head="BM_Head",PH_Hat="BM_Head",PH_Hat_loc="PH_Hat",OH_Head="Head",Ponytail_Root="BM_Head"}
 local gearLoc={BM_Head={p={0,0,0},q={0,0,0,1}},PH_Head={p={.089,.014,0},q={0,0,0,1}},
@@ -31,6 +32,8 @@ math.atan2=math.atan
 coroutine=nil -- match the installed VISE sandbox
 local pitch=60
 local bikeWorldZ=0
+local activeRows={}
+local jumpAfter=nil -- the bike moves on by a frame after so many reads
 local bikeModel,wrongFeet="cbr",false
 local rootError=0
 local standSignal=false
@@ -47,7 +50,6 @@ local posed
 local rootWritable=true
 local probeCount=0
 local vendorEnded=false
-local activeRows={}
 local rig=assert(M.prepare(ref))
 local rootAccepted,standingBatches=0,0
 local gearRepairs,attachmentUpdates,warmCount=0,0,0
@@ -101,6 +103,26 @@ local sharedAngle=0
 local corruptRig=false
 local stock=ref
 local toeLocal=M.localof(ref.L_Foot,ref.L_Toe0)
+-- The helper bones of the hips: set by the game for its own riding pose, and left there
+-- when a pose moves the thigh (freezeCloth) or not. Their share here: .4 of the bend.
+local freezeCloth=true
+local clothSeated
+local function clothLocal(out,s) return M.follow(s,rig.loc[s.."_Thigh"].q,clothSeated[s],M.localof(out.Pelvis,out[s.."_Thigh"]).q) end
+local function extras(out)
+ out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ out.R_Toe0=M.worldof(out.R_Foot,{p=M.v(toeLocal.p[1],toeLocal.p[2],-toeLocal.p[3]),q=toeLocal.q})
+ if not clothSeated then
+   clothSeated={}
+   for _,s in ipairs({"L","R"}) do
+     clothSeated[s]=M.axisq(M.v(0,.35,1),math.rad(30))
+   end
+ end
+ for _,s in ipairs({"L","R"}) do
+   local op=activeRows and activeRows["RB_"..s.."_Hip"]
+   local q=op and {op.row.rot.x,op.row.rot.y,op.row.rot.z,op.row.rot.w} or (freezeCloth and clothSeated[s] or clothLocal(out,s))
+   out["RB_"..s.."_Hip"]=M.worldof(out[s.."_Thigh"],{p=M.v(0,0,0),q=q})
+ end
+end
 local function updateStock()
  local out={ROOT={p=M.add(ref.ROOT.p,drift),q=ref.ROOT.q}}
  for _,n in ipairs(M.names) do
@@ -113,7 +135,7 @@ local function updateStock()
      out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
    end
  end
- out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ extras(out)
  for _,n in ipairs(gearNames) do out[n]=M.worldof(out[gearParents[n]],gearLoc[n]) end
  out.Watch_Root=watchParked and {p={0,0,-.97},q={0,0,1,0}} or M.worldof(out.L_Forearm,watchOffset)
  stock=out
@@ -142,7 +164,7 @@ local function call(n,sig,...)
    return transform(b,x,y)
  end
  if n=="PED::GET_PED_BONE_INDEX" then return tags[b] and b or -1 end
- if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));if lowFoot and tags[b]=="L_Foot" then q[3]=q[3]-.20 end;return transform(table.unpack(q)) end
+ if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;if jumpAfter then jumpAfter=jumpAfter-1;if jumpAfter<=0 then x=x+.45 end end;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));if lowFoot and tags[b]=="L_Foot" then q[3]=q[3]-.20 end;return transform(table.unpack(q)) end
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
@@ -161,7 +183,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
  if count==1 and not warm then probeCount=probeCount+1 end
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
- assert(count==1 or (count>=26 and count<=33),"unexpected pose channel count "..count)
+ assert(count==1 or (count>=26 and count<=45),"unexpected pose channel count "..count)
  assert(o.additive==warm,"mixed additive and absolute batches can corrupt the live rig")
  if count>=26 then standingBatches=standingBatches+1;lowestWeight=math.min(lowestWeight,o.weight) end
  for _,row in ipairs(b) do
@@ -173,7 +195,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
          if n=="Ponytail_Root" then assert(not row.rot,"hair rotation must remain native") end
          gearRepairs=gearRepairs+1
      else
-         n=n:sub(6)
+         n=n:match('^SKEL_(.+)') or n
          assert(n~="Pelvis" and n~="Spine_Root","shared stand-in channel written")
          assert((row.pos~=nil)==(n=="ROOT"),"non-root translation or missing root position")
          if count<=4 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
@@ -211,7 +233,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
          out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
      end
  end
- out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ extras(out)
  for _,n in ipairs(gearNames) do
    local op=activeRows[n]
    local l=gearLoc[n]
@@ -258,7 +280,9 @@ R.bind_ui({hud=function(fn)hud=fn;return {} end,hints=function(rows)error("virtu
  draw={width=function()return 1920 end,shape=function(n)assert(n=="circle");shapes=shapes+1 end,cap_size=function()return 22 end,rect=function()end,text=function(s)label=s;labels[s]=true end},
  look={hints={right=40,cap_top=991,cap=17,button=30,button_top=985,word_gap=10,outline=1,tracking=1}}},function()return menu end)
 local maxSteps=0
-local hold={L_Foot=M.v(-.085,rear[2]+.02,rear[3]+.135),R_Foot=M.v(.085,rear[2]+.02,rear[3]+.135),L_Hand=ref.L_Hand.p,R_Hand=ref.R_Hand.p}
+local shape=M.shape(ref,rear,nil,M.v(0,rear[2]+.42,rear[3]))
+local ground=M.length(toeLocal.p)*.24+.012
+local hold={L_Toe0=M.v(-.072,shape.step-.11,shape.pad+ground),R_Toe0=M.v(.072,shape.step-.11,shape.pad+ground),L_Hand=ref.L_Hand.p,R_Hand=ref.R_Hand.p}
 local function step(n,dt)
     for i=1,n do
         updateStock()
@@ -280,7 +304,7 @@ posed=nil;activeRows={} -- native TTL expires the grounded identity
 pitch=19;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
 step(70) -- slow first lift used to capture the launch clip at 19 degrees
 pitch=60;lowFoot=true;step(10)
-lowFoot=false;step(38);assert(poseCount==warmCount and not storage.sq_wheelie_view and not next(activeRows),"stock sitting overridden")
+lowFoot=false;step(38);assert(poseCount==warmCount and storage.sq_wheelie_view:match(',r[01]%.%d%d$') and not next(activeRows),"stock sitting overridden")
 -- The game's own Circle on a bike is a kick: both buttons are the stances' from the wheel-up on.
 assert(kick>=100 and handbrake==kick and jumpOff==kick,"the kick or the handbrake still answers Circle/Square before the prompts")
 local a=storage.sq_wheelie_view
@@ -305,7 +329,7 @@ assert(calibrationLines>=10,"calibration not stored in short log lines")
 assert(activeRows.Ponytail_Root and not activeRows.Ponytail_Root.row.rot,"hair root repair missing or froze normal rotation")
 assert(activeRows.Watch_Root and M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch did not follow wrist")
 assert(M.length(M.sub(posed.BM_Head.p,posed.Head.p))<.0001,"head helper stayed on stock pose")
-assert(M.length(M.sub(posed.L_Calf.p,M.v(rear[1]-.045,rear[2]+.42*.76,ref.Pelvis.p[3]-.07)))<.012,"left knee not down on the seat")
+assert(M.length(M.sub(posed.L_Calf.p,M.v(rear[1]-.045,shape.step+.125,shape.seat-.003)))<.012,"left knee not down on the seat")
 assert(posed.Pelvis.p[3]-ref.Pelvis.p[3]>.08,"hips did not rise")
 for _,n in ipairs({"R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,ref[n].p))<.001,n.." contact lost") end
 local knee=posed.L_Calf.p
@@ -361,19 +385,19 @@ for i=1,65 do
     previousHead=posed.Head.p
 end
 assert(cleared==beforeClear and has("SIT DOWN") and has("KNEE-KNOCKER"),"Square did not blend directly to stand")
-for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost in stand") end
+for _,n in ipairs({"L_Toe0","R_Toe0","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost in stand") end
 assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.2,"stand not raised")
 -- The body follows the bike's actual world-space movement; a brief bump
 -- changes the relative root by a bounded amount, without breaking contacts.
 assert(standSignal,"standing camera signal missing")
 rootError=.025;step(55)
-for _,n in ipairs({"L_Foot","R_Foot"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.003,"persistent peg drift") end
+for _,n in ipairs({"L_Toe0","R_Toe0"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.003,"persistent peg drift") end
 rootError=0;step(55)
 local stable=M.v(table.unpack(posed.ROOT.p))
 bikeWorldZ=.035;step(1)
 local amount=M.length(M.sub(posed.ROOT.p,stable))
 assert(amount>.001 and amount<.025,"body bob didn't react to bike bounce or was exaggerated")
-for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost over bump") end
+for _,n in ipairs({"L_Toe0","R_Toe0","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost over bump") end
 bikeWorldZ=0;step(45)
 assert(M.length(M.sub(posed.ROOT.p,stable))<.008,"body bob did not settle") -- the idle sway itself is a few mm
 -- Plumb: degrees the chest and the hips lean ahead of upright in the WORLD.
@@ -388,7 +412,7 @@ step(60)
 -- Fixed to the bike they would both tip back by the 24 degrees it rose.
 assert(has("SIT DOWN") and math.abs(plumb("Spine0","Head")-lowChest)<14 and math.abs(plumb("R_Foot","R_Thigh")-lowHips)<19,"body did not stay plumb as the bike rose")
 assert(M.length(M.sub(posed.Head.p,lowHead))>.02,"head/upper body locked as pitch changed")
-for _,n in ipairs({"L_Foot","R_Foot","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." reactive contact lost") end
+for _,n in ipairs({"L_Toe0","R_Toe0","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." reactive contact lost") end
 assert(M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).p))<.003,"watch motion lost")
 for i=1,30 do pitch=72-i*.4;step(1) end;step(45)
 
@@ -401,7 +425,7 @@ for i=1,65 do
     assert(M.length(M.sub((posed or stock).ROOT.p,previousRoot))<.045,"seat transition root snapped")
     previousRoot=(posed or stock).ROOT.p
 end
-assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and not storage.sq_wheelie_view and lowestWeight<.01,"same stance button did not ease to native seated")
+assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and storage.sq_wheelie_view:match(',r1%.00$') and lowestWeight<.01,"same stance button did not ease to native seated")
 assert(not standSignal,"standing camera tilt leaked into stock seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
 squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
@@ -431,7 +455,7 @@ pressed=true;step(45,1/30);assert(has("SIT DOWN"))
 pitch=9;onground=true;step(30,1/30);assert(not label,"prompts on the ground")
 local given=kick;step(3,1/30);assert(kick==given,"buttons not given back on the ground")
 pitch=60;onground=false;step(12,1/30);boneCoordCalls=0;pressed=true;step(3,1/30);assert(not next(activeRows) and boneCoordCalls<30,"kept poses were fitted again")
-step(45,1/30);assert(has("SIT DOWN") and M.length(M.sub(posed.L_Calf.p,M.v(rear[1]-.045,rear[2]+.42*.76,ref.Pelvis.p[3]-.07)))<.012,"early Circle was lost")
+step(45,1/30);assert(has("SIT DOWN") and M.length(M.sub(posed.L_Calf.p,M.v(rear[1]-.045,shape.step+.125,shape.seat-.003)))<.012,"early Circle was lost")
 -- The head goes where the camera looks and never just stands still.
 local function facing() local f=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)));return f[1] end
 fp=false;camHeading=-45;step(60,1/30);assert(facing()>.35,"head does not follow the camera to the right")
@@ -469,7 +493,7 @@ step(90,1/30);pressed=true;step(60,1/30)
 assert(standingBatches-prev<40 and not label and not activeRows.ROOT,"a body that cannot be moved kept a distorted stance")
 assert(not posed and not next(activeRows),"failed root should release all pose rows")
 prev=standingBatches
-assert(not storage.sq_wheelie_view,"native seated should not send a pose offset")
+assert(storage.sq_wheelie_view,"seated in first person the horizon is held too")
 -- Failure must affect one lift only. After touching down, the next lift
 -- with a writable channel must automatically stand again.
 pitch=9;onground=true;step(1,1/30)
@@ -516,8 +540,11 @@ end
 assert(has("STAND UP"),"failed live frame did not rearm stand")
 squarePressed=true;step(80)
 assert(activeRows.ROOT and activeRows.ROOT.weight>.99)
-corruptRig=true;step(1)
-assert(not next(activeRows) and not storage.sq_wheelie_view,"gross mismatch did not release immediately")
+-- The bike moving on by a frame between two reads is not a mismatch, however often.
+for i=1,60 do jumpAfter=6+i%9;step(1) end;jumpAfter=nil;step(2)
+assert(next(activeRows) and has("SIT DOWN"),"a frame's travel between two reads sat the rider down")
+corruptRig=true;step(5)
+assert(not next(activeRows),"gross mismatch did not release")
 corruptRig=false;step(15);assert(not next(activeRows) and not label,"corrupt stance reactivated")
 -- A fresh ride for what the user asked for after seeing Batch 198 in the game.
 R.reset();pitch=9;onground=true;connected=true;fp=false;step(30,1/30)
@@ -534,11 +561,13 @@ for _,n in ipairs({"L","R"}) do
  assert(posed[n.."_Foot"].p[1]*sign>.40 and worldHeight(posed[n.."_Foot"].p)>worldHeight(posed.Pelvis.p)+.35,"legs not up and apart")
  assert(M.length(M.sub(posed[n.."_Hand"].p,ref[n.."_Hand"].p))<.006,"spreader let go of the bars")
 end
-assert(M.length(M.sub(posed.Pelvis.p,ref.Pelvis.p))<.12,"spreader left the seat");assert(hairBehind()>.005,"hair falls past the throat (spreader)")
+assert(math.abs(posed.Pelvis.p[2]-shape.tank[1])<.12 and posed.Pelvis.p[3]>shape.tank[2]+.08 and posed.Pelvis.p[3]<shape.tank[2]+.15,"not sat on the tank")
+assert(activeRows.RB_L_Hip and activeRows.RB_R_Hip and M.angle(M.localof(posed.L_Thigh,posed.RB_L_Hip).q,clothLocal(posed,"L"))<1,"frozen cloth helpers not carried with the thigh");assert(hairBehind()>.005,"hair falls past the throat (spreader)")
 squarePressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the throat (stand)")
 pressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the throat (knee)")
 trianglePressed=true;local before=posed.L_Calf.p
-for i=1,150 do step(1);assert(M.length(M.sub(posed.L_Calf.p,before))<.06,"knee flicks from knee-knocker to spreader");before=posed.L_Calf.p end
+local pace=0
+for i=1,150 do step(1);local d=M.length(M.sub(posed.L_Calf.p,before));assert(d<.09 and math.abs(d-pace)<.045,"knee flicks from knee-knocker to spreader");pace=d;before=posed.L_Calf.p end
 assert(posed.L_Foot.p[1]<-.40,"knee-knocker to spreader did not arrive")
 -- Triangle is also how one jumps off: never with the wheel up, nor while it is held at the landing.
 local jumps=jumpOff;step(5,1/30);assert(jumpOff==jumps+5,"Triangle jumps off in a wheelie")
@@ -555,7 +584,7 @@ pitch=60;step(75,1/30);assert(has("STAND UP"),"a caught wheelie left the buttons
 pitch=9;onground=true;step(30,1/30);R.reset();bikeModel="other";fp=true;wrongFeet=true
 pitch=60;onground=false;step(95,1/30);assert(has("STAND UP") and has("KNEE-KNOCKER") and has("SPREADER"),"no toggles when a wheelie starts in first person")
 squarePressed=true;step(60,1/30);assert(has("SIT DOWN"))
-for _,n in ipairs({"L_Foot","R_Foot"}) do assert(math.abs(posed[n].p[2]-hold[n][2])<.01,"first-person stand off the seat") end
+for _,n in ipairs({"L_Toe0","R_Toe0"}) do assert(math.abs(posed[n].p[2]-hold[n][2])<.01,"first-person stand off the seat") end
 local _,_,level=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");assert(storage.sq_wheelie_view:match(",r1%.00$"),"horizon share missing")
 -- Steady: over a bobbing, turning ride her eyes in the world move far less than the bike.
 wrongFeet=false
@@ -579,6 +608,9 @@ for i=1,480 do
 end
 print(string.format("first person over a rocking bike: eyes move %.3f m, the game's own camera %.3f m; worst change of speed %.4f m/frame",hi-lo,chi-clo,jerk))
 assert(hi-lo<.5*(chi-clo) and jerk<.004,"first person is not steadier than the game's camera")
+-- Clothes that the game itself moves with the pose are left alone.
+R.reset();freezeCloth=false;pitch=9;onground=true;step(30);pitch=60;onground=false;step(130);squarePressed=true;step(150)
+assert(has("SIT DOWN") and not activeRows.RB_L_Hip,"helpers taken from the game although it moves them")
 print("Maximum mocked callback instructions: "..maxSteps)
 print("PASS: stock seated without overrides, watch follows wrist, PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
 

@@ -35,4 +35,15 @@ local knee=M.bend(v(0,0,0),nil,v(.5,0,0),v(0,1,0),.4,.35)
 near(M.length(knee),.4);near(M.length(M.sub(v(.5,0,0),knee)),.35)
 assert(not M.bend(v(0,0,0),nil,v(1,0,0),v(0,1,0),.4,.35))
 local x=M.rotate(M.arc(v(1,0,0),v(0,1,0)),v(1,0,0));near(x[2],1);near(x[1],0)
+-- Helper bones follow a thigh by the share they were seen to take, from either body half.
+local seated=M.axisq(v(0,.1,1),math.rad(85));local standing=M.axisq(v(0,.1,1),math.rad(20))
+local half=M.axisq(v(0,.1,1),math.rad(-40))
+local made=M.follow("L",seated,half,standing);assert(M.angle(made,M.axisq(v(0,.1,1),math.rad(-9)))<4,"helper share")
+assert(M.angle(M.follow("R",seated,half,seated),half)<.1,"helper moved while the thigh did not")
+-- Measured or estimated, a bike's touch points come in the same shape.
+local ref0={Pelvis={p=v(0,-.17,.42)}}
+local known=M.shape(ref0,v(0,-.72,.4837),{step=-.525,seat=.352,pad=.509,tank={.1,.481}},v(0,-.297,.365))
+assert(known.step==-.525 and known.tank[2]==.481)
+local guess=M.shape(ref0,v(0,-.72,.4837),nil,v(0,-.297,.365))
+assert(math.abs(guess.step-known.step)<.07 and math.abs(guess.seat-known.seat)<.07 and math.abs(guess.pad-known.pad)<.06 and math.abs(guess.tank[2]-known.tank[2])<.06)
 print('PASS: timing, stance toggle, balance oscillation, landing, rider release, unavailable rear seat, limb geometry (30/60/120 Hz)')

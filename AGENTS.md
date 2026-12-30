@@ -2386,7 +2386,7 @@ The user's list after riding V3. On top of V3; ChatGPT's wheelie work merged, no
   first proven on 90 of the title's own level frames, else nothing is done ("the camera's axes are as expected" in the log). Also: head sway three quarters off in first person, slower eyes once in a pose, .13 s look-ahead for
   the mailbox's delay, easing in two stages. Simulated with the player's delay, 5 degrees of rocking: eyes move 3.8 cm (7.0 before, the game's camera 12).
 - `D.shape` has no triangle: drawn from thin `D.rect` bars.
-- Checked: lua tests with new cases, 7 mailbox tests, Windows compile, 20 s of rough riding per pose at 42 to 76 degrees without a failed solve, all changes between poses under 4 cm a frame. **Not seen in the game yet.**
+- Checked: lua tests with new cases, 7 mailbox tests, Windows compile, 20 s of rough riding per pose at 42 to 76 degrees without a failed solve, all changes between poses under 4 cm a frame. Seen in the game: "they all look good and are smooth"; what was left is Batch 202.
 
 ## Batch 200 - Kawasaki Ninja ZX-6R (2005) in place of the Carbon RS
 
@@ -2419,3 +2419,24 @@ a plain spray, and a dark ghost "99" or "72" on the race designs' side fairing.
 - **Seen in the clip (V1):** name, shadow, hands on the grips, lit dash, three exhausts with flame, plate positions, seats, caps, mirrors, frame, engine and chain colours, liveries. The clip's first 90 seconds don't decode, so windscreens and
   forks were not looked at.
 - Tested: renders with a tyre in V1 and V2, distances to fork and fairing, pack read back (126 of 126), V1 to V2 with a copy of the live pack in a scratch folder. **V2 not seen in the game yet.**
+
+## Batch 202 - Poses on the bike's real seats, the look on the road, Jason (user's clips of 29 December)
+
+The user: knee not on the back seat (636, CBR matters most; "some sort of anchor point in common with each bike"), "feet are wierd on the stand up phase", "jump into the spreader position", "sitting on the gas tank not lower than it",
+quicker transitions, "it takes a while for the camera to level out ... maintain focus on whats in front of them", Jason's shorts "deforming and locking into place even though his body was moving, didnt happen on lucia".
+
+- **No common anchor in the game's data, measured:** the back seat's bone is 7 cm over the pad on the Carbon RS, on it on the 636, 4 cm under it on the CBR. The seated rider's hips differ by 12 cm between Lucia and Jason on one bike.
+  VISE's shape test works but the collision hulls are up to 13 cm off the seat. So `scripts/mods/bike_seats.luau`: step, cushion, back seat, tank, read off the model with `prep/seat-shape.py`; a bike is known by its rear seat bone
+  (a converted bike keeps the donor's) and the launcher's pick (`sqPose.bikes`). **A new converted bike needs its line there.** Any other bike: `M.shape`'s estimate from the bones, within 7 cm. vise.log says which ("seats of this bike").
+- **Boots** (`M.planted`): the sole's plane is measured in the foot bone (both bodies). Standing: balls of the feet on the pad, toe joint flat, heel up, legs nearly straight, back bent at the waist. They lay along the tipped pad before, shins
+  folded onto the boots. Re-planted as the bike's angle changes. Knee-knocker: the knee is on the pad's step, shin on the pad.
+- **Spreader:** hips 10 cm over the tank's top (the hip joint; sat on it), a hop on the way up and down, legs along the tank and out past the bars. Matched to the cover picture of the user's Instagram post and the earlier short.
+- **Times** (`M.TIME`): spreader .52 s, stand .60, knee .56, sitting down .40 to .48. Stand and spreader change over the seat, like knee and spreader (a leg can't swing from behind the rider to over the bars).
+- **Poses let go of for nothing:** the log's "gross contact mismatch" was every limb off by the same 17 cm: the bike moves on between two reads of one tick. `steady` and `together` tell that from a real fault; a real one needs 4 ticks.
+- **First person:** the horizon's share followed the pose's fade, so it was 0 while seated and swung at every button. It has its own ramp now (`levelled`), from 11 degrees of wheel-up, seated too, in a quarter second. `levelled` in
+  `wheelie_view.rs` holds the look as well: free from 25 degrees down to 4 up, at most 10 up, however steep the bike.
+- **Jason's shorts: cause likely, not proven.** The cloth hangs on helper bones (`RB_*_Hip`, `_Thigh01..03`, `_ThighRoll`) that the game sets for its own riding pose. The script reads them seated and again in a settled stand or spreader:
+  still where they were (under 3 degrees) while the thigh turned over 20 = carried along by the share of bend and twist seen seated (`M.follow`); else left alone. vise.log: "thigh moved N deg, its helpers: ...", "(carried)" when
+  taken over. If the shorts still stick and none is carried, it is the cloth's own simulation, which no native reaches.
+- `rotate` unrolled: the heaviest tick went from 84,800 to 69,900 VM steps (VISE stops at 120,000). A fit and a pose never share a tick.
+- Checked: both bikes, Lucia and Jason, measured and estimated: every pose reachable at 42 to 76 degrees, every change between poses without a failed solve; lua tests, 8 view tests, Windows compile, launcher test. **Not seen in the game yet.**

@@ -143,7 +143,7 @@ fn adjusted(fov: f32) -> f32 {
     widened(fov, factor)
 }
 
-/// In a wheelie pose, first person only: the camera's lean mostly taken out.
+/// In a wheelie, first person only: the lean mostly taken out, the look on the road.
 fn hold_horizon(frame: usize, share: f32) {
     use crate::wheelie_view::{Layout, levelled};
     static LAYOUT: Mutex<Layout> = Mutex::new(Layout::new());

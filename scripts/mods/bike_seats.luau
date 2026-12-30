@@ -1,0 +1,15 @@
+-- Where a bike's seats and tank really are, in metres in the bike's own space.
+-- The game's seat bones do not say: against the cushion they are 7 cm high on one
+-- bike and 4 cm low on another. Numbers come from the model itself, by
+-- scripts/car-tools/prep/seat-shape.py; a bike that is not here gets M.shape's
+-- estimate from its rider and seat bones.
+-- rear: the rear seat bone's y and z, which is how a bike is recognised.
+-- step: front edge of the back seat. seat: the rider's cushion just before it.
+-- pad: the back seat where the boots go. tank: y and z of its top.
+return {
+    {bike="double",rear={-.7201,.4837},
+        ["own.cbr600rr"]={step=-.525,seat=.352,pad=.509,tank={.10,.481}}},
+    {bike="carbonrs",rear={-.5666,.4995},
+        stock={step=-.422,seat=.288,pad=.424},
+        ["own.zx6r"]={step=-.575,seat=.325,pad=.481,tank={.08,.447}}},
+}

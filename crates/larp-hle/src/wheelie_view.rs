@@ -161,9 +161,27 @@ impl Layout {
     }
 }
 
-/// The camera's axes with its lean over the road taken out by `share`. The title
-/// hangs its first-person camera on the bike: up on the back wheel a slight lean of
-/// the bike threw the horizon 40 degrees and more over, and back, within a second.
+/// Where the look is held, degrees over and under the horizon.
+const LOOK_UP: f32 = 4.0;
+const LOOK_DOWN: f32 = -25.0;
+
+/// How high a rider keeps looking when the bike would have the view at `angle`: free
+/// within the road ahead, a little past it at most (a hand's breadth up, half as far down).
+fn held(angle: f32) -> f32 {
+    let (up, down) = (LOOK_UP.to_radians(), LOOK_DOWN.to_radians());
+    if angle > up {
+        up + 0.1 * (1.0 - (-(angle - up) / 0.5).exp())
+    } else if angle < down {
+        down + (angle - down) * 0.5
+    } else {
+        angle
+    }
+}
+
+/// The camera's axes with its lean over the road taken out and its look held on the
+/// road ahead, both by `share`. The title hangs its first-person camera on the bike: up
+/// on the back wheel a slight lean threw the horizon 40 degrees and more over and back
+/// within a second, and the view went up with the front wheel and came down with it.
 pub(crate) fn levelled([right, forward, up]: [Vec3; 3], share: f32) -> Option<[Vec3; 3]> {
     let near = |a: f32, b: f32| (a - b).abs() < 0.01;
     let made = cross(right, forward);
@@ -173,19 +191,36 @@ pub(crate) fn levelled([right, forward, up]: [Vec3; 3], share: f32) -> Option<[V
     {
         return None;
     }
+    let share = share.min(1.0);
+    // The way it looks over the ground. Looking steeply up that says little, and past
+    // straight up it is backwards: then it is the way the top of the view leans from.
     let flat = forward[0].hypot(forward[1]);
-    if flat < 0.3 {
-        return None; // looking almost straight up or down: no horizon to hold
+    let over = [forward[0] * up[2] - up[0] * forward[2], forward[1] * up[2] - up[1] * forward[2]];
+    let across = over[0].hypot(over[1]);
+    let steep = if up[2] < 0.0 && forward[2] > 0.5 { 1.0 } else { ((0.5 - flat) / 0.2).clamp(0.0, 1.0) };
+    let steep = if across < 0.2 { 0.0 } else { steep * steep * (3.0 - 2.0 * steep) * share };
+    let mut way = [0.0f32; 2];
+    for i in 0..2 {
+        way[i] = if flat > 1e-4 { forward[i] / flat * (1.0 - steep) } else { 0.0 }
+            + if steep > 0.0 { over[i] / across * steep } else { 0.0 };
     }
-    let level = [forward[1] / flat, -forward[0] / flat, 0.0];
-    let above = cross(level, forward);
-    let lean = dot(right, above).atan2(dot(right, level));
+    let size = way[0].hypot(way[1]);
+    if size < 0.1 {
+        return None; // straight up or down with nothing to tell the way by
+    }
+    let way = [way[0] / size, way[1] / size, 0.0];
+    let level = [way[1], -way[0], 0.0];
+    let angle = forward[2].atan2(forward[0] * way[0] + forward[1] * way[1]);
+    let above = |angle: f32| [-way[0] * angle.sin(), -way[1] * angle.sin(), angle.cos()];
+    let lean = dot(right, above(angle)).atan2(dot(right, level));
     let limit = LEAN_LEFT.to_radians();
-    let left = lean + ((lean * 0.25).clamp(-limit, limit) - lean) * share.min(1.0);
+    let left = lean + ((lean * 0.25).clamp(-limit, limit) - lean) * share;
+    let angle = angle + (held(angle) - angle) * share;
+    let above = above(angle);
     let (sin, cos) = left.sin_cos();
     Some([
         std::array::from_fn(|i| level[i] * cos + above[i] * sin),
-        forward,
+        [way[0] * angle.cos(), way[1] * angle.cos(), angle.sin()],
         std::array::from_fn(|i| above[i] * cos - level[i] * sin),
     ])
 }
@@ -354,10 +389,10 @@ mod tests {
     #[test]
     fn the_horizon_is_held_and_the_look_kept() {
         for (yaw, lean) in [(0.3f32, 0.8f32), (-2.0, -0.7), (3.0, 0.2)] {
-            let from = camera(yaw, 0.1, lean);
+            let from = camera(yaw, 0.05, lean);
             let made = levelled(from, 1.0).unwrap();
             let want = (lean * 0.25).clamp(-LEAN_LEFT.to_radians(), LEAN_LEFT.to_radians());
-            let right = camera(yaw, 0.1, want);
+            let right = camera(yaw, 0.05, want);
             for row in 0..3 {
                 for i in 0..3 {
                     assert!((made[row][i] - right[row][i]).abs() < 1e-4);
@@ -367,7 +402,35 @@ mod tests {
         }
         // Not three axes at right angles, or no horizon to hold: hands off.
         assert!(levelled([[1.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.0, 0.0, 1.0]], 1.0).is_none());
-        assert!(levelled(camera(0.0, 1.5, 0.4), 1.0).is_none());
+    }
+
+    #[test]
+    fn the_look_stays_on_the_road_while_the_bike_comes_up() {
+        let mut last: Option<[Vec3; 3]> = None;
+        for degrees in 0..=110 {
+            let made = levelled(camera(0.6, (degrees as f32).to_radians(), 0.0), 1.0).unwrap();
+            // Ahead, never up into the sky, upright, and without a jump on the way.
+            assert!(made[1][2] < 10.5f32.to_radians().sin(), "{degrees}: {:?}", made[1]);
+            assert!(made[2][2] > 0.97 && made[0][2].abs() < 1e-3);
+            assert!((made[1][0] / made[1][1] - -0.6f32.tan()).abs() < 1e-3, "{degrees}: turned away");
+            if let Some(last) = last {
+                assert!((0..3).all(|r| (0..3).all(|i| (made[r][i] - last[r][i]).abs() < 0.03)));
+            }
+            last = Some(made);
+        }
+        // A look about within the road ahead is the player's.
+        let free = levelled(camera(0.0, -0.3, 0.0), 1.0).unwrap();
+        assert!((free[1][2] - (-0.3f32).sin()).abs() < 1e-4);
+        // Fades in: a little share is a little change.
+        let from = camera(0.2, 1.0, 0.3);
+        let made = levelled(from, 0.02).unwrap();
+        assert!((0..3).all(|r| (0..3).all(|i| (made[r][i] - from[r][i]).abs() < 0.04)));
+        // Leant over and nearly straight up: still three axes at right angles.
+        for (pitch, lean) in [(1.4f32, 0.5f32), (1.57, -0.8), (1.8, 0.4), (-1.5, 0.2)] {
+            let m = levelled(camera(1.0, pitch, lean), 1.0).unwrap();
+            assert!((dot(m[0], m[1])).abs() < 1e-4 && (dot(m[1], m[1]) - 1.0).abs() < 1e-4);
+            assert!((0..3).all(|i| (cross(m[0], m[1])[i] - m[2][i]).abs() < 1e-4));
+        }
     }
 
     #[test]

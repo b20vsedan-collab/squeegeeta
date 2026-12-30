@@ -952,7 +952,9 @@ have_last, have_offset, last_veh = false, false, veh
 }
 # Append our original pose controller to the checked local Twelve O'Clock
 # session. The vendor download, wheelie physics and settings are not edited.
-function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
+function Set-SqTwelveStance([string]$Text, [bool]$Camera, [string]$Bikes) {
+    # Which own models are picked: the poses use their measured seats (mods\bike_seats.luau).
+    $Bikes = @($Bikes -split ',' | Where-Object { $_ -match '^\w+=own\.\w+$' }) -join ','
     $marker = '-- sq-wheelie-stance begin'
     $at = $Text.IndexOf($marker, [StringComparison]::Ordinal)
     if ($at -ge 0) { $Text = $Text.Substring(0, $at).TrimEnd() + "`n" }
@@ -964,7 +966,7 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
     $defaultOld = 'local STANDARD = { on = true, height ='
     $defaultNew = 'local STANDARD = { on = true, stances = true, height ='
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
-    $menuRow = 'toggle("Rider Stances", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader. Again to sit down. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuRow = 'toggle("Rider Stances", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
     $menuNewLF = $menuOld + "`n                " + $menuRow
     $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
     # Whatever an earlier version of ours wrote there goes first.
@@ -978,6 +980,7 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
 -- sq-wheelie-stance begin
 local sqPoseOK, sqPose = pcall(require, "wheelie_stance")
 if sqPoseOK and type(sqPose) == "table" then
+    if sqPose.bikes then sqPose.bikes("__SQ_BIKES__") end
     sqPose.bind_ui(UI, function() return not UI or (page and page.is_open) end)
     vise.on_tick(function(dt)
         sqPose.tick(dt, bike, kind, dial.on and dial.stances == true and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__, dial.height)
@@ -988,14 +991,14 @@ else
 end
 -- sq-wheelie-stance end
 '@
-    return $Text.TrimEnd() + "`n`n" + $added.Replace('__SQ_CAMERA__', $(if ($Camera) { 'true' } else { 'false' })) + "`n"
+    return $Text.TrimEnd() + "`n`n" + $added.Replace('__SQ_CAMERA__', $(if ($Camera) { 'true' } else { 'false' })).Replace('__SQ_BIKES__', $Bikes) + "`n"
 }
-function Repair-SqTwelveStance([string]$Stage, [bool]$Camera) {
+function Repair-SqTwelveStance([string]$Stage, [bool]$Camera, [string]$Bikes) {
     $file = Join-Path $Stage 'bin\scripts\TwelveOClock.luau'
     $original = [IO.File]::ReadAllText($file)
-    try { $fixed = Set-SqTwelveStance $original $Camera }
+    try { $fixed = Set-SqTwelveStance $original $Camera $Bikes }
     catch { Write-Warning $_.Exception.Message; return }
-    foreach ($name in 'wheelie_pose_math.luau', 'wheelie_stance.luau') {
+    foreach ($name in 'bike_seats.luau', 'wheelie_pose_math.luau', 'wheelie_stance.luau') {
         Copy-SqNewer (Join-Path $script:sqScripts "mods\$name") (Join-Path $Stage "bin\scripts\lib\$name")
     }
     if ($fixed -ceq $original) { return }
@@ -1344,7 +1347,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     if ($Mods -contains 'Wheelies') {
         $from = & $payload 'Wheelies' 'TwelveOClock.luau'
         foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File -Filter *.luau) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\$($f.FullName.Substring($from.Length + 1))") }
-        Repair-SqTwelveStance $stage ($Mods -contains 'KneeDown')
+        Repair-SqTwelveStance $stage ($Mods -contains 'KneeDown') (@($Cars) -join ',')
     }
     if ($Mods -contains 'Dashboard') { foreach ($f in Get-ChildItem -LiteralPath "$script:sqScripts\dashboard\painel_carro" -File) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\painel_carro\$($f.Name)") } }
     if ($Mods -contains 'Emotes') {
