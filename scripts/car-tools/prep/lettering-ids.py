@@ -10,6 +10,18 @@ import numpy as np
 
 import damagewrap as w
 
+
+def geometries(b):
+    seen = set()
+    for lod in range(4):
+        h = w.ptr(b, w.ptr(b, 24) + 80 + 8 * lod)
+        for m in w.array(b, h) if h else []:
+            for x in w.array(b, m + 8):
+                if x not in seen:
+                    seen.add(x)
+                    yield x
+
+
 src, dst, design, *ids = sys.argv[1:]
 PAINT, LIGHT, GREY = [int(x) for x in ids] + [4, 200, 201][len(ids):]
 W = np.fromfile(design, 'u1')
@@ -19,8 +31,7 @@ z = zipfile.ZipFile(src)
 new = {}
 for e in json.loads(z.read('manifest.json'))['entries']:
     b, g = bytearray(z.read(e['file'])), e['flags']
-    for found in w.geometries(b, g):
-        x = found[-1]
+    for x in geometries(b):
         vb = w.ptr(b, x + 8)
         decl = w.ptr(b, vb + 64)
         off = w.ptr(b, vb + 24) + (g & 0xfffffff0)
