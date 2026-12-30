@@ -157,6 +157,11 @@ local function riderY()
  return riderAt-bikeAt
 end
 local lowFoot=false
+-- First person: the game hangs each limb elsewhere on the body. "place": in the joint's own
+-- place, which a row can take over; "after": on top of whatever the row says; "deaf": the
+-- place in a row is ignored.
+local gameHang=nil
+local hangBy={L_Clavicle=M.v(.31,.2,-.3),R_Clavicle=M.v(.31,.2,-.3),L_Thigh=M.v(-.3,.3,.15),R_Thigh=M.v(-.3,.3,.15)}
 local boneCoordCalls=0
 local function call(n,sig,...)
  local h,b,x,y,z=...
@@ -209,7 +214,8 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
      else
          n=n:match('^SKEL_(.+)') or n
          assert(n~="Pelvis" and n~="Spine_Root","shared stand-in channel written")
-         assert((row.pos~=nil)==(n=="ROOT"),"non-root translation or missing root position")
+         local limb=n:match("^[LR]_") and not n:match("Toe") and rig.loc[n]
+         assert((row.pos~=nil)==(n=="ROOT" or fp and limb~=nil and limb~=false),"non-root translation or missing root position ("..n..")")
          if count<=4 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
      end
      activeRows[n]={row=row,additive=o.additive,weight=o.weight} -- set_many MERGES
@@ -248,7 +254,13 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
              for i=1,4 do blend[i]=blend[i]/math.sqrt(norm) end
              q=blend
          end
-         out[n]=M.worldof(out[M.parent[n]],{p=l.p,q=q})
+         local at=l.p
+         if fp and gameHang and hangBy[n] and activeRows.ROOT then at=M.add(at,hangBy[n]) end
+         if fp and row and row.pos and gameHang~="deaf" then
+             at=M.add(M.mul(at,1-op.weight),M.mul(M.v(row.pos.x,row.pos.y,row.pos.z),op.weight))
+             if gameHang=="after" and hangBy[n] and activeRows.ROOT then at=M.add(at,hangBy[n]) end
+         end
+         out[n]=M.worldof(out[M.parent[n]],{p=at,q=q})
      end
  end
  extras(out)
@@ -593,7 +605,7 @@ squarePressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the t
 pressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the throat (knee)")
 trianglePressed=true;local before=posed.L_Calf.p
 local pace=0
-for i=1,150 do step(1);local d=M.length(M.sub(posed.L_Calf.p,before));assert(d<.09 and math.abs(d-pace)<.045,"knee flicks from knee-knocker to spreader");pace=d;before=posed.L_Calf.p end
+for i=1,150 do step(1);local d=M.length(M.sub(posed.L_Calf.p,before));assert(d<.21 and math.abs(d-pace)<.12,"knee flicks from knee-knocker to spreader");pace=d;before=posed.L_Calf.p end
 assert(posed.L_Foot.p[1]<-.40,"knee-knocker to spreader did not arrive")
 -- Triangle is also how one jumps off: never with the wheel up, nor while it is held at the landing.
 local jumps=jumpOff;step(5,1/30);assert(jumpOff==jumps+5,"Triangle jumps off in a wheelie")
@@ -666,6 +678,57 @@ do if not has("SIT DOWN") then squarePressed=true end;step(120);assert(has("SIT 
  for i=1,60 do step(1);assert(storage.sq_wheelie_view,"no view between two lifts "..i);local e=eyes();jump=math.max(jump,M.length(M.sub(e,was)));was=e;if os.getenv("SHOW") then print(i,storage.sq_wheelie_view) end end
  assert(jump<.40 and M.length(was)<.01,"the view did not ease down to the seat: "..jump)
  pitch=4;onground=true;step(90);assert(not storage.sq_wheelie_view,"the view stayed after the landing") end
+-- First person: arms and legs stay on the body wherever the game hangs them, in every pose.
+for _,how in ipairs({"place","after","deaf"}) do
+ R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
+ fp=true;gameHang=how;posed=nil;activeRows={};pitch=0;onground=true;step(120);pitch=9;step(20);pitch=60;onground=false;step(140)
+ for _,which in ipairs({"square","circle","triangle"}) do
+  if which=="square" then squarePressed=true elseif which=="circle" then pressed=true else trianglePressed=true end
+  step(320);assert(has("SIT DOWN"),how..": no pose in first person")
+  local worst=0
+  for _,b in ipairs({"L_Clavicle","R_Clavicle","L_Thigh","R_Thigh"}) do
+   worst=math.max(worst,M.length(M.sub(M.localof(posed[M.parent[b]],posed[b]).p,rig.loc[b].p))) end
+  print(string.format("joints, game's own place %s, %s: off by %.3f m",how,which,worst))
+  assert(how=="deaf" or worst<.05,"a limb hangs beside the body in first person")
+ end
+end
+gameHang=nil
+(function()
+local HZ=tonumber(os.getenv("JUMP_HZ") or "") -- one rate alone, to run them side by side
+-- The jump into the spreader, from each pose: down, up off both pegs at once, down on the
+-- tank. Hands on the bars all the way, no part flicks, there in under .7 s.
+for _,hz in ipairs(HZ and {HZ} or {30,60,120}) do for _,from in ipairs({"seated","stand","knee"}) do for _,at in ipairs({45,60,78}) do
+ R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
+ fp=false;posed=nil;activeRows={};pitch=0;onground=true;step(120);pitch=9;step(20);pitch=60;onground=false;step(140);pitch=at;step(60)
+ if from=="stand" then squarePressed=true elseif from=="knee" then pressed=true end
+ step(110)
+ local start=(posed or stock);local low,high,arrived,fast,near=9,-9,nil,0,9
+ local h0,last=worldHeight(start.Pelvis.p),start
+ local leftL,leftR;local track={}
+ trianglePressed=true
+ for i=1,hz*2 do
+  step(1,1/hz);local b=posed or stock
+  local h=worldHeight(b.Pelvis.p)-h0
+  if not leftL then low=math.min(low,h) end;high=math.max(high,h)
+  for _,n in ipairs({"Pelvis","Head","L_Foot","R_Foot","L_Calf","R_Calf"}) do local v=M.length(M.sub(b[n].p,last[n].p))*hz;if v>fast then fast=v end end
+  for _,n in ipairs({"L_Hand","R_Hand"}) do assert(M.length(M.sub(b[n].p,hold[n]))<.03 or (from=="seated" and i<hz*.3),"let go of the bars in the jump") end
+  if not leftL and M.length(M.sub(b.L_Foot.p,start.L_Foot.p))>.08 then leftL=i/hz end
+  if not leftR and M.length(M.sub(b.R_Foot.p,start.R_Foot.p))>.08 then leftR=i/hz end
+  last=b
+  track[i]=b
+ end
+ local settled=worldHeight(last.Pelvis.p)-h0
+ for i=#track,1,-1 do local far=0 -- on the tank with both boots where they stay
+  for _,n in ipairs({"Pelvis","L_Foot","R_Foot"}) do far=math.max(far,M.length(M.sub(track[i][n].p,last[n].p))) end
+  if far>.06 then arrived=(i+1)/hz;break end end
+ if os.getenv("SHOW") then print(string.format("jump %3d Hz from %-6s at %d: loads %.3f, top %.3f, ends %.3f, boots leave %.2f/%.2f s, there after %.2f s, fastest %.1f m/s",hz,from,at,low,high,settled,leftL or -1,leftR or -1,arrived or -1,fast)) end
+ assert(arrived and arrived<.7,"the jump into the spreader takes too long")
+ assert(math.abs(leftL-leftR)<=.05,"the boots do not leave together")
+ assert(high>math.max(0,settled)+.03,"no jump into the spreader")
+ assert(from=="seated" or low<-.03,"no loading before the jump")
+ assert(fast<14,"flicks on the way into the spreader")
+end end end
+end)()
 -- First person at speed: the game brings the rider up to the bike late, and not always at
 -- the same moment of our tick. The pose is drawn with both of one frame.
 do

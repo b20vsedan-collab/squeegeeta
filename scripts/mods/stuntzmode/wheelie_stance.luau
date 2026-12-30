@@ -130,11 +130,10 @@ end
 local function localVector(b,a) return v(dot(a,b.x),dot(a,b.y),dot(a,b.z)) end
 local function localPoint(b,a) return localVector(b,sub(a,b.p)) end
 local function worldVector(b,a) return add(add(mul(b.x,a[1]),mul(b.y,a[2])),mul(b.z,a[3])) end
--- The place of the bike that the rider is at NOW. In first person the game moves the rider
--- later in the frame than the bike: read in between, all of the rider is still where the
--- bike was a frame ago. Taken as a place on the bike of now, a pose was drawn a frame's
--- travel (30 to 60 cm) ahead of it, and by another few cm every frame: arms and legs
--- flickered in the view. Told by where the rider sits on the bike, learnt at a standstill.
+-- The place of the bike that the rider is at NOW, should the game have moved one of them and
+-- not yet the other. Told by where the rider sits on the bike, learnt at a standstill. (Taken
+-- for the cause of the first-person flicker once; the log of December 30 says 0 frames there,
+-- the cause was checkHang's.)
 local function riderBase(p,at)
     local now,last=bases[1],bases[2]
     at=at or vec("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS","h,v3->v3",p,0,0,0)
@@ -147,9 +146,6 @@ local function riderBase(p,at)
         end
         if best then return best,which end
     end
-    -- Not known, or sitting elsewhere: as it was seen to be in either view.
-    local ok,fp=pcall(native,"CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE","->b")
-    if ok and fp==true and len(sub(now.p,last.p))<2.5 then return last,1 end
     return now,0
 end
 -- At a standstill both are in the same place whatever the view.
@@ -311,7 +307,7 @@ end
 -- that measured local relationship, never detach or teleport an accessory.
 local gearNames={"BM_Head","PH_Head","PH_Hat","PH_Hat_loc","OH_Head","Ponytail_Root"}
 local gearParents={BM_Head="Head",PH_Head="BM_Head",PH_Hat="BM_Head",PH_Hat_loc="PH_Hat",OH_Head="Head",Ponytail_Root="BM_Head"}
-local viewOut
+local viewOut,limbRows,checkHang
 local function gearFrames(p,f,validate)
     local frames={Head=boneFrame(p,"Head",f,false)}
     if not frames.Head then return nil end
@@ -550,15 +546,65 @@ local function steady(b,f)
     local at=vec("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS","h,v3->v3",b,0,0,0)
     return at~=nil and len(sub(at,f.p))<.02
 end
+local function bonePoint(p,n,f)
+    local w=vec("PED::GET_PED_BONE_COORDS","h,i32,v3->v3",p,TAG[n],0,0,0)
+    return w and localPoint(f,w) or nil
+end
+-- First person: the game hangs the arms and legs somewhere else on the body than the clip
+-- does (it makes up for a body that is not where it seated it): each limb whole, its shape
+-- right, 20 to 59 cm off, while hips, spine and head are right. Our rows only turned these joints,
+-- so that place stayed. There they get their own place too: the one they have in the body.
+local LIMBS={}
+for _,s in ipairs({"L_","R_"}) do for _,n in ipairs({"Clavicle","UpperArm","Forearm","Hand","Thigh","Calf","Foot"}) do LIMBS[s..n]=true end end
+local ROOTS={"L_Clavicle","R_Clavicle","L_Thigh","R_Thigh"}
+-- Seen by the joints themselves whether the game takes it. If they still hang elsewhere,
+-- what is missing is added, a few times, and dropped for good if that does not bring them home.
+local hang={fix={},tries=0,off=false,at=0}
+limbRows=function(rows,result)
+    if hang.kind~=state.target then hang.kind,hang.fix,hang.tries,hang.first,hang.done=state.target,{},0,nil,false end
+    if not viewFP then return end
+    for _,row in ipairs(rows) do
+        local n=row.bone:gsub("^SKEL_","")
+        if LIMBS[n] then
+            local at=rig.loc[n].p
+            if hang.fix[n] then at=add(at,hang.fix[n]) end
+            row.pos={x=at[1],y=at[2],z=at[3]}
+        end
+    end
+end
+checkHang=function(p,b,f)
+    if hang.off or hang.done or not viewFP or clock<hang.at then return end
+    hang.at=clock+.2
+    local rf=riderBase(p) or f
+    local off,worst,words={},0,{}
+    for _,n in ipairs(ROOTS) do
+        local parent,joint=boneFrame(p,M.parent[n],rf,false),bonePoint(p,n,rf)
+        if not (parent and joint) then return end
+        off[n]=sub(M.localof(parent,{p=joint,q=parent.q}).p,rig.loc[n].p)
+        worst=math.max(worst,len(off[n]))
+        words[#words+1]=string.format("%s %.3f,%.3f,%.3f",n,off[n][1],off[n][2],off[n][3])
+    end
+    if not steady(b,f) or riderBase(p)~=rf then return end -- moved on in the middle
+    local good=worst<.05
+    if hang.good~=good or not good then
+        vise.log(string.format("Squeegeeta wheelie stance: first person, joints off their place on the body by %s (%s)",table.concat(words," | "),
+            good and "good" or "correction "..hang.tries))
+    end
+    hang.good=good
+    if good then hang.at=clock+1.5;return end
+    hang.first=hang.first or worst
+    hang.tries=hang.tries+1
+    if hang.tries>8 then
+        if worst>hang.first*.5 then hang.fix={};hang.off=true;vise.log("Squeegeeta wheelie stance: the game does not take the joints' place; correction dropped") end
+        hang.done=true;return
+    end
+    for n,e in pairs(off) do hang.fix[n]=sub(hang.fix[n] or v(0,0,0),mul(e,.6)) end
+end
 local function together(errors) -- every error the same way and as far: the bike moved, not a limb
     local mean=v(0,0,0)
     for _,e in ipairs(errors) do mean=add(mean,mul(e,1/#errors)) end
     for _,e in ipairs(errors) do if len(sub(e,mean))>.05 then return false end end
     return #errors>1
-end
-local function bonePoint(p,n,f)
-    local w=vec("PED::GET_PED_BONE_COORDS","h,i32,v3->v3",p,TAG[n],0,0,0)
-    return w and localPoint(f,w) or nil
 end
 -- Sat down at once, but the fitted poses and the buttons stay: one bad moment (the view
 -- switched in the middle of a pose) used to take all of it away for good.
@@ -1019,7 +1065,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         -- the switch between the views is a cut. Neither is a reason to give the pose up.
         if viewFP then guard.fpAt=clock end
         if root and not moved and len(sub(lastSolved.world.ROOT.p,rig.ref.ROOT.p))>.2 then guard.followed=true end
-        local blind=guard.followed and clock-guard.fpAt<1
+        -- Hips where they were asked for: the body follows, only its limbs hang elsewhere (checkHang).
+        local blind=(guard.followed or root and not moved) and clock-guard.fpAt<1
         rootMisses=moved and rootMisses+1 or 0
         grossMisses=bad>=2 and grossMisses+1 or 0
         if (grossMisses>=4 or rootMisses>=4) and not (blind and guard.said) then
@@ -1073,6 +1120,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             viewFP=firstPerson()
             calm=calm+((viewFP and 1 or 0)-calm)*(1-math.exp(-dt/.25))
             for _,n in ipairs({"bob","lean","side","nod","yaw","tilt"}) do motion[n]=motion[n]*(1-.75*calm) end
+            motion.jump,motion.crouch,motion.leap=state.jump or 0,state.crouch or 0,state.leap or 0
             local poses={}
             for _,e in ipairs({{knock,state.k},{stand,state.s},{spread,state.x}}) do if e[1] and e[2]>0 then poses[#poses+1]=e end end
             local settled=poseWeight>.99 and (state.k==1 or state.s==1 or state.x==1)
@@ -1120,6 +1168,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- One absolute batch. Mixing additive neck rows with absolute body
     -- rows caused severe whole-rig distortion in the live bridge.
     for _,row in ipairs(result.bones) do rows[#rows+1]=row end
+    limbRows(rows,result)
     if hips.ok~=false and hips.mix>0 and result.tilt then hips.sent=M.root_turned(rig,result.tilt*hips.mix) end
     if not addRootRow(rows,add(result.rootTarget,mul(pegBias,total)),p,f,hips.sent) then
         stopStanding("ped entity basis unavailable");return
@@ -1148,10 +1197,12 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if gearRefreshPending=="applied" then
         refreshAttachments(p);gearRefreshPending=false
     elseif gearRefreshPending==true then gearRefreshPending="applied" end
+    if poseWeight>.99 and total>.99 and (state.leap or 0)==0 and not solveFailAt then checkHang(p,b,f) end
     -- Read the actual rendered joint positions, not just the requested batch.
     -- Allow animation frames to consume a settled pose before checking.
     local settled=not solveFailAt and state.lean>=0.99 and not state.landing and ((state.k==1 and "knee-knocker") or (state.s==1 and "stand-up") or (state.x==1 and "spreader"))
-    if not settled then settledAt=nil;poseReadback=nil;contactFailures=0
+    if settled and state.jumping then settledAt=nil
+    elseif not settled then settledAt=nil;poseReadback=nil;contactFailures=0
     elseif poseReadback~=settled then
         settledAt=settledAt or clock
         if clock-settledAt>=0.16 then

@@ -2607,3 +2607,17 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   ped is placed on that one; the hips' row uses ped and bike of the same frame. A torn read of the ped's axes is read again instead of ending the poses. Third person: rider and bike are of one frame, nothing changes.
 - `Test-WheelieStanceRuntime.lua` rides at speed with the rider brought up late: old script 33 cm from frame to frame, now 0. **Not seen in the game.** vise.log's contact errors line now ends with
   "rider N frame(s) behind the bike, a frame is X m"; the errors must be a cm or so in first person too. If not, the cause above is incomplete.
+
+### Batch 214 - First person limbs, the real cause; a jump into the spreader (user's clip of 14:14, December 30)
+
+- **Batch 213's cause was wrong.** With its log line in the game: rider 0 frames behind the bike, and the limbs' errors are the same for a pose at any speed (stand 0.461 legs / 0.586 hands at 0.38 and at 0.60 m
+  a frame; knee 0.456 / 0.50-0.53; spreader 0.21-0.26 both). A frame's travel would follow the speed.
+- **What it is:** hips, spine, head and `Watch_Root` (a child of ROOT) are right; thighs and shoulders are attached elsewhere on the body, each limb whole and in shape (in the clip: fists in the sky over the bars).
+  In first person the game moves the limbs' own place, by about as much as the pose moved the body. Our rows only turned these joints and left their place to the game. Inferred from the log and the clip; the
+  game's code that does it was not found.
+- **Fix** (`limbRows`, first person only): shoulders, arms, thighs, legs also get their place in the body. `checkHang` looks at the four joints once a pose is settled and writes "first person, joints off their
+  place on the body by ... (good)". If they are still off by 5 cm it adds what is missing (up to 8 times, "correction N") and drops it with a line when the game does not take it. VISE skips a place whose channel
+  is a shared stand-in: "does not take the joints' place" means that, and then the engine side is next.
+- **Spreader:** `M.JUMP`: he loads .15 s, both boots leave together, .34 s in the air straight from the pose before (no longer by way of the seat), lands and gives. Up is the world's up. The user's two example
+  shorts could not be played here (only their preview pictures), so the timing is ours.
+- `Test-WheelieStanceRuntime.lua`: limbs hung elsewhere three ways, the jump from three poses at three pitches and three rates (`JUMP_HZ=60` for one rate, `SHOW=1` prints it). **Not seen in the game.**

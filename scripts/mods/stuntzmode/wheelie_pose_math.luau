@@ -726,12 +726,16 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         local phase=k*e[2]
         hop=hop+(e[1].hop or 0)*4*phase*(1-phase)
     end
-    bounce=add(bounce,v(0,0,hop))
+    -- Into the spreader it is a real jump (M.step): its own flight, not the small hop.
+    local leap=type(motion)=="table" and motion.leap or 0
+    -- Up is the world's up: with the nose at 78 degrees the bike's own is nearly level.
+    bounce=add(bounce,v(0,0,hop*(1-leap)))
+    if leap>0 then bounce=add(bounce,mul(v(0,sin(rad(pitch)),cos(rad(pitch))),motion.jump or 0)) end
     shift=add(shift,bounce)
     local torso=sub(ref.Head.p,ref.Spine0.p)
     -- The chest does not travel in step with the hips: it folds towards the
     -- bars while the legs are pushing and opens again as they arrive.
-    local fold=sin(math.pi*clamp(k,0,1))*7
+    local fold=sin(math.pi*clamp(k,0,1))*7+(type(motion)=="table" and motion.crouch or 0)
     local chest,over=rad(knock.angle+fold),rad(knock.side)
     local late=k*k*(3-2*k)*.35+k*.65
     local dir=mix(torso,mul(v(sin(over),sin(chest)*cos(over),cos(chest)*cos(over)),length(torso)),late)
@@ -766,8 +770,8 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
                 bow=add(bow,v(leg.bow[1]*sweep*phase*phase,leg.bow[2]*sweep*phase,leg.bow[3]*sweep*phase))
             else onpeg=onpeg+u end
         end
-        -- One leg goes first, the other follows.
-        local plant=k+lead*k*(1-k)
+        -- One leg goes first, the other follows; in a jump both leave together.
+        local plant=k+lead*(1-leap)*k*(1-k)
         local tip=add(mix(ref[boot].p,at,plant),aside)
         -- On the way a leg may be asked for more than it has: it comes along instead.
         local span=sub(tip,out[thigh].p);local far=length(span)
@@ -777,6 +781,9 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         pole=add(add(mix(out[thigh].p,tip,.5),mix(seated,pole,plant)),bow)
         -- Two poses can want the knee on opposite sides: it goes round the outside.
         pole=add(pole,v((s=="L" and -.25 or .25)*between*k,0,0))
+        -- In the jump the boots swing out level with the hips, where a knee that was under
+        -- the leg would snap over it: it is drawn up in front of him instead.
+        pole=add(pole,v(0,.4*between*k*leap,0))
         local level=ref[boot].q
         if s=="R" then level=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1)*k*onpeg)),level)) end
         if not chain(r,out,thigh,calf,boot,tip,pole,nil) then return nil end
@@ -869,7 +876,7 @@ function M.solve_poses(r,root,lean,poses,pitch,hands,brake,shared,motion)
     -- Out of reach: the same movement, half as far. Contacts always win.
     local less={}
     for key,value in pairs(motion) do less[key]=value end
-    for _,key in ipairs({"bob","lean","side"}) do less[key]=(motion[key] or 0)*.35 end
+    for _,key in ipairs({"bob","lean","side","jump","crouch"}) do less[key]=(motion[key] or 0)*.35 end
     less.pitch=M.RIDE+((motion.pitch or M.RIDE)-M.RIDE)*.4
     return trySolve(r,root,lean,poses,pitch,hands,brake,shared,less)
 end
@@ -905,6 +912,9 @@ function M.angle(a,b) return math.deg(2*math.acos(clamp(abs(a[1]*b[1]+a[2]*b[2]+
 
 M.UNLOCK=.9
 -- Seconds from the press to being there. off: back from the spreader.
+-- The jump into the spreader, seconds: the legs load, both boots leave at once, he lands on
+-- the tank and gives. HIGH: metres over the straight way there. DIP: how far he loads.
+M.JUMP={wind=.15,sit=.11,fly=.34,land=.38,high=.16,dip=.08,crouch=10}
 M.TIME={spread=.52,stand=.60,knee=.56,off=.40,down=.48}
 -- State separate from the physics controller. Landing is latched until contact.
 function M.new_state() return {active=false,time=0,unlocked=false,standing=false,target="seated",landing=false,touched=false,down=0,contact=0,lean=0,k=0,s=0,x=0,again=0} end
@@ -945,17 +955,50 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
     local tk,ts,tx=target=="knee" and 1 or 0,target=="stand" and 1 or 0,target=="spread" and 1 or 0
     -- Legs do not go from behind the rider to over the bars in one swing, or back: by
     -- way of the seat.
-    if tx==1 and s.k+s.s>.3 then tx=0 elseif tk==1 and s.x>.3 then tk=0 elseif ts==1 and s.x>.3 then ts=0 end
+    -- Into the spreader he jumps, over it all.
+    if tk==1 and s.x>.3 then tk=0 elseif ts==1 and s.x>.3 then ts=0 end
     if s.tk~=tk or s.ts~=ts or s.tx~=tx or (s.landing and not s.fadeLanding) then
         s.fromK,s.fromS,s.fromX=s.k,s.s,s.x
         -- A rider jumps into these: a second of travel looked like slow motion.
         s.tk,s.ts,s.tx=tk,ts,tx
         s.fade=0
         s.fadeLanding=s.landing
+        s.jumping=tx==1 and {t=0,wind=s.k+s.s>.3 and M.JUMP.wind or M.JUMP.sit,sat=s.k+s.s<=.3} or nil
         s.duration=s.landing and .40 or M.TIME[tx==1 and "spread" or ts==1 and "stand" or tk==1 and "knee" or s.x>.3 and "off" or "down"]
     end
     s.fade=math.min(1,(s.fade or 0)+dt/(s.duration or .55))
     local a=s.fade*s.fade*(3-2*s.fade)
+    local jump,crouch,leap=0,0,0
+    if s.jumping then
+        local j,J=s.jumping,M.JUMP
+        j.t=j.t+dt;leap=1
+        local u=clamp((j.t-j.wind)/J.fly,0,1)
+        if j.t<j.wind then
+            -- Loading: down into the knees and over the bars. From the seat there is no
+            -- further down; there the first of it is the push off the pegs.
+            local w=clamp(j.t/j.wind,0,1);w=w*w*(3-2*w)
+            a=j.sat and .10*w or 0
+            jump=j.sat and 0 or -J.dip*w;crouch=J.crouch*w
+        elseif u<1 then
+            -- Off at once and slower towards the top: thrown, not carried.
+            local first=j.sat and .10 or 0
+            a=first+(1-first)*(.7*u*u*(3-2*u)+.3*u*(2-u))
+            local gone=clamp(u*3,0,1);gone=1-gone*gone*(3-2*gone)
+            jump=J.high*4*u*(1-u)-(j.sat and 0 or J.dip*gone);crouch=J.crouch*gone
+        else
+            -- Down on the tank: the back takes it, and comes up again.
+            a=1
+            local e=clamp((j.t-j.wind-J.fly)/J.land,0,1)
+            crouch=J.crouch*1.1*sin(2*math.pi*e)*(1-e)
+            if e>=1 then s.jumping=nil end
+        end
+        s.jump,s.crouch,s.leap=jump,crouch,leap
+    else
+        -- Called off in the air: out of it softly.
+        local keep=math.exp(-dt/.07)
+        s.jump,s.crouch,s.leap=(s.jump or 0)*keep,(s.crouch or 0)*keep,(s.leap or 0)*keep
+        if s.leap<.01 then s.jump,s.crouch,s.leap=0,0,0 end
+    end
     s.k=s.fromK+(tk-s.fromK)*a
     s.s=s.fromS+(ts-s.fromS)*a
     s.x=s.fromX+(tx-s.fromX)*a
