@@ -2428,3 +2428,14 @@ The user: "package it up the same way you did the cbr in a folder in downloads".
 - **Stickers:** seven designs move the file's data, so the game's file is not patched in place. The original is kept whole in `mods` (checked by hash), a finished copy with both bikes' designs takes its place. Needs 2.2 GB for the install.
 - Order: CBR first, then ZX-6R; the CBR's installer refuses the other way round and changes nothing. After taking the CBR out, install the ZX-6R again (its check says so).
 - Tested in a scratch game folder with the CBR and CR-X packages: alone, together, each taken out first, a foreign sticker file. After the last uninstall the sticker file's hash is the game's own. **Not started in a game, and not on another PC.**
+
+## Batch 203 - the three packages crashed the game: places made for the launcher's list
+
+A friend's first start of the ZX-6R package (VODKA 0.9.1): `0xC0000005` after `archive="levels.rpf" offset=79749437568 ... read=0 hr=0x80070026` (end of file). Our fault, in all three packages (CBR600RR, CR-X, ZX-6R).
+
+- **Cause:** a line's place counts from the start of its own archive, and the launcher's list is made behind the real-cars pack's data (3,581,126,640 bytes in `levels`, 131,084,112 in `packs`). A package has none of that in front, so every read went 3.58 GB past its data.
+- **Fixed:** every line moved back by that much; installers unchanged. An installed old one is repaired by running the new 1-Install.cmd. Proof of the numbers: with them the three archives start on a 4K boundary with `9FPR`.
+- **Why the tests missed it:** they read the files back with the packages' own wrong base. Now a small program named vodka.exe loads the real `opensix_lite.dll` on a scratch folder and reads every entry through it: old 0 of 129 with the friend's error code, new all of them, each package alone and together.
+- **For such a test:** the loader wants the archives' first bytes and their ends (sparse files with both do), logs beside the program, and serves only reads on a synchronous handle that name their offset; overlapped handles go past it.
+- Order: the CBR refuses to go in after the ZX-6R (it sees the sticker file changed). CBR first.
+- **Not seen in a real game yet.** Tools stay on the PC (`zx6r/share`: `rebase.py`, `host.cs`, `loader-test.py`, `rigtest.ps1`).
