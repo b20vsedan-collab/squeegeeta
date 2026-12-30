@@ -1,6 +1,6 @@
 -- Offline synthetic native/UI mock: run from repository root in Lua.
 -- Intentionally removes coroutine to reproduce VISE 0.9.10 restrictions.
-local M=assert(loadfile("scripts/mods/wheelie_pose_math.luau"))()
+local M=assert(loadfile("scripts/mods/stuntzmode/wheelie_pose_math.luau"))()
 local ref={}
 local function p(n,x,y,z) ref[n]={p={x,y,z},q={0,0,0,1}} end
 p("ROOT",0,0,0)
@@ -25,7 +25,7 @@ local watchOffset={p={0,.245,.008},q={0,0,0,1}}
 ref.Watch_Root=M.worldof(ref.L_Forearm,watchOffset)
 local watchParked=false
 local rear={0,-.42,.24}
-local code=assert(io.open("scripts/mods/wheelie_stance.luau")):read("*a")
+local code=assert(io.open("scripts/mods/stuntzmode/wheelie_stance.luau")):read("*a")
 local tags={}
 for name,tag in code:match("local TAG=(%b{})"):gmatch("([%w_]+)=(%d+)") do tags[tonumber(tag)]=name end
 math.atan2=math.atan
@@ -286,7 +286,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not lowFoot and pitch>=35 or not s:find("reference refreshed",1,true),"captured dangling launch foot");assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
-local R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
+local R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))()
 
 local ui={hud=function(fn)hud=fn;return {} end,hints=function(rows)error("virtual XInput must not choose Xbox glyphs") end,
  draw={width=function()return 1920 end,shape=function(n)assert(n=="circle");shapes=shapes+1 end,cap_size=function()return 22 end,rect=function()end,text=function(s)label=s;labels[s]=true end},
@@ -634,7 +634,7 @@ local function hipBend(s) local a=M.unit(M.sub(posed[s.."_Foot"].p,posed[s.."_Th
  return math.deg(math.atan(u[2],u[3])+math.atan(a[2],-a[3])) end
 assert(rootTurned,"hips never turned")
 for _,takes in ipairs({true,false}) do
- rootTurns=takes;R=assert(loadfile("scripts/mods/wheelie_stance.luau"))()
+ rootTurns=takes;R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))()
  R.bind_ui(ui,function()return menu end)
  fp=false;posed=nil;activeRows={};pitch=9;onground=true;step(30);pitch=60;onground=false;step(130);squarePressed=true;step(60)
  for i=1,150 do step(1);if i>20 then for _,n in ipairs({"L_Toe0","R_Toe0","L_Hand","R_Hand"}) do local e=M.length(M.sub(posed[n].p,hold[n]));assert(e<.03,n.." slipped while the hips turned "..e) end end end

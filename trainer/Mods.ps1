@@ -19,12 +19,15 @@ function Test-AllowedProgram([string]$rel) {
 }
 function Get-ModRelease($id) {
     $repo=$script:packages[$id][0]
-    $release=Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{'User-Agent'='SqueegeetaTrainer'} -TimeoutSec 30
+    # (A package with a tag and a checksum of its own stays at that release.)
+    $tag=$script:packages[$id][3]
+    $release=Invoke-RestMethod "https://api.github.com/repos/$repo/releases/$(if ($tag) { "tags/$tag" } else { 'latest' })" -Headers @{'User-Agent'='SqueegeetaTrainer'} -TimeoutSec 30
     $assets=@($release.assets | Where-Object { $_.name -match $script:packages[$id][1] })
     if ($id -eq 'Weather' -and $assets.Count -gt 1) { $assets=@($assets|Where-Object name -eq 'DynamicWeatherSeasons.asi') }
     if ($assets.Count -ne 1) { throw "No unique Windows download for $repo at $($release.tag_name)" }
     $asset=$assets[0]
     if (!$asset.browser_download_url.StartsWith("https://github.com/$repo/releases/download/",[StringComparison]::OrdinalIgnoreCase) -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$' -or $asset.size -gt 1GB) { throw "Unexpected URL, size or missing release digest for $repo" }
+    if ($tag -and $asset.digest -ne "sha256:$($script:packages[$id][4])") { throw "$repo $tag is not the file this launcher knows." }
     return $asset
 }
 function Expand-ModZip($file,$to) {

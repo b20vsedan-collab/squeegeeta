@@ -1,6 +1,6 @@
 -- Standalone regression: run from repository root with Lua (or an equivalent
 -- interpreter exposing loadfile). Entirely synthetic skeleton, no game data.
-local M=assert(loadfile('scripts/mods/wheelie_pose_math.luau'))()
+local M=assert(loadfile('scripts/mods/stuntzmode/wheelie_pose_math.luau'))()
 local v=M.v
 local function near(a,b,t) assert(math.abs(a-b)<(t or 0.0001),tostring(a)..' vs '..tostring(b)) end
 for _,hz in ipairs({30,60,120}) do

@@ -21,14 +21,21 @@ function Show-SqModDetails($id) {
     $script:sqKeys.Text=$info[2].Replace('|',[Environment]::NewLine)
     $script:sqExtra.Text=$info[3]
     $script:sqMusic.Visible=$id -eq 'CustomRadio'
+    $script:sqExtra.Height=$(if ($id -eq 'CustomRadio') {81} else {112})
 }
 function Update-SqModSummary {
     $solo=$script:sqSession.SelectedIndex -eq 1
     $active=0
+    $alone=$script:modSwitch['Wheelies'].SelectedIndex -ne 1
     foreach ($key in $script:sqTitles.Keys) {
-        if ($script:modSwitch[$key].SelectedIndex -eq 1) { $active++ }
-        $script:modSwitch[$key].Enabled=!$solo
+        $idle=$key -eq 'StuntzMode' -and $alone   # an add-on, nothing without Twelve O'Clock
+        if ($script:modSwitch[$key].SelectedIndex -eq 1 -and !$idle) { $active++ }
+        $script:modSwitch[$key].Enabled=!$solo -and !$idle
         $script:sqTitles[$key].Visible=!$solo
+        if ($key -eq 'StuntzMode' -and $script:sqBadges[$key].Text) {
+            $script:sqBadges[$key].Text=if ($idle) {'Needs the above'} else {'Installed'}
+            $script:sqBadges[$key].ForeColor=if ($idle) {[SqSkin]::Muted} else {[SqSkin]::Teal}
+        }
         $script:sqPaused[$key].Visible=$solo
     }
     $script:sqSummary.Text=if ($solo) { 'VISF only   /   Other mods paused' } else { "$active of $($script:sqCards.Count) extras on   /   Select a name for controls" }
@@ -47,7 +54,8 @@ function Add-SqModLibrary($Settings) {
     if (!$script:modSwitch) { $script:modSwitch=@{} }
     $script:sqTitles=@{}; $script:sqBadges=@{}; $script:sqPaused=@{}
     $script:sqCards=[ordered]@{
-        Wheelies=@('Wheelies','Balance a bike, quad or bicycle on one wheel. Invite a crew to ride with you.','Lift   Stick back + gas or Ctrl + W|Swerve   Hold horn and flick the stick|Crew   Hold D-pad right and tap L1|Settings   F12 or D-pad down + L1','With the wheel up: Circle knee-knocker, Square stand on the back seat, Triangle spreader; the same button again sits down. None of the three kicks, brakes or jumps off until you land. R3 still looks back. By ywsav; uses VISE.')
+        Wheelies=@('Twelve O''Clock','Slow, controlled wheelies. Balance a bike, quad or bicycle on one wheel. Invite a crew to ride with you.','Lift   Stick back + gas or Ctrl + W|Swerve   Hold horn and flick the stick|Crew   Hold D-pad right and tap L1|Settings   F12 or D-pad down + L1','The wheelie mod itself, by ywsav. Install / update downloads it from its own page; uses VISE. StuntzMode below adds rider poses to it.')
+        StuntzMode=@('StuntzMode','Rider poses for your wheelies, by SqueeGTA. An add-on: Twelve O''Clock has to be on for it to work.','Circle   Knee-knocker|Square   Stand up on the back seat|Triangle   Spreader, up on the gas tank|Same button again   Sit back down','Use them once the wheel is up. The rider moves with the bike and watches the road. No kicking, braking or jumping off by accident until you land. With Knee Down on, first person follows your head. Nothing to download: it comes with Update + reload.')
         KneeDown=@('Knee Down','A first-person motorcycle camera that follows turns, braking, bumps and lean.','F7   Switch first and third person|Right stick   Look around','Manual download. Leave the Knee Down ZIP from libertycity.net in Downloads. Tune bike_camera.luau in mods-session\bin\scripts. By mrbobmac.')
         BetterGps=@('Better GPS','Route guidance with road arrows, shorter routes and minimap zoom.','Home   Open navigation settings|Arrow keys   Move and adjust','Smart routing can send you against one-way traffic. Choose Legal to follow road rules. x3GPS by Alexr03.')
         Dashboard=@('Dashboard','Speed, revs, fuel and warning lights for the vehicle you are driving.','\   Edit or save layout|Arrows and J / K   Move and resize|L   Switch units in edit mode|J / K   Indicators    L   Lights    ]   Lock','Seat belt is apostrophe. Unbuckle before exiting. Semicolon turns on hazards. US keyboard bindings. By Valenza.dev.')
@@ -77,13 +85,15 @@ function Add-SqModLibrary($Settings) {
         if ($group) {
             $heading=New-SqModWidget $box Label $group 0 $y 400 26
             $heading.ForeColor=[SqSkin]::Pink
-            $y+=28
+            $y+=27
         }
-        $b=New-SqModWidget $box Button ('  '+$script:sqCards[$key][0]) 0 $y 173 31
+        # (An add-on stands in under the mod it needs.)
+        $in=if ($key -eq 'StuntzMode') {16} else {0}
+        $b=New-SqModWidget $box Button ('  '+$script:sqCards[$key][0]) $in $y (173-$in) 30
         $b.Tag=$key; $b.TextAlign='MiddleLeft'
         $b.Add_Click({ Show-SqModDetails $this.Tag })
         $script:sqTitles[$key]=$b
-        $script:sqPaused[$key]=New-SqModWidget $box Label $script:sqCards[$key][0] 9 $y 162 31
+        $script:sqPaused[$key]=New-SqModWidget $box Label $script:sqCards[$key][0] (9+$in) $y (162-$in) 30
         $script:sqPaused[$key].ForeColor=[SqSkin]::Muted
         $script:sqBadges[$key]=New-SqModWidget $box Label '' 183 $y 110 30
         $c=New-Combo @((Item 'Off' '0'),(Item 'On' '1')) $Settings.$key
@@ -102,7 +112,7 @@ function Add-SqModLibrary($Settings) {
             Show-SqModDetails $id
             Update-SqModSummary
         })
-        $y+=36
+        $y+=33
     }
     $script:sqInfo=New-SqModWidget $box Panel '' 409 46 421 326
     $info=$script:sqInfo

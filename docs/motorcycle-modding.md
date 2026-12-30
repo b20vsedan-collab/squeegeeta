@@ -174,7 +174,7 @@ and the collision hulls are up to 13 cm off.
 
 1. `python scripts/car-tools/prep/seat-shape.py <full-detail body>` prints the profile over the middle of the bike and four numbers: `step` (y of the back seat's front edge), `seat` (z of the rider's cushion before it),
    `pad` (z of the back seat where boots go), `tank` (y and z of its top). Check them against the profile.
-2. Add a line under the donor in `scripts/mods/bike_seats.luau`: `["own.<key>"]={...}`. The donor is known by its rear seat bone, which a converted bike keeps.
+2. Add a line under the donor in `scripts/mods/stuntzmode/bike_seats.luau`: `["own.<key>"]={...}`. The donor is known by its rear seat bone, which a converted bike keeps.
 3. In the game, vise.log says "seats of this bike measured (own.<key>)". "estimated" means the line wasn't found; poses still work, a few centimetres off.
 
 ## In the game, once each

@@ -1,0 +1,28 @@
+# StuntzMode
+
+Rider poses for wheelies in GTA VI's story mode. Our own add-on to [Twelve O'Clock](https://github.com/ywsav/twelve-oclock) by ywsav, which makes
+the wheelies: **Twelve O'Clock has to be on, StuntzMode does nothing without it.** Nothing of Twelve O'Clock is in this repository.
+
+With the wheel in the air:
+
+| Button | Pose |
+|---|---|
+| Circle / B | Knee-knocker |
+| Square / X | Stand up, both feet on the back seat |
+| Triangle / Y | Spreader, up on the gas tank |
+| The same button again | Sit back down |
+
+- Straight from one pose to another. The rider moves with the bike and watches the road ahead.
+- None of the three buttons kicks, brakes or jumps off the bike until you land. R3 still looks back.
+- Every bike is measured as you ride it; the CBR600RR and the ZX-6R of the Cars tab have measured seats (`bike_seats.luau`).
+- With Knee Down on, first person follows the rider's head.
+
+## Getting it
+
+It is part of the launcher. **Update + reload** brings the newest one; there is no download of its own. On the Mods tab, turn on Twelve O'Clock, press
+**Install / update** once, and leave StuntzMode on. Play puts it on top of Twelve O'Clock's script in the session's own copy, never in the download.
+It is made for Twelve O'Clock 1.1.0, and the launcher stays at that version.
+
+Files: `wheelie_stance.luau` (buttons, poses, first person), `wheelie_pose_math.luau` (the measuring and fitting), `bike_seats.luau`. How it is
+attached: `Set-SqTwelveStance` in `scripts/StoryMods.ps1`. In the engine: `crates/larp-hle/src/fov.rs`, `wheelie_view.rs`, `clothes.rs`.
+Licence: GPL-3.0-or-later, as the rest of this repository.

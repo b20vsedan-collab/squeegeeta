@@ -25,7 +25,7 @@ function Capture-ModPage($name) {
     $image.Save((Join-Path $Out "$name.png"))
     $image.Dispose()
 }
-if ($help.Visible -or $script:sqTitles.Count -ne 10 -or $script:sqSession.SelectedIndex -ne 0) { throw 'Initial view' }
+if ($help.Visible -or $script:sqTitles.Count -ne 11 -or $script:sqSession.SelectedIndex -ne 0) { throw 'Initial view' }
 foreach ($id in $script:sqTitles.Keys) {
     $script:sqTitles[$id].PerformClick()
     if ($script:sqTitle.Text -ne $script:sqCards[$id][0]) { throw "Wrong help for $id" }
@@ -44,6 +44,12 @@ $script:modSwitch.CustomRadio.SelectedIndex=0
 foreach ($id in 'CustomRadio','Homestead','RealFlorida','KneeDown','BetterGps','Emotes') { $script:modSwitch[$id].SelectedIndex=1 }
 $script:sqTitles.CustomRadio.PerformClick()
 if (!$script:sqMusic.Visible) { throw 'Music folder missing' }
+$script:modSwitch.Wheelies.SelectedIndex=0; $script:modSwitch.StuntzMode.SelectedIndex=1
+if ($script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -contains 'StuntzMode') { throw 'StuntzMode without Twelve O''Clock' }
+Capture-ModPage 'stuntz-needs'
+$script:modSwitch.Wheelies.SelectedIndex=1
+if (!$script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -notcontains 'StuntzMode') { throw 'StuntzMode with Twelve O''Clock' }
+$script:sqTitles.StuntzMode.PerformClick(); Capture-ModPage 'stuntz'; $script:sqTitles.CustomRadio.PerformClick()
 Capture-ModPage 'story'
 $script:sqSession.SelectedIndex=1
 $s=Get-Chosen

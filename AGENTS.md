@@ -2549,3 +2549,15 @@ Batch 204's clothes were seen right in that clip (Jason, side views of every pos
   since. What writes it each tick was not found (nothing refers to it directly but a start-up copy at 0x5715807 and 0x5DB2BD0). The raised nearest distance of Batch 203 is gone: it cut the forearm.
 - Tested: Lua tests with new cases, Rust units, Windows compile, 8 s of rough riding per pose for six measured riders. **Not seen in the game.** Look at: hair with the arm in view, shadows and sound in a first-person pose
   (they read the same frame), log lines "shared with the title's own camera frame" or "is not where it was".
+
+## Batch 211 - StuntzMode: our wheelie poses are a mod of their own (30 December)
+
+The user: "seperate my addon from the wheelies mod ... include my mod with in my repo", named StuntzMode, under the wheelie mod by its real name, which it needs.
+
+- The Mods tab lists **Twelve O'Clock** (setting key still `Wheelies`; never rename it) and under it **StuntzMode** (key `StuntzMode`, default '1': it counts only with Twelve O'Clock on, so nobody's game
+  changed). Files moved from `scripts/mods/` to `scripts/mods/stuntzmode/`. Update + reload brings them; Install / update is only for Twelve O'Clock.
+- It is still appended to the session's copy of Twelve O'Clock's script at Play (it reads that script's bike, stick and menu; VISE keeps scripts apart). Off: the author's script untouched, our library files
+  removed, no `LARP_WHEELIE_VIEW_FILE`.
+- **Twelve O'Clock is pinned to v1.1.0** with its checksum (`$script:packages['Wheelies']`, entries 4 and 5; `trainer/Mods.ps1` Get-ModRelease). A newer release would have refused our part. To move: read it, run
+  `Test-WheelieStance.ps1` on it, then change tag and checksum.
+- vise.log says "StuntzMode: ready"; the launcher's line after a session says whether each of the two worked.

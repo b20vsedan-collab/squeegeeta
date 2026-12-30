@@ -138,7 +138,9 @@ $script:sqFlorida = @{
 }
 # The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
 $script:sqMods = [ordered]@{
-    Wheelies = @{ Name = 'Wheelies'; Test = { param($Stage) Test-SqWheelies $Stage } }
+    Wheelies = @{ Name = 'Twelve O''Clock'; Test = { param($Stage) Test-SqWheelies $Stage } }
+    # (12-30, user: our own part of the wheelies apart from the download.) Ours, in this repository: mods\stuntzmode. It is there after every update.
+    StuntzMode = @{ Name = 'StuntzMode'; Test = { param($Stage) Test-SqStuntz } }
     CustomRadio = @{ Name = 'Custom radio'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqRadio $Stage) } }
     SpotifyApp = @{ Name = 'Spotify App'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqSpotify $Stage) } }
     Dashboard = @{ Name = 'Dashboard'; Test = { param($Stage) Test-SqPackage $Stage 'VISE' } }
@@ -154,7 +156,8 @@ $script:sqMods = [ordered]@{
 $script:sqViseMods = 'Wheelies', 'CustomRadio', 'SpotifyApp', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown', 'RealFlorida'
 function Get-SqModsOn($s) {
     # Also enforce exclusion for settings saved outside the UI (Spotify wins if both are on).
-    @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' -and ($_ -ne 'CustomRadio' -or $s.SpotifyApp -ne '1') })
+    # StuntzMode is an add-on to Twelve O'Clock (the key Wheelies): on its own it is nothing.
+    @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' -and ($_ -ne 'CustomRadio' -or $s.SpotifyApp -ne '1') -and ($_ -ne 'StuntzMode' -or $s.Wheelies -eq '1') })
 }
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
@@ -403,6 +406,8 @@ function Test-SqPackage([string]$Stage, [string]$Id) {
     Test-Path -LiteralPath (Join-Path $Stage "packages\$Id\$($r.folder)\payload")
 }
 function Test-SqWheelies([string]$Stage) { (Test-SqPackage $Stage 'VISE') -and (Test-SqPackage $Stage 'Wheelies') }
+$script:sqStuntzFiles = 'bike_seats.luau', 'wheelie_pose_math.luau', 'wheelie_stance.luau'
+function Test-SqStuntz { -not @($script:sqStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\stuntzmode\$_") }).Count }
 
 # One file, resumed where an earlier try stopped, its size and checksum checked.
 function Get-SqFile([string]$Url, [string]$To, [long]$Size, [string]$Sha, [string]$What, $Shared) {
@@ -491,10 +496,10 @@ function Move-SqFile([string]$From, [string]$To) {
     Move-Item -LiteralPath $From -Destination $To
 }
 
-# VISE or Twelve O'Clock: the newest release, its checksum checked.
+# VISE: the newest release. Twelve O'Clock: 1.1.0, the one StuntzMode is made for (a newer one is tried here first). Checksums checked.
 function Install-SqPackage([string]$Stage, [string]$Id, [string[]]$Want, [string]$Saying, [bool]$Refresh, $Shared) {
     if ($Shared.cancel) { throw 'Stopped.' }
-    $script:packages['Wheelies'] = @('ywsav/twelve-oclock', '^Twelve-OClock-[\d.]+\.zip$', 'TwelveOClock')
+    $script:packages['Wheelies'] = @('ywsav/twelve-oclock', '^Twelve-OClock-[\d.]+\.zip$', 'TwelveOClock', 'v1.1.0', '5e8c94bb87db76670ae2a2af85b3de49ea643836b2cb91d8923415b481acbe46')
     $Shared.message = $Saying
     $record = Get-ModPackage $Stage $Id $Refresh
     $file = "$Stage\packages\$Id\installed.json"
@@ -958,10 +963,10 @@ have_last, have_offset, last_veh = false, false, veh
     }
     return $fixed
 }
-# Append our original pose controller to the checked local Twelve O'Clock
+# StuntzMode: append our original pose controller to the checked local Twelve O'Clock
 # session. The vendor download, wheelie physics and settings are not edited.
 function Set-SqTwelveStance([string]$Text, [bool]$Camera, [string]$Bikes) {
-    # Which own models are picked: the poses use their measured seats (mods\bike_seats.luau).
+    # Which own models are picked: the poses use their measured seats (mods\stuntzmode\bike_seats.luau).
     $Bikes = @($Bikes -split ',' | Where-Object { $_ -match '^\w+=own\.\w+$' }) -join ','
     $marker = '-- sq-wheelie-stance begin'
     $at = $Text.IndexOf($marker, [StringComparison]::Ordinal)
@@ -974,11 +979,11 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera, [string]$Bikes) {
     $defaultOld = 'local STANDARD = { on = true, height ='
     $defaultNew = 'local STANDARD = { on = true, stances = true, height ='
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
-    $menuRow = 'toggle("Rider Stances", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuRow = 'toggle("StuntzMode", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
     $menuNewLF = $menuOld + "`n                " + $menuRow
     $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
     # Whatever an earlier version of ours wrote there goes first.
-    $Text = [regex]::Replace($Text.Replace($defaultNew, $defaultOld), '\r?\n                toggle\("Rider Stances", "stances", "[^"\r\n]*"\),', '')
+    $Text = [regex]::Replace($Text.Replace($defaultNew, $defaultOld), '\r?\n                toggle\("(?:Rider Stances|StuntzMode)", "stances", "[^"\r\n]*"\),', '')
     foreach ($anchor in $defaultOld, $menuOld) {
         if ([regex]::Matches($Text, [regex]::Escape($anchor)).Count -ne 1) { throw "Twelve O'Clock stance: settings anchors changed; leaving native mod unchanged" }
     }
@@ -994,6 +999,7 @@ if sqPoseOK and type(sqPose) == "table" then
         sqPose.tick(dt, bike, kind, dial.on and dial.stances == true and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__, dial.height)
     end)
     if vise.on_unload then pcall(vise.on_unload, function() sqPose.reset() end) end
+    vise.log("StuntzMode: ready")
 else
     vise.log("Squeegeeta wheelie stance unavailable: " .. tostring(sqPose))
 end
@@ -1006,8 +1012,8 @@ function Repair-SqTwelveStance([string]$Stage, [bool]$Camera, [string]$Bikes) {
     $original = [IO.File]::ReadAllText($file)
     try { $fixed = Set-SqTwelveStance $original $Camera $Bikes }
     catch { Write-Warning $_.Exception.Message; return }
-    foreach ($name in 'bike_seats.luau', 'wheelie_pose_math.luau', 'wheelie_stance.luau') {
-        Copy-SqNewer (Join-Path $script:sqScripts "mods\$name") (Join-Path $Stage "bin\scripts\lib\$name")
+    foreach ($name in $script:sqStuntzFiles) {
+        Copy-SqNewer (Join-Path $script:sqScripts "mods\stuntzmode\$name") (Join-Path $Stage "bin\scripts\lib\$name")
     }
     if ($fixed -ceq $original) { return }
     $time = [IO.File]::GetLastWriteTimeUtc($file)
@@ -1206,7 +1212,7 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
             . "$Scripts\..\trainer\Mods.ps1"
             . "$Scripts\StoryMods.ps1"
             if ($Mods | Where-Object { $_ -in $script:sqViseMods }) { Install-SqPackage $Stage 'VISE' @('vise_core.dll', 'xinput1_4.dll', 'vise-luau.asi') 'Getting VISE, which runs these mods' $Refresh $Shared }
-            if ($Mods -contains 'Wheelies') { Install-SqPackage $Stage 'Wheelies' @('TwelveOClock.luau') 'Wheelies: getting Twelve O''Clock' $Refresh $Shared }
+            if ($Mods -contains 'Wheelies') { Install-SqPackage $Stage 'Wheelies' @('TwelveOClock.luau') 'Getting Twelve O''Clock' $Refresh $Shared }
             if ($Mods -contains 'SpotifyApp') { Install-SqSpotify $Stage $Shared }
             elseif ($Mods -contains 'CustomRadio') { Install-SqRadio $Stage $Shared }
             if ($Mods -contains 'Emotes') { Install-SqEmotes $Stage $Shared }
@@ -1372,8 +1378,10 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     if ($Mods -contains 'Wheelies') {
         $from = & $payload 'Wheelies' 'TwelveOClock.luau'
         foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File -Filter *.luau) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\$($f.FullName.Substring($from.Length + 1))") }
-        Repair-SqTwelveStance $stage ($Mods -contains 'KneeDown') (@($Cars) -join ',')
+        # (Its script was put back as its author has it just above: without StuntzMode it stays so.)
+        if ($Mods -contains 'StuntzMode') { Repair-SqTwelveStance $stage ($Mods -contains 'KneeDown') (@($Cars) -join ',') }
     }
+    if ($Mods -notcontains 'StuntzMode') { foreach ($n in $script:sqStuntzFiles) { if (Test-Path -LiteralPath "$bin\scripts\lib\$n") { Remove-Item -LiteralPath "$bin\scripts\lib\$n" -Force } } }
     if ($Mods -contains 'Dashboard') { foreach ($f in Get-ChildItem -LiteralPath "$script:sqScripts\dashboard\painel_carro" -File) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\painel_carro\$($f.Name)") } }
     if ($Mods -contains 'Emotes') {
         # Party mode as its author has it moves up to 500 people within 500 m, which costs the processor a lot: 40 within 60 m
@@ -1478,7 +1486,7 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
     # What each of VISE's writes there once it runs.
-    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; SpotifyApp = "(?s)(?=.*loaded plugin 'spotify_phone\.asi')(?=.*loaded (?:plugin|plain ASI) 'vi_radio\.asi')"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
+    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; StuntzMode = 'StuntzMode: ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; SpotifyApp = "(?s)(?=.*loaded plugin 'spotify_phone\.asi')(?=.*loaded (?:plugin|plain ASI) 'vi_radio\.asi')"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
     foreach ($m in $ready.Keys) { if ($m -in (Get-SqModsOn $Run.Settings)) { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { if ($m -eq 'SpotifyApp') {'plugins loaded.'} else {'worked.'} } else { 'did not start.' })" } }
     if ($Run.Settings.Homestead -eq '1') {
         $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue
@@ -1572,7 +1580,7 @@ function Add-SqModsPage($Settings) {
         try {
             Remove-SqMods $modsHome (Split-Path -Parent (Get-GameExe))
             $script:sqSession.SelectedIndex=0
-            $script:modCars.SelectedIndex = 0; $script:modLogos.SelectedIndex = 0; foreach ($c in $script:modSwitch.Values) { $c.SelectedIndex = 0 }
+            $script:modCars.SelectedIndex = 0; $script:modLogos.SelectedIndex = 0; foreach ($k in $script:modSwitch.Keys) { if ($k -ne 'StuntzMode') { $script:modSwitch[$k].SelectedIndex = 0 } }
             Save-Settings (Get-Chosen)
             & $say 'The mods are gone. Play is the normal game.'
         } catch { & $say "Mods: $($_.Exception.Message)" }

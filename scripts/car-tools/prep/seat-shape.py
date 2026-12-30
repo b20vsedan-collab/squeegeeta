@@ -1,4 +1,4 @@
-"""Where a motorcycle's seats and tank are, for scripts/mods/bike_seats.luau (the wheelie poses).
+"""Where a motorcycle's seats and tank are, for scripts/mods/stuntzmode/bike_seats.luau (the wheelie poses).
 
 python seat-shape.py <the body's full-detail level, exported as for the other tools here (streams.py)> [...]
 

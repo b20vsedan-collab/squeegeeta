@@ -126,7 +126,7 @@ function Set-ViceHookInFrame($Mods) {
 # Left out: what is each launcher's own (FPS counter, sound, engine and build choices, one-time marks, test recordings).
 $script:storyKeepOwn = 'TrainerMode','Overlay','AudioDeviceId','AudioDeviceName','Volume','Engine2','Pgo3','Profile',
     'ProfileKey','Profile101','Capture102','City102','Trial104','AbTest13','ZipLogs','SettingsReset1','LampShadows1',
-    'VodkaNvProfile1','NvProfile1','NvProfile2','RecordThreadsLast','VisfSolo','SpotifyApp','RealCars','CarPicks','RealLogos','Wheelies','CustomRadio','Dashboard','Emotes','Homestead','ExtendedShops','BetterGps','RealFlorida','KneeDown','TrueKeys'
+    'VodkaNvProfile1','NvProfile1','NvProfile2','RecordThreadsLast','VisfSolo','SpotifyApp','RealCars','CarPicks','RealLogos','Wheelies','StuntzMode','CustomRadio','Dashboard','Emotes','Homestead','ExtendedShops','BetterGps','RealFlorida','KneeDown','TrueKeys'
 function Get-StorySettings($File, $s, $Defaults) {
     if (!(Test-Path -LiteralPath $File)) { return $null }
     try { $saved = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
@@ -147,7 +147,7 @@ function Get-StorySettings($File, $s, $Defaults) {
 # are.
 # (12-30, user: the Trainer and its mods in parity with story mode.) One set of story mods for both launchers: their switches
 # are in story mode's settings.json, the Trainer reads and writes them there. Only these keys, nothing else of that file.
-$script:storyModKeys = 'RealCars','CarPicks','RealLogos','Wheelies','CustomRadio','SpotifyApp','Dashboard','Emotes','Homestead','ExtendedShops','BetterGps','RealFlorida','KneeDown','TrueKeys','Vignette','ColorTint'
+$script:storyModKeys = 'RealCars','CarPicks','RealLogos','Wheelies','StuntzMode','CustomRadio','SpotifyApp','Dashboard','Emotes','Homestead','ExtendedShops','BetterGps','RealFlorida','KneeDown','TrueKeys','Vignette','ColorTint'
 function Read-StoryMods($File, $s, $Defaults) {
     $s.VisfSolo = '0'   # (a session of its own, without the Trainer)
     if (!(Test-Path -LiteralPath $File)) { return }
