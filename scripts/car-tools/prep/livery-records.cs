@@ -11,7 +11,18 @@ using var inner=ar.OpenNested(nested);var file=inner.EntriesByJoaat()[id];var da
 var block=Gta6Pso.LoadResource(data,flags).Blocks.Single(b=>b.TypeHash==0xB07176AB);
 int Record(uint h)=>Enumerable.Range(0,block.Length/208).Select(k=>block.Offset+8+k*208).Single(i=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i))==h);
 int from=Record(Convert.ToUInt32(args[3],16));
-foreach(var a in args.Skip(4)){var p=a.Split('=');int into=Record(Convert.ToUInt32(p[0],16));
+foreach(var a in args.Skip(4)){var p=a.Split('=');
+ // id<paint ID>=<other ID>: that number of the model's gets the other's own material (12 bytes a number, and its place in the common list), so faces can have a colour no respray reaches.
+ if(p[0].StartsWith("id")){int to_=int.Parse(p[0][2..]),of=int.Parse(p[1]);
+  var tables=Enumerable.Range(0,data.Length/4-768).Select(k=>k*4).Where(k=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(k+4))==0xBBE2B9FD&&Enumerable.Range(0,256).All(n=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(k+12*n+4))==0xBBE2B9FD&&BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(k+12*n+8))==0xE4DF46D5)).ToList();
+  if(tables.Count!=1)throw new Exception($"{tables.Count} paint tables");int table=tables[0];
+  uint Of(int n)=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(table+12*n));ushort At(int k,int n)=>BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(k+2*n));
+  // The places: 256 short numbers, the same for the same material and another for another.
+  var places=Enumerable.Range(0,data.Length/8-64).Select(k=>k*8).Where(k=>Enumerable.Range(0,256).All(n=>At(k,n)<8192)&&Enumerable.Range(0,256).Select(n=>(Of(n),At(k,n))).Distinct().Count()==Enumerable.Range(0,256).Select(Of).Distinct().Count()&&Enumerable.Range(0,256).Select(n=>At(k,n)).Distinct().Count()==Enumerable.Range(0,256).Select(Of).Distinct().Count()).ToList();
+  if(places.Count!=1)throw new Exception($"{places.Count} lists of places");
+  Console.WriteLine($"ID {to_}: {Of(to_):X8} {At(places[0],to_)} -> {Of(of):X8} {At(places[0],of)}");
+  data.AsSpan(table+12*of,12).ToArray().CopyTo(data,table+12*to_);BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(places[0]+2*to_),At(places[0],of));continue;}
+ int into=Record(Convert.ToUInt32(p[0],16));
  // <record>=~<index picture>: one whose colours the player picks. It stays as it is but for that picture; the game's pattern of scales under it goes, and its own logos.
  if(p[1][0]=='~'){BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+16),Convert.ToUInt64(p[1][1..],16));BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+24),0);
   if(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(into+8))==0x8F7EB896EFF2D002)BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),0x790E7AE74F998CD9);

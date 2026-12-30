@@ -182,10 +182,13 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
   (hard edges, BC7, no empty places). The colours are entries 16 + n of the record's palette; the ones at +8 are entries n. Use the numbers the game's own picture for that record uses, 0 to 2 or 1 to 4. `livery-records.cs`:
   `<record>=~<picture>`; it also takes out the game's pattern of scales (8F7EB896EFF2D002 at +8) and its logos (+24). `livery-pictures.cs`: a raw file named `.idx`. Three-tone versions of the finished liveries come out by
   sorting their colours into 0, 1, 2. The Carbon RS has them too: not done for the ZX-6R. The Double-T wasn't looked at.
-- **A design on every bike by default.** Without a livery there is no picture on the paint at all. The stock bike has a *default sticker* (item 0C5CF9A9, slot 2B768E01) which every bike wears, and the liveries carry a piece that throws it out:
-  type 51AAB7C1, with A814E988 + an item (F9C5B06D) or B5B07125 + a slot (EE36D320). So: put a livery's paint (the 44CC9D8C record, EC0714F0) into the sticker's list, and one of those pieces into every livery that had none.
-  `design` and `designswap` do it in place, nothing grows. Bikes that spawn by chance get theirs from the vehicle's own definition (FC1C7000, 1725B490): on the SFB 1000 it always picks one of the twelve patterns. `default` makes that
-  one livery. Traffic's ready-made bikes: `preset`. **Not seen in the game yet:** whether paint works from the sticker's slot (`default` and `preset` don't need that).
+- **A design on every bike by default belongs in the bodywork.** Without a livery there is no picture on the paint at all. V1.2 tried it with items: the livery's paint in the stock *default sticker* (item 0C5CF9A9, slot 2B768E01) does
+  **not** show, and a livery given to spawned bikes is thrown off by the first respray (both seen). V1.3: the lettering's faces get a **paint number of their own that no shop entry repaints**. `prep/lettering-ids.py` gives the faces
+  under a design's white and grey places the IDs 200 and 201 in every body and level (they must be faces of their own, no corner shared with the panel: it stops if one is); `livery-records.cs` `id200=1 id201=3` gives those numbers the
+  white and the grey of IDs 1 and 3 in the model's own table (12 bytes a number, and 256 short places after it). They stay in the livery's material with their place on the sheet, so any livery covers them. Only a transparent one
+  ("Finish Line") lets them through. Take the forced liveries out again: `preset <preset> <item> -`, `default <slot> <item> -`.
+- **What throws the default sticker out** is a piece of type 51AAB7C1 in a livery, with A814E988 + an item (F9C5B06D) or B5B07125 + a slot (EE36D320). Bikes that spawn by chance get theirs from the vehicle's own definition
+  (FC1C7000, 1725B490): on the SFB 1000 it always picked one of the twelve patterns.
 - **A picture of one colour must be a small one** (64 x 64, streamed parts 0; `livery-pictures.cs` does it). Seen: scrolling the lettering colours crashed the game. The crash (`+0xfd193`, reading at index -1) is the
   texture streamer giving parts back; its register rdx less r12, over 8, is the texture's place in the file: 1744, a silver of 4096 x 4096. All 12 were such. That the game's own small ones have no parts is in the files; why the
   streamer lost count is a guess (a part of 800 bytes is there before the one before it is given back).

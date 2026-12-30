@@ -7,9 +7,9 @@ unresolved failures, and the next concrete step.
 ## CBR1000RR (Fireblade) V1 on the SFB 1000 (Batch 213)
 
 A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr1000rrr` entry are gone. One entry, key `fireblade`, "Honda CBR1000RR (Fireblade)". Work folder on the user's PC: `SqueeGTA\fireblade-v1`
-(`build.py` makes `packs`; `packs3` is V1.2, a copy of it). How and what was learned: docs/motorcycle-modding.md, "A third bike".
+(`build.py` makes `packs`; `packs4` is V1.3, a copy of it). How and what was learned: docs/motorcycle-modding.md, "A third bike".
 
-- `scripts/CrxLocal.ps1`: two rows, from the first Fireblade pack and from ZX-6R V2, backup `own-cars-before-cbr1000rr`, one from V1 (`...-v11`) and one from V1.1 (`...-v12`), all to `fireblade-v1\packs3`. A live older pack whose upgrade is missing keeps its own hash at Play.
+- `scripts/CrxLocal.ps1`: two rows, from the first Fireblade pack and from ZX-6R V2, backup `own-cars-before-cbr1000rr`, one from V1 (`...-v11`), one from V1.1 (`...-v12`) and one from V1.2 (`...-v13`), all to `fireblade-v1\packs4`. A live older pack whose upgrade is missing keeps its own hash at Play.
 - 117 shop part files: three exhausts, tail tidy, mirror delete, everything else moved. Six designs (sprayed with black lettering, 2024 Fireblade, Fireblade 2020, matte black RR-R, white lettering, plain) and 12 in the player's own colours.
 - Tested: all 120 files read back from the pack, every other vehicle's model identical to ZX-6R V2's; meshlet numbers right; renders of four designs with different shop parts; grips, dash and lamps against the donor's;
   both upgrades in scratch folders; the sticker file on, off, swapped, with and without the real logos; Test-StoryMods, Test-TrainerMods, Test-WheelieStance, Test-MotorcycleFovAndCarNames.
@@ -19,7 +19,11 @@ A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr100
 - **V1.2 (30 December), after the user's video of the shop:** every SFB 1000 wears the white lettering ("Doodle Rouge") over its paint until another livery is chosen: all 15 traffic presets, the random spawns (they took one of the 12
   patterns) and, through the stock default sticker, bikes that have no livery. The customizable liveries turned the bike black; they have index pictures of their own now, in three tones. The other curated liveries are as they were.
   Tested: pack built, lists read back, pictures read back from the sticker file, renders, all three upgrades, sticker file on, off, swapped, Test-StoryMods, Test-TrainerMods. **Not tried in the game.**
-- **Still to look at in the game:** the lettering on a bike without a livery (if it is missing, paint doesn't work from the sticker's slot: docs), its removal by each livery, the customizable colours, traffic colours, flames, shadow, dash.
+- **V1.3 (30 December), after the user tried V1.2:** bikes without a livery were plain, and a respray took the lettering off the spawned ones. The user wants it **in the model, on every bike without another livery, never as a livery
+  item**. The letters' own faces have paint IDs 200 (white) and 201 (grey) now, which no shop entry repaints, in all bodies and levels; liveries draw over them. No spawned bike is given a livery for it: the patterns are gone from
+  presets and from the random pick, the four curated traffic bikes are the game's again. "Finish Line" is transparent and shows the lettering.
+  Tested: 120 of 120 models read back, the table and the lists read back, renders of every level and of the curated liveries, upgrades. **Not tried in the game.**
+- **Still to look at in the game:** the lettering without a livery and after a respray, under each livery, the customizable colours, traffic colours, flames, shadow, dash.
 - Open: the Carbon RS's 12 patterns still have the game's pictures on the ZX-6R; traffic may show them as patches.
 
 ## Wheelie launch after 8be40b19

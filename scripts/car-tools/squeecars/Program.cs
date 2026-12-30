@@ -11,10 +11,10 @@
 //   modeldrop <item> <models> <slot> a shop item without those models (the vehicle's own part shows)
 //   modelreplace <item> <old>:<new> <slot> a shop item with another of the game's models in one's place
 //   liverydrop <design> <items> [slot] a painted design without those of its extra pieces (the game's own race numbers)
-//   preset <preset> <from|-> <to>  a ready-made one (traffic) wears that shop item in the other's place, or as one more (-)
+//   preset <preset> <from|-> <to|->  a ready-made one (traffic) wears that shop item in the other's place, or as one more (-); to -: it goes
 //   design <item> <old>:<new>[,...] [slot]  other pieces in a painted design's list (or the default sticker's), in their places
 //   designswap <item> <item> <slot>:<slot>  two of those lists change places (for one that needs a longer list)
-//   default <slot> <first item> <new slot>:<item>  what a new bike picks at random for that slot becomes that one item
+//   default <slot> <first item> <new slot>:<item>|-  what a new bike picks at random for that slot becomes that one item, or nothing (-)
 //   livery <one> <other>             two painted designs change places: each takes the other's pictures
 // The hidden bones are in a file of packs.rpf that holds every vehicle's information: own-packs.bin (as own.bin, for
 // packs.o6tail) and own-packs.txt (mix of keys, line); the names go in own-names.txt (key, hash, text).
@@ -231,6 +231,20 @@ void Hidden()
                     var picks = found.SelectMany(i => Enumerable.Range(1, 5).Select(o => (Slot: i, At: i + o * 4))).Where(x => List(x.At, 8) is var l && l >= 0 && U(l) == H(edit[2])
                         && Enumerable.Range(0, (int)U(x.At)).Sum(k => BitConverter.UInt32BitsToSingle(U(l + k * 8 + 4))) is > 99 and < 101).ToList();
                     if (picks.Count != 1) throw new Exception($"Default {edit[1]}: {picks.Count} lists.");
+                    if (edit[3] == "-")
+                    {
+                        // The whole entry goes: the ones behind it in the definition's list move up. (An entry: slot, then its arrays.)
+                        int entry = picks[0].Slot;
+                        var lists = Enumerable.Range(0, data.Length / 4 - 4).Select(k => k * 4).Where(k => U(k) is > 1 and <= 64 && U(k) <= U(k + 4) && U(k + 4) <= 64)
+                            .Select(k => (Array: k, Block: (int)(P(k + 8) & 0xFFFFF), Off: (long)(P(k + 8) >> 20 & 0x7FFFFFFFFFF))).Where(x => x.Block >= 1 && x.Block <= pso.Blocks.Count)
+                            .Select(x => (x.Array, From: pso.Blocks[x.Block - 1].Offset + x.Off, Type: pso.Blocks[x.Block - 1])).Where(x => x.From <= entry && entry < x.Type.Offset + x.Type.Length && entry >= x.Type.Offset)
+                            .SelectMany(x => new[] { 56, 64, 72, 80, 88 }.Where(each => (entry - x.From) % each == 0 && (entry - x.From) / each < U(x.Array) && x.From + each * U(x.Array) <= x.Type.Offset + x.Type.Length
+                                && Enumerable.Range(0, (int)U(x.Array)).All(n => List((int)(x.From + n * each) + picks[0].At - entry, 8) >= 0)).Select(each => (x.Array, From: (int)x.From, Each: each))).Distinct().ToList();
+                        if (lists.Count != 1) throw new Exception($"Default {edit[1]}: {lists.Count} definitions ({string.Join(' ', lists)}).");
+                        var (array, head, step) = lists[0]; int many = (int)U(array), end2 = head + many * step; Alone(array);
+                        data.AsSpan(entry + step, end2 - entry - step).CopyTo(data.AsSpan(entry)); Put(array, (uint)many - 1);
+                        Console.WriteLine($"Default {edit[1]}: gone, slots left {string.Join(' ', Enumerable.Range(0, many - 1).Select(n => U(head + n * step).ToString("X8")))}, {step} bytes each"); continue;
+                    }
                     var (slot, at2) = picks[0]; Alone(at2); int start = List(at2, 8); string[] wear = edit[3].Split(':');
                     for (int k = 0; k < U(at2); k++) Put(start + k * 8, H(wear[1]));
                     Put(slot, H(wear[0])); Console.WriteLine($"Default {edit[1]} -> {edit[3]}: {U(at2)} picks");
@@ -251,7 +265,13 @@ void Hidden()
                     }
                 lists = [.. lists.OrderBy(l => l.At).Take(1)]; // (The next ones are the following records'.)
                 if (lists.Count != 1) throw new Exception($"Preset {edit[1]}: {lists.Count} lists.");
-                var (list, block, high, start, items) = lists[0]; uint wear = H(edit[3]);
+                var (list, block, high, start, items) = lists[0];
+                if (edit[3] == "-")
+                {
+                    items.RemoveAt(Enumerable.Range(0, items.Count).Single(k => items[k] == H(edit[2]))); for (int k = 0; k < items.Count; k++) Put(start + 4 * k, items[k]);
+                    Put(list, (uint)items.Count); Console.WriteLine($"Preset {edit[1]}: {items.Count} items left"); continue;
+                }
+                uint wear = H(edit[3]);
                 Console.WriteLine($"Preset {edit[1]}: {items.Count} items at {list}");
                 if (items.Contains(wear)) throw new Exception($"Preset {edit[1]} has {edit[3]}.");
                 if (edit[2] != "-") Put(start + 4 * Enumerable.Range(0, items.Count).Single(k => items[k] == H(edit[2])), wear);
