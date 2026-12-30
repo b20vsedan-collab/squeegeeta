@@ -108,9 +108,11 @@ def joined(v):
         if out and a<=out[-1][0]+out[-1][1]:out[-1][1]=max(out[-1][1],a+n-out[-1][0])
         else:out.append([a,n])
     return out
-def register(all_):
-    """all_: {mod: its register}. The same for each mod whatever the others are."""
-    s=stock(REG);B0,_=blocks(s);L={m:lists(b) for m,b in all_.items()};mine={r for _,n in L.values() for r,*_ in n};W=memoryview(s).cast('I')
+def register(all_,more={}):
+    """all_: {mod: its register}. The same for each mod whatever the others are. more: {mod: lists of the game to move aside as well}."""
+    s=stock(REG);B0,_=blocks(s);L={m:lists(b) for m,b in all_.items()}
+    for m,x in more.items():L[m][1].extend(x)
+    mine={r for _,n in L.values() for r,*_ in n};W=memoryview(s).cast('I')
     rooms={}
     for m,(_,n) in L.items():
         for r,k,_,w in n:
@@ -136,7 +138,17 @@ def register(all_):
                 for j in range(len(blk)-n+1):
                     if blk[j] in ws and set(blk[j:j+n])==ws and not any(a<j*4+n*4 and j*4<a+c for a,c in old):at=j*4;how[0]+=1;break
                 else:
-                    f=min((x for x in free.get(k,[]) if x[1]>=n*4),key=lambda x:x[1],default=None);assert f,('no room for a list',m,k,n,free.get(k))
+                    f=min((x for x in free.get(k,[]) if x[1]>=n*4),key=lambda x:x[1],default=None)
+                    if not f:
+                        # Two rooms with a little list of somebody else's between them, which the game has a second time: that one is read there, and the rooms are one.
+                        v=sorted((a,a+c) for a,c,o in rooms.get(k,()) if o==m);aside=[]
+                        for (_,e),(a,_) in zip(v,v[1:]):
+                            if not 0<a-e<=16:continue
+                            for i in range(2,len(W)-1):
+                                o=W[i]>>20|W[i+1]<<12
+                                if W[i]&0xFFFFF==k and i*4 not in mine and 0<W[i-2]<=W[i-1]<=4 and e<=(o&0x7FFFFFFFFFF)<a and (o&0x7FFFFFFFFFF)+4*W[i-1]<=a:
+                                    z=B0[k-1][1]+(o&0x7FFFFFFFFFF);aside.append((i*4,k,q(s,i*4)>>63<<63,struct.unpack_from('<%dI'%W[i-2],s,z)))
+                        assert aside and m not in more,('no room for a list',m,k,n,free.get(k));print(m,'moves aside',[(r,['%08X'%z for z in w]) for r,_,_,w in aside]);return register(all_,{**more,m:aside})
                     at=f[0];f[0]+=n*4;f[1]-=n*4;a=B0[k-1][1]+at;b[a:a+n*4]=struct.pack('<%dI'%n,*w);how[1]+=1
                 done[(k,w)]=at
             struct.pack_into('<IIQ',b,r-8,len(w),len(w),hi|at<<20|k)
