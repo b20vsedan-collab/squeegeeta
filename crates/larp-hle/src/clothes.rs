@@ -518,4 +518,117 @@ mod tests {
         other[1].bits = other[1].bits.map(|w| (-f32::from_bits(w)).to_bits());
         assert!(apart(&pose(10.0), &other) < 0.1);
     }
+
+    /// A block of memory laid out by hand, never given back.
+    struct Block(usize);
+    impl Block {
+        fn new() -> Self {
+            Self(Vec::leak(vec![0u128; 256]).as_mut_ptr() as usize)
+        }
+        fn put<T: memcheck::Plain>(&self, at: usize, value: T) -> &Self {
+            // SAFETY: inside our leaked block, which nothing refers to.
+            assert!(unsafe { memcheck::write(self.0 + at, value) });
+            self
+        }
+    }
+
+    /// The whole round on a job, a frame and a skeleton laid out as the title's.
+    #[test]
+    fn the_clothes_get_the_pose_and_the_skeleton_finds_the_titles_frame() {
+        let [image, job, owner, layout, holder, parts, component, state, group, frame, solver] =
+            std::array::from_fn(|_| Block::new());
+        let records = records();
+        // Which component the skeleton is: 5, in slot 2.
+        image.put(0, 5u8);
+        BASE.store(image.0 - SKELETON_COMPONENT, Ordering::Release);
+        job.put(0x28, frame.0).put(0x30, layout.0).put(0x38, owner.0).put(0x40, solver.0);
+        owner.put(0x98, parts.0).put(0x88, holder.0);
+        layout.put(0x34, 28 * 4u32).put(0x28, 77u64);
+        parts.put(0xc0 + 5, 2u8).put(0x10 + 2 * 8, component.0);
+        component.put(0x60, state.0);
+        state.put(0x14, 1u32).put(0x18, group.0).put(0x1b8, 99u64);
+        group.put(0x6c, 3u16);
+        solver.put(0x60, frame.0).put(0x207, 1u8);
+        holder.put(0, records_key(77, 99)).put(0x18, 36u32);
+        for (i, r) in records.iter().enumerate() {
+            holder.put(0x20 + i * 2, *r);
+        }
+        let (rotation, idle, pose) = (frame.0 + 12 * 4, turned(5.0), turned(60.0));
+        let stands = || read::<Bits>(rotation).unwrap();
+        // SAFETY: our block.
+        let set = |bits: Bits| assert!(unsafe { memcheck::write(rotation, bits) });
+        let (stub, returned) = (0x1234u64, 0x5678u64);
+        AFTER_POSE.store(stub as usize, Ordering::Relaxed);
+        let regs = |rcx: usize| Regs {
+            r11: 0,
+            r10: 0,
+            r9: 0,
+            r8: (holder.0 + 0x20) as u64,
+            rdx: frame.0 as u64,
+            rcx: rcx as u64,
+            rax: 0,
+            flags: 0,
+            ret: returned,
+        };
+        let sew = || {
+            let mut r = regs(job.0);
+            // SAFETY: registers of ours.
+            unsafe { clothes(&mut r) };
+            if r.ret != returned {
+                assert_eq!(read::<u8>(solver.0 + 0x207), Some(0x11), "not told to start afresh");
+                let mut slot = 0;
+                // SAFETY: a slot of ours.
+                unsafe { clothes_done(0, &mut slot) };
+                assert_eq!((slot, read::<u8>(solver.0 + 0x207)), (returned, Some(1)));
+                return true;
+            }
+            false
+        };
+        let skeleton = |posed: Option<Bits>| {
+            let mut r = regs(state.0);
+            // SAFETY: registers of ours.
+            unsafe { making(&mut r) };
+            let found = stands();
+            assert_eq!(r.ret, stub);
+            if let Some(posed) = posed {
+                set(posed);
+            }
+            let mut slot = 0;
+            // SAFETY: a slot of ours.
+            unsafe { made(0, &mut slot) };
+            assert_eq!(slot, returned);
+            found
+        };
+        // Not posed: nothing is touched.
+        set(idle);
+        assert!(!sew());
+        assert_eq!(stands(), idle);
+        PLAYER.store(state.0, Ordering::Release);
+        // First frame: the clothes know no pose yet, the skeleton shows one.
+        assert!(!sew());
+        assert_eq!(skeleton(Some(pose)), idle);
+        // From then on the clothes get it, two jobs on one frame too, and the skeleton
+        // still finds what the title made. At rest and far from before: afresh, once.
+        let mut starts = 0;
+        for _ in 0..4 {
+            set(idle);
+            starts += sew() as u32 + sew() as u32;
+            assert_eq!(stands(), pose);
+            assert_eq!(skeleton(Some(pose)), idle);
+        }
+        assert_eq!(starts, 1);
+        // The pose ends: one frame later nothing is left of it.
+        set(idle);
+        sew();
+        assert_eq!(skeleton(None), idle);
+        assert!(!sew());
+        assert_eq!(stands(), idle);
+        // Records of another layout are left alone.
+        assert_eq!(skeleton(Some(pose)), idle);
+        set(idle);
+        holder.put(0, 1u64);
+        assert!(!sew());
+        assert_eq!(stands(), idle);
+        PLAYER.store(0, Ordering::Release);
+    }
 }

@@ -2474,4 +2474,4 @@ The user, on Jason in the spreader: "HOW DOES THIS LOOK RIGHT TO YOU". The T-shi
 - **Credit:** the way and the jobs' layouts are from VI Emotes (skicarver522, MIT) and VISE's `docs/re-deep/skeleton-pose-1.0.2.1.md` (sections 3 and 6). The code is ours.
 - larp's log: "clothes: hook installed", then every 5 s of a pose "the pose's bones given to the clothes" with `rows`, `fed` (jobs), `missed`, `afresh`. fed 0 = the job isn't reached; rows 0 is never logged.
 - With the mod's own camera switched off the script still publishes (zeros), so the clothes work without it.
-- Tested: unit tests (rows, putting back, thunk), script tests, Windows compile. **Not seen in the game yet.**
+- Tested: unit tests on Windows (a whole round on a laid-out job, frame and skeleton; the thunk), script and launcher tests, Windows compile. **Not seen in the game yet.**
