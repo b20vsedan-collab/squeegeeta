@@ -1,10 +1,20 @@
 """Installs the finished zips into a scratch game folder with the real loader, in every order, and reads every file back through it.
-python -I test-pack.py <folder with the packs> <game folder> <scratch folder> [folder with old packs]. Close the game first. Add 'rest' to leave out the orders (parts 1-3), while
+python -I test-pack.py <folder with the packs> <game folder> <scratch folder> [folder with old packs]. Close the game first, or add 'open' (then the installers'
+'is the game running' check is left out, in the scratch copies only). Add 'rest' to leave out the orders (parts 1-3), while
 looking for a mistake: that ends without ALL GOOD. Needs about 6 GB free. The game folder is only read."""
-import sys,os,json,hashlib,shutil,subprocess,zipfile,time
+import sys,os,re,json,hashlib,shutil,subprocess,zipfile,time
 H=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,H)
 from friendpack import *
-REST='rest' in sys.argv;sys.argv=[a for a in sys.argv if a!='rest']
+REST='rest' in sys.argv;OPEN='open' in sys.argv;sys.argv=[a for a in sys.argv if a not in('rest','open')]   # open: the user's game may run meanwhile
+def unzip(z,to):
+    zipfile.ZipFile(z).extractall(to)
+    if OPEN:
+        # Only in the scratch copies: the running game is another one, in another folder. Everything else of the installer stays as it is.
+        for r,_,F in os.walk(to):
+            for f in F:
+                if f.endswith('Mod.ps1'):
+                    t=open(os.path.join(r,f),encoding='utf-8-sig',newline='').read();n=re.sub(r'Get-Process [\w, ]*\bsqueegta\b[\w, ]*?(?= -ErrorAction)','Get-Process no-such-process',t)
+                    if n!=t:open(os.path.join(r,f),'w',encoding='utf-8-sig',newline='').write(n)
 D,G,X=[os.path.abspath(a) for a in sys.argv[1:4]];OLD=os.path.abspath(sys.argv[4]) if len(sys.argv)>4 else None
 assert not os.path.exists(X) or os.path.exists(X+'/.friend-pack-scratch'),'the scratch folder has something else in it'
 shutil.rmtree(X,ignore_errors=True);os.makedirs(X);open(X+'/.friend-pack-scratch','w').close()
@@ -14,7 +24,7 @@ for n in SIZE:
     with open(G+'/'+n+'.rpf','rb') as a,open(f,'r+b') as b:b.write(a.read(4<<20));a.seek(-END[n],2);b.seek(SIZE[n]-END[n]);b.write(a.read())   # (truncate would write 76 GB of zeros)
 shutil.copyfile(G+TT,g+TT)
 subprocess.run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','-nologo','-platform:x64','-out:'+lau+'\\vodka.exe',H+'\\host.cs'],check=True)
-for m in M.values():zipfile.ZipFile(D+'/'+m['folder']+'/'+m['folder']+'.zip').extractall(X)
+for m in M.values():unzip(D+'/'+m['folder']+'/'+m['folder']+'.zip',X)
 lines={i:pack_lines(X+'/'+M[i]['folder']) for i in M}
 def sha(f):
     h=hashlib.sha256()
@@ -96,7 +106,7 @@ mod(st[0],'Uninstall');assert sha(g+TT)==s;shutil.rmtree(g+'/mods',ignore_errors
 # 7. The packs from before December 30, 2026, in any mix, under a new one.
 if OLD:
     ps={'cbr':'CBRMod.ps1','crx':'CRXMod.ps1','zx6r':'ZX6RMod.ps1'};o=X+'\\old'
-    for i in ps:zipfile.ZipFile(OLD+'/'+M[i]['folder']+'/'+M[i]['folder']+'.zip').extractall(o)
+    for i in ps:unzip(OLD+'/'+M[i]['folder']+'/'+M[i]['folder']+'.zip',o)
     for was in(['zx6r'],['cbr'],['crx'],['cbr','zx6r'],['cbr','crx','zx6r']):
         for i in was:run(o+'\\'+M[i]['folder'],'Install',ps[i])
         for new in ps:
