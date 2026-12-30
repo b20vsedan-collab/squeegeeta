@@ -121,9 +121,56 @@ local function vehicleBasis(b)
     local function p(x,y,z) return vec("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS","h,v3->v3",b,x,y,z) end
     return basis(p(0,0,0),p(1,0,0),p(0,1,0),p(0,0,1))
 end
+-- The bike's last few places, newest first, and the rider's own spot on it.
+local bases,seatSpot={},nil
+local function noteBasis(f)
+    if bases[1] and len(sub(bases[1].p,f.p))<.002 then bases[1]=f;return end
+    table.insert(bases,1,f);bases[4]=nil
+end
 local function localVector(b,a) return v(dot(a,b.x),dot(a,b.y),dot(a,b.z)) end
 local function localPoint(b,a) return localVector(b,sub(a,b.p)) end
 local function worldVector(b,a) return add(add(mul(b.x,a[1]),mul(b.y,a[2])),mul(b.z,a[3])) end
+-- The place of the bike that the rider is at NOW. In first person the game moves the rider
+-- later in the frame than the bike: read in between, all of the rider is still where the
+-- bike was a frame ago. Taken as a place on the bike of now, a pose was drawn a frame's
+-- travel (30 to 60 cm) ahead of it, and by another few cm every frame: arms and legs
+-- flickered in the view. Told by where the rider sits on the bike, learnt at a standstill.
+local function riderBase(p,at)
+    local now,last=bases[1],bases[2]
+    at=at or vec("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS","h,v3->v3",p,0,0,0)
+    if not (now and last and at) then return now,0 end
+    if seatSpot then
+        local best,which,off=nil,0,.25
+        for i,b in ipairs(bases) do
+            local d=len(sub(localPoint(b,at),seatSpot.at))
+            if d<off-(i>1 and .03 or 0) then best,which,off=b,i-1,d end
+        end
+        if best then return best,which end
+    end
+    -- Not known, or sitting elsewhere: as it was seen to be in either view.
+    local ok,fp=pcall(native,"CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE","->b")
+    if ok and fp==true and len(sub(now.p,last.p))<2.5 then return last,1 end
+    return now,0
+end
+-- At a standstill both are in the same place whatever the view.
+local function learnSeat(p,b)
+    if seatSpot and seatSpot.ped==p and seatSpot.bike==b and clock-seatSpot.when<2 then return end
+    if bases.due and clock<bases.due then return end
+    bases.due=clock+.25
+    local f=vehicleBasis(b);if not f then return end
+    local still=bases.still
+    bases.still=f
+    if not still or len(sub(still.p,f.p))>.02 then return end
+    local at=vec("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS","h,v3->v3",p,0,0,0)
+    if not at then return end
+    local spot,was=localPoint(f,at),bases.spot
+    bases.spot=spot
+    if not was or len(sub(was,spot))>.01 then return end -- still getting on
+    if not (seatSpot and seatSpot.ped==p and seatSpot.bike==b) then
+        vise.log(string.format("Squeegeeta wheelie stance: the rider's spot on the bike %.2f,%.2f,%.2f",spot[1],spot[2],spot[3]))
+    end
+    seatSpot={at=spot,ped=p,bike=b,when=clock}
+end
 local function boneFrame(p,name,b,validate)
     local tag=TAG[name]
     if validate then
@@ -157,11 +204,13 @@ end
 -- reference once the stock wheelie clip becomes coherent, before fitting.
 local function sample(p,b,f)
     local ref={}
+    local rf=riderBase(p) or f
     for _,n in ipairs(M.names) do
-        ref[n]=boneFrame(p,n,f,true)
+        ref[n]=boneFrame(p,n,rf,true)
         if not ref[n] then return nil end
     end
-    ref.L_Toe0=boneFrame(p,"L_Toe0",f,true)
+    ref.L_Toe0=boneFrame(p,"L_Toe0",rf,true)
+    if riderBase(p)~=rf then return nil end -- moved on in the middle: another try
     local r=M.prepare(ref)
     if not r then return nil end
     local back=vehicleBone(b,findBone(b,{"seat_r","seat_pside_f","seat_dside_r"}),f)
@@ -480,8 +529,11 @@ end
 -- Turning the hips: `ok` once the game was seen to follow, false once it was seen not to.
 local hips={mix=0,shown=0,wait=0}
 local function addRootRow(bones,target,p,f,turned)
-    local pedBasis=vehicleBasis(p)
+    -- Both of one frame, or the pose lands a frame's travel beside the bike.
+    -- Moved in the middle of the four reads: no basis at all, read it again.
+    local pedBasis=vehicleBasis(p) or vehicleBasis(p)
     if not pedBasis then return false end
+    f=riderBase(p,pedBasis.p) or f
     local t=localPoint(pedBasis,add(f.p,worldVector(f,target)))
     local row={bone="SKEL_ROOT",pos={x=t[1],y=t[2],z=t[3]}}
     if turned then
@@ -580,6 +632,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- additive identity on the grounded rider is invisible, expires quickly
     -- and initializes it BEFORE the first assisted lift.
     if not assistUp and not state.active and not blockedBike then
+        if not bases.due or clock>=bases.due then
+            local rider=native("PLAYER::PLAYER_PED_ID","->h")
+            if rider and native("VEHICLE::GET_DRIVER_OF_VEHICLE","h->h",b)==rider then learnSeat(rider,b) end
+        end
         if not bridgeWarm and clock>=warmRetryAt and P and P.set_many and P.is_available and P.is_available() then
             warmRetryAt=clock+.5
             local rider=native("PLAYER::PLAYER_PED_ID","->h")
@@ -641,6 +697,12 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     end
     lastBikeZ=f.p[3];lifeDt=lifeDt+dt
     local basisBefore=lastBasis;lastBasis=f
+    if seatSpot and (seatSpot.ped~=p or seatSpot.bike~=b) then seatSpot=nil end
+    noteBasis(f)
+    if not seatSpot and basisBefore and len(sub(basisBefore.p,f.p))<.01 then
+        local at=vec("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS","h,v3->v3",p,0,0,0)
+        if at then seatSpot={at=localPoint(f,at),ped=p,bike=b,when=clock} end
+    end
     -- Damped pitch and roll from the live bike basis, not a looping pose
     -- animation. Rate drives compliant upper-body lag; pose movement
     -- fades in with the style blend.
@@ -660,7 +722,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local fitting=balanced and not state.landing and rootSupport~=false and not ((knock or fitRetryAt or not rear) and (stand or standDone) and (spread or spreadDone))
         viewTick=fitting and viewTurn==0
         local rising=viewFP and levelled>0 and eyesIn>.01
-        local head=rising and (viewTick or not fitting) and boneFrame(p,"Head",f,false)
+        local head=rising and (viewTick or not fitting) and boneFrame(p,"Head",riderBase(p) or f,false)
         if viewFP and levelled>0 and not rising then
             eyesIn=0;guard.seen=true;eyeLevel=nil;viewRaw=nil;viewRate=nil
             viewDue=nil;cameraBase(f,basisBefore,dt,true);signalStand(false)
@@ -707,7 +769,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if not balanced and up and not state.landing and (not nextSampleAt or clock>=nextSampleAt) and state.time>=0.45 and (pitch>=42 or (state.time>=1.1 and pitch>=35) or (state.time>=1.7 and pitch>=27)) then
         -- A launch with one leg still dropping to the road creates a false
         -- peg anchor for the entire lift. Compare in bike space (roll safe).
-        local left,right=bonePoint(p,"L_Foot",f),bonePoint(p,"R_Foot",f)
+        local rf=riderBase(p) or f
+        local left,right=bonePoint(p,"L_Foot",rf),bonePoint(p,"R_Foot",rf)
         local even=left and right and math.abs(left[3]-right[3])<=.09
         -- In first person the game never holds the feet level: waiting for that hid the
         -- poses until the view was changed. Give a launching leg time to come up, then
@@ -864,7 +927,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         vise.log("Squeegeeta wheelie stance: controls unlocked; seated until Circle, Square or Triangle")
     elseif pressed and state.target~=wasTarget then
         if wasTarget=="seated" and state.k+state.s+state.x<=.06 and not poseSent then
-            local base=bonePoint(p,"ROOT",f)
+            local base=bonePoint(p,"ROOT",riderBase(p) or f)
             if base then for _,pose in pairs({knee=knock,stand=stand,spread=spread}) do pose.rootBase=base end end
             life,lifeDt,jolt=M.new_life(),dt,0
         end
@@ -921,8 +984,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     -- During partial weight the native clip still contributes to the limbs.
     if lastSolved and lastPoseWeight>=.99 and poseSent and not state.landing then
         local bad,errors=0,{}
+        local rf=riderBase(p) or f
         for _,n in ipairs({"L_Hand","R_Hand","R_Foot"}) do
-            local actual=bonePoint(p,n,f)
+            local actual=bonePoint(p,n,rf)
             if actual then
                 local e=sub(actual,lastSolved.world[n].p);errors[#errors+1]=e
                 if len(e)>.26 then bad=bad+1 end
@@ -930,13 +994,13 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         end
         -- Correct only a persistent common shift. Never chase a single
         -- moving limb or feed the result back into the calibrated IK pose.
-        local foot=bonePoint(p,"R_Foot",f)
-        local root=bonePoint(p,"ROOT",f)
+        local foot=bonePoint(p,"R_Foot",rf)
+        local root=bonePoint(p,"ROOT",rf)
         if foot and root and state.k+state.s+state.x>.98 then
             local e=sub(lastSolved.world.R_Foot.p,foot)
             local re=sub(lastSolved.world.ROOT.p,root)
             if state.s>.99 or state.x>.99 then
-                local other=bonePoint(p,"L_Foot",f)
+                local other=bonePoint(p,"L_Foot",rf)
                 if other then e=mul(add(e,sub(lastSolved.world.L_Foot.p,other)),.5) end
             end
             if len(e)<.075 and len(sub(e,re))<.025 then
@@ -949,7 +1013,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         -- separate test movement before the first pose was a visible twitch.
         local moved=root and len(sub(lastSolved.world.ROOT.p,root))>.13
         if bad>0 or moved then
-            if not steady(b,f) then bad,moved=0,false elseif bad>0 and together(errors) then bad=0 end
+            if not steady(b,f) or riderBase(p)~=rf then bad,moved=0,false elseif bad>0 and together(errors) then bad=0 end
         end
         -- Through her own eyes the body is hardly seen and the game carries it differently;
         -- the switch between the views is a cut. Neither is a reason to give the pose up.
@@ -990,11 +1054,12 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     if state.recoveryLimit then poseWeight=math.min(poseWeight,state.recoveryLimit) end
     if mode=="standing" then
         local shared={}
-        for _,n in ipairs({"ROOT","Pelvis","Spine_Root"}) do shared[n]=boneFrame(p,n,f,false) end
-        if not steady(b,f) then
+        local rf=riderBase(p) or f
+        for _,n in ipairs({"ROOT","Pelvis","Spine_Root"}) do shared[n]=boneFrame(p,n,rf,false) end
+        if not steady(b,f) or riderBase(p)~=rf then
             -- The bike moved on between the reads: the hips would jump by a frame's travel.
-            f=vehicleBasis(b) or f;lastBasis=f
-            for _,n in ipairs({"ROOT","Pelvis","Spine_Root"}) do shared[n]=boneFrame(p,n,f,false) end
+            f=vehicleBasis(b) or f;lastBasis=f;noteBasis(f);rf=riderBase(p) or f
+            for _,n in ipairs({"ROOT","Pelvis","Spine_Root"}) do shared[n]=boneFrame(p,n,rf,false) end
         end
         if shared.ROOT and shared.Pelvis and shared.Spine_Root then
             local heading=0
@@ -1090,7 +1155,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     elseif poseReadback~=settled then
         settledAt=settledAt or clock
         if clock-settledAt>=0.16 then
-            local actual=bonePoint(p,"Head",f)
+            local rf,behind=riderBase(p)
+            rf=rf or f
+            local actual=bonePoint(p,"Head",rf)
             if actual then
                 local baseline=result.stockHead or rig.ref.Head.p
                 local measured=sub(actual,baseline)
@@ -1105,13 +1172,16 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                 local errors={}
                 local worst,limbs=0,{}
                 for _,n in ipairs({"ROOT","Pelvis","L_Calf","L_Foot","R_Foot","L_Hand","R_Hand"}) do
-                    local a=bonePoint(p,n,f)
+                    local a=bonePoint(p,n,rf)
                     local e=a and len(sub(a,result.world[n].p)) or 999
                     errors[#errors+1]=string.format("%s=%.3f",n,e)
                     worst=math.max(worst,e)
                     if a and n~="ROOT" and n~="Pelvis" then limbs[#limbs+1]=sub(a,result.world[n].p) end
                 end
-                if worst>.12 and (not steady(b,f) or together(limbs)) then
+                errors[#errors+1]=string.format("rider %d frame(s) behind the bike, a frame is %.2f m",behind or 0,bases[2] and len(sub(bases[1].p,bases[2].p)) or 0)
+                local later=riderBase(p)
+                if later and later~=rf then errors[#errors+1]="moved on between the reads" end
+                if worst>.12 and (not steady(b,f) or later~=rf or together(limbs)) then
                     worst=0;errors[#errors+1]="the bike moved between the reads, not counted"
                 end
                 vise.log("Squeegeeta wheelie stance contact errors (m): "..table.concat(errors,", "))
