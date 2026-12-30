@@ -91,7 +91,7 @@ and add a "mods" folder beside the game's files. The game's own files are never 
 
 ANTIVIRUS
 The two exceptions above are all it needs, for scans and for behaviour protection. Check my PC > Antivirus exceptions shows them.
-If a problem stays: pick the session on the launcher's Logs tab, save it, and send me the zip from your desktop.
+If a problem stays: press Zip last run on the launcher's Logs tab, and send me the zip from your desktop.
 '@ 'README.txt'
 } finally { $zip.Dispose() }
 if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Force }

@@ -2092,7 +2092,7 @@ $zipBox = New-Object System.Windows.Forms.CheckBox
 $zipBox.Text = 'Ask and make a ZIP'
 $zipBox.AutoSize = $true; $zipBox.BackColor = $pageBack
 $zipBox.Checked = ($settings.ZipLogs -ne '0')
-Add-Row 'Logs' $zipBox 'Ticked: asks how it went, then saves the logs as a ZIP on your desktop. Unticked: the Logs tab makes one when you want it.'
+Add-Row 'Logs' $zipBox 'Ticked: asks how it went, then saves the logs as a ZIP on your desktop. Unticked: use Zip last run on the Logs tab when you want one.'
 Add-Section 'Measuring' 'Leave these off to just play.'
 $profileBox = Add-Choice 'Processor recording' @((Item 'Off' 'off'), (Item 'During city tests' 'series'), (Item 'Whole session, once' 'rolling'), (Item '15 minutes, once' 'low'), (Item 'First 15 minutes, once' 'full')) $settings.Capture102 "Records what the processor is doing for the logs.`nAll but First 15 minutes save only slow moments (below 26 FPS)."
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On (costs about 2%)' '1')) $settings.CardTimes2 'Logs how long the card spends on each kind of work.'
@@ -2181,6 +2181,19 @@ $rowMesh109 = Add-Switch 'Drop unused mesh data' $settings.Mesh109 'Leaves out d
 $ProfileKeyRow = Add-Switch 'Rebuild on new recording' $settings.ProfileKey 'Rebuilds the Tuned build when its recording changes. Can take several minutes, also when turned off.'
 
 New-Page 'Logs'
+Add-Section 'Send the last run' 'Puts the logs of the session you just played in one ZIP on your desktop, for asking for help.'
+$zipLast = New-Object System.Windows.Forms.Button
+$zipLast.Text = 'Zip last run'; $zipLast.Width = 210; $zipLast.Height = 28
+$zipLast.Add_Click({
+    # The ZIP of the run that ended last in this window, made now (with the zip box unticked it was not made).
+    if ($script:run) { & $say 'The game is running: zip after it ends.'; return }
+    if (-not $script:lastRun) { & $say 'No run has ended since this window opened. Choose its play log below.'; return }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $note = [Microsoft.VisualBasic.Interaction]::InputBox('In a line: how did it go? (OK with nothing is fine)', 'Squeegeeta', '')
+    & $say 'Zipping the logs...'
+    try { $zip = Save-Run $script:lastRun $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message)" }
+})
+Add-Row 'Last run' $zipLast 'Puts the logs of your last session in one ZIP on your desktop. Works until you close the launcher.'
 Add-Section 'Save an older log' 'If the PC restarted or the launcher was closed, pick a play log here to save it as a ZIP on your desktop.'
 $recoverButton = New-Object System.Windows.Forms.Button
 $recoverButton.Text = 'Choose play log...'
@@ -2404,7 +2417,7 @@ $watch.Add_Tick({
         $modsWent = ''; try { $modsWent = Get-SqModResult $r $home_ $r.Env.LARP_GAME_DIR } catch { }
         if ($modsWent -and -not $zipBox.Checked) { & $say $modsWent; return }
     }
-    if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped (the Logs tab makes the ZIP). Log: $($r.Log)"; return }
+    if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped (Zip last run on the Logs tab makes the ZIP). Log: $($r.Log)"; return }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(
         'The game ended. In a line: how far did you get, roughly what FPS, anything broken, did the sound go to the right device? (OK with nothing is fine)',
