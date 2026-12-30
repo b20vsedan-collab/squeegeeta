@@ -4,6 +4,10 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Fireblade staging (branch only, based on 7edb34c0)
+
+scripts/car-tools/fireblade contains the SFB conversion recipe. Ran individual Python preprocessing, vehicle-port --pack-only, part transforms, squeecars build, palette and picture tools locally. Rebuilt identical mesh input, checked all 14 previous custom texture hashes and reproduced the combined sticker delta. Wrapper not run end-to-end. No deployment. Check in-game livery alignment, LODs, material masks and shop swaps before integration. Never install the single-bike staging directory over own-cars.
+
 ## Wheelie launch after 8be40b19
 Staged Lua matched. Log sampled 18.98 degrees after timeout. Require 42 degrees or 35 after 1.1s, block INPUT_MELEE_ATTACK during Circle reservation, sweep boot around pillion. Test-WheelieStanceRuntime covers low pitch, low foot, melee timing and sweep. Both Lua tests and 900 geometry cases passed. Verify actual kick and rendered clearance in game. Camera unchanged.
 

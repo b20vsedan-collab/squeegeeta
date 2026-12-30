@@ -1,0 +1,9 @@
+# SFB1000 Fireblade staging
+
+Build in an empty scratch directory on the conversion PC. Copy this directory to fbshop. Keep port38 alongside fbshop. In a private copy of the matching OpenSix.Core source apply body.patch from its project root, rebuild Release and place the resulting OpenSix.Core.dll in fbshop/tool over a copy of port38. The UV edits are specific to this port. Run stage.ps1 **from the checkout by absolute path** with the scratch directory as the working directory so the script can read the sibling squeecars source. Requires .NET 10, Blender Python with Pillow and NumPy, local OpenSix data, original fbarea work/fireblade export, jgmarea logo atlas and work/vinfo/sfb1000_vehicleinfo.xml under the car-tools root in stage.ps1. items.json is the SFB shop inventory for this build.
+
+Use a combined CBR600 + ZX-6R own-picture.bin without Fireblade as input. The picture step rejects duplicate custom IDs. It verifies previously added textures and roundtrip.py replays the output against the original game archive. A subsequent standalone sticker patch can overwrite this one. Regenerate against the current combined baseline when other bikes change.
+
+**Never copy packs over the launcher directory.** This stages just one vehicle plus a shared picture delta. Rebuild the complete selected vehicle set before deployment. Keep the other CBR entry unchanged. No game or launcher files are installed by these scripts.
+
+Test in game before release. Compare bright and dark resprays, all six curated and twelve plain options, both sides and distant LODs, the permanent logos, bolt masks and frame, fork, engine and wheel finishes. Verify exhaust fit, mirror and plate deletes and reversibility. Delete options tuck scaled donor meshes inside the body. Check for visible plate geometry and spawn combinations. The artwork is a reference-based projection. Verify alignment in game.

@@ -1,0 +1,27 @@
+--- a/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -5035,6 +5035,9 @@
+                             for (int c = 0; c < 2; c++)
+                             {
+                                 double value = view[c][0] * s + view[c][1] * r + view[c][2];
++                                // SFB: front cowl and fender use unoccupied regions.
++                                if (body && piece.ColourId==3) value = c==0 ? .84 + .54*p.X : .43 - .40*p.Z;
++                                if (body && piece.ColourId==2) value = c==0 ? .98 : .49;
+                                 int at = (first + v) * element.Stride + c * element.Stride / 2;
+                                 if (element.Stride == 8)
+                                     global::System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(at), (float)value);
+@@ -6390,7 +6393,7 @@
+             if (Environment.GetEnvironmentVariable("OPENSIX_LIVERY_PAINT") != "1" || !roles.TryGetValue(Gta6VehiclePart.Paint, out int paint))
+                 return -1;
+             foreach (var group in level.Where(s => s.Template.ShaderIndex != paint && template.Shaders[s.Template.ShaderIndex].NameHash == template.Shaders[paint].NameHash).GroupBy(s => s.Template.ShaderIndex))
+-                if (DonorValues(resource, group, MaterialSlot) is { Count: > 500 } values && values.All(v => IsLiveryId(v.Value[3])))
++                if (DonorValues(resource, group, MaterialSlot) is { Count: > 500 } values && values.All(v => IsLiveryId(v.Value[3]) || v.Value[3] is 9 or 131))
+                     return group.Key;
+             return -1;
+         }
+@@ -9066,3 +9069,5 @@
+     /// </summary>
+     public IReadOnlyDictionary<int, byte[]> Values { get; init; } = new Dictionary<int, byte[]>();
+ }
++
++
