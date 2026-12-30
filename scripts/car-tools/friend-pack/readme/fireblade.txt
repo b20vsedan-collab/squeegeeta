@@ -1,0 +1,53 @@
+Honda CBR1000RR Fireblade for GTA VI on PC
+Takes the place of the SFB1000 (spawn name: sfb1000). Private copy: please don't post it anywhere.
+
+WHAT YOU NEED
+- GTA VI, Xbox Series version 1.0.2.1
+- LARP, VODKA or LoserWays
+- 2.2 GB free on the game's drive for the install; about 1 GB stays in use
+
+INSTALL
+1. Unzip the whole folder first. Don't run it from inside the zip.
+2. Close the game and its launcher.
+3. Double-click 1-Install.cmd. The first time it asks for your launcher's folder (the one with larp.exe, vodka.exe or
+   loserways.exe). It looks for the game itself and asks only if it can't find it.
+4. Play. Every SFB1000 in the game is now the Honda CBR1000RR Fireblade.
+
+REMOVE    2-Uninstall.cmd puts everything back as it was.
+LOOK      3-Check.cmd says if everything is in place. It changes nothing.
+
+The mod adds files to a "mods" folder in the game's folder, and one loader (opensix_lite.dll) to the "mods" folder of your
+launcher. It changes one of the game's own files: data\ttdb\vehicles\ttdb_vehicles_loose_1_1.ttpf gets the bike's liveries.
+The original is kept whole in mods\friend-mods (0.9 GB) and goes back when you uninstall. Don't delete it. Uninstall before you
+verify the game.
+
+MY OTHER VEHICLE MODS
+Put them in and take them out in any order, as often as you like. Each works without the others. If an install was stopped half
+way, run any of them again. Versions from before December 30, 2026 crash the game: this installer takes them out by itself, and
+says which of the others you need the new version of.
+
+GOOD TO KNOW
+- Back up your save before you play with any mod.
+- Car packs by other people that use the same loader (OpenSix Lite) can't be on together with it. If you have one, the installer
+  asks before it puts it aside, and taking out the last of my mods brings it back.
+- After moving, copying, verifying or repairing the game, run 1-Install.cmd again.
+- If nothing changes in the game, run 3-Check.cmd. An antivirus sometimes removes opensix_lite.dll.
+- Launchers with native mods switched off won't load it. Switch them on.
+
+MOD SHOP
+The shop keeps the SFB1000's names.
+  Without a livery     white CBR RR and HONDA lettering, part of the bike itself. A respray changes the paint around it.
+  Curated liveries     they go over the lettering:
+                         Nagasaki Solar    2024 Fireblade
+                         Ikaros            2020 Fireblade
+                         Raptorade Racer   matte black
+                         Doodle Rouge      the white lettering, as a livery
+                         Finish Line       clear: the bike's own lettering stays
+  Customizable         twelve designs in your own colours
+  Mirrors              one entry takes the mirrors off
+  Plate                one entry is a tail tidy without a plate
+Three real exhausts, screens, seats, caps, mudguards, forks and handguards fit. Frame, engine and chain have paints of their own.
+
+KNOWN LIMITS
+- It handles like the SFB1000.
+- Shop parts take the paint but no livery.

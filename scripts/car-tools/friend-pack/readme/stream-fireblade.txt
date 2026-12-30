@@ -1,0 +1,43 @@
+Honda CBR1000RR Fireblade for GTA VI on PC: stream version for VISE
+Takes the place of the SFB1000 (spawn name: sfb1000).
+
+No installer, no OpenSix Lite, and none of the game's files are changed. One folder in, one folder out.
+
+WHAT YOU NEED
+- GTA VI, Xbox Series version 1.0.2.1
+- Any launcher that runs VISE, with VISE 1.2.2 or newer and its plugin vise-vfs (and vise-textures, for the liveries) switched on
+
+INSTALL
+1. If you have the version with 1-Install.cmd, take it out first with its 2-Uninstall.cmd. Never use both.
+2. Close the game.
+3. Put the "packages" folder from this zip next to your launcher's game program (larp.exe, vodka.exe, ...), where vise.log and the
+   "scripts" folder are. If a "packages" folder is there already, let Windows merge them.
+   It has to end up as packages\honda-cbr1000rr\vise.mod.json
+4. Play. Every SFB1000 in the game is now the Honda CBR1000RR Fireblade.
+
+REMOVE    Delete packages\honda-cbr1000rr
+
+GOOD TO KNOW
+- Back up your save before you play with any mod.
+- Works together with my other stream vehicles and with other mods that share the game's vehicle tables the VISE way.
+- Another mod that replaces the SFB1000 can't be on at the same time.
+- Older VISE (1.0 to 1.2.1) shows the vehicle, but not its own size, wheels, lights and shop changes, and no liveries of its own. Update VISE.
+- Nothing changed in the game? Open vise.log and look for lines with [vise-vfs]. They say what was loaded, or why not.
+
+MOD SHOP
+The shop keeps the SFB1000's names.
+  Without a livery     white CBR RR and HONDA lettering, part of the bike itself. A respray changes the paint around it.
+  Curated liveries     they go over the lettering:
+                         Nagasaki Solar    2024 Fireblade
+                         Ikaros            2020 Fireblade
+                         Raptorade Racer   matte black
+                         Doodle Rouge      the white lettering, as a livery
+                         Finish Line       clear: the bike's own lettering stays
+  Customizable         twelve designs in your own colours
+  Mirrors              one entry takes the mirrors off
+  Plate                one entry is a tail tidy without a plate
+Three real exhausts, screens, seats, caps, mudguards, forks and handguards fit. Frame, engine and chain have paints of their own.
+
+KNOWN LIMITS
+- It handles like the SFB1000.
+- Shop parts take the paint but no livery.
