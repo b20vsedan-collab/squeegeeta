@@ -2419,3 +2419,12 @@ a plain spray, and a dark ghost "99" or "72" on the race designs' side fairing.
 - **Seen in the clip (V1):** name, shadow, hands on the grips, lit dash, three exhausts with flame, plate positions, seats, caps, mirrors, frame, engine and chain colours, liveries. The clip's first 90 seconds don't decode, so windscreens and
   forks were not looked at.
 - Tested: renders with a tyre in V1 and V2, distances to fork and fairing, pack read back (126 of 126), V1 to V2 with a copy of the live pack in a scratch folder. **V2 not seen in the game yet.**
+
+## Batch 202 - ZX-6R as a package of its own
+
+The user: "package it up the same way you did the cbr in a folder in downloads". Same layout as the CBR600RR's: install, uninstall, check, readme, credits, data, zip. Built from V2's pack by `zx6r/share/make.py` on the user's PC; nothing of it is in git.
+
+- **Two bikes, one table of sizes** (`73A8 1CD90` in 415B9E84B59548EB): each package brings its own version, and two lines for one entry must not stand together. The ZX-6R's installer marks the unused ones `-` and has a version for both bikes.
+- **Stickers:** seven designs move the file's data, so the game's file is not patched in place. The original is kept whole in `mods` (checked by hash), a finished copy with both bikes' designs takes its place. Needs 2.2 GB for the install.
+- Order: CBR first, then ZX-6R; the CBR's installer refuses the other way round and changes nothing. After taking the CBR out, install the ZX-6R again (its check says so).
+- Tested in a scratch game folder with the CBR and CR-X packages: alone, together, each taken out first, a foreign sticker file. After the last uninstall the sticker file's hash is the game's own. **Not started in a game, and not on another PC.**
