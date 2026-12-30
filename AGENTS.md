@@ -2402,4 +2402,6 @@ The user: "Convert the ZX6R to replace the Carbon RS model using as many mods as
 - **Found:** the exported triangles had no meshlet numbers (no shadow). Mended here with `prep/meshlet-owners.py`; **the installed CBR600RR V4 has the same fault, not touched.** `@item` names give nothing in the game (vise.log), so the
   new parts and designs still carry the game's names in the shop.
 - Tools: `opensix-bike.patch` (on top of the others), `prep/reshape-parts.cs`, `prep/meshlet-owners.py`, `livery-pictures.cs`, `squeecars` (forks' slot). The fitting scripts of this bike stay with the model on the user's PC.
-- Tested: renders of every level and shop part, pack read back (126 of 126), the sticker file with and without the real logos, on, off and swapped. **Not seen in the game yet.**
+- Tested: renders of every level and shop part, pack read back (126 of 126), the sticker file with and without the real logos, on, off and swapped; CBR600RR V4 to ZX-6R V1 with a copy of the
+  live pack in a scratch folder (right files, backup kept, a second start changes nothing); the bike's six name rows; the two design checks of `Test-StoryMods.ps1` alone. **The whole of that test doesn't run on the user's PC:** the antivirus
+  takes VISE's file out of its temp folder, before the checks. **Not seen in the game yet.**
