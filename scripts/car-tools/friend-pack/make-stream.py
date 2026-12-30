@@ -97,7 +97,10 @@ def lists(b):
         for r in(x,x-4):
             v=q(b,r);k=v&0xFFFFF
             if r not in ptr and 0<k<=len(B0) and B1[k-1]!=B0[k-1] and (v>>20&0x7FFFFFFFFFF)>=B0[k-1][0] and (v>>20&0x7FFFFFFFFFF)<B1[k-1][0]:
-                ptr|={r};n=u(b,r-8);a=B1[k-1][1]+(v>>20&0x7FFFFFFFFFF);new.append((r,k,v>>63<<63,struct.unpack_from('<%dI'%n,b,a)))
+                ptr|={r};n=u(b,r-8);a=B1[k-1][1]+(v>>20&0x7FFFFFFFFFF);w=struct.unpack_from('<%dI'%n,b,a);v0=q(s,r);old=struct.unpack_from('<%dI'%u(s,r-8),s,B0[k-1][1]+(v0>>20&0x7FFFFFFFFFF)) if v0&0xFFFFF==k else ()
+                # (Only the default sticker more than the game's list: that one stays the game's. It shows nothing, and there is no room for a longer one.)
+                if old and set(w)-set(old)=={0x0C5CF9A9} and set(old)<=set(w):continue
+                new.append((r,k,v>>63<<63,w))
     skip={r+d for r in ptr for d in(-8,-4,0,4)};return [(x,b[x:x+4]) for x in ch if x not in skip],new
 def joined(v):
     out=[]
