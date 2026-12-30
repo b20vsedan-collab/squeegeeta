@@ -963,6 +963,8 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera) {
     $defaultNew = 'local STANDARD = { on = true, stances = true, height ='
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
     $menuRow = 'toggle("Rider Stances", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader. Again to sit down. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuNewLF = $menuOld + "`n                " + $menuRow
+    $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
     # Whatever an earlier version of ours wrote there goes first.
     $Text = [regex]::Replace($Text.Replace($defaultNew, $defaultOld), '\r?\n                toggle\("Rider Stances", "stances", "[^"\r\n]*"\),', '')
     foreach ($anchor in $defaultOld, $menuOld) {
