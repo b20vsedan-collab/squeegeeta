@@ -1,0 +1,45 @@
+Honda CR-X SiR (1991) for GTA VI on PC
+Takes the place of the Blista (spawn name: blista2). Private copy: please don't post it anywhere.
+
+WHAT YOU NEED
+- GTA VI, Xbox Series version 1.0.2.1
+- LARP, VODKA or LoserWays
+- About 150 MB free on the game's drive (1 GB more for a moment if one of my bikes is in too)
+
+INSTALL
+1. Unzip the whole folder first. Don't run it from inside the zip.
+2. Close the game and its launcher.
+3. Double-click 1-Install.cmd. The first time it asks for your launcher's folder (the one with larp.exe, vodka.exe or
+   loserways.exe). It looks for the game itself and asks only if it can't find it.
+4. Play. Every Blista in the game is now the Honda CR-X SiR.
+
+REMOVE    2-Uninstall.cmd puts everything back as it was.
+LOOK      3-Check.cmd says if everything is in place. It changes nothing.
+
+Your game's own files are only read, never changed. The mod adds files to a "mods" folder in the game's folder, and one loader
+(opensix_lite.dll) to the "mods" folder of your launcher.
+
+MY OTHER VEHICLE MODS
+Put them in and take them out in any order, as often as you like. Each works without the others. If an install was stopped half
+way, run any of them again. Versions from before December 30, 2026 crash the game: this installer takes them out by itself, and
+says which of the others you need the new version of.
+
+GOOD TO KNOW
+- Back up your save before you play with any mod.
+- Car packs by other people that use the same loader (OpenSix Lite) can't be on together with it. If you have one, the installer
+  asks before it puts it aside, and taking out the last of my mods brings it back.
+- After moving, copying, verifying or repairing the game, run 1-Install.cmd again.
+- If nothing changes in the game, run 3-Check.cmd. An antivirus sometimes removes opensix_lite.dll.
+- Launchers with native mods switched off won't load it. Switch them on.
+
+MOD SHOP
+The shop still shows two of the Blista's names:
+  Simple Splitter   is the CR-X's sport front bumper
+  Simple Diffuser   is the CR-X's rear bumper with exhaust
+Stock wheels, tyres and suspension heights work as usual. Seats can be swapped and recoloured. The dash, door
+plastics and console keep Honda's own black.
+
+KNOWN LIMITS
+- The needles in the dials don't move.
+- It handles like the Blista.
+- Other shop parts were made for the Blista's body and may not sit flush.

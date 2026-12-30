@@ -1,0 +1,49 @@
+Honda CBR600RR (2007) for GTA VI on PC
+Takes the place of the Dinka Double-T (spawn name: double). Private copy: please don't post it anywhere.
+
+WHAT YOU NEED
+- GTA VI, Xbox Series version 1.0.2.1
+- LARP, VODKA or LoserWays
+- 2.2 GB free on the game's drive for the install; about 1 GB stays in use
+
+INSTALL
+1. Unzip the whole folder first. Don't run it from inside the zip.
+2. Close the game and its launcher.
+3. Double-click 1-Install.cmd. The first time it asks for your launcher's folder (the one with larp.exe, vodka.exe or
+   loserways.exe). It looks for the game itself and asks only if it can't find it.
+4. Play. Every Dinka Double-T in the game is now the Honda CBR600RR.
+
+REMOVE    2-Uninstall.cmd puts everything back as it was.
+LOOK      3-Check.cmd says if everything is in place. It changes nothing.
+
+The mod adds files to a "mods" folder in the game's folder, and one loader (opensix_lite.dll) to the "mods" folder of your
+launcher. It changes one of the game's own files: data\ttdb\vehicles\ttdb_vehicles_loose_1_1.ttpf gets the bike's liveries.
+The original is kept whole in mods\friend-mods (0.9 GB) and goes back when you uninstall. Don't delete it. Uninstall before you
+verify the game.
+
+MY OTHER VEHICLE MODS
+Put them in and take them out in any order, as often as you like. Each works without the others. If an install was stopped half
+way, run any of them again. Versions from before December 30, 2026 crash the game: this installer takes them out by itself, and
+says which of the others you need the new version of.
+
+GOOD TO KNOW
+- Back up your save before you play with any mod.
+- Car packs by other people that use the same loader (OpenSix Lite) can't be on together with it. If you have one, the installer
+  asks before it puts it aside, and taking out the last of my mods brings it back.
+- After moving, copying, verifying or repairing the game, run 1-Install.cmd again.
+- If nothing changes in the game, run 3-Check.cmd. An antivirus sometimes removes opensix_lite.dll.
+- Launchers with native mods switched off won't load it. Switch them on.
+
+MOD SHOP
+Some entries keep the Double-T's names:
+  Livery: Dinka Racer           is the black CBR design with the Honda, CBR and 600RR logos
+  Livery: Grease Nation Racer   is the same design without the logos
+  Mirrors: the stock entry      is the CBR's own mirrors
+  Mirrors: Sport Mirrors        takes the mirrors off
+Without a livery the bike is one colour. A livery adds only its black and its logos, so any paint works under it: spray it red for
+the real one. Frame and engine have paints of their own. Exhausts, screens, handguards and most other parts fit.
+
+KNOWN LIMITS
+- The dash shows its screen, but no speed or revs yet.
+- It handles like the Double-T.
+- The game's other liveries were drawn for the Double-T and look off on it.
