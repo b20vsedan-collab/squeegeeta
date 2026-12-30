@@ -1,10 +1,10 @@
 {
-  "source": "fireblade-v1/packs4",
+  "source": "fireblade-v1/packs5",
   "front": {"levels": 3581126640, "packs": 131084112},
   "mods": [
     {"id": "cbr", "stream": "honda-cbr600rr", "key": "cbr600rr", "title": "Honda CBR600RR", "donor": "Double-T", "spawn": "double", "folder": "Honda-CBR600RR-DoubleT-Mod", "stickers": ["cbr"], "designs": "friend-pack/designs/cbr.bin"},
     {"id": "crx", "stream": "honda-crx", "key": "crx91", "title": "Honda CR-X SiR", "donor": "Blista", "spawn": "blista2", "folder": "Honda-CRX-Blista-Mod"},
     {"id": "zx6r", "stream": "kawasaki-zx6r", "key": "zx6r", "title": "Kawasaki Ninja ZX-6R", "donor": "Carbon RS", "spawn": "carbonrs", "folder": "Kawasaki-ZX6R-CarbonRS-Mod", "stickers": ["cbr", "zx6r"], "designs": "friend-pack/designs/zx6r.bin"},
-    {"id": "fireblade", "stream": "honda-cbr1000rr", "key": "fireblade", "title": "Honda CBR1000RR Fireblade", "donor": "SFB1000", "spawn": "sfb1000", "folder": "Honda-CBR1000RR-SFB1000-Mod", "stickers": ["cbr", "zx6r", "fireblade"], "designs": "fireblade-v1/packs4/own-picture.bin"}
+    {"id": "fireblade", "stream": "honda-cbr1000rr", "key": "fireblade", "title": "Honda CBR1000RR Fireblade", "donor": "SFB1000", "spawn": "sfb1000", "folder": "Honda-CBR1000RR-SFB1000-Mod", "stickers": ["cbr", "zx6r", "fireblade"], "designs": "fireblade-v1/packs5/own-picture.bin"}
   ]
 }

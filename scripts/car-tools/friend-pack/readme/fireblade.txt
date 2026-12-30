@@ -36,12 +36,12 @@ GOOD TO KNOW
 
 MOD SHOP
 The shop keeps the SFB1000's names.
-  Without a livery     white CBR RR and HONDA lettering, part of the bike itself. A respray changes the paint around it.
+  Without a livery     black CBR RR and HONDA lettering, part of the bike itself. A respray changes the paint around it.
   Curated liveries     they go over the lettering:
                          Nagasaki Solar    2024 Fireblade
                          Ikaros            2020 Fireblade
                          Raptorade Racer   matte black
-                         Doodle Rouge      the white lettering, as a livery
+                         Doodle Rouge      the same lettering in white
                          Finish Line       clear: the bike's own lettering stays
   Customizable         twelve designs in your own colours
   Mirrors              one entry takes the mirrors off

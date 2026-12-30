@@ -185,7 +185,7 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
 - **A design on every bike by default belongs in the bodywork.** Without a livery there is no picture on the paint at all. V1.2 tried it with items: the livery's paint in the stock *default sticker* (item 0C5CF9A9, slot 2B768E01) does
   **not** show, and a livery given to spawned bikes is thrown off by the first respray (both seen). V1.3: the lettering's faces get a **paint number of their own that no shop entry repaints**. `prep/lettering-ids.py` gives the faces
   under a design's white and grey places the IDs 200 and 201 in every body and level (they must be faces of their own, no corner shared with the panel: it stops if one is); `livery-records.cs` `id200=1 id201=3` gives those numbers the
-  white and the grey of IDs 1 and 3 in the model's own table (12 bytes a number, and 256 short places after it). They stay in the livery's material with their place on the sheet, so any livery covers them. Only a transparent one
+  white and the grey of IDs 1 and 3 (car paints: they **shine silver**, seen; `=126` is a flat black, what the Fireblade has now) in the model's own table (12 bytes a number, and 256 short places after it). They stay in the livery's material with their place on the sheet, so any livery covers them. Only a transparent one
   ("Finish Line") lets them through. Take the forced liveries out again: `preset <preset> <item> -`, `default <slot> <item> -`.
 - **What throws the default sticker out** is a piece of type 51AAB7C1 in a livery, with A814E988 + an item (F9C5B06D) or B5B07125 + a slot (EE36D320). Bikes that spawn by chance get theirs from the vehicle's own definition
   (FC1C7000, 1725B490): on the SFB 1000 it always picked one of the twelve patterns.
