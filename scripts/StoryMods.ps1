@@ -1248,11 +1248,28 @@ function Backup-SqSaves([string]$Data, [string]$LauncherHome) {
         Select-Object -Skip 5 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# What a Trainer session put beside story mode's mods (trainer\Runtime.ps1 Join-StorySession): taken out before the next
+# session. What changed in it meanwhile (a mod's settings) goes back to the Trainer's own copy.
+function Clear-SqTrainerFiles([string]$Stage) {
+    $list = "$Stage\trainer-files.txt"
+    if (-not (Test-Path -LiteralPath $list)) { return }
+    foreach ($l in [IO.File]::ReadAllLines($list)) {
+        $f = $l.Split("`t"); if ($f.Length -ne 2) { continue }
+        $at = Get-Item -LiteralPath (Join-Path "$Stage\bin" $f[1]) -ErrorAction SilentlyContinue
+        if (-not $at) { continue }
+        $from = Get-Item -LiteralPath $f[0] -ErrorAction SilentlyContinue
+        if ($from -and $at.LastWriteTimeUtc -gt $from.LastWriteTimeUtc -and $at.Extension -in '.ini', '.json', '.txt') { Copy-Item -LiteralPath $at.FullName -Destination $from.FullName -Force }
+        Remove-Item -LiteralPath $at.FullName -Force
+    }
+    Remove-Item -LiteralPath $list -Force
+}
+
 # The engine's folder for a session with mods, holding only what is switched on; returns the program to start.
 function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameDir, [string[]]$Cars, [string[]]$Mods, [bool]$Logos) {
     if ($Mods -contains 'SpotifyApp') { $Mods = @($Mods | Where-Object { $_ -ne 'CustomRadio' }) }
     $stage = Get-SqStage $LauncherHome; $bin = Join-Path $stage 'bin'; $source = Split-Path -Parent $Engine
     [void][IO.Directory]::CreateDirectory($bin)
+    Clear-SqTrainerFiles $stage
     # (The same program name: NVIDIA's shader heap setting goes by it.)
     $exe = Join-Path $bin 'squeegta.exe'
     Copy-SqNewer $Engine $exe
@@ -1368,7 +1385,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
 }
 
 # For Start-Game: the engine to start. Unchanged with no mod on.
-function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [string]$Data, [scriptblock]$Say) {
+function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [string]$Data, [scriptblock]$Say, [string]$SavesHome = $LauncherHome) {
     if ($s.VisfSolo -eq '1') {
         & $Say 'Preparing the standalone VISF session...'
         return Start-SqVisfSession $LauncherHome $Engine $Data
@@ -1391,7 +1408,7 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
             $car = Get-SqOwnCars $stage | Where-Object { $_.Id -eq 'blista2' -and "blista2=own.$($_.Key)" -in $resolved } | Select-Object -First 1
             if ($car) { & $Say "Story Cars loaded $($car.Name)" }
         }
-        Backup-SqSaves $Data $LauncherHome
+        Backup-SqSaves $Data $SavesHome
         return $exe
     } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods or Cars tab to play without.)" }
 }
@@ -1534,7 +1551,7 @@ function Add-SqModsPage($Settings) {
         if ($s.VisfSolo -eq '1') {
             try {
                 & $say 'Checking the local VISF release...'
-                Install-SqVisf (Get-SqStage $home_)
+                Install-SqVisf (Get-SqStage $modsHome)
                 & $say 'VISF is installed. Press Play.'
             } catch { & $say $_.Exception.Message } finally { Update-SqModSummary }
             return
@@ -1543,7 +1560,7 @@ function Add-SqModsPage($Settings) {
         if (-not (Test-SqCarsOn $s) -and -not (Test-SqLogosOn $s) -and -not $mods) { & $say 'Turn a mod on first, or pick a car on the Cars tab.'; return }
         $script:modInstall.Text = 'Stop'
         try {
-            Invoke-SqModSetup $home_ (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) $mods $true $say $(if (Test-SqLogosOn $s) { 'get' })
+            Invoke-SqModSetup $modsHome (Split-Path -Parent (Get-GameExe)) (Test-SqCarsOn $s) $mods $true $say $(if (Test-SqLogosOn $s) { 'get' })
             & $say 'The mods are installed. Press Play.'
         } catch { & $say "Mods: $($_.Exception.Message)" }
         finally { $script:modInstall.Text = 'Install / update'; Show-SqModState }
@@ -1553,7 +1570,7 @@ function Add-SqModsPage($Settings) {
         $answer = [System.Windows.Forms.MessageBox]::Show("Uninstall all story mods, including VISF and the Cars tab downloads? The original VISF ZIP stays in Downloads.`n`nYour saves, Homestead's homes beside them, your radio's songs and links, your Truekeys keys and the game's own files stay.", 'Uninstall mods', 'YesNo', 'Question')
         if ($answer -ne 'Yes') { return }
         try {
-            Remove-SqMods $home_ (Split-Path -Parent (Get-GameExe))
+            Remove-SqMods $modsHome (Split-Path -Parent (Get-GameExe))
             $script:sqSession.SelectedIndex=0
             $script:modCars.SelectedIndex = 0; $script:modLogos.SelectedIndex = 0; foreach ($c in $script:modSwitch.Values) { $c.SelectedIndex = 0 }
             Save-Settings (Get-Chosen)
@@ -1621,7 +1638,7 @@ function Add-SqCarsPage($Settings) {
     $knownNewerPack = $false
     try {
         . (Join-Path $here 'scripts\CrxLocal.ps1')
-        $installedManifest = Join-Path $home_ 'own-cars\own-cars.txt'
+        $installedManifest = Join-Path $modsHome 'own-cars\own-cars.txt'
         if (Test-Path -LiteralPath $installedManifest -PathType Leaf) {
             $installedHash = (Get-FileHash -LiteralPath $installedManifest -Algorithm SHA256).Hash
             foreach ($p in $script:sqCrxLocal) {
@@ -1634,100 +1651,100 @@ function Add-SqCarsPage($Settings) {
     if (-not $knownNewerPack) {
         try {
             . (Join-Path $here 'scripts\CrxV3.ps1')
-            Install-SqCrxV3 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V3\pack3')
+            Install-SqCrxV3 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V3\pack3')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V3 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV4.ps1')
-            Install-SqCrxV4 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V4\pack4')
+            Install-SqCrxV4 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V4\pack4')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V4 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV5.ps1')
-            Install-SqCrxV5 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V5\pack5')
+            Install-SqCrxV5 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V5\pack5')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V5 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV6.ps1')
-            Install-SqCrxV6 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V6\pack6')
+            Install-SqCrxV6 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V6\pack6')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V6 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV8.ps1')
-            Install-SqCrxV8 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V8\pack8')
+            Install-SqCrxV8 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V8\pack8')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V8 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV9.ps1')
-            Install-SqCrxV9 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V9\pack9')
+            Install-SqCrxV9 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V9\pack9')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V9 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV10.ps1')
-            Install-SqCrxV10 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V10\pack10')
+            Install-SqCrxV10 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V10\pack10')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V10 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV11.ps1')
-            Install-SqCrxV11 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V11\pack11')
+            Install-SqCrxV11 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V11\pack11')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V11 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV12.ps1')
-            Install-SqCrxV12 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V12\pack12')
+            Install-SqCrxV12 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V12\pack12')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V12 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV13.ps1')
-            Install-SqCrxV13 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V13\pack13')
+            Install-SqCrxV13 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V13\pack13')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V13 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV14.ps1')
-            Install-SqCrxV14 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V14\pack14')
+            Install-SqCrxV14 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V14\pack14')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V14 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV15.ps1')
-            Install-SqCrxV15 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V15\pack15')
+            Install-SqCrxV15 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V15\pack15')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V15 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV16.ps1')
-            Install-SqCrxV16 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V16\pack16')
+            Install-SqCrxV16 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V16\pack16')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V16 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV17.ps1')
-            Install-SqCrxV17 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V17\pack17')
+            Install-SqCrxV17 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V17\pack17')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V17 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV18.ps1')
-            Install-SqCrxV18 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V18\pack18')
+            Install-SqCrxV18 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V18\pack18')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V18 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV19.ps1')
-            Install-SqCrxV19 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V19\pack19')
+            Install-SqCrxV19 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V19\pack19')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V19 installation failed') }
         try {
             . (Join-Path $here 'scripts\CrxV20.ps1')
-            Install-SqCrxV20 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V20\pack20')
-            Install-SqCrxV21 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V21\pack21')
-            Install-SqCrxV22 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V22\pack22')
-            Install-SqCrxV23 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V23\pack23')
-            Install-SqCrxV24 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V24\pack24')
-            Install-SqCrxV25 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V25\pack25')
-            Install-SqCrxV26 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V26\pack26')
-            Install-SqCrxV27 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V27\pack27')
-            Install-SqCrxV28 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V28\pack28')
-            Install-SqCrxV29 $home_ (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V29\pack29')
+            Install-SqCrxV20 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V20\pack20')
+            Install-SqCrxV21 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V21\pack21')
+            Install-SqCrxV22 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V22\pack22')
+            Install-SqCrxV23 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V23\pack23')
+            Install-SqCrxV24 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V24\pack24')
+            Install-SqCrxV25 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V25\pack25')
+            Install-SqCrxV26 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V26\pack26')
+            Install-SqCrxV27 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V27\pack27')
+            Install-SqCrxV28 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V28\pack28')
+            Install-SqCrxV29 $modsHome (Join-Path $env:USERPROFILE 'Documents\ChatGPT\SqueeGTA\CRX-V29\pack29')
         } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V20/V21/V22/V23/V24/V25/V26/V27/V28/V29 installation failed') }
     }
     try {
         . (Join-Path $here 'scripts\CrxLocal.ps1')
-        Install-SqCrxLocal $home_
+        Install-SqCrxLocal $modsHome
     } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'CR-X update failed') }
     # Retire only the old CR-X callbacks left in a persistent stage.
     foreach ($version in 16..20) {
-        $obsolete = Join-Path (Get-SqStage $home_) "bin\scripts\squeegta_crx$version.luau"
+        $obsolete = Join-Path (Get-SqStage $modsHome) "bin\scripts\squeegta_crx$version.luau"
         if (Test-Path -LiteralPath $obsolete -PathType Leaf) { Remove-Item -LiteralPath $obsolete -ErrorAction Stop }
     }
     if (-not $knownNewerPack) {
         $source91 = Join-Path $env:USERPROFILE 'Documents\Codex\2026-12-20\new-chat\crx91\pack2'
-        try { Install-SqCrx91 $home_ $source91 }
+        try { Install-SqCrx91 $modsHome $source91 }
         catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CR-X V2 installation failed') }
     }
 
     $outer = $script:page; $outer.AutoScroll = $false
     $labelW = 150   # (Add-Row's, narrower here: the real cars' names are long.)
-    $picks = @(Resolve-SqCrxChoice (Get-SqStage $home_) (Get-SqCarPicks $Settings.CarPicks)); $own = @(Get-SqOwnCars (Get-SqStage $home_))
+    $picks = @(Resolve-SqCrxChoice (Get-SqStage $modsHome) (Get-SqCarPicks $Settings.CarPicks)); $own = @(Get-SqOwnCars (Get-SqStage $modsHome))
     $table = @(Get-SqCarTable)
     $kinds = New-Object SqTabs; $kinds.Dock = 'Fill'
     $bar = New-Object System.Windows.Forms.Panel; $bar.Dock = 'Top'; $bar.Height = 84; $bar.BackColor = $pageBack
@@ -1797,19 +1814,19 @@ function Show-SqModState {
     # (Without Get-GameExe's file picker: this runs as the window opens.)
     $game = @((Get-Content -LiteralPath (Join-Path $here 'game-path.txt') -ErrorAction SilentlyContinue | Select-Object -First 1), 'D:\GTA6\game_scarlett_master.exe') |
         Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-    $cars = $false; try { if ($game) { $cars = Test-SqCars (Split-Path -Parent $game) (Get-SqStage $home_) } } catch { }
+    $cars = $false; try { if ($game) { $cars = Test-SqCars (Split-Path -Parent $game) (Get-SqStage $modsHome) } } catch { }
     $word = { param($b) if ($b) { 'installed' } else { 'not installed' } }
-    $logos = $false; try { $logos = Test-SqLogos (Get-SqStage $home_) } catch { }
+    $logos = $false; try { $logos = Test-SqLogos (Get-SqStage $modsHome) } catch { }
 
     foreach ($id in $script:sqBadges.Keys) {
         $there=$false
-        try { $there=& $script:sqMods[$id].Test (Get-SqStage $home_) } catch {}
+        try { $there=& $script:sqMods[$id].Test (Get-SqStage $modsHome) } catch {}
         $badge=$script:sqBadges[$id]
         $badge.Text=if ($there) {'Installed'} elseif ($id -in 'KneeDown', 'SpotifyApp') {'Local ZIP'} else {'Not installed'}
         $badge.ForeColor=if ($there) {[SqSkin]::Teal} else {[SqSkin]::Muted}
     }
     $tk=$false
-    try { $tk=Test-SqTrueKeys (Get-SqStage $home_) } catch {}
+    try { $tk=Test-SqTrueKeys (Get-SqStage $modsHome) } catch {}
     $script:modState.Text="Car loader $(& $word $cars)  /  Logos $(& $word $logos)" + [Environment]::NewLine + "Truekeys $(& $word $tk)"
     Update-SqModSummary
 }

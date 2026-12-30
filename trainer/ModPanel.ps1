@@ -71,16 +71,18 @@ Add-ModRow Cars 'Persistent Cars' 'Use F2. Avoid storing the same car in two gar
 Add-Section 'World and camera' 'F12 or RB + Left for weather. F1 or LB + Right for free camera. ViceMenu keeps RB + Right.'
 Add-ModRow Weather 'Weather and seasons' 'Turn off Keep this weather on the Trainer World tab.'
 Add-ModRow Camera 'Simple Camera' 'Built on first use with Visual Studio C++ tools. Pinned build with remapped controller shortcut.'
-Add-Section 'Graphics' 'Story mode: every Play uses the settings and keyboard keys of the SqueeGTA VI launcher, so all three stay the same.'
+Add-Section 'With story mode''s mods' 'The Mods and Cars tabs are story mode''s: the same downloads and the same choices in both launchers. If a mix of both kinds of mods misbehaves, leave story mode''s out here first.'
+$script:modRows['StoryMods']=Add-Choice 'Story mods' @((Item 'As in story mode (recommended)' '1'),(Item 'Leave out of the Trainer' '0')) $(if ($script:modPrefs['StoryMods'] -eq $false) {'0'} else {'1'}) 'Modded cars, logos, Truekeys and everything on the Mods tab. Leaving them out changes nothing in story mode.'
+Add-Section 'Graphics' 'Story mode: every Play uses the settings and keyboard keys of the SqueeGTA VI launcher, so both stay the same.'
 $script:modRows['StoryGraphics']=Add-Choice 'Graphics from' @((Item 'Story mode (recommended)' '1'),(Item 'Its own' '0')) $(if ($script:modPrefs['StoryGraphics'] -eq $false) {'0'} else {'1'}) 'Its own: the Picture and Quality tabs here.'
 Add-Section 'Graphics with mods' 'Mods add work on the game''s own threads. Lighter takes some of it back for that session: upscaler Quality, crowds and traffic 70 %, game detail Lighter, reflections and lamp shadows at the game''s own quality. Your saved settings stay as they are.'
 $script:modRows['Lighter']=Add-Choice 'With mods on' @((Item 'Lighter (recommended)' '1'),(Item 'Story-mode settings' '0')) $(if ($script:modPrefs['Lighter'] -eq $false) {'0'} else {'1'}) 'Lighter means less input lag. With no mods on, your story-mode settings are always used.'
 Add-Section 'Manage packages' 'Save keeps your choices. Play installs missing packages. Update checks enabled releases. Camera stays pinned.'
-$modInstall=New-Object Windows.Forms.Button
-$modInstall.Text='Install / update enabled'
-$modInstall.Width=214
-$modInstall.Height=29
-Add-Row 'GitHub releases' $modInstall
+$cityInstall=New-Object Windows.Forms.Button
+$cityInstall.Text='Install / update enabled'
+$cityInstall.Width=214
+$cityInstall.Height=29
+Add-Row 'GitHub releases' $cityInstall
 $modRemove=New-Object Windows.Forms.Button
 $modRemove.Text='Uninstall mods'
 $modRemove.Width=214
@@ -111,7 +113,7 @@ $clearMods.Width=210
 $clearMods.Height=27
 Add-Row 'Disable extras' $clearMods
 $clearMods.Add_Click({ foreach ($id in 'Living','Cars','Weather','Camera') { $script:modRows[$id].SelectedIndex=0 } })
-$modInstall.Add_Click({
+$cityInstall.Add_Click({
     try {
         Save-ModChoices
         if (!(Test-Path "$home_\mods\bundle.json")) { Install-Menu $home_ }

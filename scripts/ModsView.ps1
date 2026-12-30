@@ -37,10 +37,10 @@ function Update-SqModSummary {
     $script:sqCarsLink.Visible=!$solo
     $script:sqKeysLink.Visible=!$solo
     $script:sqReturn.Visible=$solo
-    $script:sqNote.Text=if ($solo) { 'Play uses the VISF loader and backs up your story saves. Other mod switches are remembered.' } else { 'Play installs enabled mods and backs up story saves. Changes apply next launch.' }
+    $script:sqNote.Text=if ($solo) { 'Play uses the VISF loader and backs up your story saves. Other mod switches are remembered.' } elseif ($script:sqTrainer) { 'The same mods and choices as story mode: a change here counts there too. Trainer mods > Story mods leaves them out of the Trainer.' } else { 'Play installs enabled mods and backs up story saves. Changes apply next launch.' }
     if (!$script:sqSetup) { $script:modInstall.Text=if ($solo) {'Install VISF'} else {'Install / update'} }
     if ($solo) {
-        $script:sqVisfStatus.Text=if (Test-SqVisf (Get-SqStage $home_)) { 'Installed locally' } elseif (Test-Path -LiteralPath (Get-SqVisfZip)) { 'Release ZIP found in Downloads' } else { 'Missing VISF-v0.1.33-wip.zip in Downloads' }
+        $script:sqVisfStatus.Text=if (Test-SqVisf (Get-SqStage $modsHome)) { 'Installed locally' } elseif (Test-Path -LiteralPath (Get-SqVisfZip)) { 'Release ZIP found in Downloads' } else { 'Missing VISF-v0.1.33-wip.zip in Downloads' }
     }
 }
 function Add-SqModLibrary($Settings) {
@@ -65,7 +65,7 @@ function Add-SqModLibrary($Settings) {
     $box=New-SqModWidget $outer Panel '' 12 8 834 601
     $sessionLabel=New-SqModWidget $box Label 'Play with' 0 0 76 30
     $sessionLabel.Font=$headFont
-    $script:sqSession=New-Combo @((Item 'Story mods' '0'),(Item 'VISF only' '1')) $Settings.VisfSolo
+    $script:sqSession=New-Combo $(if ($script:sqTrainer) { , @(Item 'Trainer and story mods' '0') } else { , @((Item 'Story mods' '0'),(Item 'VISF only' '1')) }) $Settings.VisfSolo
     $script:sqSession.SetBounds(83,2,200,28)
     $script:sqSession.AccessibleName='Play with'
     $box.Controls.Add($script:sqSession)
@@ -117,7 +117,7 @@ function Add-SqModLibrary($Settings) {
     $script:sqExtra.ForeColor=[SqSkin]::Muted
     $script:sqMusic=New-SqModWidget $info Button 'Open music folder' 16 286 190 30
     $script:sqMusic.Add_Click({
-        $dir=Join-Path (Get-SqRadioFolder (Get-SqStage $home_)) 'music'
+        $dir=Join-Path (Get-SqRadioFolder (Get-SqStage $modsHome)) 'music'
         if (Test-Path -LiteralPath $dir) { Start-Process explorer.exe -ArgumentList ('"'+$dir+'"') } else { & $say 'Enable Custom radio and install it first.' }
     })
     $script:sqVisfBox=New-SqModWidget $box Panel '' 409 46 421 326

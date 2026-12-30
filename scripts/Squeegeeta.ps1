@@ -118,6 +118,8 @@ foreach ($m in $movesLeft) {
     if ($m.To -eq $home_) { $home_ = $m.From } elseif ($m.To -eq $larpRoot) { $larpRoot = $m.From }
 }
 $settingsFile = Join-Path $home_ 'settings.json'
+# Story mode's folder, where the mods, the modded vehicles and this PC's name are. The Trainer (its own $home_) uses the same ones.
+$modsHome = $home_
 # (12-23) Desktop shortcuts made before today start a Trainer copy in %LOCALAPPDATA% (which no longer fits this
 # launcher) with the hidden-window and bypass flags antivirus watches for: made again for the repository's trainer\.
 $trainerTools = Join-Path $here 'trainer'
@@ -546,7 +548,7 @@ $defaults = [ordered]@{
 # beside settings.json names this PC (the friend's package writes it); without one it is 'main', the PC this was made on.
 # $defaults are for a PC that has no such setting yet. A changed wish for one PC goes into scripts/pc-changes.json with
 # that PC's name, never into $defaults or under a new key: scripts/tests/Test-PcSettings.ps1 holds that.
-$pcName = 'main'; $pcFirst = $null; $pcFile = Join-Path $home_ 'pc.json'
+$pcName = 'main'; $pcFirst = $null; $pcFile = Join-Path $modsHome 'pc.json'
 if (Test-Path -LiteralPath $pcFile) {
     try { $pc_ = Get-Content -LiteralPath $pcFile -Raw | ConvertFrom-Json; if ($pc_.name) { $pcName = [string]$pc_.name }; $pcFirst = $pc_.first } catch { $pcName = 'other' }
 }
@@ -875,8 +877,8 @@ function Get-Vodka([scriptblock]$Say) {
     Remove-Item -LiteralPath $zip
 }
 
-# The Mods tab's (story mode's launcher only: the Trainer has its own mods).
-$storyMods = (Split-Path $home_ -Leaf) -eq 'launcher'
+# The Mods and Cars tabs' (the Trainer has them too since 12-30, beside its own mods).
+$storyMods = (Split-Path $modsHome -Leaf) -eq 'launcher'
 . (Join-Path $here 'scripts\StoryMods.ps1')
 . (Join-Path $here 'scripts\TrueKeysTab.ps1')
 
@@ -1055,9 +1057,9 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     New-Item -ItemType Directory -Force $cache, $data | Out-Null
     if ($storyMods -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {
-        $engineExe = Use-SqMods $s $home_ $engineExe $game $data $Say
-        if ($s.KneeDown -eq '1' -and $s.VisfSolo -ne '1') { Set-SqKneeComfortOnce (Get-SqStage $home_) $data }
-        if (($s.Wheelies -eq '1' -or $s.KneeDown -eq '1') -and $s.VisfSolo -ne '1') { Set-SqMotorcycleFovOnce (Get-SqStage $home_) $data }
+        $engineExe = Use-SqMods $s $modsHome $engineExe $game $data $Say $home_
+        if ($s.KneeDown -eq '1' -and $s.VisfSolo -ne '1') { Set-SqKneeComfortOnce (Get-SqStage $modsHome) $data }
+        if (($s.Wheelies -eq '1' -or $s.KneeDown -eq '1') -and $s.VisfSolo -ne '1') { Set-SqMotorcycleFovOnce (Get-SqStage $modsHome) $data }
     }
 
     $env_ = @{
@@ -1072,12 +1074,12 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_AUDIO_DEVICE = $s.AudioDeviceId
         LARP_AUDIO_VOLUME = $s.Volume
     }
-    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.Wheelies -eq '1' -and $s.KneeDown -eq '1') { $env_.LARP_WHEELIE_VIEW_FILE = Join-Path (Get-SqStage $home_) 'bin\scripts\.data\TwelveOClock.json' }
-    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.Wheelies -eq '1' -and $s.KneeDown -eq '1') { $env_.LARP_WHEELIE_VIEW_FILE = Join-Path (Get-SqStage $modsHome) 'bin\scripts\.data\TwelveOClock.json' }
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
-    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $home_; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {   # the CBR600RR's and the ZX-6R's own designs in the shop
-        $logosOn = $s.RealLogos -eq '1'; $t = ''; try { $t = Set-SqOwnPicture (Get-SqStage $home_) (Split-Path -Parent $game) ($s.RealCars -ne '0' -and (@($s.CarPicks -split ',') -match '^(double=own\.cbr600rr|carbonrs=own\.zx6r|sfb1000=own\.fireblade)$').Count) $logosOn } catch { & $Say "The own bikes' designs are left out this time: $($_.Exception.Message)" }
+        $logosOn = $s.RealLogos -eq '1'; $t = ''; try { $t = Set-SqOwnPicture (Get-SqStage $modsHome) (Split-Path -Parent $game) ($s.RealCars -ne '0' -and (@($s.CarPicks -split ',') -match '^(double=own\.cbr600rr|carbonrs=own\.zx6r|sfb1000=own\.fireblade)$').Count) $logosOn } catch { & $Say "The own bikes' designs are left out this time: $($_.Exception.Message)" }
         if ($t -and -not $logosOn) { $env_.LARP_REAL_LOGOS = $t }
     }
     # Ours: the replacement shaders built with this engine. GIMZZY's package finds its own beside its larp.exe.
@@ -2414,7 +2416,7 @@ $watch.Add_Tick({
     }
     if ($storyMods) {
         Show-SqModState
-        $modsWent = ''; try { $modsWent = Get-SqModResult $r $home_ $r.Env.LARP_GAME_DIR } catch { }
+        $modsWent = ''; try { $modsWent = Get-SqModResult $r $modsHome $r.Env.LARP_GAME_DIR } catch { }
         if ($modsWent -and -not $zipBox.Checked) { & $say $modsWent; return }
     }
     if (-not $zipBox.Checked) { & $say "The game ended. Logs not zipped (Zip last run on the Logs tab makes the ZIP). Log: $($r.Log)"; return }

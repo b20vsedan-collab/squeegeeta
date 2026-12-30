@@ -10,7 +10,7 @@ function Get-SqScreenHeight { 1440 }
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $scripts 'Squeegeeta.ps1'), [ref]$null, [ref]$null)
 $text = $ast.Extent.Text
 $a = $text.IndexOf('$defaults = [ordered]@{'); $b = $text.IndexOf('# ---- Playing ---'); if ($a -lt 0 -or $b -lt $a) { throw 'Settings part not found.' }
-$home_ = Join-Path $env:TEMP ('sqpc-' + [guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($home_); $settingsFile = Join-Path $home_ 'settings.json'
+$home_ = Join-Path $env:TEMP ('sqpc-' + [guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($home_); $modsHome = $home_; $settingsFile = Join-Path $home_ 'settings.json'
 $part = [scriptblock]::Create($text.Substring($a, $b - $a)); $n = 0
 function Check($Got, $Want, $What) { if ([string]$Got -ne [string]$Want) { throw "${What}: '$Got', not '$Want'" }; $script:n++ }
 try {

@@ -1,6 +1,6 @@
 # Using the Trainer's mods in game
 
-Turn mods on in the Trainer's **Mods** tab and press **Play** (or **Install / update enabled**). Larp's own keys stay as
+Turn mods on in the Trainer's **Trainer mods** tab and press **Play** (or **Install / update enabled**). Larp's own keys stay as
 they are: **F10** settings menu, **F9** FPS counter, **F7** first / third person.
 
 | Mod | Keyboard | Controller |
@@ -13,14 +13,22 @@ they are: **F10** settings menu, **F9** FPS counter, **F7** first / third person
 | Simple Camera | F1 | LB + D-pad Right (the Trainer's build; the mod's own is RB, which ViceMenu has) |
 | Leonida Undead (Zombie mode) | F4 | none listed (keyboard) |
 
-## Story mode's own mods (SqueeGTA VI launcher, Mods tab)
+## Story mode's mods (Mods and Cars tabs, in both launchers)
 
 Modded cars and real logos (Cars tab; the logos go on every vehicle left on Default), Wheelies (Twelve O'Clock), Custom radio (kunaiss: links, your own songs, Spotify), Dashboard
 (Valenza.dev), Emotes (VI Emotes), Homestead (seven), Extended shops (iMex6K), Better GPS (Alexr03), Real Florida (ZBGC), Knee Down
 (mrbobmac: a rider's view on motorcycles in first person, F7; download its zip yourself first) and, on the Controls tab, Truekeys (FiveNine), each off until you switch it on. Off is the
 normal game again. The game's archives are not changed, and your saves are copied to `launcher\save-backups` before each
 session with a mod on (the newest five are kept). Wheelies: left stick back with the gas (Ctrl + W); F12, or D-pad down
-then L1, for its settings; D-pad right then L1 calls the crew. These are not in the Trainer.
+then L1, for its settings; D-pad right then L1 calls the crew.
+
+The Trainer has the same two tabs: one download and one set of choices for both launchers, so a change in one counts in the
+other. They run together with ViceMenu and the mods below. **Trainer mods > Story mods > Leave out of the Trainer** takes
+them out of the Trainer only. VISF runs only on its own, from story mode.
+
+Keys two mods share when both are on: **F12** (Wheelies' settings; Weather and seasons: use RB + D-pad Left or D-pad down
+then L1), **L1 with D-pad right** (Wheelies' crew; Simple Camera: use F1). Homestead and Vice Living both sell homes and
+garages: use one of them, and don't keep a car in both.
 
 ## ViceMenu (always on with the Trainer)
 
@@ -95,6 +103,6 @@ Waves of zombies in a zone you hold; every kill pays, spend it in the shop or th
 
 ## Graphics with mods (Trainer)
 
-On the Mods tab: **With mods on: Lighter** (the default) takes back some of the work the mods add, for that session
+On the Trainer mods tab: **With mods on: Lighter** (the default) takes back some of the work the mods add, for that session
 only: upscaler Quality instead of Ultra quality, crowds and traffic at most 70 %, game detail Lighter. **Story-mode
 settings** keeps yours. With the trainer alone and no mods, your story-mode settings always.

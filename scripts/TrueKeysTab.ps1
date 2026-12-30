@@ -134,7 +134,7 @@ function Show-ControlsHalf {
 
 function Add-TrueKeysRows {
     $script:tkRows = @(); $script:tkOpts = @()
-    $binds = @(Get-TkBinds (Read-TkLines (Get-TkFile $home_)))
+    $binds = @(Get-TkBinds (Read-TkLines (Get-TkFile $modsHome)))
     Add-Section 'Mouse' 'Saving changes the running game within a second, keys too.'
     foreach ($o in @('sensitivity', 'Sensitivity', '1.0 is normal; 1.5 is half as fast again.'), @('aim_sensitivity', 'While aiming', 'Times the sensitivity above.'), @('vehicle_sensitivity', 'In vehicles', 'Times the sensitivity above.'), @('vertical_sensitivity', 'Up and down', '1.0: as fast as left and right.')) {
         $t = New-Object System.Windows.Forms.TextBox; $t.Text = Get-TkOption $binds $o[0]
@@ -163,18 +163,18 @@ function Add-TrueKeysRows {
         }
     }
     $open.Add_Click({
-        $f = Get-TkFile $home_
+        $f = Get-TkFile $modsHome
         if (-not (Test-Path -LiteralPath $f)) { Write-SqTrueKeysDefault $f }
         Start-Process notepad.exe -ArgumentList "`"$f`""
     })
     $reset.Add_Click({
         if ([System.Windows.Forms.MessageBox]::Show("Put every Truekeys key and mouse setting back to how it came?", 'Truekeys', 'YesNo', 'Question') -ne 'Yes') { return }
-        Write-SqTrueKeysDefault (Get-TkFile $home_); Update-TkRows
+        Write-SqTrueKeysDefault (Get-TkFile $modsHome); Update-TkRows
         & $say 'Truekeys has its own keys again.'
     })
 }
 function Update-TkRows {
-    $binds = @(Get-TkBinds (Read-TkLines (Get-TkFile $home_)))
+    $binds = @(Get-TkBinds (Read-TkLines (Get-TkFile $modsHome)))
     foreach ($r in $script:tkRows) { $r[1].Text = Find-TkKey $binds $r[0]; $r[2] = $r[1].Text }
     foreach ($o in $script:tkOpts) {
         $v = Get-TkOption $binds $o[0]
@@ -184,7 +184,7 @@ function Update-TkRows {
 }
 # With Save and Play: only what was changed here goes into the file.
 function Save-TrueKeys {
-    $file = Get-TkFile $home_; $lines = $null; $odd = @()
+    $file = Get-TkFile $modsHome; $lines = $null; $odd = @()
     foreach ($o in $script:tkOpts) {
         $v = $(if ($o[1] -is [System.Windows.Forms.ComboBox]) { [string]$o[1].SelectedItem.Value } else { $o[1].Text.Trim().Replace(',', '.') })
         if ($v -eq $o[2]) { continue }

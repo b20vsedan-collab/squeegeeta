@@ -6,7 +6,7 @@ Since 2026-12-23 the Trainer runs from this folder of the repository (the deskto
 link). Mod archives are unpacked without their scripts and programs (a mod's install.ps1 is never needed: the Trainer
 copies the mod's files itself).
 
-Close both launchers and the game. Run InstallShortcuts.cmd once to update the desktop trainer. Select Mods > City for Vice Living, Persistent Cars, Dynamic Weather & Seasons and Simple Camera. All extras start off. Keep Trainer on. Turn off Trainer > World > Keep this weather. Play fetches missing packages. Install / update enabled checks GitHub for new releases. Downloads require a published SHA-256 digest. Check mod-error.txt in Trainer files for setup errors.
+Close both launchers and the game. Run InstallShortcuts.cmd once to update the desktop trainer. Select Trainer mods > City for Vice Living, Persistent Cars, Dynamic Weather & Seasons and Simple Camera. All extras start off. Keep Trainer on. Turn off Trainer > World > Keep this weather. Play fetches missing packages. Install / update enabled checks GitHub for new releases. Downloads require a published SHA-256 digest. Check mod-error.txt in Trainer files for setup errors.
 
 | Feature | Controls and notes |
 |---|---|

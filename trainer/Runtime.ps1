@@ -126,7 +126,7 @@ function Set-ViceHookInFrame($Mods) {
 # Left out: what is each launcher's own (FPS counter, sound, engine and build choices, one-time marks, test recordings).
 $script:storyKeepOwn = 'TrainerMode','Overlay','AudioDeviceId','AudioDeviceName','Volume','Engine2','Pgo3','Profile',
     'ProfileKey','Profile101','Capture102','City102','Trial104','AbTest13','ZipLogs','SettingsReset1','LampShadows1',
-    'VodkaNvProfile1','NvProfile1','NvProfile2','RecordThreadsLast','RealCars','CarPicks','RealLogos','Wheelies','CustomRadio','Dashboard','Emotes','Homestead','ExtendedShops','BetterGps','RealFlorida','KneeDown','TrueKeys'
+    'VodkaNvProfile1','NvProfile1','NvProfile2','RecordThreadsLast','VisfSolo','SpotifyApp','RealCars','CarPicks','RealLogos','Wheelies','CustomRadio','Dashboard','Emotes','Homestead','ExtendedShops','BetterGps','RealFlorida','KneeDown','TrueKeys'
 function Get-StorySettings($File, $s, $Defaults) {
     if (!(Test-Path -LiteralPath $File)) { return $null }
     try { $saved = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
@@ -145,12 +145,64 @@ function Get-StorySettings($File, $s, $Defaults) {
 # trainer and any mod on (and the Mods tab left at Lighter): upscaler Quality for Ultra quality or DLAA, crowds and
 # traffic at most 70 %, game detail Lighter, reflections at the game's own size. Trainer alone: story mode's as they
 # are.
+# (12-30, user: the Trainer and its mods in parity with story mode.) One set of story mods for both launchers: their switches
+# are in story mode's settings.json, the Trainer reads and writes them there. Only these keys, nothing else of that file.
+$script:storyModKeys = 'RealCars','CarPicks','RealLogos','Wheelies','CustomRadio','SpotifyApp','Dashboard','Emotes','Homestead','ExtendedShops','BetterGps','RealFlorida','KneeDown','TrueKeys','Vignette','ColorTint'
+function Read-StoryMods($File, $s, $Defaults) {
+    $s.VisfSolo = '0'   # (a session of its own, without the Trainer)
+    if (!(Test-Path -LiteralPath $File)) { return }
+    try { $saved = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return }
+    if (!$saved) { return }
+    foreach ($k in $script:storyModKeys) { $s[$k] = $(if ($saved.PSObject.Properties[$k]) { [string]$saved.$k } else { [string]$Defaults[$k] }) }
+}
+function Save-StoryMods($File, $s) {
+    if (!(Test-Path -LiteralPath $File)) { return }
+    try { $saved = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return }
+    if (!$saved) { return }
+    $changed = $false
+    foreach ($k in $script:storyModKeys) {
+        if ($null -eq $s[$k] -or ($saved.PSObject.Properties[$k] -and [string]$saved.$k -ceq [string]$s[$k])) { continue }
+        $saved | Add-Member -NotePropertyName $k -NotePropertyValue ([string]$s[$k]) -Force; $changed = $true
+    }
+    if ($changed) { $saved | ConvertTo-Json | Set-Content -LiteralPath $File -Encoding UTF8 }
+}
+# The program for a Trainer session with story mode's mods in it. $Story is what Use-SqMods made ready; it is $Plain with none on,
+# and the Trainer's own folder ($Own) is used as always. larp loads <folder above>\mods and <its folder>\mods, so story
+# mode's folder is started through trainer\storybin, a link to it: above it are the Trainer's mods and saves, in it story
+# mode's. Vice Living's part for VISE goes beside story mode's, and is noted (StoryMods.ps1 Clear-SqTrainerFiles).
+function Join-StorySession([string]$Root, [string]$Stage, [string]$Own, [string]$Story, [string]$Plain, $Prefs) {
+    if ($Story -eq $Plain) { return $Own }
+    $bin = Split-Path $Story; $link = "$Root\storybin"
+    $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
+    if ($item) {
+        if (!($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "$link is in the way: move it elsewhere." }
+        [IO.Directory]::Delete($link)   # (the link alone)
+    }
+    [void](New-Item -ItemType Junction -Path $link -Target $bin)
+    # (larp.exe: the name ViceHook knows. Its own ViceHook.dll is in the Trainer's mods; a second one would be another copy.)
+    Copy-SqNewer $Story "$bin\larp.exe"
+    if (Test-Path -LiteralPath "$bin\ViceHook.dll") { Remove-Item -LiteralPath "$bin\ViceHook.dll" -Force }
+    if ($Prefs.Living) {
+        $from = "$Root\livingbin"; $notes = @()
+        foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File) {
+            $rel = $f.FullName.Substring($from.Length + 1)
+            if ($rel -notmatch '^(xinput1_4\.dll|vise_core\.dll|vise\.ini|(profiles|plugins|scripts)\\.+)$' -or (Test-Path -LiteralPath "$bin\$rel")) { continue }
+            $notes += "$($f.FullName)`t$rel"
+        }
+        # (Noted first: a stop half way leaves nothing behind that is not known.)
+        [IO.File]::WriteAllLines("$Stage\trainer-files.txt", [string[]]$notes)
+        foreach ($n in $notes) { $p = $n.Split("`t"); Copy-SqNewer $p[0] "$bin\$($p[1])" }
+    }
+    return "$link\larp.exe"
+}
 function Test-LighterSession($s, $prefs) {
     if ($s.TrainerMode -ne '1') { return $false }
     return [bool](($prefs.Living -or $prefs.Cars -or $prefs.Weather -or $prefs.Camera) -and $prefs.Lighter -ne $false)
 }
 function Get-SessionGraphics($s, $prefs, $Story) {
     $o = @{}
+    # Trainer off means no mods; or story mode's left out of the Trainer.
+    if ($s.TrainerMode -ne '1' -or $prefs.StoryMods -eq $false) { foreach ($k in $script:storyModKeys) { if ($k -notin 'CarPicks','Vignette','ColorTint' -and $s[$k] -eq '1') { $o[$k] = '0' } } }
     if ($Story) { foreach ($k in $Story.Keys) { $o[$k] = $Story[$k] } }
     if (Test-LighterSession $s $prefs) {
         $now = { param($k) if ($o.ContainsKey($k)) { $o[$k] } else { $s[$k] } }
