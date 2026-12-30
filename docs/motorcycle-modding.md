@@ -167,6 +167,26 @@ From a RIDE 6 model, not a GTA V one. V1 seen in the shop (a clip): shadow, dash
 - **Mirror delete:** shrink one mirror pair away and keep its hide lines.
 - Tools: `prep/reshape-parts.cs` writes parts whose every vertex and bone a script has moved (a screen follows a profile along its length, not only a shift).
 
+## A third bike: Honda CBR1000RR (Fireblade) on the SFB 1000
+
+A GTA V model with a RIDE 6 bike of the same type as second source (paint, one exhaust). **Not seen in the game yet;** all of it from the files and from renders.
+
+- **One design sheet of our own.** The bodywork is cut into new charts (4096, texture slot 30) and each design is baked onto it, from either model. `opensix-sheet.patch`, `OPENSIX_PAINT_SHEET=1`: the painted panels keep that
+  sheet's cuts on every level as they are simplified. Without it, lettering tears along the seams on `_mid` and far. Islands under 1.5 cm2 are left out of it: holding their cuts costs triangles and shows nothing.
+- `OPENSIX_BUDGET` takes a **third value for the far body**. With small charts it needs more (4 here) than the 1.75 of the others.
+- **Stickers in layers** in a GTA V model (decal shaders over the paint) are baked one over the other in the source's order, else white backgrounds win.
+- **Presets are the bikes in traffic** (type 51019114, items in UNK_MEMBER_0xE89B8540). Most wear no livery, some a *pattern*. `preset <preset> <from|-> <to>` in the `.parts` gives them one. In the place of another item it costs nothing;
+  as one more (`-`) the vehicles' information grows by 1.1 MB each time.
+- **A second kind of design, the patterns** (slot 46268FEE, their paint in material 89BCCC12). They are drawn for the donor's own panels and land on yours as patches. Their records are of the same type (B07176AB) as the liveries', so
+  they take pictures of your own too. Here: the default lettering in twelve colours; `livery-records.cs` takes `<record>=<picture>:<mask>`, so all share one mask. The Carbon RS has them too: not done for the ZX-6R. The Double-T wasn't looked at.
+- **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out.
+- **Hide lists of mirrors** hang in slots of their own (5A323121 left, 70E8DE62 right). The builder knows them now.
+- **Tail tidy:** all three plate mounts have `plate_r` in their lists; the third is cut to a short bracket with its two indicators, and its own `mod_plate_r` lies inside the tank.
+- **Shop parts can't have pictures** ("no shader drawing a colour map on bone-indexed geometry"): an exhaust from another game is metal IDs only (15, 13, 31, 17, 9).
+- Where the game's parts went (metres, y forward, z up): mirrors out .020, back .036, down .006; caps scaled .86, tilted 9 degrees; rear mudguards turned 9 degrees about the axle; plate mounts 01 and 02 up .010; front mudguards, forks and
+  sprockets not at all; screens and seats need a profile along their length (`reshape-parts.cs`).
+- **The exhausts came out of the converter without meshlet numbers, the body too.** `meshlet-owners.py mend`, then `check`, body and parts.
+
 ## Seats and tank for the wheelie poses
 
 The rider's poses in a wheelie (knee on the back seat, stood on it, sat on the tank) need the new model's real surfaces. The bones don't give them: the back seat's bone was 7 cm over the pad on one bike and 4 cm under it on another,

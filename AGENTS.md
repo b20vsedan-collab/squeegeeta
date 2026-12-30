@@ -4,9 +4,17 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
-## SFB1000 Fireblade local test
+## CBR1000RR (Fireblade) V1 on the SFB 1000 (Batch 213)
 
-The launcher upgrades the verified ZX-6R V2 pack to fbshop/full and backs it up. Existing fireblade key, separate cbr1000rrr unchanged. Combined sticker file enabled for Fireblade alone. Tested two disposable installs, nine distinct choices, 31 shop combinations and name generation. Check visuals and shop swaps in game. Conversion source on codex/fireblade-shop. No model files in Git.
+A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr1000rrr` entry are gone. One entry, key `fireblade`, "Honda CBR1000RR (Fireblade)". Work folder on the user's PC: `SqueeGTA\fireblade-v1`
+(`build.py` makes `packs`). How and what was learned: docs/motorcycle-modding.md, "A third bike".
+
+- `scripts/CrxLocal.ps1`: two rows, from the first Fireblade pack and from ZX-6R V2, both to `fireblade-v1\packs`, backup `own-cars-before-cbr1000rr`. A live older pack whose upgrade is missing keeps its own hash at Play.
+- 117 shop part files: three exhausts, tail tidy, mirror delete, everything else moved. Six designs (sprayed with black lettering, 2024 Fireblade, Fireblade 2020, matte black RR-R, white lettering, plain) and the lettering in 12 colours.
+  All traffic bikes without a design wear the first one.
+- Tested: @@TESTED@@
+- **Not seen in the game.** Look at: shop names (their text keys are in no language file, so the game's words may stay), a lettering colour together with a design (which wins is unknown), traffic colours, flames, shadow, dash.
+- Open: the Carbon RS's 12 patterns still have the game's pictures on the ZX-6R; traffic may show them as patches.
 
 ## Wheelie launch after 8be40b19
 Staged Lua matched. Log sampled 18.98 degrees after timeout. Require 42 degrees or 35 after 1.1s, block INPUT_MELEE_ATTACK during Circle reservation, sweep boot around pillion. Test-WheelieStanceRuntime covers low pitch, low foot, melee timing and sweep. Both Lua tests and 900 geometry cases passed. Verify actual kick and rendered clearance in game. Camera unchanged.

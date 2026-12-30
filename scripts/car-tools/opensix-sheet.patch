@@ -1,0 +1,235 @@
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6MeshDecimator.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6MeshDecimator.cs
+@@ -13,6 +13,7 @@
+ {
+     // Open edges count this much more than surfaces (a panel's outline stays).
+     const double BoundaryWeight = 100;
++    const double SeamWeight = 4;
+     const float WeldCell = 1e-4f;
+ 
+     sealed class Quadric
+@@ -53,7 +54,7 @@
+     /// reduction asked; left to take the place's first vertex, a third of its _hi trim faces stretched across the swatch
+     /// strip, dark to light, and drew as grey, white and black shards (2026-12-20).
+     /// </summary>
+-    public static Gta6VehiclePart Decimate(Gta6VehiclePart part, int target, bool keepSeams = false)
++    public static Gta6VehiclePart Decimate(Gta6VehiclePart part, int target, bool keepSeams = false, bool alongSeams = false)
+     {
+         int faceCount = part.Indices.Length / 3;
+         if (faceCount <= target || faceCount == 0)
+@@ -89,11 +90,12 @@
+             var onSwatch = new bool[count];
+             var onIsland = new bool[count];
+             Array.Fill(first, -1);
++            var crumb = alongSeams ? Crumbs(part, welded) : null;
+             for (int f = 0; f < faceCount; f++)
+             {
+                 var uv = part.TexCoords[part.Indices[f * 3]];
+                 swatch[f] = Vector2.DistanceSquared(uv, part.TexCoords[part.Indices[f * 3 + 1]]) <= 1e-10f
+-                    && Vector2.DistanceSquared(uv, part.TexCoords[part.Indices[f * 3 + 2]]) <= 1e-10f;
++                    && Vector2.DistanceSquared(uv, part.TexCoords[part.Indices[f * 3 + 2]]) <= 1e-10f || crumb?[f] == true;
+                 for (int k = 0; k < 3; k++)
+                 {
+                     int v = part.Indices[f * 3 + k], w = welded[v];
+@@ -110,7 +112,7 @@
+                 }
+             }
+             for (int w = 0; w < count; w++)
+-                seam[w] |= onSwatch[w] && onIsland[w];
++                seam[w] |= onSwatch[w] && onIsland[w] && !alongSeams;
+             cornerVertex = (int[])part.Indices.Clone();
+         }
+         var faces = new int[faceCount * 3];          // welded corners
+@@ -183,6 +185,39 @@
+             }
+         }
+ 
++        // (alongSeams: the layout's cuts are held where they lie, less than an outline is.)
++        if (alongSeams && cornerVertex != null)
++            for (int f = 0; f < faceCount; f++)
++            {
++                if (!alive[f])
++                    continue;
++                var (normal, area) = Plane(positions, faces, f);
++                if (area <= 0)
++                    continue;
++                for (int k = 0; k < 3; k++)
++                {
++                    int u = faces[f * 3 + k], v = faces[f * 3 + (k + 1) % 3];
++                    if (!seam[u] || !seam[v] || edgeFaces.GetValueOrDefault((Math.Min(u, v), Math.Max(u, v))) == 1)
++                        continue;
++                    var uvU = part.TexCoords[cornerVertex[f * 3 + k]];
++                    bool cut = false;
++                    foreach (int g in adjacent[u])
++                        if (g != f && HasCorner(faces, g, v))
++                            for (int j = 0; j < 3; j++)
++                                cut |= faces[g * 3 + j] == u && Vector2.DistanceSquared(part.TexCoords[cornerVertex[g * 3 + j]], uvU) > 1e-10f;
++                    var along = positions[v] - positions[u];
++                    if (!cut || along.LengthSquared() <= 0)
++                        continue;
++                    var across = Vector3.Cross(Vector3.Normalize(along), normal);
++                    if (across.LengthSquared() < 1e-12f)
++                        continue;
++                    across = Vector3.Normalize(across);
++                    double weight = SeamWeight * along.LengthSquared();
++                    quadrics[u].AddPlane(across, -Vector3.Dot(across, positions[u]), weight);
++                    quadrics[v].AddPlane(across, -Vector3.Dot(across, positions[u]), weight);
++                }
++            }
++
+         // Candidate collapses, cheapest first; a stale entry (its ends changed since) is skipped.
+         var version = new int[count];
+         var removed = new bool[count];
+@@ -199,6 +234,7 @@
+             Consider(u, v);
+ 
+         var neighbours = new HashSet<int>();
++        var wedges = new Dictionary<Vector2, int>();
+         while (live > target && queue.TryDequeue(out var candidate, out _))
+         {
+             var (from, to, fromVersion, toVersion) = candidate;
+@@ -206,7 +242,32 @@
+                 continue;
+             // (keepSeams: never a seam away; the vertex the moved corners take at `to`, that of a face on the edge.)
+             int toVertex = -1;
+-            if (cornerVertex != null)
++            // (alongSeams: every island at `from` has a face on the edge, whose corner at `to` its other corners take; an
++            // island without one keeps the place.)
++            wedges.Clear();
++            if (cornerVertex != null && alongSeams)
++            {
++                foreach (int f in adjacent[from])
++                    if (alive[f] && HasCorner(faces, f, to))
++                    {
++                        for (int k = 0; k < 3; k++)
++                            toVertex = faces[f * 3 + k] == to ? cornerVertex[f * 3 + k] : toVertex;
++                        if (swatch![f])
++                            continue;
++                        int a = -1, b = -1;
++                        for (int k = 0; k < 3; k++)
++                            (a, b) = faces[f * 3 + k] == from ? (cornerVertex[f * 3 + k], b) : faces[f * 3 + k] == to ? (a, cornerVertex[f * 3 + k]) : (a, b);
++                        wedges[part.TexCoords[a]] = b;
++                    }
++                bool held = toVertex < 0;
++                foreach (int f in adjacent[from])
++                    if (alive[f] && !swatch![f] && !HasCorner(faces, f, to))
++                        for (int k = 0; k < 3; k++)
++                            held |= faces[f * 3 + k] == from && !wedges.ContainsKey(part.TexCoords[cornerVertex[f * 3 + k]]);
++                if (held)
++                    continue;
++            }
++            else if (cornerVertex != null)
+             {
+                 if (seam[from])
+                     continue;
+@@ -250,7 +311,7 @@
+                     {
+                         faces[f * 3 + k] = to;
+                         if (cornerVertex != null)
+-                            cornerVertex[f * 3 + k] = toVertex;
++                            cornerVertex[f * 3 + k] = alongSeams && !swatch![f] ? wedges[part.TexCoords[cornerVertex[f * 3 + k]]] : toVertex;
+                     }
+                 adjacent[to].Add(f);
+             }
+@@ -309,6 +370,36 @@
+         };
+     }
+ 
++    // (alongSeams: islands of the layout smaller than 1.5 cm2, by their faces: slivers whose cuts are not worth a triangle.)
++    static bool[] Crumbs(Gta6VehiclePart part, int[] welded)
++    {
++        int faceCount = part.Indices.Length / 3;
++        var root = Enumerable.Range(0, faceCount).ToArray();
++        int Find(int f)
++        {
++            while (root[f] != f)
++                f = root[f] = root[root[f]];
++            return f;
++        }
++        var at = new Dictionary<(int, Vector2), int>();
++        var area = new float[faceCount];
++        for (int f = 0; f < faceCount; f++)
++            for (int k = 0; k < 3; k++)
++            {
++                var key = (welded[part.Indices[f * 3 + k]], part.TexCoords[part.Indices[f * 3 + k]]);
++                if (at.TryGetValue(key, out int other))
++                    root[Find(f)] = Find(other);
++                else
++                    at[key] = f;
++            }
++        for (int f = 0; f < faceCount; f++)
++        {
++            var a = part.Positions[part.Indices[f * 3]];
++            area[Find(f)] += Vector3.Cross(part.Positions[part.Indices[f * 3 + 1]] - a, part.Positions[part.Indices[f * 3 + 2]] - a).Length() / 2;
++        }
++        return [.. Enumerable.Range(0, faceCount).Select(f => area[Find(f)] < 1.5e-4f)];
++    }
++
+     // The vertex a moved corner takes at its new place, and its normal. The place's vertices belong to every face that met
+     // there: on a thin part's front and back sheets (one on the other), or across a sharp edge, the first one's normal can
+     // point away from the face, which is then lit from the wrong side (18.2 of the 422 m2 of c2bus's far body, 2.3 m2 so;
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleBody.cs
+@@ -1,4 +1,4 @@
+-﻿using System.Buffers.Binary;
++using System.Buffers.Binary;
+ using System.Numerics;
+ using System.Text.Json;
+ using OpenSix.Core.Formats.Gtav;
+@@ -4654,6 +4654,10 @@
+     // their coordinates in the model's own colour map. Each vertex takes those of the
+     // donor's nearest vertex of its lamp bone, at its place within the donor's lamp (lookups, see InDonorLamp), as its
+     // other values are; a lamp the donor draws nothing on keeps its own.
++    static readonly bool PaintSheet = Environment.GetEnvironmentVariable("OPENSIX_PAINT_SHEET") == "1";
++    /// <summary>OPENSIX_PAINT_SHEET=1: painted panels keep the cuts of their own layout as they are simplified.</summary>
++    public static bool SheetPaint(Gta6VehiclePart part) => PaintSheet && part.Category == Gta6VehiclePart.Paint && part.Layer == "ID 4";
++
+     static void LampTexCoords(Vector3[] lookups, ushort[] bones, List<(int From, int To)> ranges, IEnumerable<Slot> donors, Vector2[] uvs)
+     {
+         var byBone = new Dictionary<int, (List<Vector3> Points, List<Vector2> TexCoords)>();
+@@ -6601,7 +6605,8 @@
+             // vertices merged on a grid, finer first) to at most twice the donor's count for the level.
+             // (OPENSIX_BUDGET=1.75,1.6: every level's, and the closest one's: the bodies' limit against the donor's own, for a bike whose machine paint must fit its two geometries.)
+             var shares0 = (Environment.GetEnvironmentVariable("OPENSIX_BUDGET") ?? "2").Split(',').Select(x => float.Parse(x, global::System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+-            float share0 = shares0[slots.Sum(slot => slot.Template.Indices.Length / 3) > 60000 ? ^1 : 0];
++            int donorTriangles = slots.Sum(slot => slot.Template.Indices.Length / 3); // (a third value: the far body's.)
++            float share0 = shares0.Length > 2 && donorTriangles < 8000 ? shares0[2] : shares0[donorTriangles > 60000 ? Math.Min(1, shares0.Length - 1) : 0];
+             int budget = (int)Math.Max(2000, share0 * slots.Sum(slot => slot.Template.Indices.Length / 3));
+             // The donor's own material IDs on its lamps and wheels, beside what ours get (VALUES).
+             if (audit != null)
+@@ -7229,6 +7234,7 @@
+                 var positions = pieces.SelectMany(p => p.Positions).ToArray();
+                 var normals = pieces.SelectMany(p => p.Normals).ToArray();
+                 var uvs = pieces.SelectMany(p => p.TexCoords).ToArray();
++                var sheetUvs = (Vector2[])uvs.Clone();
+                 var indices = new List<ushort>();
+                 var bones = new ushort[positions.Length * 8];
+                 var weights = new byte[positions.Length * 8];
+@@ -7474,6 +7480,16 @@
+                         audit.Add($"VALUES	{lod}	{skeleton.Bones[group.Key].Name}	{shader}	" + string.Join(" ", group
+                             .GroupBy(v => Convert.ToHexString(materials, v * materialElement.Stride, materialElement.Stride)).OrderByDescending(g => g.Count()).Take(4)
+                             .Select(g => $"{g.Key}x{g.Count()}")));
++                // (OPENSIX_PAINT_SHEET=1: the painted panels' own coordinates, where the game reads its full-colour designs.)
++                if (PaintSheet && raw.TryGetValue(30, out var sheet) && slot.Layout.Find(30) is { Stride: 4 } && raw.TryGetValue(MaterialSlot, out var sheetIds) && slot.Layout.Find(MaterialSlot) is { Stride: 4 })
++                    for (int p = 0, first = 0; p < pieces.Count; first += pieces[p++].Positions.Length)
++                        if (pieces[p] is { Role: Gta6VehiclePart.Paint, Source: null })
++                            for (int v = first; v < first + pieces[p].Positions.Length; v++)
++                                if (IsLiveryId(sheetIds[v * 4 + 3]))
++                                {
++                                    BinaryPrimitives.WriteInt16LittleEndian(sheet.AsSpan(v * 4), (short)MathF.Round(sheetUvs[v].X * 8192));
++                                    BinaryPrimitives.WriteInt16LittleEndian(sheet.AsSpan(v * 4 + 2), (short)MathF.Round(sheetUvs[v].Y * 8192));
++                                }
+                 var gLow = positions.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
+                 var gHigh = positions.Aggregate(new Vector3(float.MinValue), Vector3.Max);
+                 var mesh = new Gta6GeometryWriter.Mesh
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleFarBody.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6VehicleFarBody.cs
+@@ -350,7 +350,7 @@
+         var surface = target < faces ? SurfaceCells(part, off) : [];
+         while (true)
+         {
+-            var reduced = Gta6MeshDecimator.Decimate(part, target, keepSeams);
++            var reduced = Gta6MeshDecimator.Decimate(part, target, keepSeams || Gta6VehicleBody.SheetPaint(part), Gta6VehicleBody.SheetPaint(part));
+             bool less = Faces(reduced) < faces;
+             float covered = less ? Beyond(reduced, surface, off) : 0;
+             float lost = !less ? 0 : glass ? MathF.Max(0, whole - Area(reduced) + covered) : Beyond(part, SurfaceCells(reduced, off), off);

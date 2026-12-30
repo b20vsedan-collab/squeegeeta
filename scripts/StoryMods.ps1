@@ -172,6 +172,8 @@ function Get-SqCarTable {
 # The chosen cars, from the setting's text "id=own.key". (12-25, user: "remove the "pack" options in the car menu for every
 # car"; a pick of one from before counts for nothing.)
 function Resolve-SqCrxChoice([string]$Stage, [string[]]$Picks) {
+    # (One CBR1000RR now, the paintable one's name went.)
+    if ($Picks -match '^sfb1000=own\.cbr1000rrr$' -and (Get-SqOwnCars $Stage | Where-Object { $_.Key -eq 'fireblade' } | Select-Object -First 1)) { $Picks = $Picks -replace '^sfb1000=own\.cbr1000rrr$', 'sfb1000=own.fireblade' }
     if ($Picks -match '^blista2=own\.crx(sir|88|hybrid)$' -and
         (Get-SqOwnCars $Stage | Where-Object { $_.Key -eq 'crx91' } | Select-Object -First 1)) {
         return $Picks -replace '^blista2=own\.crx(sir|88|hybrid)$', 'blista2=own.crx91'

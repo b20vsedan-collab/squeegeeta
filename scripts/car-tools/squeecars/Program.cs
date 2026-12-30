@@ -9,7 +9,9 @@
 //   hide <part's model item> <bones> the bones that go while it is fitted, all of them, comma between
 //   label <hash> <text>              its name in the shop
 //   modeldrop <item> <models> <slot> a shop item without those models (the vehicle's own part shows)
-//   liverydrop <design> <items> a painted design without those of its extra pieces (the game's own race numbers)
+//   modelreplace <item> <old>:<new> <slot> a shop item with another of the game's models in one's place
+//   liverydrop <design> <items> [slot] a painted design without those of its extra pieces (the game's own race numbers)
+//   preset <preset> <from|-> <to>  a ready-made one (traffic) wears that shop item in the other's place, or as one more (-)
 //   livery <one> <other>             two painted designs change places: each takes the other's pictures
 // The hidden bones are in a file of packs.rpf that holds every vehicle's information: own-packs.bin (as own.bin, for
 // packs.o6tail) and own-packs.txt (mix of keys, line); the names go in own-names.txt (key, hash, text).
@@ -151,7 +153,7 @@ Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {
         {
             case ["part", var entry, var model, var flags]: models.Add((entry, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, model)), Convert.ToUInt64(flags, 16))); break;
             case ["hide", var part, var bones]: hide.Add((Convert.ToUInt32(part, 16), [.. bones.Split(',').Select(OpenSix.Core.Hashing.GtaHash.Joaat)])); break;
-            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "liverydrop" or "livery", ..] edit: edits.Add(edit); break;
+            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "liverydrop" or "modelreplace" or "livery" or "preset", ..] edit: edits.Add(edit); break;
             case ["label", ..]: labels.Add(l.Split(' ', 3)[1] + "\t" + l.Split(' ', 3)[2]); break;
         }
     return (models, hide, labels, edits);
@@ -190,17 +192,65 @@ void Hidden()
                 int one = designs.Single(i => U(i) == H(edit[1])), other = designs.Single(i => U(i) == H(edit[2])); var kept = data.AsSpan(one + 8, 32).ToArray();
                 data.AsSpan(other + 8, 32).CopyTo(data.AsSpan(one + 8)); kept.CopyTo(data.AsSpan(other + 8));
             }
+            else if (edit[0] == "preset")
+            {
+                var pso = Gta6Pso.LoadResource(data, flags);
+                // A preset's list of items: the first place in its record that points at a long enough list.
+                var lists = new List<(int At, int Block, ulong High, int From, List<uint> Items)>();
+                foreach (int i in found.Where(i => pso.Blocks.Any(b => b.TypeHash == 0x51019114 && i >= b.Offset && i < b.Offset + b.Length)))
+                    for (int o = 8; o < 200 && i + o + 16 <= data.Length; o += 8)
+                    {
+                        uint n = U(i + o); if (n is < 40 or > 400 || n > U(i + o + 4) || U(i + o + 4) > 400) continue;
+                        ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + o + 8)); int b = (int)(p & 0xFFFFF), a = (int)(p >> 20 & 0x7FFFFFFFFFF);
+                        if (b < 1 || b > pso.Blocks.Count || pso.Blocks[b - 1].Offset + a + n * 4 > data.Length) continue;
+                        int l = pso.Blocks[b - 1].Offset + a; lists.Add((i + o, b, p & 0x80000000000FFFFF, l, [.. Enumerable.Range(0, (int)n).Select(k => U(l + k * 4))]));
+                    }
+                lists = [.. lists.OrderBy(l => l.At).Take(1)]; // (The next ones are the following records'.)
+                if (lists.Count != 1) throw new Exception($"Preset {edit[1]}: {lists.Count} lists.");
+                var (list, block, high, start, items) = lists[0]; uint wear = H(edit[3]);
+                Console.WriteLine($"Preset {edit[1]}: {items.Count} items at {list}");
+                if (items.Contains(wear)) throw new Exception($"Preset {edit[1]} has {edit[3]}.");
+                if (edit[2] != "-") Put(start + 4 * Enumerable.Range(0, items.Count).Single(k => items[k] == H(edit[2])), wear);
+                else
+                {
+                    items.Add(wear);
+                    var grown = Gta6Pso.AppendToResourceBlock(data, flags, block, [.. items.SelectMany(BitConverter.GetBytes)], 4);
+                    (data, flags) = (grown.Data, grown.Flags);
+                    // (The block's growth moves what lies behind it, this record too.)
+                    var after = Gta6Pso.LoadResource(data, flags); int which = pso.Blocks.ToList().FindIndex(b => list >= b.Offset && list < b.Offset + b.Length);
+                    int now = list - pso.Blocks[which].Offset + after.Blocks[which].Offset;
+                    if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(now)) != items.Count - 1) throw new Exception("The preset moved.");
+                    BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(now), (uint)items.Count); BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(now + 4), (uint)items.Count);
+                    BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(now + 8), high | (ulong)grown.At << 20);
+                    if (!Enumerable.Range(0, items.Count).All(k => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(after.Blocks[block - 1].Offset + grown.At + k * 4)) == items[k])) throw new Exception("The preset's list does not read back.");
+                }
+            }
             else if (edit[0] == "attach") Put(found.Single(i => U(i + 4) == H(edit[2])) + 4, H(edit[3]));
             else if (edit[0] == "model") Put(found.Single(i => U(i + 4) != H(edit[3])), H(edit[2]));
             else
             {
                 var pso = Gta6Pso.LoadResource(data, flags);
+                if (edit[0] == "modelreplace")
+                {
+                    string[] pair = edit[2].Split(':');
+                    if (pair.Length != 2) throw new Exception("Expected old:new model IDs");
+                    int i = found.Single(i => i + 40 <= data.Length && U(i + 4) == H(edit[3]) && U(i + 24) > 0 && U(i + 24) <= U(i + 28));
+                    int n = (int)U(i + 24);
+                    ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + 32));
+                    int block = (int)(p & 0xFFFFF), off = (int)((p >> 20) & 0x7FFFFFFFFFF);
+                    if (block < 1 || block > pso.Blocks.Count) throw new Exception("Bad part model array.");
+                    int a = pso.Blocks[block - 1].Offset + off;
+                    int k = Enumerable.Range(0, n).Single(k => U(a + k * 4) == H(pair[0]));
+                    Put(a + k * 4, H(pair[1]));
+                    Console.WriteLine($"Shop item {edit[1]} ({edit[3]}): {pair[0]} -> {pair[1]}");
+                    continue;
+                }
                 // A design's list (its paint, and pieces such as a race number) is 40 bytes on in its record, a part's 24.
                 if (edit[0] is "modeldrop" or "liverydrop")
                 {
                     var remove = edit[2].Split(',').Select(H).ToHashSet();
                     int list = edit[0] == "liverydrop" ? 40 : 24;
-                    uint slot = edit[0] == "liverydrop" ? 0x805D8F10 : H(edit[3]);
+                    uint slot = edit.Length > 3 ? H(edit[3]) : 0x805D8F10;
                     int i = found.Single(i => i + list + 16 <= data.Length && U(i + 4) == slot && U(i + list) > 0 && U(i + list) <= U(i + list + 4));
                     int n = (int)U(i + list);
                     ulong p = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(i + list + 8));
@@ -234,8 +284,8 @@ void Hidden()
         // one, made 9 MB of information 47).
         int Record(byte[] d, uint part)
         {
-            // (97ADA064: the slot of a bike's forks, which hide the leg they replace.)
-            foreach (uint slot in (uint[])[0xD418625E, 0x97ADA064])
+            // (97ADA064: the slot of a bike's forks, which hide the leg they replace; 5A323121 and 70E8DE62: its left and right mirror.)
+            foreach (uint slot in (uint[])[0xD418625E, 0x97ADA064, 0x5A323121, 0x70E8DE62])
             {
                 byte[] find = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(find, part); BinaryPrimitives.WriteUInt32LittleEndian(find.AsSpan(4), slot);
                 int i = d.AsSpan().IndexOf(find);
