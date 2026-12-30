@@ -2583,3 +2583,10 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   Microsoft's bootstrapper with its progress window, `setup.exe modify` where Build Tools are there without C++, and the row says when a restart is needed. A failed fix's reason stays on the screen (the new
   list used to wipe it). 32 GB of memory reads as 31: no warning any more.
 - Play says so and stops when the C++ tools are missing and nothing was ever built (`Get-SqBuildNeed`), instead of cargo's "link.exe not found".
+
+### VISE 1.2.2 on the user's PC (December 30, 2026)
+
+- Installed through the launcher's own `Install-SqPackage` (as Install / update does; it always takes the newest). 0.9.10 is kept outside the
+  launcher's folders. **Not seen in the game yet.** The code was compared with 0.9.10: the pose engine is the same but for accepting a hooked
+  entry, the scripts' step limit is still 120,000, `vise-textures` hooks nothing without `.dgtex` files, new intro skipping is off.
+- The stream packs (docs/friend-packs.md) still can't run in our own launcher: it stages `vise-vfs.asi` only with Real Florida.
