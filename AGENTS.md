@@ -4,6 +4,10 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## SFB1000 Fireblade local test
+
+The launcher upgrades the verified ZX-6R V2 pack to fbshop/full and backs it up. Existing fireblade key, separate cbr1000rrr unchanged. Combined sticker file enabled for Fireblade alone. Tested two disposable installs, nine distinct choices, 31 shop combinations and name generation. Check visuals and shop swaps in game. Conversion source on codex/fireblade-shop. No model files in Git.
+
 ## Wheelie launch after 8be40b19
 Staged Lua matched. Log sampled 18.98 degrees after timeout. Require 42 degrees or 35 after 1.1s, block INPUT_MELEE_ATTACK during Circle reservation, sweep boot around pillion. Test-WheelieStanceRuntime covers low pitch, low foot, melee timing and sweep. Both Lua tests and 900 geometry cases passed. Verify actual kick and rendered clearance in game. Camera unchanged.
 
