@@ -13,7 +13,7 @@ def unzip(z,to):
         for r,_,F in os.walk(to):
             for f in F:
                 if f.endswith('Mod.ps1'):
-                    t=open(os.path.join(r,f),encoding='utf-8-sig',newline='').read();n=re.sub(r'Get-Process [\w, ]*\bsqueegta\b[\w, ]*?(?= -ErrorAction)','Get-Process no-such-process',t)
+                    t=open(os.path.join(r,f),encoding='utf-8-sig',newline='').read();n=re.sub(r'Get-Process [\w, ]*\bsqueegta\b[\w, ]*?(?= -ErrorAction)','Get-Process no-such-process',t).replace("'friend-mods-installer'","'friend-mods-installer-%s'"%os.path.basename(X))   # (two tests at once)
                     if n!=t:open(os.path.join(r,f),'w',encoding='utf-8-sig',newline='').write(n)
 D,G,X=[os.path.abspath(a) for a in sys.argv[1:4]];OLD=[os.path.abspath(a) for a in sys.argv[4:]]
 assert not os.path.exists(X) or os.path.exists(X+'/.friend-pack-scratch'),'the scratch folder has something else in it'
