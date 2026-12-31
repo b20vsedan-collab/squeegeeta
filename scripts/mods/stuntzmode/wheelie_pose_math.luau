@@ -483,7 +483,7 @@ function M.begin_trick(r,rear,pitch,hands,profile)
                     local hip=add(ref[s.."_Thigh"].p,shift)
                     local most=length(sub(ref[s.."_Calf"].p,ref[s.."_Thigh"].p))+length(sub(ref[s.."_Foot"].p,ref[s.."_Calf"].p))
                     local way=unit(v(sign*.50,.83,.16))
-                    side[s]={p=add(hip,mul(way,most*.945)),pole=add(add(hip,mul(way,most*.5)),v(0,-.05,.3)),
+                    side[s]={p=add(hip,mul(way,most*.925)),pole=add(add(hip,mul(way,most*.5)),v(0,-.05,.3)),
                         lead=s=="L" and .45 or -.25,out=v(sign*.16,.06,.05),bow=v(sign*.12,0,.10)}
                 end
                 hips[#hips+1]={shift=shift,cost=abs(y)*2+abs(z)*3,L=side.L,R=side.R}
@@ -629,6 +629,16 @@ function M.live(s,dt,u)
     local gas,brake,steer=clamp(u.gas or 0,0,1),clamp(u.brake or 0,0,1),clamp(u.steer or 0,-1,1)
     local dip=s.dip;if not dip then dip={0,0};s.dip=dip end
     dip[2]=clamp(dip[2]-clamp(u.jolt or 0,-3,3)*.16,-.5,.5)
+    -- Legs held out in the air (the spreader): each a weight on its own spring, slower than
+    -- the body and never in step with the other. They lag when the nose comes up, drop when the
+    -- wheel hits a bump, swing past and settle; the feet follow, looser still.
+    local kick=clamp(u.jolt or 0,-3,3)
+    for name,by in pairs({legL=46,legR=38,footL=-60,footR=-72}) do
+        local a=s[name];if not a then a={0,0};s[name]=a end
+        a[2]=clamp(a[2]-kick*by,-150,150)
+    end
+    local legL=clamp(spring(s,"legL",-rate*.30-2.5*gas+3*brake,1.25,.20,dt),-6,11)
+    local legR=clamp(spring(s,"legR",-rate*.26-2.5*gas+3*brake,1.5,.22,dt),-6,11)
     local look=u.look or 0
     -- Looking back past the shoulder is the camera's business, not the neck's.
     -- From well to the side on the head comes round to the road again: held against its
@@ -637,6 +647,12 @@ function M.live(s,dt,u)
     if abs(look)<6 then look=steer*22 end
     return {pitch=u.pitch,rate=0,
         roll=roll,
+        legL=legL+1.6*sin(1.45*t)+.8*sin(3.1*t+1),legR=legR+1.5*sin(1.23*t+2)+.9*sin(2.7*t),
+        openL=clamp(spring(s,"openL",roll*.22-3*steer,1.05,.25,dt),-6,6)+1.3*sin(1.1*t+1),
+        openR=clamp(spring(s,"openR",-roll*.22+3*steer,1.2,.25,dt),-6,6)+1.3*sin(.97*t+2.5),
+        kneeL=.012*sin(1.7*t+.6),kneeR=.012*sin(1.4*t+2.2),
+        footL=clamp(spring(s,"footL",-legL*.7,1.9,.24,dt),-13,13)+2.2*sin(1.9*t),
+        footR=clamp(spring(s,"footR",-legR*.7,2.2,.24,dt),-13,13)+2.2*sin(1.6*t+1.4),
         bob=clamp(spring(s,"dip",0,2.1,.38,dt),-.035,.035)+.002*sin(1.7*t),
         lean=clamp(spring(s,"lean",7*brake-5*gas-rate*.16,1.15,.42,dt),-11,11)+1.1*sin(1.31*t)+.7*sin(2.77*t+1),
         side=clamp(spring(s,"side",5*steer-roll*.45,.95,.45,dt),-10,10)+1.0*sin(.93*t+.5)+.6*sin(2.13*t),
@@ -672,6 +688,23 @@ function M.reactive(r,knock,motion)
     elseif knock.kind=="spread" then
         -- Sat down: the seat carries the hips, the back does the balancing.
         shift=add(shift,v(side*.0006,0,math.max(0,bob)*.4))
+        local set={}
+        for key,value in pairs(knock) do set[key]=value end
+        for _,s in ipairs({"L","R"}) do
+            local leg=knock[s];local moved={}
+            for key,value in pairs(leg) do moved[key]=value end
+            -- Swung about the hip, up and down and to the side; the knee gives as it goes.
+            local hip=add(ref[s.."_Thigh"].p,knock.shift)
+            local up,open=motion["leg"..s] or 0,motion["open"..s] or 0
+            local way=sub(leg.p,hip)
+            way=rotate(qmul(axisq(v(0,0,1),rad(s=="L" and open or -open)),axisq(v(1,0,0),rad(up))),way)
+            way=mul(way,clamp(1+(motion["knee"..s] or 0)-up*.0035,.955,1.03))
+            moved.p=add(hip,way)
+            moved.pole=add(leg.pole,mul(sub(moved.p,leg.p),.5))
+            moved.point=(s=="L" and 30 or 37)+(motion["foot"..s] or 0)
+            set[s]=moved
+        end
+        knock=set
     else
         local hip=mix(ref.L_Thigh.p,ref.R_Thigh.p,.5)
         local peg=mix(foot("L"),foot("R"),.5)
@@ -811,7 +844,18 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
                     toes=toes or {}
                     toes[s]=blendq(loc,normq(qmul(qmul(inv(leg.boot),leg.flat),loc)),clamp(k*e[2],0,1))
                 end
-                local target=leg.boot or leg.toe and normq(qmul(arc(rotate(follow,toeLocal),leg.toe),follow)) or follow
+                -- Off the pegs the ankle is loose: the toes point on past the shin, by `point`
+                -- degrees off its line (a foot on its peg: about a right angle), and out a little.
+                local loose
+                if leg.point then
+                    local shin=unit(sub(out[boot].p,out[calf].p));local toe=rotate(follow,toeLocal)
+                    local off=unit(sub(toe,mul(shin,dot(toe,shin))))
+                    if off then
+                        loose=normq(qmul(axisq(shin,rad(s=="L" and 9 or -12)),
+                            qmul(arc(toe,add(mul(shin,math.cos(rad(leg.point))),mul(off,sin(rad(leg.point))))),follow)))
+                    end
+                end
+                local target=leg.boot or loose or leg.toe and normq(qmul(arc(rotate(follow,toeLocal),leg.toe),follow)) or follow
                 q=blendq(q,target,k*e[2])
             end
         end
@@ -886,7 +930,7 @@ function M.solve_poses(r,root,lean,poses,pitch,hands,brake,shared,motion)
     -- Out of reach: the same movement, half as far. Contacts always win.
     local less={}
     for key,value in pairs(motion) do less[key]=value end
-    for _,key in ipairs({"bob","lean","side","jump","crouch"}) do less[key]=(motion[key] or 0)*.35 end
+    for _,key in ipairs({"bob","lean","side","jump","crouch","legL","legR","openL","openR"}) do less[key]=(motion[key] or 0)*.35 end
     less.pitch=M.RIDE+((motion.pitch or M.RIDE)-M.RIDE)*.4
     return trySolve(r,root,lean,poses,pitch,hands,brake,shared,less)
 end

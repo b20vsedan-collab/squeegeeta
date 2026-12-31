@@ -2668,3 +2668,14 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Menus and HUD don't shrink with a bigger picture**: the title lays them out on 3840x2160 always (`legacy_ui_size`), scaled to the picture's height. Windows' display scaling plays no part in it.
 - The hardware profile picked 16:9 by the screen's height; with the width it stays ultrawide on every card and lowers the quality instead. Times estimated from the 16:9 ones.
 - VODKA and GIMZZY get the nearest shape larp had. **Not seen on an ultrawide screen.**
+
+### Batch 218 - Spreader: legs that live, loose feet; first person looks down further (user's clip of 19:25, December 30)
+
+- The user: the jump is "looking way better"; "once hes up his legs are completely stiff and his feet are at a weird stiff angle"; in first person still "just tire" instead of the bike's nose.
+- **Stiff, measured** on the rider in vise.log (`Test-SpreaderLegs.lua`): 0.00 m/s, the boots were a fixed spot on the bike. And no toe direction in this pose: the foot kept its angle from the peg, 69 to 73 degrees
+  off the shin's line.
+- **Now** (`M.live` legL/legR, openL/openR, kneeL/kneeR, footL/footR; put on in `M.reactive`): each leg swings about its hip on a spring of its own (lags the nose, drops on a bump, some sideways with the roll), the
+  feet follow looser. `leg.point`: toes 30 / 37 degrees off the shin's line, turned out 9 to 12. The legs stay up: at most 6 degrees under the rest. Amounts are the numbers in `M.live`.
+- **View:** `LOOK_DOWN` is 28 (knee, spreader) and 32 (stand). At 12 the horizon stood at half height; the clip's lens (88 degrees high) puts the nose about 55 degrees under the horizon where the picture ended at 44.
+  Standing it is lower yet, by an estimate. The horizon now comes to about a third from the top. The player takes up to 45.
+- **Not seen in the game.**

@@ -272,9 +272,10 @@ local function readRoad(f,before,dt)
 end
 local lastRoad=v(0,0,0)
 -- Degrees the first-person look of a pose is lowered: the nose of the bike comes into the
--- bottom of the picture (without it only the tip of the front tyre). Seated: not at all.
-local LOOK_DOWN=12
-local lastDown=0
+-- bottom of the picture (at 12 only the front tyre did). More standing, where the eyes are
+-- higher over it. Seated: not at all. The player takes 0 to 45.
+local LOOK_DOWN={knee=28,stand=32,spread=28}
+local lastDown,lookDown=0,LOOK_DOWN.knee
 local function publish(delta,level)
     -- VISE writes its own small atomic store. The renderer gates FP.
     -- 15 Hz while moving, 3 Hz heartbeat even at perfect balance.
@@ -284,7 +285,9 @@ local function publish(delta,level)
         if clock-lastWrite<0.065 then return end
         level=M.clamp(level or 0,0,1)
         local along=road and mul(road,roadShare*eyesIn) or v(0,0,0)
-        local down=LOOK_DOWN*eyesIn
+        local all=state.k+state.s+state.x
+        if all>.01 then lookDown=(LOOK_DOWN.knee*state.k+LOOK_DOWN.stand*state.s+LOOK_DOWN.spread*state.x)/all end
+        local down=lookDown*eyesIn
         if lastCamera and math.abs(down-lastDown)<.2 and len(sub(along,lastRoad))<.004 and len(sub(delta,lastCamera))<0.008 and math.abs(level-lastLevel)<.03 and clock-lastWrite<0.30 then return end
         local n=len(delta)
         if n>1.1 then delta=mul(delta,1.1/n) end
@@ -1155,7 +1158,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             -- the head: a rider looks at one point. Third person keeps all of it.
             viewFP=firstPerson()
             calm=calm+((viewFP and 1 or 0)-calm)*(1-math.exp(-dt/.25))
-            for _,n in ipairs({"bob","lean","side","nod","yaw","tilt"}) do motion[n]=motion[n]*(1-.75*calm) end
+            for _,n in ipairs({"bob","lean","side","nod","yaw","tilt","legL","legR","openL","openR"}) do motion[n]=motion[n]*(1-.75*calm) end
             motion.jump,motion.crouch,motion.leap=state.jump or 0,state.crouch or 0,state.leap or 0
             local poses={}
             for _,e in ipairs({{knock,state.k},{stand,state.s},{spread,state.x}}) do if e[1] and e[2]>0 then poses[#poses+1]=e end end

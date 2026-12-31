@@ -80,7 +80,7 @@ fn parse(text: &str) -> Option<(Vec3, f32, [f32; 2], f32)> {
         || !road.iter().all(|x| x.is_finite())
         || road[0].hypot(road[1]) > 1.01
         || !(0.0..=1.0).contains(&level)
-        || !(0.0..=30.0).contains(&down)
+        || !(0.0..=45.0).contains(&down)
         || !v.iter().all(|x| x.is_finite())
         || v.iter().map(|x| x * x).sum::<f32>() > 1.101_f32.powi(2)
     {
@@ -347,7 +347,7 @@ mod tests {
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0.5"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h1.5,0"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,0"}"#,
-            r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,d31"}"#,
+            r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,d46"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,dNaN"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,d1,2"}"#,
             "{}",

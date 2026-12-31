@@ -733,7 +733,7 @@ end)();
  assert(storage.sq_wheelie_view:match(",d0%.0$"),"seated the look is lowered")
  squarePressed=true;go(150);x,y=way();assert(math.abs(x)<.01 and y>.97,"the view does not follow the road")
  local function down() return tonumber(storage.sq_wheelie_view:match(",d([%d%.]+)$")) end
- assert(math.abs(down()-12)<.3,"a pose does not look down at the bike")
+ assert(math.abs(down()-32)<.3,"a pose does not look down at the bike")
  axes.RX=.8;go(40);x,y=way();assert(y<.05,"the right stick does not have the view")
  axes.RX=0;go(200);x,y=way();assert(y>.97,"the view does not come back to the road")
  step(60);x,y=way();assert(y<.4,"standing still there is no road to follow")
