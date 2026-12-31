@@ -8,10 +8,11 @@ if (!(Test-Path "$repo\scripts\Squeegeeta.ps1")) { $repo='D:\GTA6\Squeegeeta\squ
 # with 15 s at most, a fast-forward only (local changes or a diverged branch are left alone), then this script again
 # from the updated files. The note goes to the window's foot.
 $env:SQ_TRAINER_UPDATE_NOTE=''
+. "$repo\scripts\Versions.ps1"   # Stable, Beta, Alpha: the launcher's choice is the Trainer's too
 if (!$CheckOnly -and !$NoUpdate -and (Get-Command git -ErrorAction SilentlyContinue)) {
     $eap=$ErrorActionPreference; $ErrorActionPreference='Continue'
     try {
-        $fetch=Start-Process -FilePath git -ArgumentList '-C',"`"$repo`"",'fetch','--quiet','origin','rtx3080-baseline' -WindowStyle Hidden -PassThru
+        $fetch=Start-Process -FilePath git -ArgumentList '-C',"`"$repo`"",'fetch','--quiet','origin',(Get-SqVersionBranch $repo) -WindowStyle Hidden -PassThru
         $null=$fetch.Handle
         if (!$fetch.WaitForExit(15000)) { try { $fetch.Kill() } catch { }; $env:SQ_TRAINER_UPDATE_NOTE='Update check timed out: playing the build here.' }
         elseif ($fetch.ExitCode) { $env:SQ_TRAINER_UPDATE_NOTE='Update check failed (offline?): playing the build here.' }

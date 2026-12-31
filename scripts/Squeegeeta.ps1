@@ -20,6 +20,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $here 'scripts\Versions.ps1')   # Stable, Beta, Alpha: the branch updates come from
 
 # ---- Update at opening ---------------------------------------------------------------
 # Start the fetch immediately, but let GUI construction proceed in parallel. The
@@ -77,7 +78,7 @@ if (-not $Updated -and (Get-Command git -ErrorAction SilentlyContinue)) {
         $branch = (& git -C $here rev-parse --abbrev-ref HEAD 2>$null)
         if ($branch -and $branch -ne 'HEAD') {
             $script:startupFetchClock = [Diagnostics.Stopwatch]::StartNew()
-            $script:startupFetch = Start-Process -FilePath 'git' -ArgumentList '-C', "`"$here`"", 'fetch', '--quiet', 'origin', 'rtx3080-baseline' -WindowStyle Hidden -PassThru
+            $script:startupFetch = Start-Process -FilePath 'git' -ArgumentList '-C', "`"$here`"", 'fetch', '--quiet', 'origin', (Get-SqVersionBranch $here) -WindowStyle Hidden -PassThru
             # Windows PowerShell requires taking the process handle before exit to retain ExitCode.
             $null = $script:startupFetch.Handle
             $script:updateNote = 'Checking for updates...'
@@ -916,7 +917,7 @@ function Start-Game($s, [scriptblock]$Say) {
                 $branch = (& git -C $here rev-parse --abbrev-ref HEAD 2>$null)
                 # (What the user's command did by hand, into whatever branch is checked out; not on a detached head.)
                 if ($branch -and $branch -ne 'HEAD') {
-                    $pulled = & git -C $here pull --ff-only --quiet origin rtx3080-baseline 2>&1 | ForEach-Object { "$_" }
+                    $pulled = & git -C $here pull --ff-only --quiet origin (Get-SqVersionBranch $here) 2>&1 | ForEach-Object { "$_" }
                     if ($LASTEXITCODE -ne 0) { Write-Host "git pull: $($pulled -join ' ')" }
                 }
             } catch { } finally { $ErrorActionPreference = $oldEap }
@@ -1553,6 +1554,7 @@ function Save-Run($run, [string]$Note) {
     if (Get-Command git -ErrorAction SilentlyContinue) { $commit = [string](& git -C $here rev-parse HEAD 2>$null) }
     [ordered]@{
         launcher = 'Squeegeeta.ps1'
+        version = Get-SqVersion $here
         commit = $commit
         started = $run.Started.ToString('o')
         ended = (Get-Date).ToString('o')
@@ -2092,6 +2094,27 @@ if ($layer) { foreach ($o in $layer) { Add-GameOption $o } }
 
 # ---- Testing
 New-Page 'Testing'
+Add-Section 'Version' 'Only this PC switches. Your game saves are shared by all versions.'
+$script:sqVersion = Get-SqVersion $here
+$versionRow = Add-Choice 'Launcher version' @($script:sqVersions.Keys | ForEach-Object { Item "$($script:sqVersions[$_].Name) ($($script:sqVersions[$_].Branch))" $_ }) $script:sqVersion "Stable: finished updates, for normal play.`nBeta and Alpha: things still being tested. They may break."
+$versionButton = New-Object System.Windows.Forms.Button
+$versionButton.Text = 'Switch and reload'; $versionButton.Width = 210; $versionButton.Height = 28
+$versionButton.Add_Click({
+    $script:startupTouched = $true
+    if ($script:run) { & $say 'The game is running: switch after it ends.'; return }
+    if ($script:sqSetup) { & $say 'The mods are still downloading. Switch when they are done, or press Stop on the Mods tab.'; return }
+    if ($versionRow.SelectedItem.Value -eq $script:sqVersion) { & $say "You are on $($script:sqVersions[$script:sqVersion].Name) already. Pick another version first."; return }
+    if ($script:startupTimer) { $script:startupTimer.Stop() }
+    if ($script:startupFetch) { [void](Complete-SqStartupFetch -Wait) }
+    $versionButton.Enabled = $false
+    try {
+        Save-Settings (Get-Chosen)
+        Switch-SqVersion $here $dataRoot $versionRow.SelectedItem.Value $say
+        $script:reloadAfter = $true
+        $form.Close()
+    } catch { & $say $_.Exception.Message; $versionButton.Enabled = $true }
+})
+Add-Row 'Change version' $versionButton "A test starts with your Stable settings and cars. Back on Stable, those return as they were.`nThe next Play may take a few minutes to build."
 Add-Section 'After the game closes'
 # (12-17, user: "a setting to not zip logs every close"): off, the game's end only says where the log is; the
 # Logs tab makes the ZIP afterwards.
@@ -2241,7 +2264,8 @@ try {
     if ($ver) {
         $hash, $when, $what = $ver -split '\|', 3
         if ($what.Length -gt 48) { $what = $what.Substring(0, 47) + '...' }
-        $versionLabel.Text = "Build $hash  ($when)`n$what"
+        $versionLabel.Text = "$($script:sqVersions[$script:sqVersion].Name) build $hash  ($when)`n$what"
+        if ($script:sqVersion -ne 'stable') { $versionLabel.ForeColor = [SqSkin]::Orange }   # a test
         $tips.SetToolTip($versionLabel, "This folder's build: $ver. The ZIP's run.json names the same commit.")
     } else { $versionLabel.Text = 'Build: unknown (no git)' }
 } catch { $versionLabel.Text = 'Build: unknown' }
@@ -2596,7 +2620,7 @@ if ($script:hwRows) {
 }
 Add-Button 'Check my PC' 235 { if ($script:run) { & $say 'The game is running: check after it ends.'; return }; Show-PcCheck }
 Add-Button 'Update + reload' 455 {
-    # The latest from GitHub (what `git pull origin rtx3080-baseline` did by hand), the settings kept, then this
+    # The latest from GitHub (what `git pull origin <this version's branch>` did by hand), the settings kept, then this
     # window opened again from the updated script; the game is not started.
     if ($script:run) { & $say 'The game is running: update after it ends.'; return }
     if ($script:startupTimer) { $script:startupTimer.Stop() }
@@ -2606,7 +2630,7 @@ Add-Button 'Update + reload' 455 {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { & $say 'git is not installed: no update.'; return }
     & $say 'Updating...'
     $oldEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & git -C $here pull --ff-only origin rtx3080-baseline 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
+    try { $out = & git -C $here pull --ff-only origin (Get-SqVersionBranch $here) 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = $oldEap }
     if ($code -ne 0) { & $say "Update failed: $(($out | Select-Object -Last 2) -join ' ')"; return }
     # Opened again below, in this same process, once this window has closed (12-11: a new powershell.exe could die

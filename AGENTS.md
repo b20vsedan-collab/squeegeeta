@@ -4,6 +4,21 @@ Read this file at the start of each task. Update it in the same change whenever 
 brief and replace stale status with current evidence: what changed, the revision and commands actually tested, any
 unresolved failures, and the next concrete step.
 
+## Stable, Beta, Alpha: where to push (30 December, from the user; for every session)
+
+- **Stable is `rtx3080-baseline`: the user's friend plays on it. Beta is the branch `beta`, Alpha is `alpha`.** The user picks one on the launcher's Testing tab ("Launcher version", "Switch and reload"), per PC.
+- **Something to be tried in the game first (poses, cameras, graphics, engine, new vehicles) goes to `beta`** (`alpha` for a second or riskier thing at the same time), **and to `rtx3080-baseline` only when the user says it is stable.** Say which one it is on.
+- **What story mode's Beta and Alpha are for (user): simple mods that do not break the story. No cheats, no save edits there.** Model conversions and scripts found elsewhere are tried there too; the user watches which build is on and
+  keeps out of missions with an untried script. So say with every test whether it is safe in a mission or only for free roam.
+- **Tuning the friend's PC happens on `beta`, with the friend on Beta (user), so it never reaches the user's Stable.** While that goes on, the user's own tests go to `alpha`: both PCs on Beta would get each other's. When it is done, what is only
+  for that PC reaches Stable as `friend-5080` lines in `scripts/pc-changes.json` or behind a setting that is off for `main`. (Settings changed by hand on Beta do not come along to Stable.) No extra save backup at a switch: the user said not needed.
+- Before pushing a test: `git merge origin/rtx3080-baseline` into it, so a test is Stable plus the test. Promote with a merge of the test into `rtx3080-baseline`, then bring the other test up to it. All three only ever go forward:
+  no force push, no rebase, no deleting (the launcher takes fast-forwards only). An idle test is brought up to Stable now and then.
+- The choice is the branch checked out (`scripts/Versions.ps1`; any other branch follows Stable). Going to a test keeps Stable's settings, cars, picture and mod settings in `squeegeeta-data\versions\stable`; leaving it puts them back and the
+  test's own into `versions\last-test`, with the `own-cars-before-*` folders it made (one left behind would keep Stable from installing that car later). Saves are shared. **A new kind of file that an update changes there goes into `$sqVersionFiles`.**
+- It refuses while the game runs, with files of the checkout changed by hand, and for a branch without `Versions.ps1`. `run.json` has `version`; the build line at the bottom right names it, orange on a test. The Trainer and Setup follow it.
+- `scripts/tests/Test-Versions.ps1` (own repository and data folder). Not yet used by the user.
+
 ## CBR1000RR (Fireblade) V1 on the SFB 1000 (Batch 213)
 
 A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr1000rrr` entry are gone. One entry, key `fireblade`, "Honda CBR1000RR (Fireblade)". Work folder on the user's PC: `SqueeGTA\fireblade-v1`
