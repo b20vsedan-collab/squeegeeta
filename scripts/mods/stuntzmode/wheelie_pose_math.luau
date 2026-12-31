@@ -278,24 +278,11 @@ local function chain(r,out,a,b,c,tip,pole,tipq)
     out[c]=frame(tip,tipq or qmul(out[b].q,r.loc[c].q))
     return true
 end
--- One hand off the grip: up beside the head, the back of it to what is ahead. `t`: how far.
--- The left hand's own axes, read off it on the grip: X along the fingers, Y to the thumb, Z out of the palm.
-local function raised(r,shoulder,h,t,pitch)
-    local up,ahead=v(0,sin(rad(pitch)),cos(rad(pitch))),v(0,cos(rad(pitch)),-sin(rad(pitch)))
-    local x=unit(add(up,v(-.22,0,0)));local z=mul(ahead,-1)
-    z=unit(sub(z,mul(x,dot(z,x))))
-    local at=add(add(shoulder,v(-.25,0,0)),add(mul(up,.33),mul(ahead,.12)))
-    -- Out past the bars and the knee on its way, not straight through them.
-    local p=add(mix(h.p,at,t),v(-.10*sin(math.pi*t),0,0))
-    return {p=p,q=blendq(h.q,qbasis(x,cross(z,x),z),t)},mix(r.ref.L_Forearm.p,add(shoulder,add(v(-.30,0,0),mul(up,-.25))),t)
-end
-local function arms(r,out,hands,pitch)
+local function arms(r,out,hands)
     for _,s in ipairs({"L","R"}) do
         local a,b,c,cl=s.."_UpperArm",s.."_Forearm",s.."_Hand",s.."_Clavicle"
         local h=hands and hands[s] or r.ref[c]
         local ref=r.ref
-        local pole=ref[b].p
-        if s=="L" and hands and (hands.off or 0)>0 then h,pole=raised(r,out[a].p,h,hands.off,pitch or 0) end
         -- Near its full length an arm takes the shoulder along, just as far as it needs. In
         -- ten coarse steps the elbow popped in and out by 7 cm from one frame to the next.
         local most=.985*(length(sub(ref[b].p,ref[a].p))+length(sub(ref[c].p,ref[b].p)))
@@ -312,7 +299,7 @@ local function arms(r,out,hands,pitch)
                 out[cl].q=normq(qmul(arc(d0,sub(out[a].p,cp)),out[cl].q))
             end
         end
-        if not chain(r,out,a,b,c,h.p,pole,h.q) then return false end
+        if not chain(r,out,a,b,c,h.p,ref[b].p,h.q) then return false end
     end
     return true
 end
@@ -901,7 +888,7 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         end
         out[boot].q=q
     end
-    if not arms(r,out,hands,pitch) then return nil end
+    if not arms(r,out,hands) then return nil end
     -- The neck hangs off the live chest from its native local joints, then the
     -- four joints share a turn towards where the rider looks. The look lags the
     -- bike and swings with it (M.live), so the head is carried, not pinned.
@@ -980,13 +967,6 @@ end
 
 -- Convex blend of the two world-space stance targets. Limb lengths and
 -- contact points are re-solved, rather than snapping between joint batches.
--- Only the left arm, on a body the game itself holds: `clavicle` as it is right now.
-function M.free_arm(r,clavicle,hands,pitch)
-    local out={L_Clavicle=clavicle,L_UpperArm=worldof(clavicle,r.loc.L_UpperArm)}
-    local h,pole=raised(r,out.L_UpperArm.p,hands and hands.L or r.ref.L_Hand,hands and hands.off or 0,pitch)
-    if not chain(r,out,"L_UpperArm","L_Forearm","L_Hand",h.p,pole,h.q) then return nil end
-    return out
-end
 function M.root_turned(r,tilt) return normq(qmul(axisq(v(1,0,0),rad(-tilt)),r.ref.ROOT.q)) end
 function M.solve_poses(r,root,lean,poses,pitch,hands,brake,shared,motion)
     local pose=trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)

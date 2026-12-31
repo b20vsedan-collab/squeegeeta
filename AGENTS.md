@@ -2737,11 +2737,18 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   place is worked out exactly (law of cosines): 650 and 184. This was so in held spreader poses too.
 - **Spreader:** flight .38 s, softer landing without the hard start of the crouch, legs swing up over 1.25 s; out of it `off` .62, `over_stand` 1.1, `over_knee` 1.0. A change to the seat turns the legs at 560 instead of 860 degrees/s.
 - **R1 / RB = the finger**, a toggle, while sitting, standing or on the knee ("press it to flip off and press it again to return"); not in the spreader, not with L1 held (that shoots). It stays through a change
-  between those poses and goes down for the spreader and at the landing. Left arm by our own IK (`raised`, `M.free_arm`, `guard.off`), not the game's animation. The fingers come from the hand as it holds the
-  grip: joints read once per rider, the middle one straight, the others bent further about their own axes. Bone number = ELF hash of the upper-case name % 0xFE8F + 0x170 (`SKEL_L_FINGER21` = 41308).
+  between those poses and goes down for the spreader and at the landing. (First built as an arm and fingers of our own; replaced in Batch 223.)
 - **Why holding R1 dropped the bike:** Twelve O'Clock's *Swerve Button* was on "Handbrake" (RB: over .15 s without steering drops the wheelie). `Set-SqTwelveStance` makes that the horn's job while the wheel is up
-  and StuntzMode is on; the saved setting is left alone. The game's second handbrake (`VEH_HANDBRAKE_ALT`) and `INTERACT_MIDDLE_FINGER`, both on RB, are switched off for the lift.
-- Seated, any row of ours takes the game's hold of the head away, so the four neck joints are sent as they were at the press (`guard.neck`). **Not seen in the game:** the look of the fist, and the head when the hand goes up seated.
+  and StuntzMode is on; the saved setting is left alone. The game's second handbrake (`VEH_HANDBRAKE_ALT`), also on RB, is switched off for the lift.
+
+### Batch 223 - The finger is the game's own animation (user, December 30)
+
+- "Flip off is so wrong. Why are you trying to recreate an animation when the animation already exists in game? Just activate the already existing flip off animation but keep it out." The flickering of Batch 222: "seems to be gone".
+- **Rule: what the game can already do is switched on, not rebuilt.** Look for its action or animation first, before any pose of our own (also for the planned moves).
+- `blockButtons`: while `guard.up`, `PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, INPUT_INTERACT_MIDDLE_FINGER, 1.0)` every tick, as if R1 were held; with empty hands (`IS_PED_ARMED` false at the press) also `VEH_ATTACK` and
+  `VEH_CAR_ATTACK`, on the same button. Armed, never those: it would shoot. An action held this way must not be disabled in the same tick.
+- Seated no row of ours runs. In a pose the four left arm rows (clavicle to hand) fade out by `guard.off`, so the game's arm shows on our body; the watch follows the live forearm; the left hand is not counted as a lost grip.
+- The log says .8 s after each press whether the game takes the button and how far the hand is from its grip. **Not seen in the game.**
 
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
