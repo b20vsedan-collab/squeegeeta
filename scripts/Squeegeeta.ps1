@@ -1083,8 +1083,8 @@ function Start-Game($s, [scriptblock]$Say) {
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
-    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {   # the CBR600RR's and the ZX-6R's own designs in the shop
-        $logosOn = $s.RealLogos -eq '1'; $t = ''; try { $t = Set-SqOwnPicture (Get-SqStage $modsHome) (Split-Path -Parent $game) ($s.RealCars -ne '0' -and (@($s.CarPicks -split ',') -match '^(double=own\.cbr600rr|carbonrs=own\.zx6r|sfb1000=own\.fireblade)$').Count) $logosOn } catch { & $Say "The own bikes' designs are left out this time: $($_.Exception.Message)" }
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') {   # the own bikes' designs in the shop: a bike that has some must be in this list
+        $logosOn = $s.RealLogos -eq '1'; $t = ''; try { $t = Set-SqOwnPicture (Get-SqStage $modsHome) (Split-Path -Parent $game) ($s.RealCars -ne '0' -and (@($s.CarPicks -split ',') -match '^(double=own\.cbr600rr|carbonrs=own\.zx6r|sfb1000=own\.fireblade|alvinov1=own\.rsv4)$').Count) $logosOn } catch { & $Say "The own bikes' designs are left out this time: $($_.Exception.Message)" }
         if ($t -and -not $logosOn) { $env_.LARP_REAL_LOGOS = $t }
     }
     # Ours: the replacement shaders built with this engine. GIMZZY's package finds its own beside its larp.exe.

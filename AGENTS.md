@@ -2762,6 +2762,14 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Before another pose from the seat, hands and boot go back first; from the flamingo the foot comes down first (without that the leg whipped at 7.8 m/s, now 5.5).
 - **Open:** the log of Batch 223 shows the game's flip-off lifting the hand while sitting (.33 to .53 m off the grip), on the knee only .04: there it may not show. The user said "works well for now". **Not seen in the game.**
 
+### Batch 225 - Aprilia RSV4 X-Trenta on the Alvino V1 (user, December 30)
+
+- Cars tab: "Aprilia RSV4 X-Trenta", `alvinov1=own.rsv4`. Work folder `SqueeGTA\rsv4-v1` (`build.py` makes `packs`, `pics.sh` the pictures of all four bikes). Row in `CrxLocal.ps1` from Fireblade V1.5, backup `own-cars-before-rsv4`.
+- Shop: three exhausts (SC-Project GP-22, Akrapovic Racing Line, SC-Project SC1-R), mirror option 1 deletes the mirrors, plate option 3 is the tail tidy without a plate, everything else of the Alvino's moved to fit. Liveries: X-Trenta, RSV4 lilac,
+  black/red, tricolour, white/gold, black/gold, matte black, any colour with white lettering; 15 patterns in the player's colours. Without a livery: black Aprilia and RSV4 lettering that no respray changes.
+- Checked: 576 files of the other vehicles identical to the live pack's, meshlet numbers, live dash on each near level, grips, lamps, renders with parts and liveries. **Not seen in the game.** How: docs/motorcycle-modding.md, "A fourth bike".
+- The user's standing order for every bike is a checklist now: same file, "Every bike gets this". Next, asked for: the 2019 ZX-6R 636 from RIDE 6 (chassis315; no newer one in the game); which bike it replaces is still open.
+
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
 - Done in Batch 224: one hander, no hander, flamingo. Left: pat the bike, high chair (each with a reference from the user first).

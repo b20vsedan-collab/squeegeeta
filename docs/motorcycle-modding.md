@@ -4,6 +4,18 @@ Read [vehicle-modding.md](vehicle-modding.md) first: the build order, meshlets, 
 file has what is different on two wheels. Example throughout: a Honda CBR600RR (a GTA V model) on the Dinka Double-T.
 **Seen** = seen by the user in the game; **files** = read from the game's files or drawn from them; everything else says so.
 
+## Every bike gets this
+
+The user's standing order for each motorcycle conversion. Do all of it without being asked; a bike that misses one isn't finished.
+
+- [ ] **Mirror delete:** one of the mirror options takes the mirrors off and puts nothing there. Hide only the mirror and its glass, the indicators stay ("Moving the game's parts", "A 'delete' entry").
+- [ ] **Tail tidy with plate delete:** one of the plate options shows no plate and a short bracket, lamp and indicators whole ("Tail tidy").
+- [ ] **Aftermarket exhausts of the source model** replace the donor's exhausts in the shop: every one the pack has, each with its flame at its own mouth ("Exhausts from another game, as shop parts"). Only the places left over keep a GTA exhaust.
+- [ ] **All other GTA shop parts of the donor fit the new bike:** screens, mirrors, caps, plate mounts, guards, mudguards, forks, seats, sprockets, moved to where the new model has that part. What can't fit looks stock, and the user is told which.
+- [ ] **Every entry of the paint menu paints something:** respray, frame material, engine material (full, head and bolts, fins), calipers, mirrors, chain. Each piece of the source gets its paint ID ("Paint"); check each entry once in a loud colour, on `_hi`, `_mid` and far.
+- [ ] **The source's liveries** work as shop liveries, and the donor's customizable patterns have index pictures of our own.
+- [ ] Shadow, damage, lamps, dash, hands and the seat numbers for the wheelie poses, as below.
+
 ## The short rules
 
 1. **Keep the game's own shop parts.** Motorcycle parts are close to universal. A mirror, screen, exhaust, handguard, mudguard, fork, gas cap or
@@ -203,6 +215,26 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
 - Where the game's parts went (metres, y forward, z up): mirrors out .020, back .036, down .006; caps scaled .86, tilted 9 degrees; rear mudguards turned 9 degrees about the axle; plate mounts 01 and 02 up .010; front mudguards, forks and
   sprockets not at all; screens and seats need a profile along their length (`reshape-parts.cs`).
 - **The exhausts came out of the converter without meshlet numbers, the body too.** `meshlet-owners.py mend`, then `check`, body and parts.
+
+## A fourth bike: Aprilia RSV4 X-Trenta (2022) on the Alvino V1
+
+From RIDE 6, like the Fireblade before it; same order of work. New here:
+
+- **The X-Trenta is a track bike.** It has no mirrors, plate hanger, indicators, tail lamp or headlights. The first four came from the 2021 RSV4 road bike of the same game (same chassis, they fit as they are); the lamps are slim LED lenses of our own
+  in the nose slots. Look for a road sister of a race model before inventing parts.
+- **An exhaust's exact place** is in the RIDE 6 header part: its bone `BONE_MUFFLER_001`. Put the silencer's own origin there, no fitting by eye. Headers and silencer go in as one shop part, because the donor's exhaust entries hide the whole system
+  (`exhaust_01_mtrbk_skinbone` and `_engineRev`). Pictures aren't possible there: each triangle gets the metal ID nearest to its picture's colour.
+- **Liveries of a sister model** (four of the 2021 RSV4) onto this bodywork: each point takes the colour of the nearest surface of the other bike that faces the same way, and the pieces that exist on one of them only (wings, nose) are painted by zone.
+- **Lettering in the bodywork when the source has it only as a picture:** `rsv4-v1\letters.py` (work folder on the PC, not in the repository) traces the letters of a see-through design (contours, simplified to half a pixel, triangulated), lays them .5 mm over the panels
+  with the sheet's coordinates, and the converter treats them as pieces of the body: 2,083 triangles. After the port, whole pieces lying in the letters get ID 200 (`rsv4-v1\lettids.py`; by connected piece, not by face: small panel faces can lie
+  wholly inside a letter). `id200=127` is the flat black here; **look the number up per donor** (5015ED7C: 126 on the SFB 1000, 127 on the Alvino).
+- **Which record is the picture's:** in the livery's 44CC9D8C record it is the hash in `5EB5E655` (F27F06AD -> B28037CE); that one goes to `livery-records.cs`, in the dependency file `3078A2A8`. This donor has 832 paint numbers in a row; the first 256 are the bike's.
+- **Index pictures:** decode the donor's own ones first and use only the numbers they use: five of its eight have two colours (0, 1), two have three, one uses 0 to 4.
+- **A bike with pictures must be in the launcher's list** (`Squeegeeta.ps1`, `Set-SqOwnPicture`, `alvinov1=own\.rsv4`), else its liveries stay out. Test-StoryMods looks.
+- **The Alvino's name** has five labels: 37526505, 2D6D913B, B4B2C12F, AA04CA1B and the story's 3CAF4E67 ("Giorgio's").
+- Where the game's parts went: mirrors, plate mounts 01 and 02, guards, mudguards and sprockets not at all; caps tilted 12.6 degrees and 7.5 cm back; screens narrowed and shortened along their edge; pads up .012; forks back by .0085 to .0165 with
+  the height (their tubes then meet the new upper tubes); tidy = mount 03 pressed to a quarter of its length. `rsv4-v1\moves.py`.
+- **`own-packs.bin` doubles with every vehicle that has shop parts** (one copy of the vehicles' information for every mix): 314 MB with five, 639 with six, 1.3 GB with seven. Disk only, it is read piece by piece. Worth changing before the eighth.
 
 ## Seats and tank for the wheelie poses
 

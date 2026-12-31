@@ -15,4 +15,7 @@ return {
     {bike="sfb1000",rear={-.7162,.4784},
         stock={step=-.563,seat=.324,pad=.473,tank={.03,.441}},
         ["own.fireblade"]={step=-.488,seat=.295,pad=.434,tank={.03,.403}}},
+    {bike="alvinov1",rear={-.5878,.5790},
+        stock={step=-.488,seat=.326,pad=.495,tank={.10,.458}},
+        ["own.rsv4"]={step=-.538,seat=.365,pad=.479,tank={.00,.474}}},
 }

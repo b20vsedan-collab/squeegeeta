@@ -768,10 +768,11 @@ $script:sqCarLabels = @{
     blista2 = '0x2EF0B157', '0x3DEE5EDA', '0x616AAD01'; chavosxs = '0xC089CE72', '0x16186345', '0x87A27C3B'; sugoi = '0x0F6B1440', '0x3ADB9758', '0xF0ED4BFC'
     double = '0x476DDB38', '0x9C669788', '0xFB64CD11'; sfb1000 = '0xDB32E778', '0x0881C14E', '0x4E4EFE36';   # (the last: the Scooter Bros app and "Jason's ...")
     sovereign107 = '0x0794A2F3', '0x0AAA8B43', '0xF703A778'
+    alvinov1 = '0x37526505', '0x2D6D913B', '0xB4B2C12F', '0xAA04CA1B'
     elegy = '0x6C96B42C', '0x0BBA2261', '0xF856EFDB'
     carbonrs = '0x780A94AF', '0x00ABB0C0', '0xA0ABD19C', '0xE45CDD23', '0xABBF56DC', '0x7737E70B'
 }
-$script:sqCarLong = '0xE45CDD23', '0xABBF56DC', '0x7737E70B'   # (these too have the maker's name in the game)
+$script:sqCarLong = '0xAA04CA1B', '0xE45CDD23', '0xABBF56DC', '0x7737E70B'   # (these too have the maker's name in the game)
 function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vise) {
     $file = "$Stage\bin\scripts\squeegta_car_names.luau"; $rows = @(); $taken = @()
     foreach ($c in Get-SqOwnCars $Stage) {
@@ -782,6 +783,7 @@ function Set-SqCarNames([string]$Stage, [string[]]$Cars, [bool]$Logos, [bool]$Vi
             $long = 'Honda CBR1000RR-R'; $short = 'CBR1000RR-R'
             foreach ($k in '0x852BD335', '0xC18D5CFB', '0xC5B256B8') { $rows += "    { $k, `"KD's $short`" }," }   # (the story's own one)
         }
+        if ($c.Id -eq 'alvinov1') { $rows += "    { 0x3CAF4E67, `"Giorgio's $short`" }," }   # (the story's own one)
         $at = $script:sqCarLabels[$c.Id]; $taken += $at
         for ($i = 0; $i -lt $at.Count; $i++) { $rows += "    { $($at[$i]), `"$(if ($i -and $at[$i] -notin $script:sqCarLong) { $short } else { $long })`" }," }
     }
