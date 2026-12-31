@@ -2721,3 +2721,11 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Out of the spreader** the body goes straight to the next pose and only the feet go by way of the pegs (`over_stand`, `over_knee`). Before, it stopped dead on the way to the seat (1.5 m/s in a frame at the head).
 - The neck's limits are eased (`reach`, `ahead`): hard ones jerked the head in and out of the spreader. Settled poses are otherwise the same.
 - Same script for both riders; the test also has a body of 94 %. `lua scripts/tests/Test-PoseChanges.lua <math file> <out file>` writes the joints of every change for drawing. **Not seen in the game.**
+
+### Batch 221 - The body joins the game's own lean again (user's clip of 21:28, December 30)
+
+- The user: "still a little twitchy and buggy but the transition animations are waaay better and more realistic". Seen: in the one frame where a pose begins or ends on the seat, the whole upper body jumped aside by up to
+  15 cm. The game leans the seated body into a turn; since Batch 220 the pose began and ended whole on the seat measured earlier.
+- **Now two weights** (`wheelie_stance.luau`): the body's rows by `poseWeight` (total 0 to .35), so it comes from and returns to the game's live body; the four neck rows apart and whole (`service`), worked out from where
+  the chest really is, so the head does not bow with the bare riding clip. Never all by one weight: under 1 the head bows, at 1 the body jumps.
+- `Test-WheelieStanceRuntime.lua` leans its rider 14 degrees both ways: shoulders 10.9 m/s in the last frame before, nothing now. Sitting down takes a little longer (.54, .68). **Not seen in the game.**

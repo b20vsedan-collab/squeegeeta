@@ -99,7 +99,7 @@ local function ride(who,r,ref,rear,hands)
         print(string.format("%-18s there after %.2f s, nothing under him %.2f s, widest %.2f m, boot %.1f m/s, hips %.1f; head turns %.0f deg/s, jerks %.0f at %.2f s, moves %.1f m/s, kicks %.2f; halved %d",got.name,got.time or -1,got.air,got.wide,got.fast,got.hips,got.turn,got.jerk or 0,got.at or 0,got.head,got.kick or 0,got.half))
         return got
     end
-    local ways={{"seated","knee",.60},{"knee","stand",.80},{"stand","knee",.80},{"seated","stand",.80},{"stand","seated",.72},{"knee","seated",.52},{"spread","stand",1.2},{"spread","knee",1.05},{"stand","spread",.55},{"stand","seated",.75,true},{"spread","seated",.5}}
+    local ways={{"seated","knee",.60},{"knee","stand",.80},{"stand","knee",.80},{"seated","stand",.80},{"stand","seated",.74},{"knee","seated",.60},{"spread","stand",1.2},{"spread","knee",1.05},{"stand","spread",.55},{"stand","seated",.75,true},{"spread","seated",.55}}
     for _,hz in ipairs(who=="tall" and {30,60,120} or {60}) do for _,e in ipairs(ways) do
         local got=change(e[1],e[2],hz,e[4])
         local what=who.." rider, "..got.name.." at "..hz.." Hz"

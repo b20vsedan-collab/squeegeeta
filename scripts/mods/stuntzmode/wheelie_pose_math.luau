@@ -102,7 +102,7 @@ local function bend(a,b,tip,pole,l1,l2)
 end
 M.v,M.add,M.sub,M.mul,M.dot,M.cross,M.length,M.unit,M.mix=v,add,sub,mul,dot,cross,length,unit,mix
 M.qmul,M.inv,M.rotate,M.arc,M.axisq,M.qbasis,M.localof,M.worldof=qmul,inv,rotate,arc,axisq,qbasis,localof,worldof
-M.clamp,M.bend=clamp,bend
+M.clamp,M.bend,M.share=clamp,bend,share
 
 -- Both locally inspected player rigs have this hierarchy, including the two roots
 -- which are siblings under SKEL_ROOT, and Spine6 / Neck2 (not V-era Spine3).
@@ -1018,7 +1018,7 @@ M.UNLOCK=.9
 -- the tank and gives. HIGH: metres over the straight way there. DIP: how far he loads.
 -- TRAIL: how far into the flight the legs start to come up, SWING: until they hang still.
 M.JUMP={wind=.15,sit=.11,fly=.34,land=.38,high=.19,dip=.08,crouch=10,trail=.45,swing=1.05}
-M.TIME={spread=.52,stand=.78,knee=.56,kneel=.74,over_stand=1.0,over_knee=.90,off=.44,down=.48,sit=.66}
+M.TIME={spread=.52,stand=.78,knee=.56,kneel=.74,over_stand=1.0,over_knee=.90,off=.48,down=.54,sit=.68}
 -- When the hips, the left and the right leg move, as shares of that time. One foot (or
 -- the knee) always stands: up, the left steps and then the right; down, the right goes
 -- back to its peg first. The hips push off before a boot leaves and settle after it.

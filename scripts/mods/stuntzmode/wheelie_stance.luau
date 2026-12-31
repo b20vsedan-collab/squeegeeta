@@ -1137,7 +1137,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local brake=I.pad_connected() and I.pad_axis("LT") or 0
     local result
     local total=state.k+state.s+state.x
-    local blend=M.clamp(total/.22,0,1)
+    local blend=M.clamp(total/.35,0,1)
     local poseWeight=blend*blend*(3-2*blend)
     -- Once a persistent failure has committed to sitting, do not revive
     -- a stale elevated target at full weight on the first good frame.
@@ -1145,10 +1145,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         state.recoveryLimit=lastPoseWeight
     elseif state.target~="seated" then state.recoveryLimit=nil end
     if state.recoveryLimit then poseWeight=math.min(poseWeight,state.recoveryLimit) end
-    -- What the game is told. Less than all of it blends with the bare riding clip, which
-    -- looks down at the tank: for the last tenth of a second of every change the head
-    -- bowed and then jumped up again. The solve itself comes from the seated body and goes
-    -- back to it, so it is given whole; only a pose that has failed is faded out here.
+    -- The body comes from the game's own by `poseWeight`: that one leans into every turn,
+    -- and starting from a seat measured earlier it jumped aside for a frame. The neck does
+    -- not: under the rows is the bare riding clip, which looks down at the tank, so the
+    -- head bowed and jumped up again. It is given by `service`: whole, unless a pose fails.
     local service=state.recoveryLimit and math.min(1,(guard.given or 1)) or 1
     if mode=="standing" then
         local shared={}
@@ -1194,7 +1194,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
             hips.sent=nil
             if hips.ok or hips.ok==nil and settled then hips.mix=math.min(1,hips.mix+dt*(hips.ok and 2 or .8)) end
-            shared.turns=hips.ok and hips.mix*service or nil
+            shared.turns=hips.ok and hips.mix*poseWeight or nil
             result=M.solve_poses(rig,shared.ROOT,state.lean,poses,pitch,hands,brake,shared,motion)
         end
         if result then
@@ -1222,7 +1222,23 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local rows={}
     -- One absolute batch. Mixing additive neck rows with absolute body
     -- rows caused severe whole-rig distortion in the live bridge.
-    for _,row in ipairs(result.bones) do rows[#rows+1]=row end
+    local neck
+    if poseWeight<.999 and service>poseWeight then
+        -- Still partly the game's body: where its chest really is, the neck makes up for,
+        -- a share at each joint, and the head stays as solved.
+        neck={}
+        local chest=boneFrame(p,"Spine6",riderBase(p) or f,false)
+        local off=chest and M.qmul(chest.q,M.inv((poseSent and guard.was or result).world.Spine6.q)) or {0,0,0,1}
+        local parent=chest and M.qmul(off,result.world.Spine6.q) or result.world.Spine6.q
+        for i,n in ipairs({"Neck0","Neck1","Neck2","Head"}) do
+            local q=M.qmul(M.share(off,1-i/4),result.world[n].q)
+            local l=M.qmul(M.inv(parent),q)
+            neck[i]={bone="SKEL_"..n,rot={x=l[1],y=l[2],z=l[3],w=l[4]}}
+            parent=q
+        end
+    end
+    guard.was=result
+    for _,row in ipairs(result.bones) do if not (neck and (row.bone:find("Neck") or row.bone=="SKEL_Head")) then rows[#rows+1]=row end end
     limbRows(rows,result)
     if hips.ok~=false and hips.mix>0 and result.tilt then hips.sent=M.root_turned(rig,result.tilt*hips.mix) end
     if not addRootRow(rows,add(result.rootTarget,mul(pegBias,total)),p,f,hips.sent) then
@@ -1233,7 +1249,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local wrist=watchRow(result)
     if wrist then rows[#rows+1]=wrist end
     if gearRows then for _,row in ipairs(gearRows) do rows[#rows+1]=row end end
-    local opts={weight=service,additive=false,ttl=130}
+    local opts={weight=poseWeight,additive=false,ttl=130}
     local ok,err
     if #rows>baseCount then
         local called,accepted,detail=pcall(P.set_many,p,rows,opts)
@@ -1244,6 +1260,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             ok,err=P.set_many(p,rows,opts)
         end
     else ok,err=P.set_many(p,rows,opts) end
+    if ok and neck then ok,err=P.set_many(p,neck,{weight=service,additive=false,ttl=130}) end
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent,poseMode=p,true,mode
     lastPoseWeight,guard.given=poseWeight,service
