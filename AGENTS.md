@@ -2729,3 +2729,12 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Now two weights** (`wheelie_stance.luau`): the body's rows by `poseWeight` (total 0 to .35), so it comes from and returns to the game's live body; the four neck rows apart and whole (`service`), worked out from where
   the chest really is, so the head does not bow with the bare riding clip. Never all by one weight: under 1 the head bows, at 1 the body jumps.
 - `Test-WheelieStanceRuntime.lua` leans its rider 14 degrees both ways: shoulders 10.9 m/s in the last frame before, nothing now. Sitting down takes a little longer (.54, .68). **Not seen in the game.**
+
+### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
+
+- **Do not build yet:** first the user finishes testing the poses with Jason and Lucia, then sends reference clips for each new move. "Dont assume anything based on these descriptions."
+- Each pose offers only its own moves, and only those are in the prompts. Circle knee knocker, Square stand, Triangle spreader, Cross the pose's own fourth; the button of the pose one is in sits down.
+  - Sitting: knee, stand, spreader, **one hander**. Knee: sit, stand, **one hander**; no spreader. Stand: knee, sit, spreader, **pat the bike**. Spreader: knee, stand, sit (stays, "that animation looks fine"), **high chair**.
+- One hander: left hand off the grip and out for a few seconds, then back. Pat: only from standing, left hand pats the top of the bike like an animal's head, then back to the grip. High chair: from the spreader, the legs come together
+  and rest on top of the bike. A toe drag was only an example (needs ground contact and the bike's own swing).
+- Open: what Cross does on a bike in the game (check before taking it); the way out of the high chair.
