@@ -102,7 +102,7 @@ local function bend(a,b,tip,pole,l1,l2)
 end
 M.v,M.add,M.sub,M.mul,M.dot,M.cross,M.length,M.unit,M.mix=v,add,sub,mul,dot,cross,length,unit,mix
 M.qmul,M.inv,M.rotate,M.arc,M.axisq,M.qbasis,M.localof,M.worldof=qmul,inv,rotate,arc,axisq,qbasis,localof,worldof
-M.clamp,M.bend,M.share=clamp,bend,share
+M.clamp,M.bend,M.share,M.blendq=clamp,bend,share,blendq
 
 -- Both locally inspected player rigs have this hierarchy, including the two roots
 -- which are siblings under SKEL_ROOT, and Spine6 / Neck2 (not V-era Spine3).
@@ -283,20 +283,26 @@ end
 -- arm, forearm, palm ("in": towards where the elbow bends).
 M.ARMS={
     hang={v(-.24,-.10,-.97),v(-.12,.14,-.98),v(1,0,0)},
+    load={v(-.16,-.30,-.94),v(.02,.12,-.99),v(1,0,0)},
     back={v(-.36,-.44,-.82),v(-.26,-.24,-.93),v(1,0,0)},
     ahead={v(-.26,.34,-.90),v(-.12,.86,-.50),v(1,0,0)},
-    point={v(-.97,-.10,-.02),v(-.97,.16,.04),v(0,0,-1)},
-    wave={v(-.95,-.12,.12),v(-.94,.18,.20),v(0,0,-1)},
-    flex={v(-.96,.10,.12),v(.52,.10,.85),"in"},
-    pump={v(-.95,.10,.20),v(.78,.12,.61),"in"},
-    high={v(-.56,.02,.83),v(-.36,.12,.92),v(1,0,0)},
+    -- Never dead straight: a locked elbow looks like a shop dummy's.
+    point={v(-.95,-.12,-.16),v(-.94,.20,.04),v(0,0,-1)},
+    reach={v(-.91,-.27,-.24),v(-.95,.04,-.12),v(0,0,-1)},
+    wave={v(-.93,-.08,.16),v(-.88,.24,.30),v(0,0,-1)},
+    -- The forearm straight up and well away from the helmet: nearer, it was a salute.
+    flex={v(-.96,-.10,.16),v(-.06,.06,1),"in"},
+    pump={v(-.90,-.06,.36),v(.50,.02,.87),"in"},
+    high={v(-.50,-.02,.86),v(-.38,.24,.89),v(1,0,0)},
+    higher={v(-.62,-.10,.76),v(-.30,.22,.93),v(1,0,0)},
 }
 -- What they do, one after the other: pose, seconds on the way there, seconds held. From `again` it repeats.
+-- Hardly anything is held: he drifts from one to the next like someone at ease.
 M.COMBO={
-    sit={again=2,{"hang",.32,.10},{"point",.55,1.15},{"wave",.45,.35},{"hang",.60,.05},{"ahead",.42,0},{"back",.52,0},{"ahead",.52,0},{"hang",.40,.80}},
-    stand={again=2,{"hang",.30,0},{"flex",.55,.55},{"pump",.22,.10},{"flex",.24,.10},{"pump",.22,.75},{"hang",.60,.05},{"point",.60,.95},{"hang",.60,0},{"ahead",.42,0},{"back",.52,0},{"hang",.42,.45}},
-    noneL={again=2,{"hang",.30,0},{"point",.55,1.5},{"wave",.45,1.0},{"hang",.60,.70}},
-    noneR={again=2,{"hang",.30,0},{"high",.65,1.5},{"point",.55,.90},{"hang",.60,.70}},
+    sit={again=2,{"hang",.36,.08},{"load",.24,0},{"point",.62,.25},{"reach",.90,0},{"wave",.70,.10},{"point",.60,.15},{"hang",.78,.15},{"ahead",.50,0},{"back",.62,0},{"ahead",.60,0},{"hang",.50,.45}},
+    stand={again=2,{"hang",.36,0},{"flex",.62,.22},{"pump",.26,.12},{"flex",.30,.06},{"pump",.26,.16},{"flex",.34,.20},{"hang",.78,.05},{"load",.22,0},{"point",.62,.20},{"reach",.80,.10},{"hang",.70,0},{"ahead",.50,0},{"back",.62,0},{"hang",.50,.30}},
+    noneL={again=2,{"hang",.36,0},{"point",.68,.30},{"reach",.95,.10},{"wave",.80,.25},{"point",.70,.10},{"hang",.85,.45}},
+    noneR={again=2,{"hang",.46,.12},{"high",.80,.25},{"higher",.75,.10},{"hang",.95,.55},{"ahead",.50,0},{"hang",.55,.20}},
 }
 local function limbs(r,s,name)
     r.free=r.free or {}
@@ -326,12 +332,47 @@ local function limbs(r,s,name)
     r.free[key]={uq,fq,hq}
     return r.free[key]
 end
+-- A limb has weight: it comes after what it is told, swings a little past it and settles.
+-- `target`: a direction or a rotation. Small steps, so that it is the same at any frame rate.
+local function chase(s,key,target,hz,damp,dt)
+    local a=s[key]
+    if not a then a={x={},v={}};for i=1,#target do a.x[i],a.v[i]=target[i],0 end;s[key]=a end
+    local sign=1
+    if #target==4 and target[1]*a.x[1]+target[2]*a.x[2]+target[3]*a.x[3]+target[4]*a.x[4]<0 then sign=-1 end
+    local n=math.max(1,math.ceil(dt*60-.05));local h=dt/n;local w=6.2831853*hz
+    for _=1,n do for i=1,#target do
+        a.v[i]=(a.v[i]+(target[i]*sign-a.x[i])*w*w*h)/(1+2*damp*w*h);a.x[i]=a.x[i]+a.v[i]*h
+    end end
+    return a.x
+end
+-- What the rest of him does about it: the back leans away from an arm or a leg that is out and turns
+-- after it, the shoulder goes up with the arm. `limbs`: the state of the limbs, `free`: the arms (M.combo),
+-- `gs`: how far each is off its grip, `solo`: the leg. Degrees: side (right), twist (to the left), bow.
+function M.react(r,s,free,gs,solo,dt,much)
+    local side,twist,bow=0,0,0
+    local lift={L=0,R=0}
+    for _,n in ipairs({"L","R"}) do
+        local arm,g=free and free[n],gs and gs[n] or 0
+        if arm and g>0 then
+            local U,F,H=r.ref[n.."_UpperArm"],r.ref[n.."_Forearm"],r.ref[n.."_Hand"];local m=n=="L" and 1 or -1
+            local d=mix(rotate(qmul(arm[1],inv(U.q)),unit(sub(F.p,U.p))),rotate(qmul(arm[2],inv(F.q)),unit(sub(H.p,F.p))),.5)
+            side=side+g*m*4.2*-d[1]*m
+            twist=twist+g*m*(4.5*-d[1]*m-9*d[2])
+            bow=bow-g*3.5*math.max(0,d[3])
+            lift[n]=g*clamp(9*(d[3]+.45),0,11)
+        end
+    end
+    if solo then side=side-solo.w*7*solo[1][1];twist=twist+solo.w*(7*solo[1][1]+3*solo[2][1]) end
+    local a=chase(s,"body",{side*much,twist*much,bow*much},1.35,.62,dt)
+    local b=chase(s,"lift",{lift.L*much,lift.R*much},1.9,.75,dt)
+    return {side=a[1],twist=a[2],bow=a[3],L=b[1],R=b[2]}
+end
 -- One arm of a combo after `t` seconds: three rotations, the rider's directions. The elbow comes
 -- after the shoulder and the hand after both, so that the arm swings.
-function M.combo(r,s,name,t)
+function M.combo(r,s,name,t,state,dt)
     local list=M.COMBO[name];local out={}
     for joint=1,3 do
-        local at=math.max(0,t-(joint-1)*.055);local i,from=1,"hang"
+        local at=math.max(0,t-(joint-1)*(state and .035 or .055));local i,from=1,"hang"
         while true do
             local step=list[i]
             if at<step[2]+step[3] then
@@ -345,6 +386,16 @@ function M.combo(r,s,name,t)
                 local round=0;for n=i,#list do round=round+list[n][2]+list[n][3] end
                 at=at%round
             end
+        end
+    end
+    if state then
+        local m=s=="L" and 1 or -1
+        for j=1,3 do
+            local q=normq(chase(state,s..j,out[j],2.75-.35*j,.98-.16*j,dt))
+            -- The wind and his own breath: never quite still, and no joint in step with another.
+            local w=.6+.9*j;local p=j*1.3+(m>0 and 0 or 2)
+            local up,fro=w*sin(1.9*t+p)+.35*j*sin(6.1*t+p*2),.8*w*sin(1.35*t+p*1.7)+.25*j*sin(7.7*t+p)
+            out[j]=normq(qmul(qmul(axisq(v(0,1,0),rad(up)),axisq(v(0,0,1),rad(fro))),q))
         end
     end
     return out
@@ -375,6 +426,25 @@ function M.free_arm(r,s,clavicle,grip,free,g,pitch)
     letgo(r,out,s,free,g,pitch)
     return out
 end
+-- Seated, the back over the hips as the game holds them: `rest`, how each joint sat on the one before
+-- (Spine0 to Spine6, both collar bones), turned by what M.react says.
+M.UPPER={"Spine0","Spine1","Spine2","Spine3","Spine4","Spine5","Spine6","L_Clavicle","R_Clavicle"}
+function M.upper(r,root,rest,re)
+    local out={Spine_Root=root}
+    for _,n in ipairs(M.UPPER) do out[n]=worldof(out[par[n]],rest[n]) end
+    local up=unit(sub(out.Spine6.p,out.Spine0.p)) or v(0,0,1)
+    local ahead=unit(cross(up,v(1,0,0))) or v(0,1,0)
+    local turn=qmul(axisq(up,rad(re.twist)),qmul(axisq(ahead,rad(re.side)),axisq(v(1,0,0),rad(-re.bow))))
+    for i=1,6 do
+        local n="Spine"..i;local still=out[n].q
+        out[n]=frame(worldof(out["Spine"..(i-1)],rest[n]).p,normq(qmul(share(turn,i/6),still)))
+    end
+    for _,s in ipairs({"L","R"}) do
+        local n=s.."_Clavicle";out[n]=worldof(out[par[n]],rest[n])
+        out[n].q=normq(qmul(axisq(v(0,1,0),rad(s=="L" and re.L or -re.R)),out[n].q))
+    end
+    return out
+end
 -- The left boot off its peg, out and back, and hooked under it, so that he can pull himself
 -- to the bike with it. `t`: how far. Seated, on the hips as the game holds them.
 function M.brace(r,pelvis,t)
@@ -390,11 +460,11 @@ end
 M.LEGS={
     behind={v(.10,-.30,-.95),v(.04,-.88,-.47)},
     kick={v(.10,-.81,-.58),v(.04,-.99,.10)},
-    out={v(.52,.14,-.84),v(.58,-.06,-.81)},
-    cross={v(.10,-.22,-.97),v(-.84,-.50,-.18)},
+    out={v(.54,.10,-.84),v(.46,-.34,-.82)},
+    cross={v(.02,-.20,-.98),v(-.74,-.58,-.34)},
 }
-M.SWING={again=3,{"behind",.34,0},{"kick",.42,.45},{"behind",.38,0},{"out",.42,.12},{"behind",.34,0},{"cross",.40,.14},{"behind",.34,0},{"out",.42,.12},{"behind",.34,0},{"cross",.40,.55},{"behind",.30,0},{"kick",.40,.40}}
-function M.swing(t)
+M.SWING={again=3,{"behind",.38,0},{"kick",.52,.22},{"behind",.42,0},{"out",.44,.05},{"behind",.38,0},{"cross",.42,.06},{"behind",.38,0},{"out",.44,.05},{"behind",.38,0},{"cross",.42,.16},{"behind",.36,0},{"kick",.50,.26}}
+function M.swing(t,state,dt)
     local out={}
     for joint=1,2 do
         local at=math.max(0,t-(joint-1)*.07);local i,from=1,"behind"
@@ -414,6 +484,11 @@ function M.swing(t)
                 at=at%round
             end
         end
+    end
+    if state then
+        for j=1,2 do out[j]=unit(chase(state,"leg"..j,out[j],2.6-.5*j,.85-.17*j,dt)) or out[j] end
+        local a,b=1.4*sin(1.7*t+.6),2.4*sin(2.3*t)
+        out[1]=rotate(axisq(v(0,1,0),rad(a)),out[1]);out[2]=rotate(axisq(v(1,0,0),rad(b)),out[2])
     end
     -- How far he bows over the bars: with the leg up behind him.
     out.bow=clamp((-out[2][2]-.70)/.28,0,1)*clamp((out[2][3]+.35)/.45,0,1)
@@ -440,8 +515,13 @@ local function arms(r,out,hands,pitch)
                 out[cl].q=normq(qmul(arc(d0,sub(out[a].p,cp)),out[cl].q))
             end
         end
+        local lift=hands and hands.lift and hands.lift[s] or 0
+        if abs(lift)>.01 then
+            local turned=normq(qmul(axisq(v(0,1,0),rad(s=="L" and lift or -lift)),out[cl].q))
+            out[a]=frame(add(out[cl].p,rotate(qmul(turned,inv(out[cl].q)),sub(out[a].p,out[cl].p))),out[a].q);out[cl].q=turned
+        end
         if not chain(r,out,a,b,c,h.p,ref[b].p,h.q) then return false end
-        if hands and hands.free then letgo(r,out,s,hands.free[s],hands.g or 0,pitch or M.RIDE) end
+        if hands and hands.free then letgo(r,out,s,hands.free[s],hands.gs and hands.gs[s] or hands.g or 0,pitch or M.RIDE) end
     end
     return true
 end
@@ -928,15 +1008,19 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
     shift=add(shift,bounce)
     -- On one leg: over the standing foot, and bowed as the other goes up behind.
     local solo=type(motion)=="table" and motion.solo or nil
-    if solo then shift=add(shift,mul(v(-.045,0,0),solo.w)) end
+    local react=type(motion)=="table" and motion.react or nil
+    -- (Its knee gives a little under him, more with the other leg far out.)
+    if solo then shift=add(shift,mul(v(-.045,-.010*sin(rad(pitch))*(1+abs(solo[1][1])),-.010*cos(rad(pitch))*(1+abs(solo[1][1]))),solo.w)) end
+    if react then shift=add(shift,v(-.0016*react.side,0,0)) end
     local torso=sub(ref.Head.p,ref.Spine0.p)
     -- The chest does not travel in step with the hips: it folds towards the
     -- bars while the legs are pushing and opens again as they arrive.
-    local fold=sin(math.pi*clamp(k,0,1))*7+(type(motion)=="table" and motion.crouch or 0)+(solo and 15*solo.w*solo.bow or 0)
-    local chest,over=rad(knock.angle+fold),rad(knock.side)
+    local fold=sin(math.pi*clamp(k,0,1))*7+(type(motion)=="table" and motion.crouch or 0)+(solo and 15*solo.w*solo.bow or 0)+(react and react.bow or 0)
+    local chest,over=rad(knock.angle+fold),rad(knock.side+(react and react.side or 0))
     local late=k*k*(3-2*k)*.35+k*.65
     local dir=mix(torso,mul(v(sin(over),sin(chest)*cos(over),cos(chest)*cos(over)),length(torso)),late)
     local rot=arc(torso,dir)
+    if react then rot=normq(qmul(axisq(unit(dir),rad(react.twist)),rot)) end
     local rootTarget=knock.rootBase and add(mix(knock.rootBase,add(ref.ROOT.p,knock.shift),k),bounce) or nil
     local tilt=0
     for _,e in ipairs(live) do tilt=tilt+hipTilt(r,e[1],e[1].angle)*e[2] end

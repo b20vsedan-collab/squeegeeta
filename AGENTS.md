@@ -2779,9 +2779,20 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Checked: 708 files of the other vehicles identical to the live pack's, meshlet numbers, damage, paint numbers at every level, grips, renders with parts and liveries. **Not seen in the game.** `own-packs.bin` is 965 MB now (639 before).
 - How and what was new: docs/motorcycle-modding.md, "A fifth bike".
 
+### Batch 227 - The moves less stiff (user, December 31: "pretty close but still have a few stiff/unnatural parts to them")
+
+- Seen in the user's clip: a dead-straight arm that swung out as one rod and stood still for 2 s; both hands off and on in the same moment; back, shoulders and hips that took no notice; a flex beside the helmet that read as a salute;
+  a leg like a pendulum with frozen ends.
+- **Arms and leg:** every joint is on its own spring (`chase`: later, a little past, settles), none quite still, short holds, elbow never straight. New stations `load`, `reach`, `higher`. No hander: left first, right about .2 s later, and back the
+  other way round; the two loops never both stand straight out to the sides at first. Flex: forearm upright, elbow out, two pumps.
+- **The rest of him** (`M.react`): leans away from what is out, turns after it, the shoulder goes up with the arm; less in first person (.3). Standing it goes through the solver (`motion.react`, `hands.lift`), the standing knee gives.
+  Seated the back (Spine0 to Spine6, collar bones) is now ours while a hand is off (`M.upper`, from how it sat before), with its own sway; hands stay on their grips and the head on the road. If the game does not take those rows, only the arms move, as before.
+- `guard.limb` holds the springs, `guard.react` what the body does; both end 1.5 s after the last move. The heaviest frame in the test: 89,100 of 90,000 (VISE stops at 120,000): the next addition needs savings first.
+- **Not seen in the game.**
+
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
-- Done in Batch 224: one hander, no hander, flamingo. Left: pat the bike, high chair (each with a reference from the user first).
+- Done in Batches 224 and 227: one hander, no hander, flamingo. Left: pat the bike, high chair (each with a reference from the user first).
 - **Do not build yet:** first the user finishes testing the poses with Jason and Lucia, then sends reference clips for each new move. "Dont assume anything based on these descriptions."
 - Each pose offers only its own moves, and only those are in the prompts. Circle knee knocker, Square stand, Triangle spreader, Cross the pose's own fourth; the button of the pose one is in sits down.
   - Sitting: knee, stand, spreader, **one hander**. Knee: sit, stand, **one hander**; no spreader. Stand: knee, sit, spreader, **pat the bike**. Spreader: knee, stand, sit (stays, "that animation looks fine"), **high chair**.

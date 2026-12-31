@@ -531,6 +531,7 @@ local function cameraShown() return lastCamera~=nil end
 function guard.still()
     guard.trick,guard.kind,guard.brace,guard.g,guard.at,guard.neck=nil,nil,0,0,0,nil
     guard.solo,guard.one,guard.swing=false,0,0
+    guard.limb,guard.react,guard.rest={},nil,nil
     guard.handLabel,guard.bothLabel=nil,nil
 end
 guard.still()
@@ -829,12 +830,12 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         if wanted and seated or not seated and state.target=="seated" then guard.trick=nil end
         local quick=wanted and 1.7 or 1
         if guard.trick then
-            if guard.g<=0 then guard.kind=guard.trick;guard.at=0 end
+            if guard.g<=0 then guard.kind=guard.trick;guard.at=0;guard.limb={body=guard.limb.body,lift=guard.limb.lift} end
             -- Seated he hooks the boot under the peg first; on his knee or feet nothing has to hold him.
             if seated then guard.brace=math.min(1,guard.brace+dt/.62) end
-            if guard.kind==guard.trick and (not seated or guard.brace>=1) then guard.g=math.min(1,guard.g+dt/.38) else guard.g=math.max(0,guard.g-dt/.38) end
+            if guard.kind==guard.trick and (not seated or guard.brace>=1) then guard.g=math.min(1,guard.g+dt/.52) else guard.g=math.max(0,guard.g-dt/.52) end
         else
-            guard.g=math.max(0,guard.g-dt*quick/.45)
+            guard.g=math.max(0,guard.g-dt*quick/.62)
             if guard.g<=0 then guard.brace=math.max(0,guard.brace-dt*quick/.55) end
         end
         if not seated then guard.brace=0 end
@@ -979,11 +980,24 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     end
     local hands=getHands(b,f)
     if hands and guard.g>0 and guard.kind then
-        local e=guard.g*guard.g*(3-2*guard.g)
+        -- One hand leaves after the other, and is back before it.
+        local gs={}
+        for s,late in pairs({L=0,R=guard.kind=="none" and .30 or 0}) do local e=M.clamp((guard.g-late)/(1-.30*(guard.kind=="none" and 1 or 0)),0,1);gs[s]=e*e*(3-2*e) end
         -- A copy: the fits keep the hands on the grips.
-        hands={L=hands.L,R=hands.R,g=e,free={}}
-        if guard.kind=="none" then for _,s in ipairs({"L","R"}) do hands.free[s]=M.combo(rig,s,"none"..s,guard.at) end
-        else hands.free.L=M.combo(rig,"L",state.s>.5 and "stand" or "sit",guard.at) end
+        hands={L=hands.L,R=hands.R,g=gs.L,gs=gs,free={}}
+        if guard.kind=="none" then for _,s in ipairs({"L","R"}) do hands.free[s]=M.combo(rig,s,"none"..s,guard.at,guard.limb,dt) end
+        else hands.free.L=M.combo(rig,"L",state.s>.5 and "stand" or "sit",guard.at,guard.limb,dt) end
+    end
+    if hands and rig then
+        -- The leg, and what his back and shoulders do about it all.
+        if guard.one>0 then guard.leg=M.swing(guard.swing,guard.limb,dt);guard.leg.w=guard.one*guard.one*(3-2*guard.one)*M.clamp(state.s,0,1)
+        else guard.leg,guard.limb.leg1,guard.limb.leg2=nil,nil,nil end
+        local busy=guard.g>0 or guard.one>0
+        if busy then guard.quiet=0 else guard.quiet=(guard.quiet or 9)+dt end
+        if guard.quiet<1.5 then
+            guard.react=M.react(rig,guard.limb,hands.free,hands.gs,guard.leg,dt,firstPerson() and .3 or 1)
+            if state.k+state.s+state.x>0 then hands={L=hands.L,R=hands.R,g=hands.g,gs=hands.gs,free=hands.free,lift=guard.react} end
+        else guard.react,guard.limb.body,guard.limb.lift=nil,nil,nil end
     end
     if guard.check and clock>=guard.check and f then
         -- Once a press, for the log: does the game take the button, and where is the hand?
@@ -1121,7 +1135,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         state.recoveryLimit=nil
         lastSolved=nil;solveFailAt=nil;lastPoseWeight=0;settledAt=nil;poseReadback=nil;contactFailures=0
         if (guard.brace>0 or guard.g>0) and rig and not state.landing then guard.sendSeated(p,f,hands,pitch)
-        else guard.neck=nil;clearPose() end
+        else guard.neck,guard.rest=nil,nil;clearPose() end
         return
     end
     if not pressed and not didFit and dt<=.055 and gearCheck and clock>=gearCheck and up and not state.landing then
@@ -1269,7 +1283,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             local L,R=state.legs and state.legs.L or state,state.legs and state.legs.R or state
             for _,e in ipairs({{knock,state.k,L=L.k,R=R.k},{stand,state.s,L=L.s,R=R.s},{spread,state.x,L=L.x,R=R.x}}) do if e[1] and (e[2]>0 or e.L>0 or e.R>0) then poses[#poses+1]=e end end
             motion.rest=guard.head
-            if guard.one>0 then motion.solo=M.swing(guard.swing);motion.solo.w=guard.one*guard.one*(3-2*guard.one)*M.clamp(state.s,0,1) end
+            motion.solo,motion.react=guard.leg,guard.react
             local settled=poseWeight>.99 and (state.k==1 or state.s==1 or state.x==1)
             if hips.ok==nil and hips.sent and settled then
                 -- The first time ever: eased in over a settled pose, solved on the hips as
@@ -1438,7 +1452,14 @@ function guard.readNeck(p,f,pitch)
         if not now then return end
         got[i]=M.qmul(M.inv(chest.q),now.q)
     end
-    guard.neck=got
+    -- And the back, joint by joint, for the same reason.
+    local rest={};local before={Spine_Root=boneFrame(p,"Spine_Root",rf,false)}
+    for _,n in ipairs(M.UPPER) do
+        local now,up=boneFrame(p,n,rf,false),before[M.parent[n]]
+        if not now or not up then rest=nil;break end
+        before[n]=now;rest[n]={p=M.localof(up,now).p,q=M.localof(up,now).q}
+    end
+    guard.neck,guard.rest=got,rest
 end
 -- Seated the body stays the game's: only the boot, the arms that are off, the neck, and the watch.
 function guard.sendSeated(p,f,hands,pitch)
@@ -1454,18 +1475,37 @@ function guard.sendSeated(p,f,hands,pitch)
         limbRows(rows)
         local ok,taken=pcall(P.set_many,p,rows,{weight=M.clamp(weight,0,1),additive=false,ttl=130})
         if ok and taken then poseHandle,poseSent=p,true end
+        return ok and taken
     end
     if guard.brace>0 then
         local pelvis=boneFrame(p,"Pelvis",rf,false)
         local leg=pelvis and M.brace(rig,pelvis,guard.brace)
         if leg then send(leg,{"L_Thigh","L_Calf","L_Foot"},guard.brace/.2) end
     end
-    if hands and hands.free then
-        for s,free in pairs(hands.free) do
-            local clavicle=boneFrame(p,s.."_Clavicle",rf,false)
-            local arm=clavicle and M.free_arm(rig,s,clavicle,hands[s],free,hands.g,pitch)
+    local re=guard.react
+    local base=re and guard.rest and boneFrame(p,"Spine_Root",rf,false)
+    -- The back is ours for as long as this lasts, so it needs its own sway: held, it looked set in plaster.
+    if base then
+        local t,steer=clock,pad and I.pad_axis("LX") or 0
+        local much=M.clamp(guard.g>0 and guard.g or guard.brace,0,1)*(viewFP and .3 or 1)
+        guard.steer=(guard.steer or 0)+(steer-(guard.steer or 0))*(1-math.exp(-8*M.clamp(lifeDt,0,.05)));lifeDt=0
+        re={side=re.side+much*(4*guard.steer+.9*math.sin(.93*t)+.5*math.sin(2.13*t)),twist=re.twist+much*(.8*math.sin(.71*t+1)),
+            bow=re.bow+much*(.8*math.sin(1.31*t)+.4*math.sin(2.77*t)),L=re.L,R=re.R}
+    end
+    local upper=base and M.upper(rig,base,guard.rest,re)
+    if upper then
+        local names={};for i,n in ipairs(M.UPPER) do names[i]=n end
+        -- Not taken: then only the arms, on the back as the game has it.
+        if not send(upper,names,(guard.g>0 and guard.g or guard.brace)/.2) then upper=nil end
+    end
+    if hands and (hands.free or upper) then
+        for _,s in ipairs({"L","R"}) do
+            local free=hands.free and hands.free[s]
+            -- The hand that stays on its grip has to stay there while the back moves.
+            local clavicle=(free or upper) and (upper and upper[s.."_Clavicle"] or boneFrame(p,s.."_Clavicle",rf,false))
+            local arm=clavicle and M.free_arm(rig,s,clavicle,hands[s],free,hands.gs and hands.gs[s] or 0,pitch)
             if arm then
-                send(arm,{s.."_UpperArm",s.."_Forearm",s.."_Hand"},guard.g/.2)
+                send(arm,{s.."_UpperArm",s.."_Forearm",s.."_Hand"},(guard.g>0 and guard.g or guard.brace)/.2)
                 if s=="L" and watchFit and not watchRejected and watchFit.parent=="L_Forearm" and guard.g>.2 then
                     local root=boneFrame(p,"ROOT",rf,false)
                     local wrist=root and watchRow({world={L_Forearm=arm.L_Forearm,ROOT=root}},p,f)
@@ -1474,13 +1514,15 @@ function guard.sendSeated(p,f,hands,pitch)
             end
         end
     end
-    local chest=guard.neck and boneFrame(p,"Spine6",rf,false)
+    local chest=guard.neck and (upper and upper.Spine6 or boneFrame(p,"Spine6",rf,false))
     if chest and poseSent then
         -- As it was held, and level as the bike goes up and down.
         local turn=M.axisq(v(1,0,0),math.rad(M.clamp(guard.neck.pitch-pitch,-30,30)))
+        -- His eyes stay on the road while the back turns: that is taken out again on the way up the neck.
+        local still=upper and M.upper(rig,base,guard.rest,{side=0,twist=0,bow=0,L=0,R=0}).Spine6.q or chest.q
         local parent,neck=chest.q,{}
         for i,n in ipairs({"Neck0","Neck1","Neck2","Head"}) do
-            local q=M.qmul(M.share(turn,i/4),M.qmul(chest.q,guard.neck[i]));local l=M.qmul(M.inv(parent),q)
+            local q=M.qmul(M.share(turn,i/4),M.qmul(upper and M.blendq(chest.q,still,i/4) or chest.q,guard.neck[i]));local l=M.qmul(M.inv(parent),q)
             neck[i]={bone="SKEL_"..n,rot={x=l[1],y=l[2],z=l[3],w=l[4]}};parent=q
         end
         pcall(P.set_many,p,neck,{weight=1,additive=false,ttl=130})

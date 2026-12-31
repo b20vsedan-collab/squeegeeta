@@ -219,8 +219,10 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  if count==1 and not warm and not arm then probeCount=probeCount+1 end
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
  local arm=count==4 and b[1].bone:match("^SKEL_L_")~=nil or count==3 and (b[1].bone:match("^SKEL_[LR]_UpperArm")~=nil or b[1].bone=="SKEL_L_Thigh") or count==1 and b[1].bone=="Watch_Root"
+ local back=count==9 and b[1].bone=="SKEL_Spine0" and b[9].bone=="SKEL_R_Clavicle"
+ if back then mockBusy=true;backs=(backs or 0)+1 end
  if count==3 then mockBusy=true end
- assert(count==1 or arm or count==4 or (count>=18 and count<=45),"unexpected pose channel count "..count)
+ assert(count==1 or arm or back or count==4 or (count>=18 and count<=45),"unexpected pose channel count "..count)
  assert(o.additive==warm,"mixed additive and absolute batches can corrupt the live rig")
  if count>=22 then standingBatches=standingBatches+1;end
  for _,row in ipairs(b) do if row.bone=="SKEL_Head" and not o.additive then lowestWeight=math.min(lowestWeight,o.weight) end end
@@ -926,8 +928,9 @@ for _,view in ipairs({false,true}) do
  crossPressed=true;local boot,hand
  local n=0;follow(400,function(o) n=n+1;if off(o,"L_Foot")>.12 and not boot then boot=n end;if off(o,"L_Hand")>.03 and not hand then hand=n end
   if hand and n>hand+30 then assert(off(o,"L_Foot")>.11 and off(o,"L_Foot")<.17,"the boot does not hold him") end
-  assert(off(o,"R_Hand")<.02 and off(o,"R_Foot")<.02 and off(o,"ROOT")<.01 and M.angle(o.Head.q,ref.Head.q)<5,"more than his arm and leg moved") end)
+  assert(off(o,"R_Hand")<.02 and off(o,"R_Foot")<.02 and off(o,"ROOT")<.01 and M.angle(o.Head.q,ref.Head.q)<5,string.format("more than his arm, leg and back moved: hand %.3f foot %.3f root %.3f head %.1f at %d",off(o,"R_Hand"),off(o,"R_Foot"),off(o,"ROOT"),M.angle(o.Head.q,ref.Head.q),n)) end)
  assert(boot and hand and boot<hand and has("GRAB THE BARS"),"hand off before the boot holds: "..tostring(boot).." "..tostring(hand))
+ assert((backs or 0)>200,"his back stays still")
  local out,low=0,0;follow(420,function(o) out=math.max(out,-(o.L_Hand.p[1]-o.L_UpperArm.p[1]));low=math.min(low,rel(o,"L_UpperArm","L_Hand",up))
   assert(M.length(M.sub(o.Watch_Root.p,M.worldof(o.L_Forearm,watchOffset).p))<.06,"the watch left the wrist") end)
  local arm=M.length(rig.loc.L_Forearm.p)+M.length(rig.loc.L_Hand.p)
