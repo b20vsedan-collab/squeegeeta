@@ -985,17 +985,21 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera, [string]$Bikes) {
     # Normalize our two exact menu edits before re-applying the session patch.
     $defaultOld = 'local STANDARD = { on = true, height ='
     $defaultNew = 'local STANDARD = { on = true, stances = true, height ='
+    # With the wheel up R1 is the finger, not a brake that drops the bike: the swerve is then on the horn.
+    $dropOld = '    if dial.button == 1 then'
+    $dropNew = '    if dial.button == 1 or up ~= nil and dial.stances == true then'
+    $Text = $Text.Replace($dropNew, $dropOld)
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
-    $menuRow = 'toggle("StuntzMode", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuRow = 'toggle("StuntzMode", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. R1/RB: middle finger up, again for the hand back (swerve with the horn button). Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
     $menuNewLF = $menuOld + "`n                " + $menuRow
     $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
     # Whatever an earlier version of ours wrote there goes first.
     $Text = [regex]::Replace($Text.Replace($defaultNew, $defaultOld), '\r?\n                toggle\("(?:Rider Stances|StuntzMode)", "stances", "[^"\r\n]*"\),', '')
-    foreach ($anchor in $defaultOld, $menuOld) {
+    foreach ($anchor in $defaultOld, $menuOld, $dropOld) {
         if ([regex]::Matches($Text, [regex]::Escape($anchor)).Count -ne 1) { throw "Twelve O'Clock stance: settings anchors changed; leaving native mod unchanged" }
     }
     $menuNew = if ($Text.Contains("`r`n")) { $menuNewCRLF } else { $menuNewLF }
-    $Text = $Text.Replace($defaultOld, $defaultNew).Replace($menuOld, $menuNew)
+    $Text = $Text.Replace($defaultOld, $defaultNew).Replace($menuOld, $menuNew).Replace($dropOld, $dropNew)
     $added = @'
 -- sq-wheelie-stance begin
 local sqPoseOK, sqPose = pcall(require, "wheelie_stance")

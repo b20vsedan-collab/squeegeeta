@@ -28,6 +28,13 @@ local rear={0,-.42,.24}
 local code=assert(io.open("scripts/mods/stuntzmode/wheelie_stance.luau")):read("*a")
 local tags={}
 for name,tag in code:match("local TAG=(%b{})"):gmatch("([%w_]+)=(%d+)") do tags[tonumber(tag)]=name end
+for f,first in ipairs({41323,41307,41355,41339}) do for j=0,3 do tags[first+j]="L_Finger"..f..j end end
+local mockBusy=false
+-- The fingers round the grip, each joint bent 30 degrees.
+local fingerRows={}
+local function fingers(out) for f=1,4 do local at={p=M.v(.08,(2.5-f)*.02,0),q={0,0,0,1}};local parent="L_Hand"
+ for j=0,3 do local n="L_Finger"..f..j;local q=j>0 and M.axisq(M.v(0,1,0),math.rad(-30)) or at.q;local op=fingerRows[n];if op then local a=op.row.rot;q=op.weight>.5 and {a.x,a.y,a.z,a.w} or q end
+  out[n]=M.worldof(out[parent],{p=j==0 and at.p or M.v(.03,0,0),q=q});parent=n end end end
 math.atan2=math.atan
 coroutine=nil -- match the installed VISE sandbox
 local pitch=60
@@ -58,7 +65,8 @@ local gearRepairs,attachmentUpdates,warmCount=0,0,0
 local hatWorld=ref.PH_Hat_loc.p
 local freezeHelper=true
 local freezeHair=true
-local mockBusy=false
+mockBusy=false
+local fingerPressed,lbDown=false,false
 local camHeading=0
 local axes={}
 local buttonsDown=false
@@ -117,7 +125,7 @@ end
 local clothSeated
 local function clothLocal(out,s) return M.follow(s,rig.loc[s.."_Thigh"].q,clothSeated[s],M.localof(out.Pelvis,out[s.."_Thigh"]).q) end
 local function extras(out)
- out.L_Toe0=M.worldof(out.L_Foot,toeLocal)
+ out.L_Toe0=M.worldof(out.L_Foot,toeLocal);local busy=mockBusy;mockBusy=true;fingers(out);mockBusy=busy
  out.R_Toe0=M.worldof(out.R_Foot,{p=M.v(toeLocal.p[1],toeLocal.p[2],-toeLocal.p[3]),q=toeLocal.q})
  if not clothSeated then
    clothSeated={}
@@ -197,17 +205,19 @@ local function call(n,sig,...)
    if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
-vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)assert(b=="B" or b=="X" or b=="Y");return buttonsDown end,pad_just_pressed=function(button)if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown end;assert(b=="B" or b=="X" or b=="Y" or b=="RB");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
+ if b[1].bone:find("L_Finger") then assert(#b==12);for _,row in ipairs(b) do fingerRows[row.bone:match("^SKEL_(.+)")]={row=row,weight=o.weight} end;return true end
  local count=#b
+ if count==3 then mockBusy=true end
  if count==4 then mockBusy=true end -- working the body out a second time is the mock's cost, not the game's
  local gearOnly=gearLoc[b[1].bone]~=nil
  local seatedUpper=false
  local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
  if count==1 and not warm then probeCount=probeCount+1 end
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
- assert(count==1 or count==4 or (count>=22 and count<=45),"unexpected pose channel count "..count)
+ assert(count==1 or count==3 or count==4 or (count>=22 and count<=45),"unexpected pose channel count "..count)
  assert(o.additive==warm,"mixed additive and absolute batches can corrupt the live rig")
  if count>=22 then standingBatches=standingBatches+1;end
  for _,row in ipairs(b) do if row.bone=="SKEL_Head" and not o.additive then lowestWeight=math.min(lowestWeight,o.weight) end end
@@ -224,7 +234,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
          assert(n~="Pelvis" and n~="Spine_Root","shared stand-in channel written")
          local limb=n:match("^[LR]_") and not n:match("Toe") and rig.loc[n]
          assert((row.pos~=nil)==(n=="ROOT" or fp and limb~=nil and limb~=false),"non-root translation or missing root position ("..n..")")
-         if count<=4 then assert(n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
+         if count<=4 then assert(count==3 and (n=="L_UpperArm" or n=="L_Forearm" or n=="L_Hand") or n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
      end
      activeRows[n]={row=row,additive=o.additive,weight=o.weight} -- set_many MERGES
  end
@@ -296,7 +306,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
    local a,q=watch.row.pos,watch.row.rot
    out.Watch_Root=M.worldof(out.ROOT,{p={a.x,a.y,a.z},q={q.x,q.y,q.z,q.w}})
  else out.Watch_Root=stock.Watch_Root end
- if count==4 and not gearOnly and not activeRows.ROOT then
+ if count==4 and not gearOnly and not activeRows.ROOT and not activeRows.L_Hand then
    for _,n in ipairs(M.names) do
      if not n:match("^Neck") and n~="Head" then
        assert(M.length(M.sub(out[n].p,stock[n].p))<0.0001,"seated non-neck bone moved: "..n)
@@ -313,7 +323,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  -- helper recovery may require a one-time explicit refresh.
  if not freezeHelper or not activeRows.ROOT or activeRows.BM_Head then hatWorld=out.PH_Hat_loc.p end
  return true
- end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not lowFoot and pitch>=35 or not s:find("reference refreshed",1,true),"captured dangling launch foot");assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
+ end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};fingerRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not lowFoot and pitch>=35 or not s:find("reference refreshed",1,true),"captured dangling launch foot");assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))()
@@ -862,6 +872,38 @@ end
 -- Clothes that the game itself moves with the pose are left alone.
 R.reset();freezeCloth=false;pitch=9;onground=true;step(30);pitch=60;onground=false;step(130);squarePressed=true;step(150)
 assert(has("SIT DOWN") and not activeRows.RB_L_Hip,"helpers taken from the game although it moves them")
+-- R1: the finger, over sitting, knee and standing, and back on the same press; in both views.
+for _,view in ipairs({false,true}) do
+ R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
+ fp=view;gameHang=nil;posed=nil;activeRows={};fingerRows={};pitch=0;onground=true;step(120);pitch=9;step(20);pitch=60;onground=false;step(200)
+ assert(has("FLIP OFF") and has("R1"),"no prompt for the finger")
+ for _,what in ipairs({"seated","knee","stand"}) do
+  if what=="knee" then pressed=true elseif what=="stand" then squarePressed=true end
+  step(120)
+  local function now() return posed or stock end
+  local base,last,fast=now(),now(),0
+  local function follow(n) for i=1,n do step(1);fast=math.max(fast,M.length(M.sub(now().L_Hand.p,last.L_Hand.p))*60,M.length(M.sub(now().L_Forearm.p,last.L_Forearm.p))*60);last=now() end end
+  fingerPressed=true;follow(60)
+  local up=now();assert(has("HAND DOWN"),what..": not up")
+  local v=M.v(0,math.sin(math.rad(60)),math.cos(math.rad(60)))
+  assert(M.dot(M.sub(up.L_Hand.p,up.L_UpperArm.p),v)>.25,what..": the hand is not up")
+  assert(M.dot(M.rotate(up.L_Finger23.q,M.v(1,0,0)),v)>.9 and M.dot(M.rotate(up.L_Finger13.q,M.v(1,0,0)),v)<.3,what..": not the finger")
+  assert(M.length(M.sub(up.R_Hand.p,base.R_Hand.p))<.03 and M.angle(up.Head.q,base.Head.q)<6,what..": more than the arm moved")
+  follow(60) -- it stays without holding the button
+  assert(M.dot(M.sub(now().L_Hand.p,now().L_UpperArm.p),v)>.25,what..": dropped by itself")
+  fingerPressed=true;follow(60)
+  assert(M.length(M.sub(now().L_Hand.p,base.L_Hand.p))<.03,what..": hand not back on the grip")
+  assert(fast<7,what..": the arm jumps, "..fast)
+  if what~="seated" then if what=="knee" then pressed=true else squarePressed=true end;step(90) end
+ end
+ -- Up while sitting, kept into standing and back down, gone in the spreader and with L1 held.
+ fingerPressed=true;step(60);local last=posed;local fast=0
+ for _,press in ipairs({1,2}) do squarePressed=true;for i=1,90 do step(1);fast=math.max(fast,M.length(M.sub((posed or stock).L_Hand.p,last.L_Hand.p))*60);last=posed or stock end;assert(has("HAND DOWN"),"lost on the way") end
+ assert(fast<8,"the raised hand jumps with a change of pose: "..fast)
+ trianglePressed=true;step(120);assert(not has("HAND DOWN") and not has("FLIP OFF"),"finger in the spreader")
+ trianglePressed=true;step(90);lbDown=true;fingerPressed=true;step(5);assert(has("FLIP OFF"),"finger with L1 held");lbDown=false
+ fingerPressed=true;step(40);pitch=2;onground=true;step(60);assert(not posed or not next(activeRows),"hand left in the air after landing")
+end
 print("Maximum mocked callback instructions: "..maxSteps)
 print("PASS: stock seated without overrides, watch follows wrist, PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
 

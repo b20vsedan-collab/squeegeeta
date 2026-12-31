@@ -278,32 +278,41 @@ local function chain(r,out,a,b,c,tip,pole,tipq)
     out[c]=frame(tip,tipq or qmul(out[b].q,r.loc[c].q))
     return true
 end
-local function arms(r,out,hands)
+-- One hand off the grip: up beside the head, the back of it to what is ahead. `t`: how far.
+-- The left hand's own axes, read off it on the grip: X along the fingers, Y to the thumb, Z out of the palm.
+local function raised(r,shoulder,h,t,pitch)
+    local up,ahead=v(0,sin(rad(pitch)),cos(rad(pitch))),v(0,cos(rad(pitch)),-sin(rad(pitch)))
+    local x=unit(add(up,v(-.22,0,0)));local z=mul(ahead,-1)
+    z=unit(sub(z,mul(x,dot(z,x))))
+    local at=add(add(shoulder,v(-.25,0,0)),add(mul(up,.33),mul(ahead,.12)))
+    -- Out past the bars and the knee on its way, not straight through them.
+    local p=add(mix(h.p,at,t),v(-.10*sin(math.pi*t),0,0))
+    return {p=p,q=blendq(h.q,qbasis(x,cross(z,x),z),t)},mix(r.ref.L_Forearm.p,add(shoulder,add(v(-.30,0,0),mul(up,-.25))),t)
+end
+local function arms(r,out,hands,pitch)
     for _,s in ipairs({"L","R"}) do
         local a,b,c,cl=s.."_UpperArm",s.."_Forearm",s.."_Hand",s.."_Clavicle"
         local h=hands and hands[s] or r.ref[c]
-        local old=out[a]
-        if not chain(r,out,a,b,c,h.p,r.ref[b].p,h.q) then
-            -- The clavicle is a real extra joint, not a stretched arm. Move the
-            -- shoulder towards its grip by the least feasible amount.
-            local cp=out[cl].p
-            local d0=sub(old.p,cp)
-            local len=length(d0)
-            local toward=unit(sub(h.p,cp))
-            local found=false
-            if toward and len>0.06 and len<0.25 then
-                for i=1,10 do
-                    local dir=unit(mix(unit(d0),toward,i/10))
-                    local sp=add(cp,mul(dir,len))
-                    out[a]=frame(sp,old.q)
-                    if chain(r,out,a,b,c,h.p,r.ref[b].p,h.q) then
-                        out[cl].q=normq(qmul(arc(d0,sub(sp,cp)),out[cl].q))
-                        found=true;break
-                    end
-                end
+        local ref=r.ref
+        local pole=ref[b].p
+        if s=="L" and hands and (hands.off or 0)>0 then h,pole=raised(r,out[a].p,h,hands.off,pitch or 0) end
+        -- Near its full length an arm takes the shoulder along, just as far as it needs. In
+        -- ten coarse steps the elbow popped in and out by 7 cm from one frame to the next.
+        local most=.985*(length(sub(ref[b].p,ref[a].p))+length(sub(ref[c].p,ref[b].p)))
+        if length(sub(h.p,out[a].p))>most then
+            local cp,sp=out[cl].p,out[a].p
+            local d0=sub(sp,cp);local len=length(d0)
+            local from,toward=unit(d0),unit(sub(h.p,cp))
+            if from and toward and len>.06 and len<.25 then
+                -- On its circle about the collar bone, turned towards the grip until the arm fits.
+                local d=length(sub(h.p,cp))
+                local need=math.acos(clamp((len*len+d*d-most*most)/(2*len*d),-1,1))
+                local side=unit(sub(from,mul(toward,dot(from,toward)))) or v(0,0,1)
+                out[a]=frame(add(cp,add(mul(toward,len*cos(need)),mul(side,len*sin(need)))),out[a].q)
+                out[cl].q=normq(qmul(arc(d0,sub(out[a].p,cp)),out[cl].q))
             end
-            if not found then return false end
         end
+        if not chain(r,out,a,b,c,h.p,pole,h.q) then return false end
     end
     return true
 end
@@ -892,7 +901,7 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         end
         out[boot].q=q
     end
-    if not arms(r,out,hands) then return nil end
+    if not arms(r,out,hands,pitch) then return nil end
     -- The neck hangs off the live chest from its native local joints, then the
     -- four joints share a turn towards where the rider looks. The look lags the
     -- bike and swings with it (M.live), so the head is carried, not pinned.
@@ -971,6 +980,13 @@ end
 
 -- Convex blend of the two world-space stance targets. Limb lengths and
 -- contact points are re-solved, rather than snapping between joint batches.
+-- Only the left arm, on a body the game itself holds: `clavicle` as it is right now.
+function M.free_arm(r,clavicle,hands,pitch)
+    local out={L_Clavicle=clavicle,L_UpperArm=worldof(clavicle,r.loc.L_UpperArm)}
+    local h,pole=raised(r,out.L_UpperArm.p,hands and hands.L or r.ref.L_Hand,hands and hands.off or 0,pitch)
+    if not chain(r,out,"L_UpperArm","L_Forearm","L_Hand",h.p,pole,h.q) then return nil end
+    return out
+end
 function M.root_turned(r,tilt) return normq(qmul(axisq(v(1,0,0),rad(-tilt)),r.ref.ROOT.q)) end
 function M.solve_poses(r,root,lean,poses,pitch,hands,brake,shared,motion)
     local pose=trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
@@ -1017,8 +1033,8 @@ M.UNLOCK=.9
 -- The jump into the spreader, seconds: the legs load, both boots leave at once, he lands on
 -- the tank and gives. HIGH: metres over the straight way there. DIP: how far he loads.
 -- TRAIL: how far into the flight the legs start to come up, SWING: until they hang still.
-M.JUMP={wind=.15,sit=.11,fly=.34,land=.38,high=.19,dip=.08,crouch=10,trail=.45,swing=1.05}
-M.TIME={spread=.52,stand=.78,knee=.56,kneel=.74,over_stand=1.0,over_knee=.90,off=.48,down=.54,sit=.68}
+M.JUMP={wind=.15,sit=.11,fly=.38,land=.38,high=.19,dip=.08,crouch=10,trail=.45,swing=1.25}
+M.TIME={spread=.52,stand=.78,knee=.56,kneel=.74,over_stand=1.1,over_knee=1.0,off=.62,down=.54,sit=.68}
 -- When the hips, the left and the right leg move, as shares of that time. One foot (or
 -- the knee) always stands: up, the left steps and then the right; down, the right goes
 -- back to its peg first. The hips push off before a boot leaves and settle after it.
@@ -1027,11 +1043,11 @@ M.STEPS={
     stand={{0,.90},{.15,.56},{.52,1}},
     kneel={{.10,1},{.46,1},{.04,.50}},
     sit={{.12,1},{.46,.96},{0,.50}},
-    off={{0,1},{0,.80},{0,.80}},
+    off={{0,1},{0,.92},{0,.92}},
     -- From over the bars by way of the pegs (the third number: there by then). The body
     -- goes straight over: sat down first, it stopped dead and the head nodded.
-    over_stand={{.04,1},{.42,.73,.42},{.69,1,.40}},
-    over_knee={{.04,1},{.46,1,.46},{.46,1,.44}},
+    over_stand={{.04,1},{.46,.74,.46},{.70,1,.45}},
+    over_knee={{.04,1},{.50,1,.50},{.50,1,.48}},
     land={{.12,1},{.22,.86},{0,.64}},
 }
 -- State separate from the physics controller. Landing is latched until contact.
@@ -1111,14 +1127,14 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
             -- Down against the tank and staying there: the back gives once, and that is all.
             a=1
             local e=clamp((j.t-j.wind-J.fly)/J.land,0,1)
-            crouch=J.crouch*.9*sin(math.pi*math.sqrt(e))*(1-e)
+            crouch=J.crouch*5*e*(1-e)*(1-e)
             if e>=1 and j.t>=j.wind+J.fly*J.trail+J.swing+.06 then s.jumping=nil end
         end
         -- The legs trail: still out wide as he lands, up past the bars after it, a little over
         -- and back. One is a touch ahead of the other.
         for side,after in pairs({L=0,R=.06}) do
             local e=math.max(0,j.t-j.wind-J.fly*J.trail-after)
-            s["late"..side]=1-math.exp(-5.1*e)*(math.cos(6.8*e)+.75*sin(6.8*e))
+            s["late"..side]=1-math.exp(-4.3*e)*(math.cos(5.7*e)+.754*sin(5.7*e))
         end
         s.jump,s.crouch,s.leap=jump,crouch,leap
     else
