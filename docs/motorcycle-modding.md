@@ -196,6 +196,9 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
 - **Hide lists of mirrors** hang in slots of their own (5A323121 left, 70E8DE62 right). The builder knows them now.
 - **Tail tidy:** all three plate mounts have `plate_r` in their lists; the third is cut to a short bracket with its two indicators, and its own `mod_plate_r` lies inside the tank.
 - **The game's own names stay** for shop parts and liveries (seen); labels change nothing. White lettering is "Doodle Rouge" there, 2024 "Nagasaki Solar", 2020 "Ikaros", matte black "Raptorade Racer", plain "Finish Line".
+- **A livery of a real bike paints its base colour too.** Left open, that colour is whatever the player sprayed (the 2020 livery on a blue bike was blue, seen). Fill the whole sheet, alpha 255 everywhere. A red that looks like the shop's
+  Cherry Pie is (177, 5, 23) on the sheet; a blue part of 41 already looks pink in the shop's light (seen). Check by rendering over a green spray.
+- **A vehicle has more name labels than the shop's two.** Search the text files for the donor's name (`textfind`): the Scooter Bros app and "Jason's ..." use another one than the maker's list.
 - **Shop parts can't have pictures** ("no shader drawing a colour map on bone-indexed geometry"): an exhaust from another game is metal IDs only (15, 13, 31, 17, 9).
 - Where the game's parts went (metres, y forward, z up): mirrors out .020, back .036, down .006; caps scaled .86, tilted 9 degrees; rear mudguards turned 9 degrees about the axle; plate mounts 01 and 02 up .010; front mudguards, forks and
   sprockets not at all; screens and seats need a profile along their length (`reshape-parts.cs`).
