@@ -138,6 +138,8 @@ Python's `truncate` fills a file with real zeros on Windows, 76 GB of them: `see
   needs nothing. (Until the Fireblade a pair of filler bytes did it, for two bikes only.)
 - **All stream packs are made and sent together.** The pictures get their new names in one go, and the versions from before the Fireblade (morning
   of December 30, 2026) have the other checksum trick: old and new can't be mixed. The readmes say so.
+- **One zip has both:** in `Downloads` the ZFT zip (`<name>-ZFT Install.zip`) lies beside the installer's zip and also inside it, next to the
+  installer's folder. The friend uses one of the two, never both. `to-downloads.py` in the PC's `friend-pack` folder puts it all there (after `ALL GOOD`).
 - **Lists that grew** need room: the game's same list elsewhere, the replaced one's place, or two such places with a one-word list between them,
   which is then read from its copy ("moves aside"). A traffic bike whose list only gains the default sticker keeps the game's.
 - **Entries whose name isn't known** (`00f08010`, `018c8010`: names from OpenSix, not the game's) go by number, with the number of the
