@@ -63,14 +63,16 @@ local promptGateLogged=false
 -- From Truekeys' dump of the game's own bindings: reload's button (Square, on the
 -- user's layout Circle), jump's (Cross, there Square), the default Circle's and
 -- Triangle's: VEH_EXIT is jumping off the bike.
--- Menus, camera and look behind stay the game's.
+-- Menus and the camera stay the game's.
 local STANCE_BUTTONS={}
 for _,name in ipairs({"VEHICLE_MELEE","VEH_RELOAD","RELOAD","VEH_SMASH_WINDOW","VEH_COUNTER_JACKING","VEHICLE_CALLOUT","VEH_TRANSITION",
     "MELEE_ATTACK","MELEE_ATTACK_LIGHT","MELEE_ATTACK_HEAVY","SHOVE","CONTEXT_X","EMOTE_GREET",
     "VEH_HANDBRAKE","VEH_JUMP","JUMP","VEH_TRAVERSAL","VEH_DROP_PROJECTILE","CONTEXT_A","CONTEXT_ACTION_ALT","EMOTE_COMM",
     "VEH_EXIT","ENTER","VEH_RAPPEL","CONTEXT_Y","IGNITE","LOOT","LOOT2","DYNAMIC_SCENARIO","EMOTE_DANCE","INTERACT_LOCKON_Y","QUICK_SWAP_WEAPON",
     "VEH_DUCK","DUCK","VEH_AUTODRIVE_TOGGLE","VEH_CAR_BOOST","CONTEXT_B","CONTEXT_ACTION","EMOTE_TAUNT","VEH_SELECT_NEXT_WEAPON",
-    "VEH_HANDBRAKE_ALT","VEH_PUSHBIKE_REAR_BRAKE"}) do
+    "VEH_HANDBRAKE_ALT","VEH_PUSHBIKE_REAR_BRAKE",
+    -- R3, the no hander: look behind and what else is on it.
+    "LOOK_BEHIND","VEH_LOOK_BEHIND","PING","PING_SP","CINEMATIC_CAM_HOLD","CINEMATIC_CAM_CHANGE_SHOT","FOCUS_CAM_HOLD","CONSUMABLE_INFO_CARD","STUNT_JUMP_CANCEL_CINEMATIC_CAMERA"}) do
     STANCE_BUTTONS[#STANCE_BUTTONS+1]=vise.joaat("INPUT_"..name)
 end
 local function num(x) return type(x)=="number" and x==x and math.abs(x)<1e7 end
@@ -93,7 +95,7 @@ local function blockButtons()
         else pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
     end
 end
-local function stanceButtonDown() return I.pad_connected() and (I.pad_is_down("B") or I.pad_is_down("X") or I.pad_is_down("Y") or I.pad_is_down("RB")) end
+local function stanceButtonDown() return I.pad_connected() and (I.pad_is_down("B") or I.pad_is_down("X") or I.pad_is_down("Y") or I.pad_is_down("RB") or I.pad_is_down("A") or I.pad_is_down("RS")) end
 local function gameplayPrompt()
     -- A missing optional camera/UI native must never disable the rider pose.
     local ok1,game=pcall(native,"CAMERA::IS_GAMEPLAY_CAM_RENDERING","->b")
@@ -524,6 +526,14 @@ local function modelKey(p,b)
     return ok1 and ok2 and tostring(rider)..":"..tostring(bike) or nil
 end
 local function cameraShown() return lastCamera~=nil end
+-- X: one hand off the bars, R3: both, seated. `trick`: which, `brace`: the left boot under its peg,
+-- `g`: how far the hands are off, `solo` and `one`: standing on one leg, wanted and how far.
+function guard.still()
+    guard.trick,guard.kind,guard.brace,guard.g,guard.at,guard.neck=nil,nil,0,0,0,nil
+    guard.solo,guard.one,guard.swing=false,0,0
+    guard.handLabel,guard.bothLabel=nil,nil
+end
+guard.still()
 local function reset(soft)
     -- The fitted poses describe this kind of rider on this kind of bike: every later
     -- wheelie on it has them at once, in either view, also after a crash or a menu.
@@ -533,7 +543,7 @@ local function reset(soft)
         local had=key and proven[key]
         if key and not (rough and had and not had.rough) then proven[key]={rough=rough,rig=rig,rear=rear,knock=knock,stand=stand,spread=spread,gripIds=gripIds,seatGrip=seatGrip,helperRef=helperRef,helperOwn=helperOwn} end
     end
-    wanted=nil;rough=false;waitedFrom=nil;guard.up,guard.t,guard.off,guard.label,guard.check=false,0,0,nil,nil
+    wanted=nil;rough=false;waitedFrom=nil;guard.up,guard.t,guard.off,guard.label,guard.check=false,0,0,nil,nil;guard.still()
     clearPose()
     if soft and cameraShown() and levelled>.2 then viewDue=viewDue or clock+.4
     else publish(nil);levelled=0;viewDue=nil end
@@ -663,7 +673,7 @@ end
 -- switched in the middle of a pose) used to take all of it away for good.
 local function letGo(reason)
     clearPose()
-    guard.up,guard.t,guard.off=false,0,0
+    guard.up,guard.t,guard.off=false,0,0;guard.still()
     wanted=nil;settledAt=nil;poseReadback=nil;contactFailures=0
     state.standing=false;state.k=0;state.s=0;state.x=0;state.legs=nil;state.target="seated"
     vise.log("Squeegeeta wheelie stance: "..reason.."; seated, the buttons stay")
@@ -673,7 +683,7 @@ local function stopStanding(reason)
     local key=ped0 and N.handle_valid(ped0) and N.handle_valid(bike0) and modelKey(ped0,bike0)
     if key then proven[key]=nil end
     rootSupport=false;wanted=nil;knock=nil;fitJob=nil;stand=nil;standJob=nil;standDone=true;spread=nil;spreadJob=nil;spreadDone=true;rear=nil;settledAt=nil
-    guard.up,guard.t,guard.off,guard.label=false,0,0,nil
+    guard.up,guard.t,guard.off,guard.label=false,0,0,nil;guard.still()
     state.unlocked=false;state.standing=false;state.k=0;state.s=0;state.x=0;state.legs=nil;state.target="seated";contactFailures=0
     promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false
     vise.log("Squeegeeta wheelie stance: "..reason.."; stock seated body retained")
@@ -788,16 +798,49 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local square=pad and I.pad_just_pressed("X")
         local triangle=pad and I.pad_just_pressed("Y")
         if (circle and 1 or 0)+(square and 1 or 0)+(triangle and 1 or 0)==1 and uiAvailable and not state.landing and gameplayPrompt() then
-            wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
+            -- On his feet, Circle is the one leg; its own button puts the foot back.
+            if circle and state.target=="stand" and state.unlocked then
+                guard.solo=not guard.solo
+                vise.log("Squeegeeta wheelie stance: flamingo "..(guard.solo and "on" or "off"))
+            else
+                wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
+            end
+        end
+        local cross,stick=pad and I.pad_just_pressed("A"),pad and I.pad_just_pressed("RS")
+        if (cross or stick) and uiAvailable and rig and state.unlocked and not state.landing and state.target~="spread" and gameplayPrompt() then
+            local kind=cross and "one" or state.target=="seated" and state.k+state.s+state.x<=0 and "none" or nil
+            if kind or guard.trick then
+                guard.trick=guard.trick==nil and kind or nil
+                guard.up=false
+                vise.log("Squeegeeta wheelie stance: "..(guard.trick=="one" and "one hander" or guard.trick=="none" and "no hander" or "hands back"))
+            end
         end
         if pad and I.pad_just_pressed("RB") and not I.pad_is_down("LB") and uiAvailable and state.unlocked and not state.landing and state.target~="spread" and gameplayPrompt() then
-            guard.up=not guard.up
+            guard.up=not guard.up;guard.trick=nil
             local ok,armed=pcall(native,"WEAPON::IS_PED_ARMED","h,i32->b",p,7)
             guard.unarmed=ok and armed==false
             guard.check=guard.up and clock+.8 or nil
             vise.log("Squeegeeta wheelie stance: finger "..(guard.up and "up" or "down")..(guard.unarmed and "" or ", armed"))
         end
-        if state.landing or state.target=="spread" then guard.up=false end
+        if state.landing or state.target=="spread" then guard.up=false;guard.trick=nil end
+        if state.landing or state.target~="stand" or wanted then guard.solo=false end
+        local seated=state.target=="seated" and state.k+state.s+state.x<=0
+        -- Off the seat and back on it with both hands and both boots where they belong.
+        if wanted and seated or not seated and state.target=="seated" then guard.trick=nil end
+        local quick=wanted and 1.7 or 1
+        if guard.trick then
+            if guard.g<=0 then guard.kind=guard.trick;guard.at=0 end
+            -- Seated he hooks the boot under the peg first; on his knee or feet nothing has to hold him.
+            if seated then guard.brace=math.min(1,guard.brace+dt/.62) end
+            if guard.kind==guard.trick and (not seated or guard.brace>=1) then guard.g=math.min(1,guard.g+dt/.38) else guard.g=math.max(0,guard.g-dt/.38) end
+        else
+            guard.g=math.max(0,guard.g-dt*quick/.45)
+            if guard.g<=0 then guard.brace=math.max(0,guard.brace-dt*quick/.55) end
+        end
+        if not seated then guard.brace=0 end
+        if guard.g>0 then guard.at=guard.at+dt else guard.kind=nil end
+        guard.one=M.clamp(guard.one+(guard.solo and state.s>.98 and dt or -dt)/.36,0,1)
+        guard.swing=guard.one>0 and guard.swing+dt or 0
         guard.t=M.clamp((guard.t or 0)+(guard.up and dt or -dt)/.34,0,1)
         guard.off=guard.t*guard.t*(3-2*guard.t)
     end
@@ -935,6 +978,13 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         return
     end
     local hands=getHands(b,f)
+    if hands and guard.g>0 and guard.kind then
+        local e=guard.g*guard.g*(3-2*guard.g)
+        -- A copy: the fits keep the hands on the grips.
+        hands={L=hands.L,R=hands.R,g=e,free={}}
+        if guard.kind=="none" then for _,s in ipairs({"L","R"}) do hands.free[s]=M.combo(rig,s,"none"..s,guard.at) end
+        else hands.free.L=M.combo(rig,"L",state.s>.5 and "stand" or "sit",guard.at) end
+    end
     if guard.check and clock>=guard.check and f then
         -- Once a press, for the log: does the game take the button, and where is the hand?
         guard.check=nil
@@ -962,7 +1012,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         didFit=true;fitTurn=slot
         if native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)~=0 then spreadDone=true
         elseif not spreadJob then
-            spreadJob=M.begin_fit(rig,rear,designPitch,hands,"spread")
+            spreadJob=M.begin_fit(rig,rear,designPitch,{L=hands and hands.L,R=hands and hands.R},"spread")
             if not spreadJob or #spreadJob.candidates==0 then spreadJob=nil;spreadDone=true;vise.log("Squeegeeta wheelie stance: no spreader on this bike") end
         else
             local done,k=M.advance_fit(spreadJob,1)
@@ -977,7 +1027,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         if passenger~=0 then standDone=true
         elseif not standJob then
             local profile=standProfiles[standProfile]
-            standJob=M.begin_fit(rig,rear,designPitch,hands,profile)
+            standJob=M.begin_fit(rig,rear,designPitch,{L=hands and hands.L,R=hands and hands.R},profile)
             if not standJob or #standJob.candidates==0 then
                 standJob=nil;standProfile=standProfile+1;standDone=standProfile>#standProfiles
             end
@@ -1015,7 +1065,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                 end
             elseif not fitJob then
                 local angle=profile=="legacy" and math.max(rig.samplePitch or pitch,55) or designPitch
-                fitJob=M.begin_fit(rig,rear,angle,hands,profile)
+                fitJob=M.begin_fit(rig,rear,angle,{L=hands and hands.L,R=hands and hands.R},profile)
                 if not fitJob or #fitJob.candidates==0 then
                     vise.log("Squeegeeta wheelie stance: fit "..profile.." no geometric candidates; trying next")
                     fitJob=nil;fitIndex=fitIndex+1
@@ -1039,16 +1089,19 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local ready={knee=knock~=nil and rootSupport~=false,stand=stand~=nil and rootSupport~=false,spread=spread~=nil and rootSupport~=false}
     local pressed=nil
     if wanted and (clock-wanted.at>2.5 or state.landing) then wanted=nil end
-    if wanted and viewOK and state.active and state.time>=M.UNLOCK and ready[wanted.kind] then pressed,wanted=wanted.kind,nil end
+    if wanted and viewOK and guard.brace<=0 and guard.one<=0 and (guard.g<=0 or state.k+state.s+state.x>0) and state.active and state.time>=M.UNLOCK and ready[wanted.kind] then pressed,wanted=wanted.kind,nil end
     local wasTarget,wasUnlocked=state.target,state.unlocked
     state=M.step(state,dt,true,up,pitch,rate,pressed,ready,true)
     local eligible=viewOK and state.unlocked and state.active and not state.landing
     if eligible then
-        promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or "KNEE-KNOCKER") or nil
+        promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or state.target~="stand" and "KNEE-KNOCKER" or nil) or nil
+        if state.target=="stand" then promptLabel=guard.solo and "FOOT DOWN" or "FLAMINGO" end
         promptStandLabel=ready.stand and (state.target=="stand" and "SIT DOWN" or "STAND UP") or nil
         promptSpreadLabel=ready.spread and (state.target=="spread" and "SIT DOWN" or "SPREADER") or nil
     else promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false end
     guard.label=eligible and rig and state.target~="spread" and (guard.up and "HAND DOWN" or "FLIP OFF") or nil
+    guard.handLabel=guard.label and (guard.trick and "GRAB THE BARS" or "ONE HANDER") or nil
+    guard.bothLabel=guard.label and not guard.trick and state.target=="seated" and "NO HANDER" or nil
     if state.unlocked and not wasUnlocked then
         vise.log("Squeegeeta wheelie stance: controls unlocked; seated until Circle, Square or Triangle")
     elseif pressed and state.target~=wasTarget then
@@ -1067,7 +1120,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         if not cameraEnabled then publish(nil) end
         state.recoveryLimit=nil
         lastSolved=nil;solveFailAt=nil;lastPoseWeight=0;settledAt=nil;poseReadback=nil;contactFailures=0
-        clearPose();return
+        if (guard.brace>0 or guard.g>0) and rig and not state.landing then guard.sendSeated(p,f,hands,pitch)
+        else guard.neck=nil;clearPose() end
+        return
     end
     if not pressed and not didFit and dt<=.055 and gearCheck and clock>=gearCheck and up and not state.landing then
         -- Deliberately separate these native frame reads from the solve.
@@ -1115,7 +1170,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local bad,errors=0,{}
         local rf=riderBase(p) or f
         for _,n in ipairs({"L_Hand","R_Hand","R_Foot"}) do
-            local actual=not (n=="L_Hand" and guard.off>0) and bonePoint(p,n,rf)
+            local actual=not (n=="R_Foot" and guard.one>0) and not (n=="L_Hand" and guard.off>0 or n:find("_Hand") and guard.g>0) and bonePoint(p,n,rf)
             if actual then
                 local e=sub(actual,lastSolved.world[n].p);errors[#errors+1]=e
                 if len(e)>.26 then bad=bad+1 end
@@ -1125,7 +1180,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         -- moving limb or feed the result back into the calibrated IK pose.
         local foot=bonePoint(p,"R_Foot",rf)
         local root=bonePoint(p,"ROOT",rf)
-        if foot and root and state.k+state.s+state.x>.98 then
+        if foot and root and state.k+state.s+state.x>.98 and guard.one<=0 then
             local e=sub(lastSolved.world.R_Foot.p,foot)
             local re=sub(lastSolved.world.ROOT.p,root)
             if state.s>.99 or state.x>.99 then
@@ -1214,6 +1269,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             local L,R=state.legs and state.legs.L or state,state.legs and state.legs.R or state
             for _,e in ipairs({{knock,state.k,L=L.k,R=R.k},{stand,state.s,L=L.s,R=R.s},{spread,state.x,L=L.x,R=R.x}}) do if e[1] and (e[2]>0 or e.L>0 or e.R>0) then poses[#poses+1]=e end end
             motion.rest=guard.head
+            if guard.one>0 then motion.solo=M.swing(guard.swing);motion.solo.w=guard.one*guard.one*(3-2*guard.one)*M.clamp(state.s,0,1) end
             local settled=poseWeight>.99 and (state.k==1 or state.s==1 or state.x==1)
             if hips.ok==nil and hips.sent and settled then
                 -- The first time ever: eased in over a settled pose, solved on the hips as
@@ -1339,7 +1395,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                 local errors={}
                 local worst,limbs=0,{}
                 for _,n in ipairs({"ROOT","Pelvis","L_Calf","L_Foot","R_Foot","L_Hand","R_Hand"}) do
-                    local free=n=="L_Hand" and guard.off>0
+                    local free=n=="L_Hand" and guard.off>0 or n:find("_Hand") and guard.g>0 or n=="R_Foot" and guard.one>0
                     local a=bonePoint(p,n,rf)
                     local e=free and 0 or a and len(sub(a,result.world[n].p)) or 999
                     errors[#errors+1]=string.format("%s=%.3f",n,e)
@@ -1373,6 +1429,63 @@ end
 -- Do not carry a previous session's head displacement into a new ride.
 pcall(vise.storage.remove,"sq_wheelie_view")
 guard.arm={L_Clavicle=true,L_UpperArm=true,L_Forearm=true,L_Hand=true}
+-- How the game holds the seated head: under any row of ours it would drop to the riding clip's.
+function guard.readNeck(p,f,pitch)
+    local rf=riderBase(p) or f
+    local chest=boneFrame(p,"Spine6",rf,false);local got={pitch=pitch}
+    for i,n in ipairs({"Neck0","Neck1","Neck2","Head"}) do
+        local now=chest and boneFrame(p,n,rf,false)
+        if not now then return end
+        got[i]=M.qmul(M.inv(chest.q),now.q)
+    end
+    guard.neck=got
+end
+-- Seated the body stays the game's: only the boot, the arms that are off, the neck, and the watch.
+function guard.sendSeated(p,f,hands,pitch)
+    if not guard.neck then guard.readNeck(p,f,pitch);if not poseSent then return end end
+    local rf=riderBase(p) or f
+    viewFP=firstPerson()
+    local function send(world,names,weight)
+        local rows={}
+        for _,n in ipairs(names) do
+            local l=M.localof(world[M.parent[n]],world[n])
+            rows[#rows+1]={bone="SKEL_"..n,rot={x=l.q[1],y=l.q[2],z=l.q[3],w=l.q[4]}}
+        end
+        limbRows(rows)
+        local ok,taken=pcall(P.set_many,p,rows,{weight=M.clamp(weight,0,1),additive=false,ttl=130})
+        if ok and taken then poseHandle,poseSent=p,true end
+    end
+    if guard.brace>0 then
+        local pelvis=boneFrame(p,"Pelvis",rf,false)
+        local leg=pelvis and M.brace(rig,pelvis,guard.brace)
+        if leg then send(leg,{"L_Thigh","L_Calf","L_Foot"},guard.brace/.2) end
+    end
+    if hands and hands.free then
+        for s,free in pairs(hands.free) do
+            local clavicle=boneFrame(p,s.."_Clavicle",rf,false)
+            local arm=clavicle and M.free_arm(rig,s,clavicle,hands[s],free,hands.g,pitch)
+            if arm then
+                send(arm,{s.."_UpperArm",s.."_Forearm",s.."_Hand"},guard.g/.2)
+                if s=="L" and watchFit and not watchRejected and watchFit.parent=="L_Forearm" and guard.g>.2 then
+                    local root=boneFrame(p,"ROOT",rf,false)
+                    local wrist=root and watchRow({world={L_Forearm=arm.L_Forearm,ROOT=root}},p,f)
+                    if wrist then pcall(P.set_many,p,{wrist},{weight=1,additive=false,ttl=130}) end
+                end
+            end
+        end
+    end
+    local chest=guard.neck and boneFrame(p,"Spine6",rf,false)
+    if chest and poseSent then
+        -- As it was held, and level as the bike goes up and down.
+        local turn=M.axisq(v(1,0,0),math.rad(M.clamp(guard.neck.pitch-pitch,-30,30)))
+        local parent,neck=chest.q,{}
+        for i,n in ipairs({"Neck0","Neck1","Neck2","Head"}) do
+            local q=M.qmul(M.share(turn,i/4),M.qmul(chest.q,guard.neck[i]));local l=M.qmul(M.inv(parent),q)
+            neck[i]={bone="SKEL_"..n,rot={x=l[1],y=l[2],z=l[3],w=l[4]}};parent=q
+        end
+        pcall(P.set_many,p,neck,{weight=1,additive=false,ttl=130})
+    end
+end
 local R={}
 -- Reuse the installed UI kit's native game-frame HUD layer; its vendor tick
 -- already draws this, so no extra UI thread, asset pack or game interaction.
@@ -1387,6 +1500,8 @@ function R.bind_ui(UI,menuOpen)
         local x,capY=D.width()-H.right,H.cap_top
         local rows={}
         if guard.label then rows[#rows+1]={"btn_r1",guard.label} end
+        if guard.bothLabel then rows[#rows+1]={"btn_r3",guard.bothLabel} end
+        if guard.handLabel then rows[#rows+1]={"btn_a",guard.handLabel} end
         if promptSpreadLabel then rows[#rows+1]={"btn_y",promptSpreadLabel} end
         if promptLabel then rows[#rows+1]={"btn_b",promptLabel} end
         if promptStandLabel then rows[#rows+1]={"btn_x",promptStandLabel} end
@@ -1403,8 +1518,10 @@ function R.bind_ui(UI,menuOpen)
             if rows[i][1]=="btn_b" then
                 D.shape("circle",x-b+b*.10,y+b*.10,b*.80,b*.80,white)
                 D.shape("circle",x-b+b*.25,y+b*.25,b*.50,b*.50,ink)
-            elseif rows[i][1]=="btn_r1" then
-                D.text("R1",x-b/2,y+b*.24,{size=size*.8,face="heavy",color=white,align="center",capline=true})
+            elseif rows[i][1]=="btn_a" then
+                D.text("X",x-b/2,y+b*.15,{size=size,face="heavy",color=white,align="center",capline=true})
+            elseif rows[i][1]=="btn_r1" or rows[i][1]=="btn_r3" then
+                D.text(rows[i][1]=="btn_r1" and "R1" or "R3",x-b/2,y+b*.24,{size=size*.8,face="heavy",color=white,align="center",capline=true})
             elseif rows[i][1]=="btn_y" and D.rect then
                 -- A triangle of thin bars: the layer has no such shape.
                 local bars=12

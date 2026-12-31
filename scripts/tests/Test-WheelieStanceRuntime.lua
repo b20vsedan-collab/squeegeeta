@@ -60,7 +60,8 @@ local freezeHelper=true
 local freezeHair=true
 local mockBusy=false
 local fingerPressed,lbDown,armed=false,false,false
-local quiet,sentLast=0,0
+crossPressed,stickPressed=false,false
+quiet,sentLast,tricks=0,0,false
 local held,flip={},0 -- buttons the script holds down, and how far the game has the finger up
 local camHeading=0
 local axes={}
@@ -207,7 +208,7 @@ local function call(n,sig,...)
    if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
-vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown end;assert(b=="B" or b=="X" or b=="Y" or b=="RB");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown end;assert(b=="B" or b=="X" or b=="Y" or b=="RB" or b=="A" or b=="RS");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="A" then local p=crossPressed;crossPressed=false;return p end;if button=="RS" then local p=stickPressed;stickPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
@@ -215,10 +216,11 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  local gearOnly=gearLoc[b[1].bone]~=nil
  local seatedUpper=false
  local warm=count==1 and o.additive and b[1].bone=="SKEL_Head"
- if count==1 and not warm then probeCount=probeCount+1 end
+ if count==1 and not warm and not arm then probeCount=probeCount+1 end
  if warm then assert(onground and b[1].rot.w==1 and b[1].rot.x==0 and b[1].rot.y==0 and b[1].rot.z==0,"nonidentity warmup");warmCount=warmCount+1 end
- local arm=count==4 and b[1].bone:match("^SKEL_L_")~=nil
- assert(count==1 or count==4 or (count>=18 and count<=45),"unexpected pose channel count "..count)
+ local arm=count==4 and b[1].bone:match("^SKEL_L_")~=nil or count==3 and (b[1].bone:match("^SKEL_[LR]_UpperArm")~=nil or b[1].bone=="SKEL_L_Thigh") or count==1 and b[1].bone=="Watch_Root"
+ if count==3 then mockBusy=true end
+ assert(count==1 or arm or count==4 or (count>=18 and count<=45),"unexpected pose channel count "..count)
  assert(o.additive==warm,"mixed additive and absolute batches can corrupt the live rig")
  if count>=22 then standingBatches=standingBatches+1;end
  for _,row in ipairs(b) do if row.bone=="SKEL_Head" and not o.additive then lowestWeight=math.min(lowestWeight,o.weight) end end
@@ -235,7 +237,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
          assert(n~="Pelvis" and n~="Spine_Root","shared stand-in channel written")
          local limb=n:match("^[LR]_") and not n:match("Toe") and rig.loc[n]
          assert((row.pos~=nil)==(n=="ROOT" or fp and limb~=nil and limb~=false),"non-root translation or missing root position ("..n..")")
-         if count<=4 then assert(arm and n:match("^L_") or n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
+         if count<=4 then assert(arm and n:match("^[LR]_") or n=="ROOT" or n:match("^Neck") or n=="Head","seated body changed") end
      end
      activeRows[n]={row=row,additive=o.additive,weight=o.weight} -- set_many MERGES
  end
@@ -308,7 +310,7 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
    local a,q=watch.row.pos,watch.row.rot
    out.Watch_Root=M.worldof(out.ROOT,{p={a.x,a.y,a.z},q={q.x,q.y,q.z,q.w}})
  else out.Watch_Root=stock.Watch_Root end
- if count==4 and not arm and not gearOnly and not activeRows.ROOT then
+ if count==4 and not arm and not gearOnly and not activeRows.ROOT and not activeRows.L_Thigh and not activeRows.L_Hand then
    for _,n in ipairs(M.names) do
      if not n:match("^Neck") and n~="Head" then
        assert(M.length(M.sub(out[n].p,stock[n].p))<0.0001,"seated non-neck bone moved: "..n)
@@ -341,7 +343,7 @@ local hold={L_Toe0=M.v(-.072,shape.step-.11,shape.pad+ground),R_Toe0=M.v(.072,sh
 local function step(n,dt)
     for i=1,n do
         flip=math.max(0,math.min(1,flip+(held.INPUT_INTERACT_MIDDLE_FINGER and 1 or -1)*(dt or 1/60)/.25));held={}
-        if flip>0 and poseCount==sentLast then quiet=quiet+(dt or 1/60);if quiet>.13 then posed=nil;activeRows={} end else quiet=0 end;sentLast=poseCount -- the ttl of the rows
+        if poseCount==sentLast and (flip>0 or tricks) then quiet=quiet+(dt or 1/60);if quiet>.13 then posed=nil;activeRows={} end else quiet=0 end;sentLast=poseCount -- the ttl of the rows
         updateStock()
         label=nil;labels={};hud()
         local count=0
@@ -442,7 +444,7 @@ for i=1,65 do
     assert(M.length(M.sub(posed.Head.p,previousHead))<.045,"direct stance transition snapped head")
     previousHead=posed.Head.p
 end
-assert(cleared==beforeClear and has("SIT DOWN") and has("KNEE-KNOCKER"),"Square did not blend directly to stand")
+assert(cleared==beforeClear and has("SIT DOWN") and has("FLAMINGO") and not has("KNEE-KNOCKER"),"Square did not blend directly to stand")
 for _,n in ipairs({"L_Toe0","R_Toe0","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost in stand") end
 assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.2,"stand not raised")
 -- The body follows the bike's actual world-space movement; a brief bump
@@ -475,7 +477,7 @@ assert(M.length(M.sub(posed.Watch_Root.p,M.worldof(posed.L_Forearm,watchOffset).
 for i=1,30 do pitch=72-i*.4;step(1) end;step(45)
 
 
-pressed=true;step(65);assert(has("SIT DOWN") and has("STAND UP") and M.length(M.sub(posed.L_Calf.p,knee))<.006,"direct stand->knee failed")
+squarePressed=true;step(65);pressed=true;step(65);assert(has("SIT DOWN") and has("STAND UP") and M.length(M.sub(posed.L_Calf.p,knee))<.006,"direct stand->knee failed")
 pressed=true
 local previousRoot=posed.ROOT.p
 for i=1,65 do
@@ -487,15 +489,15 @@ assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and stor
 assert(lowestWeight>.999,"a pose was blended with the bare riding clip: the head bows")
 -- Up from the seat and back down, pose to pose: the head turns evenly, also where the
 -- rows begin and end, and nothing jumps when they are let go.
-for _,hz in ipairs({30,60,120}) do for _,turning in ipairs({0,14,-14}) do lean=turning;step(2);for _,way in ipairs({{"knee"},{"stand"},{"knee","stand"},{"stand","knee"}}) do
+for _,hz in ipairs({30,60,120}) do for _,turning in ipairs({0,14,-14}) do lean=turning;step(2);for _,way in ipairs({{"knee"},{"stand"},{"knee","stand"},{"stand","flamingo"}}) do
     local last,turned,moved=stock,0,0
     local function follow(n) for i=1,n do step(1,1/hz);local now=posed or stock
         turned=math.max(turned,M.angle(now.Head.q,last.Head.q)*hz)
         for _,bone in ipairs({"ROOT","Head","Spine6","L_UpperArm","R_UpperArm","L_Foot","R_Foot","L_Calf","R_Calf"}) do moved=math.max(moved,M.length(M.sub(now[bone].p,last[bone].p))*hz) end
         last=now end end
-    local function press(what) if what=="knee" then pressed=true else squarePressed=true end end
+    local function press(what) if what=="knee" or what=="flamingo" then pressed=true else squarePressed=true end end
     for _,what in ipairs(way) do press(what);follow(hz) end
-    press(way[#way]);follow(hz)
+    press(way[#way]=="flamingo" and "stand" or way[#way]);follow(math.floor(hz*1.5))
     assert(not next(activeRows),"not seated again after "..table.concat(way," and "))
     if os.getenv("SHOW") then print(string.format("%3d Hz, leaning %3d, seated > %-12s > seated: head turns %.0f deg/s, fastest joint %.1f m/s",hz,turning,table.concat(way," > "),turned,moved)) end
     assert(turned<300,"the head twitches in a change: "..math.floor(turned).." deg/s")
@@ -504,7 +506,7 @@ end end end
 lean=0;step(2)
 assert(not standSignal,"standing camera tilt leaked into stock seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
-squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
+squarePressed=true;step(65);assert(has("SIT DOWN") and has("FLAMINGO"),"Xbox X stand unavailable")
 local disabled=lookBehind;cinematic=true;pressed=true;step(3);assert(not label and lookBehind>disabled,"a cinematic view let the kick through")
 cinematic=false;step(3);assert(has("SIT DOWN"))
 fp=false;step(2);assert(storage.sq_wheelie_view and has("SIT DOWN"),"pose mailbox must survive a camera mode switch; viewport independently gates FP")
@@ -781,7 +783,7 @@ end)();
  -- The eyes of the knee-knocker are at the same place over the bike whether the game answers
  -- with its own camera or with ours, and stay there over ten seconds of road.
  local function at() local x,y,z=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");return M.v(tonumber(x),tonumber(y),tonumber(z)) end
- pressed=true;go(150);assert(has("SIT DOWN") and has("STAND UP"),"no knee-knocker to hold the view in")
+ squarePressed=true;go(150);pressed=true;go(150);assert(has("SIT DOWN") and has("STAND UP"),"no knee-knocker to hold the view in")
  local was=at();pressed=true;go(150);assert(has("KNEE-KNOCKER"))
  camEcho=true;pressed=true;go(150);local other,most=M.length(M.sub(at(),was)),0
  for i=1,60 do go(10);most=math.max(most,M.length(M.sub(at(),was))) end
@@ -901,11 +903,65 @@ for _,view in ipairs({false,true}) do
  end
  -- Kept from one pose to the next; down for the spreader, the landing and with L1 held; armed never shoots.
  fingerPressed=true;step(60);squarePressed=true;step(90);assert(held.INPUT_INTERACT_MIDDLE_FINGER and up(now())>66,"lost on the way up")
- pressed=true;step(90);assert(held.INPUT_INTERACT_MIDDLE_FINGER and has("HAND DOWN"),"lost between poses")
+ squarePressed=true;step(90);pressed=true;step(90);assert(held.INPUT_INTERACT_MIDDLE_FINGER and has("HAND DOWN"),"lost between poses")
  trianglePressed=true;step(120);assert(not next(held) and not has("HAND DOWN") and not has("FLIP OFF"),"finger in the spreader")
  trianglePressed=true;step(90);lbDown=true;fingerPressed=true;step(5);assert(has("FLIP OFF") and not next(held),"finger with L1 held");lbDown=false
  armed=true;fingerPressed=true;step(40);assert(held.INPUT_INTERACT_MIDDLE_FINGER and not held.INPUT_VEH_ATTACK,"armed: it would shoot")
  pitch=2;onground=true;step(60);assert(not next(held),"button held after the landing")
+end
+-- X: one hander, R3: no hander, Circle on his feet: the flamingo; from the user's clips, both views.
+tricks=true
+for _,view in ipairs({false,true}) do
+ R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
+ fp=view;gameHang=nil;posed=nil;activeRows={};armed=false;pitch=0;onground=true;step(120);pitch=9;step(20);pitch=60;onground=false;step(200)
+ local up,ahead=M.v(0,math.sin(math.rad(60)),math.cos(math.rad(60))),M.v(0,math.cos(math.rad(60)),-math.sin(math.rad(60)))
+ local function now() return next(activeRows) and posed or stock end
+ local function off(o,b) return M.length(M.sub(o[b].p,ref[b].p)) end
+ local function rel(o,a,b,d) return M.dot(M.sub(o[b].p,o[a].p),d) end
+ local fast,where,last=0,"",now()
+ local function follow(n,each) for i=1,n do step(1);local o=now();for _,b in ipairs({"ROOT","Head","L_Hand","R_Hand","L_Forearm","R_Forearm","L_Calf","R_Calf","L_Foot","R_Foot"}) do
+   local s=M.length(M.sub(o[b].p,last[b].p))*60;if s>fast then fast,where=s,b.." "..i end end;last=o;if each then each(o) end end end
+ assert(has("ONE HANDER") and has("NO HANDER") and has("FLIP OFF"),"no prompts for the hands")
+ -- Seated: the boot goes under the peg before the hand lets go, and the hand is back before the boot.
+ crossPressed=true;local boot,hand
+ local n=0;follow(400,function(o) n=n+1;if off(o,"L_Foot")>.12 and not boot then boot=n end;if off(o,"L_Hand")>.03 and not hand then hand=n end
+  if hand and n>hand+30 then assert(off(o,"L_Foot")>.11 and off(o,"L_Foot")<.17,"the boot does not hold him") end
+  assert(off(o,"R_Hand")<.02 and off(o,"R_Foot")<.02 and off(o,"ROOT")<.01 and M.angle(o.Head.q,ref.Head.q)<5,"more than his arm and leg moved") end)
+ assert(boot and hand and boot<hand and has("GRAB THE BARS"),"hand off before the boot holds: "..tostring(boot).." "..tostring(hand))
+ local out,low=0,0;follow(420,function(o) out=math.max(out,-(o.L_Hand.p[1]-o.L_UpperArm.p[1]));low=math.min(low,rel(o,"L_UpperArm","L_Hand",up))
+  assert(M.length(M.sub(o.Watch_Root.p,M.worldof(o.L_Forearm,watchOffset).p))<.06,"the watch left the wrist") end)
+ local arm=M.length(rig.loc.L_Forearm.p)+M.length(rig.loc.L_Hand.p)
+ assert(out>.9*arm and low<-.9*arm,"no point or no hang: "..out.." "..low)
+ crossPressed=true;local back,down;n=0
+ follow(120,function(o) n=n+1;if off(o,"L_Hand")<.01 and not back then back=n end;if off(o,"L_Foot")<.02 and not down then down=n end end)
+ assert(back and down and back<=down and not next(activeRows),"boot back before the hand")
+ print(string.format("one hander seated: boot down after %.2f s, hand off after %.2f s; back on after %.2f, boot after %.2f",boot/60,hand/60,back/60,down/60))
+ -- Both hands.
+ stickPressed=true;follow(150);local o=now();assert(off(o,"L_Hand")>.2 and off(o,"R_Hand")>.2 and rel(o,"R_UpperArm","R_Hand",up)>.7*arm and -(o.L_Hand.p[1]-o.L_UpperArm.p[1])>.8*arm,"not a no hander")
+ -- Standing up from it: hands and boot first.
+ squarePressed=true;follow(200);assert(has("SIT DOWN") and has("FLAMINGO") and not has("NO HANDER") and has("ONE HANDER"),"no way up from the no hander")
+ local feet={L=now().L_Foot.p,R=now().R_Foot.p}
+ stickPressed=true;follow(20);assert(off(now(),"R_Hand")<.02,"no hander on his feet")
+ -- One hand on his feet: the flex, both boots stay.
+ crossPressed=true;local flex=0;follow(200,function(o) if rel(o,"L_UpperArm","L_Hand",up)>.45*arm and rel(o,"L_Forearm","L_Hand",M.v(1,0,0))>.05 then flex=flex+1 end;assert(M.length(M.sub(o.L_Foot.p,feet.L))<.03,"a boot slipped") end)
+ assert(flex>40,"he does not flex: "..flex)
+ crossPressed=true;follow(60);assert(off(now(),"L_Hand")<.02)
+ -- The flamingo: left boot stays, the right leg goes back, out and across; then back down.
+ pressed=true;local far,wide,across=0,-9,9
+ follow(330,function(o) far=math.max(far,-rel(o,"R_Thigh","R_Foot",ahead));wide=math.max(wide,o.R_Foot.p[1]);across=math.min(across,o.R_Foot.p[1])
+  assert(M.length(M.sub(o.L_Foot.p,feet.L))<.03 and off(o,"L_Hand")<.02 and off(o,"R_Hand")<.02,"he lost his footing") end)
+ local leg=M.length(rig.loc.R_Calf.p)+M.length(rig.loc.R_Foot.p)
+ assert(has("FOOT DOWN") and far>.75*leg and wide>.35 and across<-.12,string.format("no swing: back %.2f of %.2f, out %.2f, across %.2f",far,leg,wide,across))
+ print(string.format("flamingo: back %.2f m, out %.2f m, across %.2f m",far,wide,across))
+ pressed=true;follow(60);assert(has("FLAMINGO") and M.length(M.sub(now().R_Foot.p,feet.R))<.03,"foot not back on the seat")
+ -- Out of it straight to the seat, with a hand off as well.
+ pressed=true;follow(150);crossPressed=true;follow(120);squarePressed=true;follow(120);assert(not next(activeRows) and has("ONE HANDER"),"did not sit down from the flamingo")
+ pressed=true;follow(100);crossPressed=true;follow(120);assert(has("GRAB THE BARS") and off(now(),"L_Hand")>.2,"no one hander on the knee")
+ trianglePressed=true;follow(150);assert(not has("ONE HANDER") and not has("GRAB THE BARS"),"one hander in the spreader")
+ trianglePressed=true;follow(100)
+ print(string.format("fastest joint %.1f m/s (%s), first person %s",fast,where,tostring(view)))
+ assert(fast<14,"something jumps: "..fast.." "..where)
+ crossPressed=true;follow(100);pitch=2;onground=true;step(60);assert(not next(activeRows),"hand off after the landing")
 end
 print("Maximum mocked callback instructions: "..maxSteps)
 print("PASS: stock seated without overrides, watch follows wrist, PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
