@@ -690,9 +690,9 @@ $SqSizes = @(
     @{ Value = '2560x1080'; W = 2560; H = 1080; Old = $false; Text = '2560 x 1080 (ultrawide 21:9)' }
     @{ Value = '3440x1440'; W = 3440; H = 1440; Old = $true; Text = '3440 x 1440 (ultrawide 21:9)' }
     @{ Value = '3840x1600'; W = 3840; H = 1600; Old = $false; Text = '3840 x 1600 (ultrawide 24:10)' }
-    @{ Value = '3840x1080'; W = 3840; H = 1080; Old = $false; Text = '3840 x 1080 (super ultrawide 32:9)' }
-    @{ Value = '3840x1200'; W = 3840; H = 1200; Old = $true; Text = '3840 x 1200 (super ultrawide 32:10)' }
-    @{ Value = '5120x1440'; W = 5120; H = 1440; Old = $true; Text = '5120 x 1440 (super ultrawide 32:9)' }
+    @{ Value = '3840x1080'; W = 3840; H = 1080; Old = $false; Text = '3840 x 1080 (ultrawide 32:9)' }
+    @{ Value = '3840x1200'; W = 3840; H = 1200; Old = $true; Text = '3840 x 1200 (ultrawide 32:10)' }
+    @{ Value = '5120x1440'; W = 5120; H = 1440; Old = $true; Text = '5120 x 1440 (ultrawide 32:9)' }
 )
 # The size for a screen: its own, else of the sizes shaped like it (within 1%, else the nearest shape) the biggest that
 # is not over it. 5120x2160 gets 3440x1440 and 7680x2160 gets 5120x1440: the same shape, made bigger to fill the screen.
