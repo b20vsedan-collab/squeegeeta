@@ -241,6 +241,13 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Add-Content "$no\own-cars.txt" "alvinov1`trsv4`tAprilia RSV4 X-Trenta`tredirect AA 11 22 x"
     Set-SqCarNames $nb @('alvinov1=own.rsv4') $true $true; $n5 = [IO.File]::ReadAllText($nf)
     Check 'RSV4 on every Alvino V1 label' ($n5.Contains('{ 0x37526505, "Aprilia RSV4 X-Trenta" }') -and $n5.Contains('{ 0xAA04CA1B, "Aprilia RSV4 X-Trenta" }') -and $n5.Contains('{ 0x2D6D913B, "RSV4 X-Trenta" }') -and $n5.Contains('{ 0xB4B2C12F, "RSV4 X-Trenta" }') -and $n5.Contains('{ 0x3CAF4E67, "Giorgio''s RSV4 X-Trenta" }'))
+    # Two models for one vehicle: each picked by its own key, the other's name not used.
+    Add-Content "$no\own-cars.txt" @("carbonrs`tzx6r`tKawasaki Ninja ZX-6R (2005)`tredirect AA 11 22 x", "carbonrs`tzx636`tKawasaki Ninja ZX-6R 636 (2020)`tredirect AA 11 22 y")
+    Set-SqCarNames $nb @('carbonrs=own.zx636') $true $true; $n6 = [IO.File]::ReadAllText($nf)
+    Set-SqCarNames $nb @('carbonrs=own.zx6r') $true $true; $n7 = [IO.File]::ReadAllText($nf)
+    Check 'Carbon RS: both ZX-6Rs, one at a time' ($n6.Contains('{ 0x780A94AF, "Kawasaki Ninja ZX-6R 636" }') -and $n6.Contains('{ 0x00ABB0C0, "Ninja ZX-6R 636" }') -and -not $n6.Contains('ZX-6R" }') -and $n7.Contains('{ 0x780A94AF, "Kawasaki Ninja ZX-6R" }') -and -not $n7.Contains('636'))
+    $picked = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\Squeegeeta.ps1')), "-match '(\^\(double=own[^']+)'").Groups[1].Value
+    Check 'both ZX-6Rs get their pictures' ($picked -and 'carbonrs=own.zx636' -match $picked -and 'carbonrs=own.zx6r' -match $picked -and 'carbonrs=own.zx6' -notmatch $picked)
     Check 'every own bike with pictures gets them at Play' ([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\Squeegeeta.ps1')) -match 'alvinov1=own\\\.rsv4\)')
     Set-SqCarNames $nb @('double=own.cbr') $true $true
     Check 'stock Elegy: no R34 names when the swap is unselected' (-not [IO.File]::ReadAllText($nf).Contains('R34 Skyline') -and -not ([IO.File]::ReadAllText($nc) -match '(?m)^--sq .*0x(6C96B42C|0BBA2261|F856EFDB)'))

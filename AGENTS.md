@@ -2770,6 +2770,15 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Checked: 576 files of the other vehicles identical to the live pack's, meshlet numbers, live dash on each near level, grips, lamps, renders with parts and liveries. **Not seen in the game.** How: docs/motorcycle-modding.md, "A fourth bike".
 - The user's standing order for every bike is a checklist now: same file, "Every bike gets this". Next, asked for: the 2019 ZX-6R 636 from RIDE 6 (chassis315; no newer one in the game); which bike it replaces is still open.
 
+### Batch 226 - Kawasaki Ninja ZX-6R 636 (2020) as a second Carbon RS model (user, December 31)
+
+- The user: "I dont want to replace the 2005 ZX-6R, i want to add another option in the Carbon RS drop down"; "use the 2020/2019 model. follow all the same rules". Show such choices (which year) before making them.
+- Cars tab: "Kawasaki Ninja ZX-6R 636 (2020)", `carbonrs=own.zx636`, beside the 2005 one, which is unchanged. Work folder `SqueeGTA\zx636-v1` (`build.py`, `pics.sh`). Row in `CrxLocal.ps1` from the RSV4's pack, backup `own-cars-before-zx636`.
+- Shop: Akrapovic Racing Line, SC-Project GP70-R and Yoshimura Alpha T exhausts, mirror option 03 deletes the mirrors, plate option 05 is the tail tidy without a plate, all other Carbon RS parts moved to fit. Liveries: blue/black, white/grey, three race ones
+  (blue, green, red, big "Ninja" on the sides), KRT lime, race black, matte black, any colour with white lettering; 24 patterns in the player's colours. Without a livery: black lettering that no respray changes.
+- Checked: 708 files of the other vehicles identical to the live pack's, meshlet numbers, damage, paint numbers at every level, grips, renders with parts and liveries. **Not seen in the game.** `own-packs.bin` is 965 MB now (639 before).
+- How and what was new: docs/motorcycle-modding.md, "A fifth bike".
+
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
 - Done in Batch 224: one hander, no hander, flamingo. Left: pat the bike, high chair (each with a reference from the user first).

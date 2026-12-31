@@ -235,6 +235,20 @@ From RIDE 6, like the Fireblade before it; same order of work. New here:
 - Where the game's parts went: mirrors, plate mounts 01 and 02, guards, mudguards and sprockets not at all; caps tilted 12.6 degrees and 7.5 cm back; screens narrowed and shortened along their edge; pads up .012; forks back by .0085 to .0165 with
   the height (their tubes then meet the new upper tubes); tidy = mount 03 pressed to a quarter of its length. `rsv4-v1\moves.py`.
 - **`own-packs.bin` doubles with every vehicle that has shop parts** (one copy of the vehicles' information for every mix): 314 MB with five, 639 with six, 1.3 GB with seven. Disk only, it is read piece by piece. Worth changing before the eighth.
+  (A second model for a vehicle that has one already adds half as much: the two are never in one mix. 965 MB with the 636.)
+
+## A fifth bike (ZX-6R 636 on the Carbon RS, December 31)
+
+From RIDE 6 like the RSV4; the second model for one donor. Not yet seen in the game. What was new:
+
+- **Two models on one donor:** both are rows of the same drop-down (`carbonrs=own.zx6r`, `carbonrs=own.zx636`). The builder must not mix them: each edits the same lists, and it stopped with "Model list mismatch". `squeecars` leaves such mixes out now.
+- **Which body for which livery:** the road bike is the model; the race body's three designs were baked onto it by position. The race fairing has no lamps or side vents, so what lay there ("Ninja" on the right side) was drawn again, smaller, where the road fairing is whole.
+- **Flat black on the Carbon RS is number 126** (also 49, 80, 127, 128). Its paint file (`D3A441B7`) is not like the other donors': number 14 has another third value, and the list of places is empty. `livery-records.cs` takes `id200=126:bare` for that.
+- **Its 24 patterns share 16 index pictures**, and `liverydrop` with slot 46268FEE takes the numbers out of five of them. The donor's name stickers are three items (31790EDF, 5A06DFFA, 07C8BB7F) in slot 2B768E01; emptying those also clears the liveries that bring them along.
+- **The port's own slot-30 coordinates were right at every level**; writing them again (`uv30.py`) only tore faces at the seams.
+- **Fork reflectors** get the donor's bones `reflector` and `reflector_glass`: its front mudguards hide those, and the forks' `hide` lines name them too.
+- **A screen onto another nose** (`zx636-v1\moves.py`, `scr.py`): along the bike rear edge to rear edge and nose to nose, across by the half widths, up by the smoothed height difference of the two glasses. A polynomial through the heights curls at the top edge, where there is nothing to fit.
+- **Seats and pads:** same idea with three profiles along the bike (half width, edge height, middle height), the donor part's and the new bike's (`shell` in `moves.py`).
 
 ## Seats and tank for the wheelie poses
 

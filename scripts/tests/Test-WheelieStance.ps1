@@ -41,7 +41,7 @@ Check ($off.Contains('up ~= nil, false, dial.height)') -and ([regex]::Matches($o
 $with=Set-SqTwelveStance $text $true 'double=own.cbr600rr,x="),os.exit(,carbonrs=own.zx6r'
 Check ($with.Contains('sqPose.bikes("double=own.cbr600rr,carbonrs=own.zx6r")') -and $text.Contains('sqPose.bikes("")')) 'Picked bikes reach the poses, and nothing else does'
 $seats=[IO.File]::ReadAllText((Join-Path $root 'mods\stuntzmode\bike_seats.luau'))
-Check ($seats.Contains('["own.cbr600rr"]') -and $seats.Contains('["own.zx6r"]') -and $seats.Contains('["own.fireblade"]') -and $seats.Contains('["own.rsv4"]')) 'Every converted bike has measured seats'
+Check ($seats.Contains('["own.cbr600rr"]') -and $seats.Contains('["own.zx6r"]') -and $seats.Contains('["own.zx636"]') -and $seats.Contains('["own.fireblade"]') -and $seats.Contains('["own.rsv4"]')) 'Every converted bike has measured seats'
 $rejected=$false; try { Set-SqTwelveStance 'unknown' $true } catch { $rejected=$true }
 Check $rejected 'Unknown vendor revision rejected'
 $stance=[IO.File]::ReadAllText((Join-Path $root 'mods\stuntzmode\wheelie_stance.luau'))

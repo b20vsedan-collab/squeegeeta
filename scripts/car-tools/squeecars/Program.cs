@@ -179,7 +179,8 @@ void Hidden()
     var model = info.Entries.First(e => e.IsResource && e.NameHash == Rpf9Names.Hash("lights_and_vehicleinfo"));
     var at = info.TablePlace(model);
     var mixes = new List<List<string>> { new() };
-    foreach (var p in with) mixes = [.. mixes.Concat(mixes.Select(m => m.Append(p.Key).ToList()))];
+    // (Two packs for one vehicle are never in the game together.)
+    foreach (var p in with) mixes = [.. mixes.Concat(mixes.Where(m => !m.Any(k => with.First(q => q.Key == k).Id == p.Id)).Select(m => m.Append(p.Key).ToList()))];
     foreach (var mix in mixes.Where(m => m.Count > 0))
     {
         byte[] data = info.Extract(model); ulong flags = model.ResourceFlags!.Value;
