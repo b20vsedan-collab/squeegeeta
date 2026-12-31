@@ -46,4 +46,25 @@ local known=M.shape(ref0,v(0,-.72,.4837),{step=-.525,seat=.352,pad=.509,tank={.1
 assert(known.step==-.525 and known.tank[2]==.481)
 local guess=M.shape(ref0,v(0,-.72,.4837),nil,v(0,-.297,.365))
 assert(math.abs(guess.step-known.step)<.07 and math.abs(guess.seat-known.seat)<.07 and math.abs(guess.pad-known.pad)<.06 and math.abs(guess.tank[2]-known.tank[2])<.06)
+-- The boot hooked under the peg: the instep against its underside, and what it is seen to miss by is made up for.
+do
+    local foot,toe=v(-.20,-.324,-.019),v(-.22,-.233,-.094)
+    local rig={ref={L_Foot={p=foot,q={.22068,.65752,.38842,.60672}},L_Toe0={p=toe}},shape={peg={-.26,-.127}}}
+    local h=M.hook(rig);local along=M.unit(M.rotate(M.qmul(h.q,M.inv(rig.ref.L_Foot.q)),M.sub(toe,foot)))
+    local peg=v(h.p[1],-.26,-.127);local reach=M.dot(M.sub(peg,h.p),along)
+    local gap=M.length(M.sub(M.sub(peg,h.p),M.mul(along,reach)))
+    assert(gap>.045 and gap<.065 and reach>.03 and reach<.10 and h.p[3]+along[3]*reach<peg[3],"the peg is not across his instep: "..gap.." "..reach)
+    rig.hook=nil;rig.shape={};local guess=M.hook(rig);assert(M.length(M.sub(guess.p,h.p))<.03,"a bike nobody measured")
+    local fix,far,turn;local push,twist=v(-.05,.02,-.01),M.axisq(v(0,0,1),math.rad(16))
+    for _=1,25 do
+        local p=M.add(M.add(guess.p,fix and fix.p or v(0,0,0)),push)
+        fix,far,turn=M.miss(rig,{p=p,q=M.qmul(twist,M.qmul(fix and fix.q or {0,0,0,1},guess.q))},fix);assert(fix)
+    end
+    assert(far<.002 and turn<1,"it does not come home: "..far.." "..turn)
+    assert(M.miss(rig,{p=M.add(guess.p,v(0,0,-.3)),q=guess.q})==nil)
+    -- Opened, a finger is nearly straight, and the thumb is out of the palm.
+    local held={M.axisq(v(0,0,1),-1.2),M.axisq(v(0,0,1),-1.3),M.axisq(v(0,0,1),-.6)}
+    for which=1,4 do local sum=0;for _,q in ipairs(M.finger(held,which)) do sum=sum+math.deg(math.acos(M.clamp(M.rotate(q,v(1,0,0))[1],-1,1))) end;assert(sum>20 and sum<40,"finger bent "..sum) end
+    assert(math.abs(M.rotate(M.finger(held,0,v(0,-1,0))[1],v(1,0,0))[2])<.4,"thumb still round the grip")
+end
 print('PASS: timing, stance toggle, balance oscillation, landing, rider release, unavailable rear seat, limb geometry (30/60/120 Hz)')

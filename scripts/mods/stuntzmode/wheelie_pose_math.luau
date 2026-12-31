@@ -151,7 +151,7 @@ function M.shape(ref,rear,known,front)
     local z=front and front[3] or rear and rear[3]-.105 or .385
     return {step=known.step or y+.14,seat=known.seat or z-.065,
         pad=known.pad or (rear and rear[3]-.02 or z+.08),
-        tank=known.tank or {.08,z+.075}}
+        tank=known.tank or {.08,z+.075},peg=known.peg}
 end
 -- A boot in the skeleton's own standing pose: which way the sole's normal and the toes
 -- point in the foot bone, the same in both bodies and on both sides.
@@ -293,18 +293,22 @@ M.ARMS={
     -- The forearm straight up and well away from the helmet: nearer, it was a salute.
     flex={v(-.96,-.10,.16),v(-.06,.06,1),"in"},
     pump={v(-.90,-.06,.36),v(.50,.02,.87),"in"},
-    high={v(-.50,-.02,.86),v(-.38,.24,.89),v(1,0,0)},
-    higher={v(-.62,-.10,.76),v(-.30,.22,.93),v(1,0,0)},
+    high={v(-.62,.06,.78),v(-.26,.36,.90),v(1,0,0)},
+    higher={v(-.76,-.04,.60),v(-.42,.40,.82),v(1,0,0)},
+    -- Low and out, the elbow loose: how an arm floats beside someone who lies back.
+    wing={v(-.76,-.12,-.60),v(-.86,.42,-.30),v(.25,0,-1)},
 }
 -- How far the hand is open in each: 0 the fist it holds the grip with, 1 nearly flat.
-M.OPEN={hang=.72,load=.70,back=.66,ahead=.62,point=1,reach=.90,wave=1,flex=0,pump=0,high=1,higher=.80}
+M.OPEN={hang=.80,load=.78,back=.76,ahead=.76,point=1,reach=.94,wave=1,wing=.92,flex=0,pump=0,high=1,higher=.92}
 -- What they do, one after the other: pose, seconds on the way there, seconds held. From `again` it repeats.
 -- Hardly anything is held: he drifts from one to the next like someone at ease.
 M.COMBO={
     sit={again=2,{"hang",.36,.08},{"load",.24,0},{"point",.62,.25},{"reach",.90,0},{"wave",.70,.10},{"point",.60,.15},{"hang",.78,.15},{"ahead",.50,0},{"back",.62,0},{"ahead",.60,0},{"hang",.50,.45}},
     stand={again=2,{"hang",.36,0},{"flex",.62,.22},{"pump",.26,.12},{"flex",.30,.06},{"pump",.26,.16},{"flex",.34,.20},{"hang",.78,.05},{"load",.22,0},{"point",.62,.20},{"reach",.80,.10},{"hang",.70,0},{"ahead",.50,0},{"back",.62,0},{"hang",.50,.30}},
-    noneL={again=2,{"hang",.36,0},{"point",.68,.30},{"reach",.95,.10},{"wave",.80,.25},{"point",.70,.10},{"hang",.85,.45}},
-    noneR={again=2,{"hang",.46,.12},{"high",.80,.25},{"higher",.75,.10},{"hang",.95,.55},{"ahead",.50,0},{"hang",.55,.20}},
+    -- Never both held, never both doing the same: an arm straight up and one straight out, kept there,
+    -- was a scarecrow. One rises while the other sinks, and in between both are down.
+    noneL={again=2,{"hang",.34,0},{"point",.78,.12},{"wing",.65,0},{"ahead",.72,.14},{"hang",.50,.08},{"reach",.98,0}},
+    noneR={again=2,{"hang",.42,0},{"ahead",.45,0},{"high",.90,.18},{"higher",.60,0},{"wing",.80,.08},{"hang",.70,.20}},
 }
 local function limbs(r,s,name)
     r.free=r.free or {}
@@ -359,12 +363,14 @@ function M.react(r,s,free,gs,solo,dt,much)
         if arm and g>0 then
             local U,F,H=r.ref[n.."_UpperArm"],r.ref[n.."_Forearm"],r.ref[n.."_Hand"];local m=n=="L" and 1 or -1
             local d=mix(rotate(qmul(arm[1],inv(U.q)),unit(sub(F.p,U.p))),rotate(qmul(arm[2],inv(F.q)),unit(sub(H.p,F.p))),.5)
-            side=side+g*m*4.2*-d[1]*m
+            side=side+g*m*2.6*-d[1]*m
             twist=twist+g*m*(4.5*-d[1]*m-9*d[2])
             bow=bow-g*3.5*math.max(0,d[3])
             lift[n]=g*clamp(9*(d[3]+.45),0,11)
         end
     end
+    -- Nothing to hold on to but the seat and the hooked boot: he lies back.
+    bow=bow-10*(gs and math.min(gs.L or 0,gs.R or 0) or 0)
     if solo then side=side-solo.w*7*solo[1][1];twist=twist+solo.w*(7*solo[1][1]+3*solo[2][1]) end
     local a=chase(s,"body",{side*much,twist*much,bow*much},1.35,.62,dt)
     local b=chase(s,"lift",{lift.L*much,lift.R*much},1.9,.75,dt)
@@ -411,15 +417,21 @@ function M.combo(r,s,name,t,state,dt)
 end
 -- One finger as it holds the grip (three joints, each on the one before) and how it lies opened. A bone runs
 -- along its own x, so whatever that is off the bone before is the bend; opened, a little of it stays,
--- more to the little finger's side. The thumb (0) only loosens.
-function M.finger(held,which)
+-- more to the little finger's side. (Three times 20 degrees were a claw.) The thumb (0) lay around the
+-- grip: it comes up beside the hand, out of `palm`, the way the fingers bend in the hand's own space.
+function M.finger(held,which,palm)
     local out={}
     for j=1,3 do
         local x=rotate(held[j],v(1,0,0))
-        local bent=math.acos(clamp(x[1],-1,1))
-        local left=which==0 and bent*.6 or math.min(bent,rad((j==2 and 17 or 11)+3*(which-1)))
-        local side=unit(v(0,x[2],x[3]))
-        local want=side and add(v(cos(left),0,0),mul(side,sin(left))) or x
+        local want=x
+        if which==0 and j==1 then
+            if palm then want=unit(sub(x,mul(palm,.85*math.max(0,dot(x,palm))))) or x end
+        else
+            local bent=math.acos(clamp(x[1],-1,1))
+            local left=which==0 and bent*.35 or math.min(bent,rad((j==2 and 11 or 6)+1.5*(which-1)))
+            local side=unit(v(0,x[2],x[3]))
+            if side then want=add(v(cos(left),0,0),mul(side,sin(left))) end
+        end
         out[j]=normq(qmul(arc(x,want),held[j]))
     end
     return out
@@ -469,15 +481,52 @@ function M.upper(r,root,rest,re)
     end
     return out
 end
--- The left boot off its peg, out and back, and hooked under it, so that he can pull himself
--- to the bike with it. `t`: how far. Seated, on the hips as the game holds them.
-function M.brace(r,pelvis,t)
+-- The left boot off its peg, out and back around the end of it, and up under it: the peg lies across his
+-- instep, in the crook of the ankle, and he pulls himself to the bike with it. `t`: how far. Seated, on the
+-- hips as the game holds them. `fix`: what the boot was seen to miss by (M.miss).
+M.HOOK={toes=-47,over=.054,out=-.212}
+function M.hook(r)
+    if r.hook then return r.hook end
+    local foot,toe=r.ref.L_Foot,r.ref.L_Toe0
+    local d=toe and sub(toe.p,foot.p) or v(-.02,.09,-.075)
+    local far,along=length(d),unit(d)
+    local straight=unit(v(0,d[2],d[3]))
+    -- Not measured on this bike: under the ball of his foot, where the game's rider stands on it.
+    local peg=r.shape and r.shape.peg
+    if not peg then
+        local ball=add(foot.p,d);peg={ball[2]+.035*straight[3],ball[3]-.035*straight[2]}
+    end
+    local a=rad(M.HOOK.toes);local ahead,up=v(0,cos(a),sin(a)),v(0,-sin(a),cos(a))
+    -- The toes straight ahead, down to that angle, and the sole a little outwards.
+    local q=qmul(axisq(ahead,rad(8)),qmul(axisq(v(1,0,0),a-atan2(straight[3],straight[2])),qmul(arc(along,straight),foot.q)))
+    local mid=sub(v(M.HOOK.out,peg[1],peg[2]),mul(up,M.HOOK.over))
+    r.hook={p=sub(mid,mul(ahead,far*.5)),q=normq(q),peg=v(M.HOOK.out,peg[1],peg[2])}
+    return r.hook
+end
+function M.brace(r,pelvis,t,fix)
     local ref=r.ref;local out={Pelvis=pelvis,L_Thigh=worldof(pelvis,r.loc.L_Thigh)}
-    local e=t*t*(3-2*t);local round=sin(math.pi*t)
-    local tip=add(ref.L_Foot.p,add(mul(v(-.01,-.045,-.13),e),mul(v(-.085,-.055,.01),round)))
-    local q=normq(qmul(axisq(v(1,0,0),rad(16*e-14*round)),ref.L_Foot.q))
-    if not chain(r,out,"L_Thigh","L_Calf","L_Foot",tip,add(ref.L_Calf.p,v(-.04*e,0,0)),q) then return nil end
+    local e=t*t*(3-2*t);local round=sin(math.pi*t);local hook=M.hook(r)
+    -- Back over the peg with the toes up first, then down behind it: straight there they went through it.
+    local d=clamp((t-.28)/.58,0,1);d=d*d*(3-2*d)
+    local tip=add(ref.L_Foot.p,mul(sub(hook.p,ref.L_Foot.p),e));tip[3]=ref.L_Foot.p[3]+(hook.p[3]-ref.L_Foot.p[3])*d
+    tip=add(tip,mul(v(-.105,-.075,.012),round))
+    local q=normq(qmul(axisq(v(1,0,0),rad(20*(e-d)*3-8*d*(1-d)*4)),blendq(ref.L_Foot.q,hook.q,e)))
+    if fix then tip=add(tip,mul(fix.p,e));q=normq(qmul(share(fix.q,e),q)) end
+    if not chain(r,out,"L_Thigh","L_Calf","L_Foot",tip,ref.L_Calf.p,q) then return nil end
     return out
+end
+-- The boot as it was seen against where it belongs: what is missing is added, a third at a time. nil: it
+-- does not come nearer, or is so far off that something else is the matter.
+function M.miss(r,got,fix)
+    local hook=M.hook(r);local d=sub(hook.p,got.p)
+    if length(d)>.22 then return nil end
+    fix=fix or {p=v(0,0,0),q={0,0,0,1}}
+    local p=add(fix.p,mul(d,.3));local far=length(p)
+    if far>.12 then p=mul(p,.12/far) end
+    local q=normq(qmul(share(qmul(hook.q,inv(got.q)),.3),fix.q))
+    local turned=2*math.acos(clamp(math.abs(q[4]),0,1))
+    if turned>rad(35) then q=share(q,rad(35)/turned) end
+    return {p=p,q=q},length(d),M.angle(hook.q,got.q)
 end
 -- Standing on the left leg, the right one swings: back and up behind him, out to his side,
 -- behind the standing leg to the other side. Thigh and shin, the rider's directions.

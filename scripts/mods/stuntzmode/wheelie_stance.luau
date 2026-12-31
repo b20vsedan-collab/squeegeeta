@@ -997,7 +997,15 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local busy=guard.g>0 or guard.one>0
         if busy then guard.quiet=0 else guard.quiet=(guard.quiet or 9)+dt end
         if guard.quiet<1.5 then
-            guard.react=M.react(rig,guard.limb,hands.free,hands.gs,guard.leg,dt,firstPerson() and .3 or 1)
+            -- On his feet the hand that holds on has only so much arm left, less with the wheel lower: with the whole
+            -- lean it no longer reached, the pose had no solution and he sat down.
+            local posed=state.k+state.s+state.x>0
+            local room=(firstPerson() and .3 or 1)*(posed and .4+.6*M.clamp((pitch-60)/8,0,1) or 1)
+            local re=M.react(rig,guard.limb,hands.free,hands.gs,guard.leg,dt,room)
+            if posed and solveFailAt then guard.give=math.max(0,(guard.give or 1)-8*dt) elseif guard.g<=0 then guard.give=1 end
+            local give=posed and guard.give or 1
+            if give<1 then for n,x in pairs(re) do re[n]=x*give end end
+            guard.react=re
             if state.k+state.s+state.x>0 then hands={L=hands.L,R=hands.R,g=hands.g,gs=hands.gs,free=hands.free,lift=guard.react} end
         else guard.react,guard.limb.body,guard.limb.lift=nil,nil,nil end
     end
@@ -1487,6 +1495,11 @@ function guard.readFinger(p,f)
         held[j]=M.qmul(M.inv(before.q),now.q);before=now
     end
     got[s][which+1]={held=held,open=M.finger(held,which)}
+    if which==2 then
+        -- The way the middle finger bends is the way the palm looks: the thumb was read before it.
+        local x=M.rotate(held[1],v(1,0,0));local thumb=got[s][1]
+        thumb.open=M.finger(thumb.held,0,M.unit(v(0,x[2],x[3])))
+    end
     got.at,got.miss=got.at+1,got.miss-1
 end
 function guard.sendFingers(p,hands)
@@ -1532,6 +1545,35 @@ function guard.readNeck(p,f,pitch)
     end
     guard.neck,guard.rest=got,rest
 end
+-- Is the boot really under the peg? In a clip it was 5 cm further out than it was asked to be, the toes
+-- turned out. So it is looked at, a few times a second, and what it misses by is added.
+function guard.seeHook(p,rf)
+    local h=guard.hook
+    if not h or h.rig~=rig then h={rig=rig,n=0,at=0};guard.hook=h end
+    if h.fix then
+        -- Eased in: added in steps it would be a twitch.
+        local was=h.shown or {p=v(0,0,0),q={0,0,0,1}};local e=1-math.exp(-9*M.clamp(clock-(h.tick or clock),0,.05))
+        h.shown={p=add(was.p,mul(sub(h.fix.p,was.p),e)),q=M.blendq(was.q,h.fix.q,e)}
+    end
+    h.tick=clock
+    if guard.brace<1 then h.since,h.last=nil,nil;return end
+    h.since=h.since or clock
+    if h.off or clock-h.since<.15 or clock<h.at then return end
+    h.at=clock+.07
+    local got=boneFrame(p,"L_Foot",rf,false)
+    if not got or riderBase(p)~=rf then return end
+    -- Only when it was there the last time too: the bike moving on between two reads is no fault of the boot.
+    local last=h.last;h.last=got.p
+    if not last or len(sub(got.p,last))>.02 then return end
+    local fix,far,turn=M.miss(rig,got,h.fix)
+    if not fix then h.wild=(h.wild or 0)+1;if h.wild>5 then h.off,h.fix=true,{p=v(0,0,0),q={0,0,0,1}};vise.log("Squeegeeta wheelie stance: boot under the peg: the game holds it elsewhere") end;return end
+    h.wild=0;h.fix=fix;h.first=h.first or far;h.n=h.n+1
+    if h.n==25 then
+        if far>.03 and far>h.first*.6 then h.off,h.fix=true,{p=v(0,0,0),q={0,0,0,1}} end
+        vise.log(string.format("Squeegeeta wheelie stance: boot under the peg: %.3f m off at first, %.3f m and %.0f degrees now%s; moved by %.3f,%.3f,%.3f",
+            h.first,far,turn,h.off and ", so left alone" or "",fix.p[1],fix.p[2],fix.p[3]))
+    end
+end
 -- Seated the body stays the game's: only the boot, the arms that are off, the neck, and the watch.
 function guard.sendSeated(p,f,hands,pitch)
     if not guard.neck then guard.readNeck(p,f,pitch);if not poseSent then return end end
@@ -1550,8 +1592,9 @@ function guard.sendSeated(p,f,hands,pitch)
     end
     if guard.brace>0 then
         local pelvis=boneFrame(p,"Pelvis",rf,false)
-        local leg=pelvis and M.brace(rig,pelvis,guard.brace)
+        local leg=pelvis and M.brace(rig,pelvis,guard.brace,guard.hook and guard.hook.shown)
         if leg then send(leg,{"L_Thigh","L_Calf","L_Foot"},guard.brace/.2) end
+        guard.seeHook(p,rf)
     end
     local re=guard.react
     local base=re and guard.rest and boneFrame(p,"Spine_Root",rf,false)
@@ -1560,7 +1603,7 @@ function guard.sendSeated(p,f,hands,pitch)
         local t,steer=clock,pad and I.pad_axis("LX") or 0
         local much=M.clamp(guard.g>0 and guard.g or guard.brace,0,1)*(viewFP and .3 or 1)
         guard.steer=(guard.steer or 0)+(steer-(guard.steer or 0))*(1-math.exp(-8*M.clamp(lifeDt,0,.05)));lifeDt=0
-        re={side=re.side+much*(4*guard.steer+.9*math.sin(.93*t)+.5*math.sin(2.13*t)),twist=re.twist+much*(.8*math.sin(.71*t+1)),
+        re={side=re.side+much*(2.5*guard.steer+.9*math.sin(.93*t)+.5*math.sin(2.13*t)),twist=re.twist+much*(.8*math.sin(.71*t+1)),
             bow=re.bow+much*(.8*math.sin(1.31*t)+.4*math.sin(2.77*t)),L=re.L,R=re.R}
     end
     local upper=base and M.upper(rig,base,guard.rest,re)

@@ -2854,6 +2854,18 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Flamingo:** the thigh comes across with the shin; the ankle points as the leg goes back and draws up as it swings out (`solo.toe`).
 - Test: half of what it charged a tick was its own button check, now made once a name. The heaviest tick stays 89,100 of 90,000 (a pose being fitted). **Not seen in the game.**
 
+### Batch 233 - The boot hooks the peg, open hands, a no hander that lies back (user, December 31: "it doesnt hook the peg and looks floating")
+
+- **Boot, from the clip:** matched to the model (camera worked out from mirrors, grips and exhaust, 5 px), the boot hung beside and behind the peg, and was up to 5 cm further out than asked with the toes turned out. Why the game does that is not known.
+- **`M.hook`:** the peg lies across the instep, in the crook of the ankle; toes 47 degrees down (level, with the wheel up), 2 cm clear of the frame. The way there goes round the end of the peg (toes up and back first, then down behind it): straight there they went through it.
+  The peg is measured per bike (`peg` in `bike_seats.luau`: the middle of the rider's peg, y and z); without it, 3.5 cm under the ball of the seated foot, which was within 1 cm on the Fireblade.
+- **`guard.seeHook` / `M.miss`:** the real boot is read a few times a second and what it misses by is added, at most 12 cm and 35 degrees, eased in. It gives up if that does not help. Log: "boot under the peg: ... m off at first, ... m now".
+- **Fingers:** the claw was ours: 11/17/11 degrees a joint plus 3 for each finger made 66 at the little one, and the thumb stayed around a grip that was not there. Now 6/11/6 plus 1.5, and the thumb comes up out of the palm (the way the middle finger bends tells where that is).
+- **No hander:** an arm straight up and one straight out, both held, was a scarecrow. Now he lies back 10 degrees, elbows loose (`wing`), one arm rises while the other sinks, both down in between.
+- Leaning away from a free arm is less (4.2 to 2.6 degrees): he hung to the right.
+- **Found on the way:** standing with one hand off, the wheel at 60 degrees or lower, the whole lean took the other hand out of reach on Lucia's measurements: no solution, and he would sit down. The lean is smaller there, and goes away if a pose fails.
+- **Not seen in the game.**
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".

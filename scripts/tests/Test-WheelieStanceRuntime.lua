@@ -947,7 +947,7 @@ for _,view in ipairs({false,true}) do
  -- Seated: the boot goes under the peg before the hand lets go, and the hand is back before the boot.
  crossPressed=true;local boot,hand
  local n=0;follow(400,function(o) n=n+1;if off(o,"L_Foot")>.12 and not boot then boot=n end;if off(o,"L_Hand")>.03 and not hand then hand=n end
-  if hand and n>hand+30 then assert(off(o,"L_Foot")>.11 and off(o,"L_Foot")<.17,"the boot does not hold him") end
+  if hand and n>hand+30 then local h=M.hook(rig);local d=M.length(M.sub(o.L_Foot.p,h.p));assert(d<.02 and M.angle(o.L_Foot.q,h.q)<4 and h.p[3]<ref.L_Foot.p[3]-.03,string.format("the boot does not hold him: %.3f from the peg's hook, %.3f from the peg",d,off(o,"L_Foot"))) end
   assert(off(o,"R_Hand")<.02 and off(o,"R_Foot")<.02 and off(o,"ROOT")<.01 and M.angle(o.Head.q,ref.Head.q)<5,string.format("more than his arm, leg and back moved: hand %.3f foot %.3f root %.3f head %.1f at %d",off(o,"R_Hand"),off(o,"R_Foot"),off(o,"ROOT"),M.angle(o.Head.q,ref.Head.q),n)) end)
  assert(boot and hand and boot<hand and has("GRAB THE BARS"),"hand off before the boot holds: "..tostring(boot).." "..tostring(hand))
  assert((backs or 0)>200,"his back stays still")
