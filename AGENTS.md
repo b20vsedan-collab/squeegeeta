@@ -7,7 +7,8 @@ unresolved failures, and the next concrete step.
 ## Stable, Beta, Alpha: where to push (30 December, from the user; for every session)
 
 - **Stable is `rtx3080-baseline`: the user's friend plays on it. Beta is the branch `beta`, Alpha is `alpha`.** The user picks one on the launcher's Testing tab ("Launcher version", "Switch and reload"), per PC.
-- **Something to be tried in the game first (poses, cameras, graphics, engine, new vehicles) goes to `beta`** (`alpha` for a second or riskier thing at the same time), **and to `rtx3080-baseline` only when the user says it is stable.** Say which one it is on.
+- **Bug fixes and everyday work go straight to Stable (`rtx3080-baseline`, what the user calls "main"), also when not yet seen in the game (user, 31 December; this replaces "tests go to Beta first").** `beta` is for optimizing the
+  friend's build, `alpha` for a test the user asks to keep apart. **Not certain which branch? Ask before pushing.** Say which one it is on.
 - **What story mode's Beta and Alpha are for (user): simple mods that do not break the story. No cheats, no save edits there.** Model conversions and scripts found elsewhere are tried there too; the user watches which build is on and
   keeps out of missions with an untried script. So say with every test whether it is safe in a mission or only for free roam.
 - **Tuning the friend's PC happens on `beta`, with the friend on Beta (user), so it never reaches the user's Stable.** While that goes on, the user's own tests go to `alpha`: both PCs on Beta would get each other's. When it is done, what is only
@@ -2709,7 +2710,7 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 
 ### Batch 220 - From pose to pose: one foot always stands; the head no longer bows (user's clip of 20:43, December 30)
 
-- The user: "our main uncanny part now is the transitions", then "a weird head twitch in between pose swaps". **On `beta`, not on Stable.**
+- The user: "our main uncanny part now is the transitions", then "a weird head twitch in between pose swaps". On Stable.
 - **Head, seen frame by frame:** for the last 0.12 s of every change to seated, and the first 0.1 s of every change from it, the head dropped to the tank and snapped up. Those are the frames in which the rows were sent
   with a weight under 1. The pose service blends with the **bare riding clip**, which looks down; the game lifts the head itself only on a body without rows. So: **never fade a pose out by the service's weight.**
   The solve starts and ends in the seated body anyway and is sent whole (`service` = 1); only a failed pose is still faded. The head comes from, and returns to, where the game held it at the press (`guard.head`,
