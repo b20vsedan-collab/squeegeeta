@@ -2679,3 +2679,15 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **View:** `LOOK_DOWN` is 28 (knee, spreader) and 32 (stand). At 12 the horizon stood at half height; the clip's lens (88 degrees high) puts the nose about 55 degrees under the horizon where the picture ended at 44.
   Standing it is lower yet, by an estimate. The horizon now comes to about a third from the top. The player takes up to 45.
 - **Not seen in the game.**
+
+### Batch 219 - Spreader after three clips of real ones (the user's: a tutorial from 7:13, two reels)
+
+- Seen in them: the rider pops up, his **hips land first** with the legs still out wide and low, the legs swing up after that. Sat against the **back** of the tank, arms nearly straight, thighs along the tank;
+  what dangles is the shin. Ours arrived all at once, sat on top of the tank folded over the bars, and swung the whole leg (and the hips, 1.5 cm on a bump): "bob up and down instead of stay against the tank".
+- **Seat** (`begin_trick`): 17 cm behind the tank's top, the height between cushion and tank **estimated** from `bike_seats.luau` (no profile of the tank was read). **Legs** (`flung`): thigh and shin directions, `late` 0 = hanging,
+  1 = up; about the hips as solved, not as planned (that alone moved the knee 7 cm). Thighs move 1.5 cm now, hips 1.
+- **Jump:** `late` starts at 45 % of the flight and runs as a spring (`M.JUMP.trail`, `swing`); `high` .19; the back gives once on landing instead of a full wave.
+- **First person in the spreader:** no lift over the nose (it was 27 cm: windscreen from above), looks 20 down: tank, bars, dash and his legs, the horizon a third from the top, as in the tutorial. Legs keep their full
+  swing there. Knee and stand unchanged ("pretty damn nailed").
+- The user's DVR clips can be broken at the front (stripes, `missing picture`) and fine later on: seek further in before giving up.
+- `Test-SpreaderLegs.lua` holds hips, thighs, and the order landing -> legs. **Not seen in the game.**

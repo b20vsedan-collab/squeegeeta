@@ -425,6 +425,20 @@ function M.begin_fit(r,rear,pitch,hands,profile)
     return {rig=r,ref=ref,knee=knee,ankle=ankle,oldtorso=oldtorso,hands=hands,pitch=pitch,toeDir=toeDir,profile=profile,work=0,
         hips=hips,candidates=candidates,next_candidate=1}
 end
+-- One leg of the spreader about its hip: the thigh lies along the tank and stays there, what
+-- swings is the shin below the knee. From three clips of real ones: the hips are on the tank
+-- while the legs still hang out wide and low (`late` 0), then they swing up past the bars (1).
+local THIGH,SHIN={v(.62,.70,.30),v(.80,.22,-.30)},{v(.30,.94,-.04),v(.50,.02,-.85)}
+local function flung(ref,s,hip,late,up,open)
+    local sign=s=="L" and -1 or 1
+    local function way(two,share)
+        local d=unit(mix(two[2],two[1],late))
+        d=rotate(qmul(axisq(v(0,0,1),rad(-(open or 0)*share)),axisq(v(1,0,0),rad((up or 0)*share))),d)
+        return v(sign*d[1],d[2],d[3])
+    end
+    local knee=add(hip,mul(way(THIGH,.12),length(sub(ref[s.."_Calf"].p,ref[s.."_Thigh"].p))))
+    return add(knee,mul(way(SHIN,1),length(sub(ref[s.."_Foot"].p,ref[s.."_Calf"].p)))),knee
+end
 -- The two show poses, from the user's clip of a stunt rider.
 -- "seat": the balls of both feet on the pillion seat, legs nearly straight, hips over or
 -- behind the boots, arms out to the bars. "spread": up on top of the tank, laid back as
@@ -436,7 +450,7 @@ function M.begin_trick(r,rear,pitch,hands,profile)
     local hipL,hipR=ref.L_Thigh.p,ref.R_Thigh.p
     local middle=mix(hipL,hipR,.5)
     -- Stood up: legs near plumb over the boots, bent at the waist to reach the bars.
-    local want=seat and 92 or 12
+    local want=seat and 92 or 27
     local shape=r.shape or M.shape(ref,rear)
     local torso=sub(ref.Head.p,ref.Spine0.p)
     -- Shoulder to grip decides nearly everything here: throw out the rest cheaply.
@@ -471,22 +485,25 @@ function M.begin_trick(r,rear,pitch,hands,profile)
             end
         end
     else
-        -- Sat ON the tank: the joint of her seated hips is 9.5 cm over what she
-        -- sits on, his by as much more as his thighs are longer.
+        -- Sat against the BACK of the tank, where it rises from the seat, the cap in front of
+        -- him: on top of it he was over the bars with his arms folded. The joint of her seated
+        -- hips is 9.5 cm over what she sits on, his by as much more as his thighs are longer.
         local thighs=length(sub(ref.L_Calf.p,ref.L_Thigh.p))
-        local tank=sub(v(0,shape.tank[1],shape.tank[2]+.095*clamp(thighs/.418,.9,1.2)),ref.Pelvis.p)
-        for _,y in ipairs({0,.05,.09,-.05}) do
+        local foot=shape.tank[1]-.35 -- where the tank starts to rise, about
+        for _,y in ipairs({-.17,-.13,-.09,-.04,.02}) do
             for _,z in ipairs({0,.03}) do
-                local shift=add(tank,v(0,y,z));local side={}
+                local at=shape.tank[1]+y
+                local rise=clamp((at-foot)/.35,0,1);rise=rise*(1.5-.5*rise) -- rounded, not a ramp
+                local sat=shape.seat+(shape.tank[2]-shape.seat)*rise
+                local shift=sub(v(0,at,sat+.095*clamp(thighs/.418,.9,1.2)+z),ref.Pelvis.p);local side={}
                 for _,s in ipairs({"L","R"}) do
                     local sign=s=="L" and -1 or 1
                     local hip=add(ref[s.."_Thigh"].p,shift)
-                    local most=length(sub(ref[s.."_Calf"].p,ref[s.."_Thigh"].p))+length(sub(ref[s.."_Foot"].p,ref[s.."_Calf"].p))
-                    local way=unit(v(sign*.50,.83,.16))
-                    side[s]={p=add(hip,mul(way,most*.925)),pole=add(add(hip,mul(way,most*.5)),v(0,-.05,.3)),
+                    local at,knee=flung(ref,s,hip,1)
+                    side[s]={p=at,pole=knee,
                         lead=s=="L" and .45 or -.25,out=v(sign*.16,.06,.05),bow=v(sign*.12,0,.10)}
                 end
-                hips[#hips+1]={shift=shift,cost=abs(y)*2+abs(z)*3,L=side.L,R=side.R}
+                hips[#hips+1]={shift=shift,cost=abs(y+.17)*2+abs(z)*3,L=side.L,R=side.R}
             end
         end
     end
@@ -496,7 +513,7 @@ function M.begin_trick(r,rear,pitch,hands,profile)
         for _,a in ipairs(angles) do
             local far=math.max(length(sub(add(base,a.L),ref.L_Hand.p))-arm.L,length(sub(add(base,a.R),ref.R_Hand.p))-arm.R)
             if far<.05 then
-                candidates[#candidates+1]={i=i,angle=a.h,cost=h.cost+abs(a.h-want)*(seat and .017 or .022)+math.max(0,far+.01)*6}
+                candidates[#candidates+1]={i=i,angle=a.h,cost=h.cost+abs(a.h-want)*(seat and .017 or .040)+math.max(0,far+.01)*6}
             end
         end
     end
@@ -650,7 +667,6 @@ function M.live(s,dt,u)
         legL=legL+1.6*sin(1.45*t)+.8*sin(3.1*t+1),legR=legR+1.5*sin(1.23*t+2)+.9*sin(2.7*t),
         openL=clamp(spring(s,"openL",roll*.22-3*steer,1.05,.25,dt),-6,6)+1.3*sin(1.1*t+1),
         openR=clamp(spring(s,"openR",-roll*.22+3*steer,1.2,.25,dt),-6,6)+1.3*sin(.97*t+2.5),
-        kneeL=.012*sin(1.7*t+.6),kneeR=.012*sin(1.4*t+2.2),
         footL=clamp(spring(s,"footL",-legL*.7,1.9,.24,dt),-13,13)+2.2*sin(1.9*t),
         footR=clamp(spring(s,"footR",-legR*.7,2.2,.24,dt),-13,13)+2.2*sin(1.6*t+1.4),
         bob=clamp(spring(s,"dip",0,2.1,.38,dt),-.035,.035)+.002*sin(1.7*t),
@@ -687,20 +703,17 @@ function M.reactive(r,knock,motion)
         shift=add(shift,about(knock.knee,ref.L_Thigh.p,clamp(-change*.40+lean*.35+bob*130,-9,9)))
     elseif knock.kind=="spread" then
         -- Sat down: the seat carries the hips, the back does the balancing.
-        shift=add(shift,v(side*.0006,0,math.max(0,bob)*.4))
+        -- Pressed to the tank: no bump lifts them off it.
+        bob=bob*.3
+        shift=add(shift,v(side*.0006,0,0))
         local set={}
         for key,value in pairs(knock) do set[key]=value end
         for _,s in ipairs({"L","R"}) do
             local leg=knock[s];local moved={}
             for key,value in pairs(leg) do moved[key]=value end
-            -- Swung about the hip, up and down and to the side; the knee gives as it goes.
             local hip=add(ref[s.."_Thigh"].p,knock.shift)
-            local up,open=motion["leg"..s] or 0,motion["open"..s] or 0
-            local way=sub(leg.p,hip)
-            way=rotate(qmul(axisq(v(0,0,1),rad(s=="L" and open or -open)),axisq(v(1,0,0),rad(up))),way)
-            way=mul(way,clamp(1+(motion["knee"..s] or 0)-up*.0035,.955,1.03))
-            moved.p=add(hip,way)
-            moved.pole=add(leg.pole,mul(sub(moved.p,leg.p),.5))
+            moved.fling={motion["late"..s] or 1,motion["leg"..s] or 0,motion["open"..s] or 0}
+            moved.p,moved.pole=flung(ref,s,hip,moved.fling[1],moved.fling[2],moved.fling[3])
             moved.point=(s=="L" and 30 or 37)+(motion["foot"..s] or 0)
             set[s]=moved
         end
@@ -731,7 +744,7 @@ function M.reactive(r,knock,motion)
     local out={}
     for key,value in pairs(knock) do out[key]=value end
     out.shift=shift
-    out.angle=knock.angle+clamp(change*.62,-13,13)+lean*(knock.kind=="spread" and .6 or 1)+bob*140
+    out.angle=knock.angle+(knock.kind=="spread" and clamp(change*.45,-6,10) or clamp(change*.62,-13,13))+lean*(knock.kind=="spread" and .45 or 1)+bob*140
     out.side=side
     out.gazePitch=p
     out.gazeRoll=motion.tilt or clamp(motion.roll or 0,-14,14)
@@ -799,10 +812,16 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         for _,e in ipairs(live) do
             local leg,u=e[1][s],e[2]
             between=between-u*u
+            local hip=add(ref[thigh].p,e[1].shift)
+            if leg and leg.fling then
+                -- About the hips where they really are: they turn with the pose.
+                hip=out[thigh].p
+                local p,knee=flung(ref,s,hip,leg.fling[1],leg.fling[2],leg.fling[3])
+                leg={p=p,pole=knee,lead=leg.lead,out=leg.out,bow=leg.bow}
+            end
             at=add(at,mul(leg and leg.p or ref[boot].p,u))
             -- Which way the knee points off the hip-to-boot line, not a spot in space:
             -- that line sweeps past any fixed spot and the knee flicks round.
-            local hip=add(ref[thigh].p,e[1].shift)
             pole=add(pole,mul(sub(leg and leg.pole or ref[calf].p,mix(hip,leg and leg.p or ref[boot].p,.5)),u))
             if leg then
                 lead=lead+leg.lead*u
@@ -968,7 +987,8 @@ M.UNLOCK=.9
 -- Seconds from the press to being there. off: back from the spreader.
 -- The jump into the spreader, seconds: the legs load, both boots leave at once, he lands on
 -- the tank and gives. HIGH: metres over the straight way there. DIP: how far he loads.
-M.JUMP={wind=.15,sit=.11,fly=.34,land=.38,high=.16,dip=.08,crouch=10}
+-- TRAIL: how far into the flight the legs start to come up, SWING: until they hang still.
+M.JUMP={wind=.15,sit=.11,fly=.34,land=.38,high=.19,dip=.08,crouch=10,trail=.45,swing=1.05}
 M.TIME={spread=.52,stand=.60,knee=.56,off=.40,down=.48}
 -- State separate from the physics controller. Landing is latched until contact.
 function M.new_state() return {active=false,time=0,unlocked=false,standing=false,target="seated",landing=false,touched=false,down=0,contact=0,lean=0,k=0,s=0,x=0,again=0} end
@@ -1040,11 +1060,17 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
             local gone=clamp(u*3,0,1);gone=1-gone*gone*(3-2*gone)
             jump=J.high*4*u*(1-u)-(j.sat and 0 or J.dip*gone);crouch=J.crouch*gone
         else
-            -- Down on the tank: the back takes it, and comes up again.
+            -- Down against the tank and staying there: the back gives once, and that is all.
             a=1
             local e=clamp((j.t-j.wind-J.fly)/J.land,0,1)
-            crouch=J.crouch*1.1*sin(2*math.pi*e)*(1-e)
-            if e>=1 then s.jumping=nil end
+            crouch=J.crouch*.9*sin(math.pi*math.sqrt(e))*(1-e)
+            if e>=1 and j.t>=j.wind+J.fly*J.trail+J.swing+.06 then s.jumping=nil end
+        end
+        -- The legs trail: still out wide as he lands, up past the bars after it, a little over
+        -- and back. One is a touch ahead of the other.
+        for side,after in pairs({L=0,R=.06}) do
+            local e=math.max(0,j.t-j.wind-J.fly*J.trail-after)
+            s["late"..side]=1-math.exp(-5.1*e)*(math.cos(6.8*e)+.75*sin(6.8*e))
         end
         s.jump,s.crouch,s.leap=jump,crouch,leap
     else
@@ -1052,6 +1078,7 @@ function M.step(s,dt,eligible,up,pitch,rate,toggle,ready,rootReady)
         local keep=math.exp(-dt/.07)
         s.jump,s.crouch,s.leap=(s.jump or 0)*keep,(s.crouch or 0)*keep,(s.leap or 0)*keep
         if s.leap<.01 then s.jump,s.crouch,s.leap=0,0,0 end
+        for _,side in ipairs({"lateL","lateR"}) do s[side]=1+((s[side] or 1)-1)*keep end
     end
     s.k=s.fromK+(tk-s.fromK)*a
     s.s=s.fromS+(ts-s.fromS)*a

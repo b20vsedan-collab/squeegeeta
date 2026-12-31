@@ -604,7 +604,7 @@ for _,n in ipairs({"L","R"}) do
  assert(posed[n.."_Foot"].p[1]*sign>.40 and worldHeight(posed[n.."_Foot"].p)>worldHeight(posed.Pelvis.p)+.35,"legs not up and apart")
  assert(M.length(M.sub(posed[n.."_Hand"].p,ref[n.."_Hand"].p))<.006,"spreader let go of the bars")
 end
-assert(math.abs(posed.Pelvis.p[2]-shape.tank[1])<.12 and posed.Pelvis.p[3]>shape.tank[2]+.08 and posed.Pelvis.p[3]<shape.tank[2]+.15,"not sat on the tank")
+assert(posed.Pelvis.p[2]<shape.tank[1]-.05 and posed.Pelvis.p[2]>shape.tank[1]-.25 and posed.Pelvis.p[3]>shape.seat+.10 and posed.Pelvis.p[3]<shape.tank[2]+.12,"not sat against the back of the tank")
 assert(activeRows.RB_L_Hip and activeRows.RB_R_Hip and M.angle(M.localof(posed.L_Thigh,posed.RB_L_Hip).q,clothLocal(posed,"L"))<1,"frozen cloth helpers not carried with the thigh");assert(hairBehind()>.005,"hair falls past the throat (spreader)")
 squarePressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the throat (stand)")
 pressed=true;step(60,1/30);assert(hairBehind()>.005,"hair falls past the throat (knee)")
@@ -789,11 +789,16 @@ for _,hz in ipairs(HZ and {HZ} or {30,60,120}) do for _,from in ipairs({"seated"
   track[i]=b
  end
  local settled=worldHeight(last.Pelvis.p)-h0
- for i=#track,1,-1 do local far=0 -- on the tank with both boots where they stay
-  for _,n in ipairs({"Pelvis","L_Foot","R_Foot"}) do far=math.max(far,M.length(M.sub(track[i][n].p,last[n].p))) end
+ local legs
+ for i=#track,1,-1 do local far=0 -- the boots where they stay: they swing up after he has landed
+  for _,n in ipairs({"L_Foot","R_Foot"}) do far=math.max(far,M.length(M.sub(track[i][n].p,last[n].p))) end
+  if far>.10 then legs=(i+1)/hz;break end end
+ for i=#track,1,-1 do local far=0 -- on the tank
+  for _,n in ipairs({"Pelvis"}) do far=math.max(far,M.length(M.sub(track[i][n].p,last[n].p))) end
   if far>.06 then arrived=(i+1)/hz;break end end
  if os.getenv("SHOW") then print(string.format("jump %3d Hz from %-6s at %d: loads %.3f, top %.3f, ends %.3f, boots leave %.2f/%.2f s, there after %.2f s, fastest %.1f m/s",hz,from,at,low,high,settled,leftL or -1,leftR or -1,arrived or -1,fast)) end
  assert(arrived and arrived<.7,"the jump into the spreader takes too long")
+ assert(legs and legs>arrived+.05 and legs<1.2,"the legs do not swing up after the landing: "..tostring(legs))
  assert(math.abs(leftL-leftR)<=.05,"the boots do not leave together")
  assert(high>math.max(0,settled)+.03,"no jump into the spreader")
  assert(from=="seated" or low<-.03,"no loading before the jump")

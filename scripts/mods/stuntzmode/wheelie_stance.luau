@@ -273,8 +273,9 @@ end
 local lastRoad=v(0,0,0)
 -- Degrees the first-person look of a pose is lowered: the nose of the bike comes into the
 -- bottom of the picture (at 12 only the front tyre did). More standing, where the eyes are
--- higher over it. Seated: not at all. The player takes 0 to 45.
-local LOOK_DOWN={knee=28,stand=32,spread=28}
+-- higher over it. In the spreader he looks at the dash and the bars, as in the user's tutorial
+-- clip: horizon a third from the top. Seated: not at all. The player takes 0 to 45.
+local LOOK_DOWN={knee=28,stand=32,spread=20}
 local lastDown,lookDown=0,LOOK_DOWN.knee
 local function publish(delta,level)
     -- VISE writes its own small atomic store. The renderer gates FP.
@@ -677,6 +678,9 @@ viewOut=function(f,before,dt,head)
     -- lower the head is (its edge was 12 degrees over the horizon at 75).
     local low=M.clamp(1-state.s-state.k*.25,0,1)
     local lift=.05+(.05+.17*low)*M.clamp((smoothPitch-(state.k+state.s+state.x>0 and 50 or 30))/25,0,1)
+    -- In the spreader there is no looking over it, for a real one either: the tank, the bars
+    -- and his own legs from where his eyes are, the road over the top of them.
+    lift=lift*(1-M.clamp(state.x,0,1))
     local level=v(dot(w,across),dot(w,way),w[3]+lift)
     -- Quick while she moves into a pose, slow once she is in it.
     settledView=state.k==1 or state.s==1 or state.x==1
@@ -1158,8 +1162,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             -- the head: a rider looks at one point. Third person keeps all of it.
             viewFP=firstPerson()
             calm=calm+((viewFP and 1 or 0)-calm)*(1-math.exp(-dt/.25))
-            for _,n in ipairs({"bob","lean","side","nod","yaw","tilt","legL","legR","openL","openR"}) do motion[n]=motion[n]*(1-.75*calm) end
+            for _,n in ipairs({"bob","lean","side","nod","yaw","tilt"}) do motion[n]=motion[n]*(1-.75*calm) end
             motion.jump,motion.crouch,motion.leap=state.jump or 0,state.crouch or 0,state.leap or 0
+            motion.lateL,motion.lateR=state.lateL or 1,state.lateR or 1
             local poses={}
             for _,e in ipairs({{knock,state.k},{stand,state.s},{spread,state.x}}) do if e[1] and e[2]>0 then poses[#poses+1]=e end end
             local settled=poseWeight>.99 and (state.k==1 or state.s==1 or state.x==1)

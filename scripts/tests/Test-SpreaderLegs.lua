@@ -46,6 +46,7 @@ local frames={}
 local function ride(hz,seconds,what)
     local life,stat=M.new_life(),{L={},R={}}
     local dt,was,fast,apart,n=1/hz,nil,0,0,0
+    local hips0,knee0
     for i=1,math.floor(seconds*hz) do
         local u=what(i*dt,i);u.pitch=u.pitch or 60
         local motion=M.live(life,dt,u)
@@ -56,6 +57,8 @@ local function ride(hz,seconds,what)
         for _,s in ipairs({"L","R"}) do for _,k in ipairs({"bent","toes","up"}) do
             local a=stat[s][k] or {now[s][k],now[s][k]};a[1]=math.min(a[1],now[s][k]);a[2]=math.max(a[2],now[s][k]);stat[s][k]=a
         end end
+        stat.hips=math.max(stat.hips or 0,len(sub(got.world.L_Thigh.p,(hips0 or got.world.L_Thigh).p)));hips0=hips0 or got.world.L_Thigh
+        stat.knee=math.max(stat.knee or 0,len(sub(got.world.L_Calf.p,(knee0 or got.world.L_Calf).p)));knee0=knee0 or got.world.L_Calf
         if was then
             fast=math.max(fast,len(sub(now.L.at,was.L.at))/dt,len(sub(now.R.at,was.R.at))/dt)
             apart=apart+math.abs((now.L.up-was.L.up)-(now.R.up-was.R.up))/dt;n=n+1
@@ -67,8 +70,8 @@ local function ride(hz,seconds,what)
     return stat
 end
 local function say(name,s)
-    print(string.format("%-22s knee bent L %.0f-%.0f R %.0f-%.0f, toes off the shin L %.0f-%.0f R %.0f-%.0f, leg up L %.0f..%.0f R %.0f..%.0f; fastest boot %.2f m/s",name,
-        s.L.bent[1],s.L.bent[2],s.R.bent[1],s.R.bent[2],s.L.toes[1],s.L.toes[2],s.R.toes[1],s.R.toes[2],s.L.up[1],s.L.up[2],s.R.up[1],s.R.up[2],s.fast))
+    print(string.format("%-22s knee bent L %.0f-%.0f R %.0f-%.0f, toes off the shin L %.0f-%.0f R %.0f-%.0f, leg up L %.0f..%.0f R %.0f..%.0f; fastest boot %.2f m/s; hips move %.1f cm, knee %.1f",name,
+        s.L.bent[1],s.L.bent[2],s.R.bent[1],s.R.bent[2],s.L.toes[1],s.L.toes[2],s.R.toes[1],s.R.toes[2],s.L.up[1],s.L.up[2],s.R.up[1],s.R.up[2],s.fast,s.hips*100,s.knee*100))
 end
 local calm=ride(60,12,function() return {rate=0} end);say("a smooth road",calm)
 -- The bike bobs on its back wheel: 7 degrees either way, a bit faster than once in two seconds, a bump every 3 s.
@@ -80,13 +83,33 @@ if not arg[1] then
     for _,s in ipairs({"L","R"}) do
         assert(calm[s].toes[1]>20 and calm[s].toes[2]<48,"feet at an angle again")
         assert(calm[s].bent[1]>25 and bob[s].bent[1]>18 and bob[s].bent[2]<75,"legs stiff or folded")
-        assert(calm[s].up[2]-calm[s].up[1]>2,"legs still on a smooth road")
+        assert(calm[s].up[2]-calm[s].up[1]>1.2,"legs still on a smooth road")
         assert(bob[s].up[2]-bob[s].up[1]>7,"legs do not follow the bike's bobbing")
         assert(bob[s].toes[2]-bob[s].toes[1]>6,"feet do not follow")
         assert(hard[s].up[1]>calm[s].up[1]-12,"legs drop on the bars")
     end
     assert(bob.apart>2,"both legs in step")
     assert(calm.fast<.35 and bob.fast<1.6 and hard.fast<4,"legs twitch")
+    assert(bob.hips<.02 and bob.knee<.05,"hips or thighs off the tank")
+    -- The jump, from the seat: he is on the tank first, legs out wide and low, and they come up after it.
+    local s,life=M.new_state(),M.new_life();local both={spread=true}
+    for i=1,70 do s=M.step(s,1/60,true,true,60,0,nil,both,true) end
+    s=M.step(s,1/60,true,true,60,0,"spread",both,true)
+    local landed,up,before,top=nil,nil,nil,0
+    for i=1,120 do
+        s=M.step(s,1/60,true,true,60,0,nil,both,true)
+        local motion=M.live(life,1/60,{pitch=60,rate=0})
+        motion.jump,motion.crouch,motion.leap,motion.lateL,motion.lateR=s.jump,s.crouch,s.leap,s.lateL,s.lateR
+        local got=assert(M.solve_poses(r,ref.ROOT,1,{{pose,s.x}},60,hands,0,nil,motion),"no pose in the jump")
+        local now=look(got.world,"L").up+60 -- against the road
+        if s.x>.97 and not landed then landed=i/60;assert(now<50,"legs up before he is down: "..now) end
+        if landed and not up and now>60 then up=i/60 end
+        top=math.max(top,now)
+        if before then assert(len(sub(got.world.L_Foot.p,before))*60<16,"boot flicks in the jump") end
+        before=got.world.L_Foot.p
+    end
+    assert(landed and landed<.5 and up and up-landed>.04 and up-landed<.5,"the legs do not follow the landing")
+    print(string.format("on the tank after %.2f s, legs up after %.2f s",landed,up))
     print("PASS: the spreader's legs")
 end
 if draw then
