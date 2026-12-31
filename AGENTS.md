@@ -2834,6 +2834,13 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Red mirrors or fork feet under another livery are the sprayed colour of the shop's Mirror and Fork Material, not a livery fault.
 - Work: `fix3.py` in `rsv4-v1` and `zx636-v1` (before: `liv-v2`), pack `SqueeGTA\bikes-v3`, row in `CrxLocal.ps1` from `zx636-v2`'s, backup `own-cars-before-bikes-v3`. Only `own-picture.bin` differs. **Not seen in the game.**
 
+### Batch 231 - RSV4 and 636: the black names back on the player's-own-colours designs (user, December 31)
+
+- The user recorded a clip of all liveries of both bikes with Batch 230. **Seen in game and right:** all finished liveries of both, "Kawasaki" on the 636's belly, the clean nose of the white/gold RSV4, no doubled names; the scroll gave no crash (one request passed over).
+- **Wrong, from Batch 230:** it put number 0 under the black letters everywhere, but the number that leaves the sprayed colour bare differs per design. "RSV4" was a solid white bar on Ultimate Rogue and both Streamline Racers, gone on Torpedo Shark; "ZX-6R" and "Kawasaki" were gone on the 636's race shapes.
+- Now each design has its own number (`fix3.py`: RSV4 dc, 49, 4e, 24 = 1, aa, 57 = 0, 1a = 4; 636 the number of the tank), read off the clips with the bike sprayed red and yellow. RSV4 `8c` isn't in the shop's list; not known, no rim there.
+- Pack `SqueeGTA\bikes-v4`, row in `CrxLocal.ps1` from `bikes-v3`'s, backup `own-cars-before-bikes-v4`. Only `own-picture.bin` differs. **This fix not seen in the game yet.**
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".
