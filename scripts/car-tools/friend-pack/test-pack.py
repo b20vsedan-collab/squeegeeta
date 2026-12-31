@@ -1,5 +1,5 @@
 """Installs the finished zips into a scratch game folder with the real loader, in every order, and reads every file back through it.
-python -I test-pack.py <folder with the packs> <game folder> <scratch folder> [folder with old packs]. Close the game first, or add 'open' (then the installers'
+python -I test-pack.py <folder with the packs> <game folder> <scratch folder> [folders with older packs, any number: any kind]. Close the game first, or add 'open' (then the installers'
 'is the game running' check is left out, in the scratch copies only). Add 'rest' to leave out the orders (parts 1-3), while
 looking for a mistake: that ends without ALL GOOD. Needs about 6 GB free. The game folder is only read."""
 import sys,os,re,json,hashlib,shutil,subprocess,zipfile,time
@@ -15,7 +15,7 @@ def unzip(z,to):
                 if f.endswith('Mod.ps1'):
                     t=open(os.path.join(r,f),encoding='utf-8-sig',newline='').read();n=re.sub(r'Get-Process [\w, ]*\bsqueegta\b[\w, ]*?(?= -ErrorAction)','Get-Process no-such-process',t)
                     if n!=t:open(os.path.join(r,f),'w',encoding='utf-8-sig',newline='').write(n)
-D,G,X=[os.path.abspath(a) for a in sys.argv[1:4]];OLD=os.path.abspath(sys.argv[4]) if len(sys.argv)>4 else None
+D,G,X=[os.path.abspath(a) for a in sys.argv[1:4]];OLD=[os.path.abspath(a) for a in sys.argv[4:]]
 assert not os.path.exists(X) or os.path.exists(X+'/.friend-pack-scratch'),'the scratch folder has something else in it'
 shutil.rmtree(X,ignore_errors=True);os.makedirs(X);open(X+'/.friend-pack-scratch','w').close()
 M={m['id']:m for m in json.load(open(H+'/packs.json'))['mods']};g=X+'\\GTA6';lau=X+'\\launcher';TT='\\data\\ttdb\\vehicles\\ttdb_vehicles_loose_1_1.ttpf';os.makedirs(os.path.dirname(g+TT));os.makedirs(lau)
@@ -38,15 +38,15 @@ def run(folder,mode,ps=None,ok=True):
     assert ok is None or (p.returncode==0)==ok,(mode,folder,p.stdout[-900:],p.stderr[-900:]);return p.stdout+p.stderr
 def mod(i,mode,ok=True):return run(X+'\\'+M[i]['folder'],mode,ok=ok)
 seen={}
-def right(s,what):
-    """Exactly what these mods must give, however they got there."""
+def right(s,what,src={}):
+    """Exactly what these mods must give, however they got there. src: folders of those that are in as an older version."""
     s=frozenset(s)
     if not s:
         a=tree(g);assert a==own,('not as before',what,{k for k in set(a)|set(own) if a.get(k)!=own.get(k)});b=tree(lau,['opensix-mods.log','opensix-status.txt']);assert b==ownl,('launcher not as before',what,set(b)^set(ownl));return
     out={f:sha(g+'\\mods\\'+f) for f in('opensix-lite.txt','levels.o6tail','packs.o6tail','levels.o6meta','packs.o6meta')};out['stickers']=sha(g+TT)
-    assert seen.setdefault(s,out)==out,('depends on the order',what,set(s),[k for k in out if out[k]!=seen[s][k]])
-    for i in s:t=mod(i,'Check');assert 'Installed.' in t,(what,i,t)
-    want={key(l):data_hash(X+'/'+M[i]['folder'],n,l) for i,n,l in choose({i:lines[i] for i in s})};L=[l.strip() for l in open(g+'/mods/opensix-lite.txt') if l[0]!='#'];keys=[key(l) for l in L]
+    assert src or seen.setdefault(s,out)==out,('depends on the order',what,set(s),[k for k in out if out[k]!=seen[s][k]])
+    for i in s-set(src):t=mod(i,'Check');assert 'Installed.' in t,(what,i,t)
+    want={key(l):data_hash(src.get(i,X+'/'+M[i]['folder']),n,l) for i,n,l in choose({i:pack_lines(src[i]) if i in src else lines[i] for i in s})};L=[l.strip() for l in open(g+'/mods/opensix-lite.txt') if l[0]!='#'];keys=[key(l) for l in L]
     assert sorted(keys)==sorted(want),('entries',what,len(keys),len(want));open(X+'/reads.txt','w').write('\n'.join('%s %d %d %s'%(START[k[0]][0],place(l),size(l),want[k]) for k,l in zip(keys,L)))
     for f in[os.path.join(r,x) for r,_,F in os.walk(X) for x in F if x=='opensix-mods.log']:os.remove(f)
     p=subprocess.run([lau+'\\vodka.exe',X+'\\reads.txt'],capture_output=True,text=True,env=dict(os.environ,LARP_GAME_DIR=g));assert p.returncode==0,('READ THROUGH THE LOADER',what,set(s),p.stdout,p.stderr[-500:]);return p.stdout.strip()
@@ -103,15 +103,45 @@ with open(g+TT,'r+b') as f:f.seek(5000);f.write(b'somebody else')
 s=sha(g+TT)
 for i in no:mod(i,'Install');mod(i,'Uninstall')
 mod(st[0],'Uninstall');assert sha(g+TT)==s;shutil.rmtree(g+'/mods',ignore_errors=True);shutil.copyfile(G+TT,g+TT);right([],'after a later sticker mod');say('other sticker mods')
-# 7. The packs from before December 30, 2026, in any mix, under a new one.
-if OLD:
-    ps={'cbr':'CBRMod.ps1','crx':'CRXMod.ps1','zx6r':'ZX6RMod.ps1'};o=X+'\\old'
-    for i in ps:unzip(OLD+'/'+M[i]['folder']+'/'+M[i]['folder']+'.zip',o)
+# 7. Older packs, in any mix, under a new one: every other one stays in, and the new uninstaller takes out only its own.
+for k,O in enumerate(OLD):
+    ps={'cbr':'CBRMod.ps1','crx':'CRXMod.ps1','zx6r':'ZX6RMod.ps1'};o=X+'\\old%d'%k;have=[i for i in M if os.path.exists(O+'/'+M[i]['folder']+'/'+M[i]['folder']+'.zip') and i in ps];kinds=set()
+    for i in have:
+        unzip(O+'/'+M[i]['folder']+'/'+M[i]['folder']+'.zip',o)
+        if os.path.exists(o+'/'+M[i]['folder']+'/Mod.ps1'):ps[i]='Mod.ps1'
+        kinds.add(ps[i]=='Mod.ps1')
+    assert len(kinds)==1;fmt2=kinds=={True};src={}
+    for i in have:
+        src[i]=o+'/'+M[i]['folder']
+        if not fmt2:   # as they are once taken over
+            src[i]=o+'/over/'+i;os.makedirs(src[i]+'/data');other=[j for j in M if j!=i][0]
+            for f in('levels.bin','packs.bin'):shutil.copyfile(o+'/'+M[i]['folder']+'/data/'+f,src[i]+'/data/'+f)
+            shutil.copyfile(X+'/'+M[other]['folder']+'/data/older/'+i+'/lines.txt',src[i]+'/data/lines.txt')
+    old=lambda i,mode:run(o+'\\'+M[i]['folder'],mode,ps[i])
     for was in(['zx6r'],['cbr'],['crx'],['cbr','zx6r'],['cbr','crx','zx6r']):
-        for i in was:run(o+'\\'+M[i]['folder'],'Install',ps[i])
-        for new in ps:
-            mod(new,'Install');right([new],'%s old, then new %s'%(was,new));mod(new,'Uninstall');right([],'old gone')
-            for i in was:run(o+'\\'+M[i]['folder'],'Install',ps[i])
-        mod(was[0],'Uninstall');right([],'old out with the new uninstaller')
-    say('old packs')
+        for new in sorted(M):
+            for i in was:old(i,'Install')
+            left={i:src[i] for i in was if i!=new};t=mod(new,'Install');assert 'IMPORTANT' not in t,t;right({new}|set(was),'%s old, then new %s'%(was,new),left)
+            t=mod(new,'Uninstall');right(set(left),'%s old, new %s in and out'%(was,new),left)
+            for i in left:mod(i,'Uninstall')
+            right([],'old gone')
+        for i in was:old(i,'Install')
+        mod(was[0],'Uninstall');left={i:src[i] for i in was[1:]};right(set(left),'one old out with the new uninstaller',left)
+        for i in left:mod(i,'Uninstall')
+        right([],'old out with the new uninstaller')
+        say('+'.join(was),'from',os.path.basename(O))
+    if not fmt2:
+        # The other way round: an old installer puts the new ones aside. The next new one brings all of them back.
+        mod('zx6r','Install');old('crx','Install');mod('cbr','Install');right(['cbr','crx','zx6r'],'old over new, then new',{'crx':src['crx']});clean('old over new, all out')
+        # Another car pack that the old ones had put aside comes back with the last one out.
+        os.makedirs(g+'/mods')
+        for f,b in files.items():open(g+'/mods/'+f,'wb').write(b)
+        old('zx6r','Install');mod('cbr','Install');right(['cbr','zx6r'],'old over another pack',{'zx6r':src['zx6r']});mod('cbr','Uninstall');mod('zx6r','Uninstall')
+        assert {f:open(g+'/mods/'+f,'rb').read() for f in os.listdir(g+'/mods')}==files,'the other pack did not come back';shutil.rmtree(g+'/mods');right([],'after the other pack, old')
+        # An older copy that isn't known (here: damaged) can't stay. That is said, and the new one goes in.
+        old('zx6r','Install');open(g+'/mods/friend-cars/zx6r/packs.bin','ab').write(b'x');t=mod('cbr','Install');assert 'IMPORTANT: the Kawasaki Ninja ZX-6R' in t,t;right(['cbr'],'unknown old');mod('cbr','Uninstall');right([],'unknown old gone')
+        say('old over new, other pack, unknown copy')
+# 8. The other kind of these mods beside the launcher: a no, and nothing changed.
+mod('zx6r','Install');before=tree(g);os.makedirs(lau+'/packages/honda-crx');open(lau+'/packages/honda-crx/vise.mod.json','w').write('{}')
+t=mod('cbr','Install',ok=False);assert 'ZFT version' in t and 'Nothing was changed' in t,t;assert tree(g)==before;shutil.rmtree(lau+'/packages');mod('zx6r','Uninstall');right([],'after the other kind');say('ZFT version beside it')
 shutil.rmtree(X);print('the rest is right, now without "rest"' if REST else 'ALL GOOD')

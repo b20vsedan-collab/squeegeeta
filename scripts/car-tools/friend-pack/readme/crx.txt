@@ -21,8 +21,8 @@ Your game's own files are only read, never changed. The mod adds files to a "mod
 
 MY OTHER VEHICLE MODS
 Put them in and take them out in any order, as often as you like. Each works without the others. If an install was stopped half
-way, run any of them again. Versions from before December 30, 2026 crash the game: this installer takes them out by itself, and
-says which of the others you need the new version of.
+way, run any of them again. Older versions of my other mods stay in.
+Don't mix with a ZFT version of one of them: 1-Install.cmd for all, or the ZFT zips for all.
 
 GOOD TO KNOW
 - Back up your save before you play with any mod.

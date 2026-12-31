@@ -15,7 +15,7 @@ $names = 'levels.o6tail', 'packs.o6tail', 'levels.o6meta', 'packs.o6meta', 'open
 $part = 'levels.bin', 'packs.bin', 'lines.txt', 'levels.o6meta', 'packs.o6meta', 'pack.txt'
 $exes = 'larp.exe', 'vodka.exe', 'loserways.exe'
 $stickerSize = 890206208L; $stickerSum = 'A3AAE83237FEDD1F7C32E8AB2ADC8BF9A87D8B019A2242C5181547714B00F8CC'
-$script:started = $false
+$script:started = $false; $script:kept2 = $false
 
 function Get-Sum([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 function Test-File([string]$Path) { return [IO.File]::Exists($Path) }
@@ -263,7 +263,21 @@ function Remove-Loader {
     }
 }
 
-# Mods from before December 30, 2026 kept their files another way, and crashed the game. They go out whole, whichever they were.
+# An older version of another of these mods stays in: its vehicle's data is the same, only the lists around it are made anew (data\older).
+# Says which ones it could keep. One that is there in the new way already stays as it is.
+function Add-Older([string]$Was, $Ids) {
+    foreach ($n in $Ids) {
+        $o = "$data\older\$n"; $from = "$Was\$n"; $to = "$script:shelf\$n"; $new = "$script:out\$n"
+        if (Test-File "$to\ready.txt") { $n; continue }
+        if (-not (Test-File "$o\pack.txt") -or -not (Test-File "$from\levels.bin") -or -not (Test-File "$from\packs.bin")) { continue }
+        $p = Read-Pack $o; if ((Get-Sum "$from\levels.bin") -ne $p.levels -or (Get-Sum "$from\packs.bin") -ne $p.packs) { continue }
+        Remove-Folder $new; Remove-Folder $to; [void][IO.Directory]::CreateDirectory($new)
+        foreach ($f in [IO.Directory]::GetFiles($o)) { [IO.File]::Copy($f, "$new\$([IO.Path]::GetFileName($f))") }
+        foreach ($f in $sizes.Keys) { [IO.File]::Copy("$data\$f.o6meta", "$new\$f.o6meta"); [IO.File]::Copy("$from\$f.bin", "$new\$f.bin") }
+        [IO.File]::WriteAllText("$new\ready.txt", 'older'); [IO.Directory]::Move($new, $to); $script:kept2 = $true; $n
+    }
+}
+# Mods from before December 30, 2026 kept their files another way. This one is replaced, the others are taken over as they are.
 function Remove-Old {
     $was = "$script:mods\friend-cars"; $first = Test-File "$script:mods\crx-mod.txt"; $keptOld = "$script:mods\zx6r-stickers-original.ttpf"; $undo = "$script:mods\cbr-stickers-undo.bin"
     if ($script:launcher) {
@@ -272,7 +286,7 @@ function Remove-Old {
         foreach ($m in 'crx-loader.txt', 'friend-cars-loader.txt') { if (Test-File "$d\$m") { Move-Over "$d\$m" "$d\friend-mods-loader.txt" } }
     }
     if (-not $first -and -not [IO.Directory]::Exists($was) -and -not (Test-File $keptOld) -and -not (Test-File $undo)) { return }
-    Write-Host 'Taking out the older versions of these mods.'
+    Write-Host 'An older version of these mods is here. Bringing it up to date.'
     # The sticker file first: it can say no.
     if (Test-File $keptOld) {
         if ((Get-Sum $keptOld) -ne $stickerSum) { throw "$keptOld is damaged. Repair the game's files, delete that file, then run this again." }
@@ -287,13 +301,20 @@ function Remove-Old {
     }
     $script:started = $true; $title = @{ cbr = 'Honda CBR600RR'; crx = 'Honda CR-X SiR'; zx6r = 'Kawasaki Ninja ZX-6R' }; $out = @(if ($first) { 'crx' })
     if ([IO.Directory]::Exists($was)) { $out += @(Get-ChildItem -LiteralPath $was -Directory | Where-Object { $_.Name -ne 'before' } | ForEach-Object { $_.Name }) }
+    $stay = @(Add-Older $was @($out | Where-Object { $_ -ne $pack.id }))
+    # Another car pack that the older ones had put aside: aside still, if some of them stay.
+    if ($stay -and -not (Test-File $script:made)) {
+        $b = "$script:shelf\before"; if ([IO.Directory]::Exists("$was\before") -and -not [IO.Directory]::Exists($b)) { [IO.Directory]::Move("$was\before", $b) }
+        [IO.File]::WriteAllText($script:made, 'not finished')
+    }
     if ($first -or (Test-File "$was\made.txt")) { foreach ($n in $names) { Remove-File "$script:mods\$n" } }
     foreach ($b in "$was\before", "$script:mods\before-crx") { if ([IO.Directory]::Exists($b)) { foreach ($f in [IO.Directory]::GetFiles($b)) { Move-Over $f "$script:mods\$([IO.Path]::GetFileName($f))" }; Remove-Folder $b } }
     Remove-Folder $was; Remove-File "$script:mods\crx-mod.txt"
     $script:hadOld = $out -contains $pack.id
-    $other = @($out | Where-Object { $_ -ne $pack.id -and $title[$_] } | ForEach-Object { $title[$_] })
-    if ($other) { Write-Note "An older $($other -join ' and ') was taken out too, because it crashes the game. Run its new 1-Install.cmd to have it back." }
-    $script:started = $false
+    $say = { param($l) (@($l | ForEach-Object { if ($title[$_]) { $title[$_] } else { $_ } }) -join ' and ') }; $lost = @($out | Where-Object { $_ -ne $pack.id -and $stay -notcontains $_ })
+    if ($stay) { Write-Host "Kept: $(& $say $stay)" -ForegroundColor Green }
+    if ($lost) { Write-Note "IMPORTANT: the $(& $say $lost) here was a copy that can't be kept, so it is out now. Run its newest 1-Install.cmd to have it back." }
+    $script:started = [bool]$stay
 }
 
 # Everything the mods share, for exactly these mods. Until 'started' nothing that counts is touched.
@@ -320,7 +341,7 @@ function Update-Mods($Parts, [string]$Fresh, [string]$Gone) {
     Set-Stickers $do
     if ($Parts) {
         foreach ($n in $names) { Move-Over "$script:out\$n" "$script:mods\$n" }
-        if ($Fresh) { Add-Loader }
+        if ($Fresh -or $script:kept2) { Add-Loader }
         [IO.File]::WriteAllText($script:made, (Get-Sum "$script:mods\opensix-lite.txt"))
     } else {
         Remove-Loader
@@ -347,7 +368,7 @@ try {
     if ($Mode -eq 'Check') {
         $all = @(if ($script:gameDir) { Get-Parts }); $mine = $all | Where-Object { $_.id -eq $pack.id }
         if ($all) { Write-Host "In now:   $(($all | ForEach-Object { $_.title }) -join ', ')" }
-        if ($script:gameDir -and [IO.Directory]::Exists("$script:mods\friend-cars")) { Write-Note 'An older version of these mods is installed, and it crashes the game. Run 1-Install.cmd.' }
+        if ($script:gameDir -and [IO.Directory]::Exists("$script:mods\friend-cars")) { Write-Note 'An older version of these mods is installed. Run 1-Install.cmd: it puts this one in and keeps the others.' }
         elseif (-not $mine) { Write-Host 'Not installed. This folder is complete and ready.' -ForegroundColor Green }
         elseif ((Get-State) -eq 'other') { Write-Note 'Installed, but another car pack was put in over it. Take that one out, then run 1-Install.cmd again.' }
         elseif ((Get-State) -ne 'good') { Write-Note 'The last install or uninstall did not finish. Run 1-Install.cmd again.' }
@@ -357,6 +378,11 @@ try {
         elseif ($pack.stickers -and (Get-LiveState) -ne 'ours') { Write-Note 'Installed, but the painted designs are gone (the game was repaired?). Run 1-Install.cmd again.' }
         else { Write-Host 'Installed.' -ForegroundColor Green }
         exit 0
+    }
+    # The other kind of these mods (packages\<name> beside the launcher) brings its own version of the same lists: with both, one vehicle is lost.
+    if ($Mode -eq 'Install' -and $pack.streams) {
+        $s = @($pack.streams.Split(',') | Where-Object { Test-File "$script:launcher\packages\$_\vise.mod.json" })
+        if ($s) { throw "The ZFT version of one of these mods is in $script:launcher\packages ($($s -join ', ')). The two kinds can't be on together. Use the ZFT zip of this mod too, or delete that folder and use 1-Install.cmd for all of them." }
     }
     if ([IO.Directory]::Exists($script:shelf)) { Remove-Folder $script:out }
     Remove-Old
@@ -369,9 +395,9 @@ try {
         Update-Mods @($rest + @(Read-Pack $new) | Sort-Object { $_.id }) $new ''
         Write-Host "Installed. Every $($pack.donor) in the game is now the $($pack.title) (spawn name: $($pack.spawn))." -ForegroundColor Green
     } elseif ([IO.Directory]::Exists($dir) -or (Test-File $script:made)) {
-        [void][IO.Directory]::CreateDirectory($script:out)
+        $was = $script:hadOld -or [IO.Directory]::Exists($dir); [void][IO.Directory]::CreateDirectory($script:out)
         Update-Mods $rest '' $dir
-        Write-Host "Removed. The $($pack.donor) is back." -ForegroundColor Green
+        Write-Host $(if ($was) { "Removed. The $($pack.donor) is back." } else { 'It is not installed. Nothing to remove.' }) -ForegroundColor Green
     } elseif ($script:hadOld) { Remove-Loader; Write-Host "Removed. The $($pack.donor) is back." -ForegroundColor Green
     } else { Remove-Loader; Write-Host 'It is not installed. Nothing to remove.' -ForegroundColor Green }
     if ($rest) { Write-Host "Still in: $(($rest | ForEach-Object { $_.title }) -join ', ')" }

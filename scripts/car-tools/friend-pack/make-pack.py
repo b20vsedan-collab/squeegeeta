@@ -34,6 +34,7 @@ def lines_for(m):
             for s in subsets(alone):
                 if me in s:assert s in v,('the launcher pack has no version of',e,'for',set(s));L.append((n,'@%s:%s'%(','.join(sorted(alone)),'+'.join(sorted(s))),v[s]))
     return L
+files=lambda d:sorted(os.path.relpath(os.path.join(r,f),d).replace('\\','/') for r,_,F in os.walk(d) for f in F)
 sha=lambda f:hashlib.sha256(open(f,'rb').read()).hexdigest().upper()
 for m in M:
     p=O+'/'+m['folder'];d=p+'/data';shutil.rmtree(d,ignore_errors=True);os.makedirs(d);out=[]
@@ -44,8 +45,13 @@ for m in M:
     open(d+'/lines.txt','w',newline='').write('\r\n'.join(out)+'\r\n')
     for f in('levels.o6meta','packs.o6meta','opensix_lite.dll'):shutil.copyfile(W+'/friend-pack/template/'+f,d+'/'+f)
     if m.get('stickers'):shutil.copyfile(W+'/'+m['designs'],d+'/stickers.bin')
-    open(d+'/pack.txt','w',newline='').write('\r\n'.join('%s=%s'%x for x in(('format','2'),('id',m['id']),('title',m['title']),('donor',m['donor']),('spawn',m['spawn']),('stickers',','.join(m.get('stickers',[])))))+'\r\n')
-    open(d+'/checksums.txt','w',newline='').write(''.join('%s %s\r\n'%(sha(d+'/'+f),f) for f in sorted(os.listdir(d)) if f!='checksums.txt'))
+    open(d+'/pack.txt','w',newline='').write('\r\n'.join('%s=%s'%x for x in(('format','2'),('id',m['id']),('title',m['title']),('donor',m['donor']),('spawn',m['spawn']),('stickers',','.join(m.get('stickers',[]))),('streams',','.join(x['stream'] for x in M))))+'\r\n')
+    # What the installer needs to keep an older version of one of the others (made by make-older.py)
+    for x in M:
+        if x is not m and os.path.isdir(W+'/friend-pack/older/'+x['id']):
+            shutil.copytree(W+'/friend-pack/older/'+x['id'],d+'/older/'+x['id'])
+            if x.get('stickers'):shutil.copyfile(W+'/'+x['designs'],d+'/older/'+x['id']+'/stickers.bin')
+    open(d+'/checksums.txt','w',newline='').write(''.join('%s %s\r\n'%(sha(d+'/'+f),f) for f in files(d) if f!='checksums.txt'))
     shutil.copyfile(H+'/Mod.ps1',p+'/Mod.ps1')
     for f,mode in(('1-Install','Install'),('2-Uninstall','Uninstall'),('3-Check','Check')):open(p+'/'+f+'.cmd','w',newline='').write('@echo off\r\npowershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%%~dp0Mod.ps1" -Mode %s\r\npause\r\n'%mode)
     open(p+'/README.txt','w',newline='').write(open(H+'/readme/'+m['id']+'.txt').read().replace('\n','\r\n'))
@@ -66,6 +72,6 @@ for m in M:
     p=O+'/'+m['folder'];z=p+'/'+m['folder']+'.zip'
     with zipfile.ZipFile(z,'w',zipfile.ZIP_DEFLATED) as f:
         for x in('1-Install.cmd','2-Uninstall.cmd','3-Check.cmd','Mod.ps1','README.txt'):f.write(p+'/'+x,m['folder']+'/'+x)
-        for x in sorted(os.listdir(p+'/data')):f.write(p+'/data/'+x,m['folder']+'/data/'+x)
+        for x in files(p+'/data'):f.write(p+'/data/'+x,m['folder']+'/data/'+x)
     print(m['folder'],len(P[m['id']]),'lines',os.path.getsize(z)>>20,'MB zip')
 print('Now test-pack.py. Do not send anything before it says ALL GOOD.')
