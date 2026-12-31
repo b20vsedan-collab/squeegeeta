@@ -7,6 +7,7 @@ using System.Runtime.InteropServices; using OpenSix.Core.Formats.Gta6;
 const string file="ttdb_vehicles_loose_1_1.ttpf",other="ttdb_vehicles_loose_1_1.ttpf";
 var (game,outp,size)=(args[0],args[1],int.Parse(args[2]));string src=$"{game}/data/ttdb/vehicles/{file}",tmp=outp+".ttpf";File.Copy(src,tmp,true);File.SetAttributes(tmp,FileAttributes.Normal);
 var like=Gta6TexturePack.Open($"{game}/data/ttdb/vehicles/{other}").ShapeOf(0x13E05EA67884F5DB)!;
+// (.idx4: the same, kept at its full 4096. Smooth it first: smooth-designs.py.)
 // The player's own colours: 2048 like the game's own index pictures. Every second dot, never a mix: the dots are numbers.
 var half=Gta6TexturePack.Open(src).ShapeOf(0x000DD1F79FD7DF89)!;
 static byte[] Half(byte[] s,int side){var o=new byte[s.Length/4];for(int y=0;y<side/2;y++)for(int x=0;x<side/2;x++)Array.Copy(s,(y*2*side+x*2)*4,o,(y*side/2+x)*4,4);return o;}
@@ -21,7 +22,7 @@ Console.WriteLine($"like {like.Texture} A {like.A:X16} -> {Shape(99).A:X16} {Sha
 
 foreach(var a in args.Skip(3)){var p=a.Split('=',2);ulong id=Convert.ToUInt64(p[0],16);var s=File.ReadAllBytes(p[1]);int side=(int)Math.Sqrt(s.Length/4);bool flat=side<size;var c=new byte[s.Length];var m=new byte[s.Length];
  for(int i=0;i<s.Length;i+=4){c[i]=s[i+2];c[i+1]=s[i+1];c[i+2]=s[i];c[i+3]=255;m[i]=24;m[i+1]=255;m[i+2]=s[i+3];m[i+3]=255;}
- if(p[1].EndsWith(".idx")){if(side==4096){c=Half(c,side);side=2048;}Add(id,c,side,98);continue;}
+ if(p[1].EndsWith(".idx")||p[1].EndsWith(".idx4")){if(side==4096&&p[1].EndsWith(".idx")){c=Half(c,side);side=2048;}Add(id,c,side,98);continue;}
  Add(id,c,side,99);if(flat)continue;Add(id+1,m,size,98);}
 var before=Gta6TexturePack.Open(src);foreach(var (id,_,_,_) in add)if(before.Find(id)!=null)throw new Exception($"{id:X} is taken");
 foreach(var l in Gta6TexturePack.AddTextures(tmp,add,shapes:shapes))Console.WriteLine(l);

@@ -215,6 +215,9 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
 - **Also look at each livery's borders, not only its words:** baked ones came out ragged on the nose, with screws and scraps of cut-off stickers. Redraw such an edge as one line in the side view (position of each dot, not the sheet).
 - **Designs in the player's own colours are 2048, not 4096**, as every one of the game's is; of 4096 the game has almost none. `livery-pictures.cs` halves them by taking every second dot (a mix of two numbers would be a third colour).
   That took the picture file from page 1.98 to 1.85 of 2.09 million (21 bits): room for one more bike.
+  **At 2048 with hard edges they look ragged close up on foot** (seen, RSV4). So the RSV4's and the 636's are `.idx4` now: full 4096, borders smoothed first. Page 1.94; the crash that spoke for 2048 is closed in the loader.
+- **Smooth every baked design before it goes in the picture file** (`prep/smooth-designs.py`): the bake leaves staircase edges and specks, and the game shows each one from a metre away. Finished designs get an edge one dot wide.
+  Index pictures get smoothed borders with a mix only between neighbouring numbers (the game's own do that); between 0 and 2 a mix would be colour 1. Look at the result at 1:1 beside the old one: wider smoothing eats small lettering.
 - **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out; `design` puts something else there.
 - **Hide lists of mirrors** hang in slots of their own (5A323121 left, 70E8DE62 right). The builder knows them now.
 - **Tail tidy:** all three plate mounts have `plate_r` in their lists; the third is cut to a short bracket with its two indicators, and its own `mod_plate_r` lies inside the tank.
