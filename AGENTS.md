@@ -2738,4 +2738,4 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - One hander: left hand off the grip and out for a few seconds, then back. Pat: only from standing, left hand pats the top of the bike like an animal's head, then back to the grip. High chair: from the spreader, the legs come together
   and rest on top of the bike. A toe drag was only an example (needs ground contact and the bike's own swing).
 - High chair goes to the spreader (Triangle), stand (Square) or sitting (Circle, as there is no knee knocker from here; my choice of buttons). Its Cross stays open for a later move (user).
-- Open: what Cross does on a bike in the game (check before taking it).
+- Cross on a bike is the e-brake (user). `STANCE_BUTTONS` already switches `VEH_HANDBRAKE` off from the wheel-up to the landing, so it is free there. A Cross held from before the lift must not start a move: only a fresh press.
