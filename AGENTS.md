@@ -2737,4 +2737,5 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   - Sitting: knee, stand, spreader, **one hander**. Knee: sit, stand, **one hander**; no spreader. Stand: knee, sit, spreader, **pat the bike**. Spreader: knee, stand, sit (stays, "that animation looks fine"), **high chair**.
 - One hander: left hand off the grip and out for a few seconds, then back. Pat: only from standing, left hand pats the top of the bike like an animal's head, then back to the grip. High chair: from the spreader, the legs come together
   and rest on top of the bike. A toe drag was only an example (needs ground contact and the bike's own swing).
-- Open: what Cross does on a bike in the game (check before taking it); the way out of the high chair.
+- High chair goes to the spreader (Triangle), stand (Square) or sitting (Circle, as there is no knee knocker from here; my choice of buttons). Its Cross stays open for a later move (user).
+- Open: what Cross does on a bike in the game (check before taking it).
