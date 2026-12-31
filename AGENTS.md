@@ -2801,6 +2801,20 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - High chair goes to the spreader (Triangle), stand (Square) or sitting (Circle, as there is no knee knocker from here; my choice of buttons). Its Cross stays open for a later move (user).
 - Cross on a bike is the e-brake (user). `STANCE_BUTTONS` already switches `VEH_HANDBRAKE` off from the wheel-up to the landing, so it is free there. A Cross held from before the lift must not start a move: only a fresh press.
 
+### Batch 228 - RSV4 V2, the 636's own designs, and the shop crash (user, December 31, after both bikes in the game)
+
+- The user on the RSV4: "the headlights are in the wrong spot (the light itself not the housing), some letters on the aprilia design arent visible/cut off". On the 636: "it crashed scrolling through customizable liveries... the bottom of the list
+  crashed it", "most of the customizable ones did work but a few looked off".
+- **Crash:** the game's own texture streaming reads at index -1 when a full-size picture is asked for again while it loads (`+0xfd193`, the same place as the Fireblade's crash on December 30). Closed in the loader for every vehicle:
+  `crates/larp-hle/src/texstream.rs`, new `callhook::replace_code`. Checked: bytes and jumps of the build, a unit test of the replaced instructions (`cargo test -p larp-hle --lib texstream`), `cargo check -p larp`. If it comes back, look for the
+  "texture streaming:" line at the start of the play log first.
+- **Lights:** the glow points of the RSV4's headlights, high beams, day lights, front indicators and tail lamp lie in its lenses now (`light` lines in `rsv4.parts`; read back from the built table). The high beams glowed on the nose between the lamps.
+- **Letters:** "aprilia" whole on the tank (black/red/purple and the pattern made from it) and on the belly (lilac, black/red, black/gold), the big "a" whole on white/gold, X-Trenta's right belly, stray specks gone. The X-Trenta's very large letters on
+  nose and wings run off the panels by design and stay.
+- **636 patterns:** six carried two of the game's overlays (stripes, arrows, symbols) over ours; taken out. That these are the ones that "looked off" is a guess.
+- Pack: `SqueeGTA\rsv4-v2` (`build.py`, `pics.sh`), row in `CrxLocal.ps1` from the 636's, backup `own-cars-before-rsv4-v2`. All 834 model files are the 636 pack's, byte for byte. **Not seen in the game.**
+- Room: the picture file is at page 1.98 of 2.09 million. A bike takes 60,000 to 140,000: the next one needs smaller pictures (2048, as the game's own patterns are) or fewer.
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".

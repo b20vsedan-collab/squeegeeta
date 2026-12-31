@@ -146,6 +146,9 @@ The general rules are in [vehicle-modding.md](vehicle-modding.md#wraps-and-liver
 - Two pieces at the same depth (belly fairing and engine cover) make a ragged edge that changes with the camera. Move the outer one out by 2 mm.
 - Keep every panel's coordinates inside 0 to 1 on the sheet. What lies outside shows plain paint. Two halves as large as they fit on one 4096 picture give sharp small text; 2048 did not (seen).
 - **Two entries for one design are cheap:** Dinka Racer with the logos, Grease Nation Racer without. Same art, two pictures.
+- **Read every word on both sides of every livery** before a pack goes out, tank and belly from the side: a source's sheet can cut a name at a panel's edge (four of the RSV4's five: "ilia" on the tank). Draw such a name whole: take the one
+  complete word of the same source as a mask, lay it on a flat frame at a spot of the panel, and count how much of it lies on that panel (`rsv4-v1\whole.py`, `place.py`: must say 1.000).
+- **Overlays under the player's own designs:** `livery-records.cs` takes the game's repeating patterns out of field 4363C5D0 (8F7EB896 scales, 3C5A2849 stripes and arrows, 908F7F0A). 790E7AE7 there is an empty one and stays.
 - **The game's other liveries** are drawn for its own bike and land where the maps put them. Expect them to look off.
 
 ## Names in the shop
@@ -201,9 +204,9 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
   ("Finish Line") lets them through. Take the forced liveries out again: `preset <preset> <item> -`, `default <slot> <item> -`.
 - **What throws the default sticker out** is a piece of type 51AAB7C1 in a livery, with A814E988 + an item (F9C5B06D) or B5B07125 + a slot (EE36D320). Bikes that spawn by chance get theirs from the vehicle's own definition
   (FC1C7000, 1725B490): on the SFB 1000 it always picked one of the twelve patterns.
-- **A picture of one colour must be a small one** (64 x 64, streamed parts 0; `livery-pictures.cs` does it). Seen: scrolling the lettering colours crashed the game. The crash (`+0xfd193`, reading at index -1) is the
-  texture streamer giving parts back; its register rdx less r12, over 8, is the texture's place in the file: 1744, a silver of 4096 x 4096. All 12 were such. That the game's own small ones have no parts is in the files; why the
-  streamer lost count is a guess (a part of 800 bytes is there before the one before it is given back).
+- **The shop crash at `+0xfd193`** (scrolling through lettering colours on the Fireblade, through the player's own designs on the 636) is a hole in the game's own texture streaming: a picture asked for at full size again while its
+  last part is still loading is read at index -1. The loader closes it now (`crates/larp-hle/src/texstream.rs`; the log says "texture streaming: ..." at the start). The register rdx less r12, over 8, is the texture's place in the picture file,
+  so the entry that was on screen can be named. Pictures of one colour are kept at 64 x 64, streamed parts 0 (`livery-pictures.cs`): the game loads those whole. That was thought to be the cure at first; the 636's crash was an ordinary picture.
 - **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out; `design` puts something else there.
 - **Hide lists of mirrors** hang in slots of their own (5A323121 left, 70E8DE62 right). The builder knows them now.
 - **Tail tidy:** all three plate mounts have `plate_r` in their lists; the third is cut to a short bracket with its two indicators, and its own `mod_plate_r` lies inside the tank.
@@ -249,6 +252,12 @@ From RIDE 6 like the RSV4; the second model for one donor. Not yet seen in the g
 - **Fork reflectors** get the donor's bones `reflector` and `reflector_glass`: its front mudguards hide those, and the forks' `hide` lines name them too.
 - **A screen onto another nose** (`zx636-v1\moves.py`, `scr.py`): along the bike rear edge to rear edge and nose to nose, across by the half widths, up by the smoothed height difference of the two glasses. A polynomial through the heights curls at the top edge, where there is nothing to fit.
 - **Seats and pads:** same idea with three profiles along the bike (half width, edge height, middle height), the donor part's and the new bike's (`shell` in `moves.py`).
+
+## Where a lamp's glow is drawn
+
+Not at the lamp's bone or glass: the class registry has a list of points for every lamp, and the converter moves them all by the same step as the lens. That is wrong when the new lamp has another shape. Seen on the RSV4: the Alvino's one high beam
+in the middle became a lens in each lamp, and its glow sat halfway between them, on the painted nose. Print the points of the donor and the boxes of the new lenses (`rsv4-v1\hl2.py`), then set them in the `.parts` file:
+`light <lamp> x,y,z;x,y,z...` (metres, as many as the game has or fewer; `squeecars`). One lamp may have points on both sides, the game's own tail lamp does.
 
 ## Seats and tank for the wheelie poses
 

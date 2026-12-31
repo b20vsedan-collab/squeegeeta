@@ -28,7 +28,7 @@ foreach(var a in args.Skip(4)){var p=a.Split('=');
  int into=Record(Convert.ToUInt32(p[0],16));
  // <record>=~<index picture>: one whose colours the player picks. It stays as it is but for that picture; the game's pattern of scales under it goes, and its own logos.
  if(p[1][0]=='~'){BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+16),Convert.ToUInt64(p[1][1..],16));BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+24),0);
-  if(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(into+8))==0x8F7EB896EFF2D002)BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),0x790E7AE74F998CD9);
+  if(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(into+8)) is 0x8F7EB896EFF2D002 or 0x3C5A2849CB839E83 or 0x908F7F0A61B6ABD6)BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),0x790E7AE74F998CD9);
   Console.WriteLine($"{p[0]} at {into}: {Convert.ToHexString(data.AsSpan(into,64))}");continue;}
  ulong pic=Convert.ToUInt64(p[1].Split(':')[0],16),mask=p[1].Contains(':')?Convert.ToUInt64(p[1].Split(':')[1],16):pic+1;data.AsSpan(from+4,196).ToArray().CopyTo(data,into+4);
  BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+8),mask);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+16),0);BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(into+24),pic);Console.WriteLine($"{p[0]} at {into}: {Convert.ToHexString(data.AsSpan(into,64))}");}

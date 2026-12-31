@@ -117,12 +117,13 @@ foreach (var group in packs.GroupBy(p => p.Read.Manifest.Class))
     {
         byte[] table = stock;
         var said = mix.Count == 1 ? log : [];
-        foreach (var (id, _, manifest, files) in mix)
+        foreach (var (id, key, manifest, files) in mix)
         {
             var boxes = manifest.Entries.Select(e => Gta6VehicleResize.Box(files[e.File], e.Flags, e.Kind)).ToList();
             var shift = manifest.Shift is [var x, var y, var z] ? new Vector3(x, y, z) : Vector3.Zero;
             if (manifest.LampMoves.Count > 0 || manifest.Size != 1 || manifest.Along != 1 || shift != Vector3.Zero)
                 table = Gta6VehicleRegistry.MoveLights(table, id, manifest.LampMoves.ToDictionary(m => m.Key, m => new Vector3(m.Value[0], m.Value[1], m.Value[2])), false, said, manifest.Size, shift, manifest.Along);
+            foreach (var light in parts[key].Edits.Where(e => e[0] == "light")) table = Light(table, id, light[1], light[2]);
             table = Gta6VehicleRegistry.SetSize(table, id, boxes.Select(b => b.Low).Aggregate(Vector3.Min), boxes.Select(b => b.High).Aggregate(Vector3.Max),
                 manifest.WheelSizes.ToDictionary(w => w.Key, w => new Gta6VehicleWheel(w.Value[0], w.Value[1])), said);
         }
@@ -156,10 +157,33 @@ Console.WriteLine($"own.bin {own.Length:N0} bytes, {list.Count} lines, trailer {
         {
             case ["part", var entry, var model, var flags]: models.Add((entry, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, model)), Convert.ToUInt64(flags, 16))); break;
             case ["hide", var part, var bones]: hide.Add((Convert.ToUInt32(part, 16), [.. bones.Split(',').Select(OpenSix.Core.Hashing.GtaHash.Joaat)])); break;
-            case ["attach" or "model" or "kit" or "seat" or "modeldrop" or "liverydrop" or "modelreplace" or "livery" or "preset" or "design" or "designswap" or "default", ..] edit: edits.Add(edit); break;
+            case ["attach" or "model" or "kit" or "seat" or "light" or "modeldrop" or "liverydrop" or "modelreplace" or "livery" or "preset" or "design" or "designswap" or "default", ..] edit: edits.Add(edit); break;
             case ["label", ..]: labels.Add(l.Split(' ', 3)[1] + "\t" + l.Split(' ', 3)[2]); break;
         }
     return (models, hide, labels, edits);
+}
+
+// light <lamp> x,y,z;x,y,z...: the points the game draws a lamp's glow at, set one by one. The donor's shape can be wrong
+// for the new lamp: a single middle lamp whose glass became two lamps would glow halfway between them.
+byte[] Light(byte[] table, string vehicle, string lamp, string points)
+{
+    var pso = Gta6Pso.Load(table);
+    int At(Gta6PsoNode n) => pso.Blocks[n.Location.Block - 1].Offset + n.Location.Offset;
+    ulong name = Rpf9Names.Hash(vehicle);
+    var arch = Gta6PsoNode.Root(pso).Members().Select(m => m.Value).First(v => v.Member?.Offset == 0x28).Items()
+        .First(i => i.Structure?.Hash == 0x35113883 && BinaryPrimitives.ReadUInt64LittleEndian(table.AsSpan(At(i) + 8)) == name);
+    var place = arch.Field(0x25491BF3).Items().Single(p => p.Key.UInt32 == OpenSix.Core.Hashing.GtaHash.Joaat(lamp)).Value;
+    var rows = arch.Field(0xD54FAEAC).Items().ToList();
+    int first = (int)(place.UInt64 & 0xFFFF), count = (int)(place.UInt64 >> 16 & 0xFFFF);
+    var set = points.Split(';').Select(p => p.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray()).ToList();
+    if (set.Count > count || set.Any(p => p.Length != 3)) throw new Exception($"{lamp}: {set.Count} points, the game has {count}.");
+    var data = (byte[])table.Clone();
+    // The fourth number is the point's share of the way through the lamp's points.
+    for (int i = 0; i < set.Count; i++)
+        for (int k = 0; k < 4; k++)
+            BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(At(rows[first + i]) + 4 * k), k < 3 ? set[i][k] : (i + .5f) / set.Count);
+    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(At(place) + 2), (ushort)set.Count);
+    return data;
 }
 
 // The vehicles' information with the parts' lists of hidden bones, for every mix of the packs that have some.
@@ -185,7 +209,7 @@ void Hidden()
     {
         byte[] data = info.Extract(model); ulong flags = model.ResourceFlags!.Value;
         // attach <part model> <from> <to>: the bone it hangs on. model <from> <to>: the model a shop item shows. kit <kit> <items>: a full kit without those.
-        foreach (string[] edit in mix.SelectMany(k => parts[k].Edits).Where(e => e[0] != "seat"))
+        foreach (string[] edit in mix.SelectMany(k => parts[k].Edits).Where(e => e[0] is not ("seat" or "light")))
         {
             uint H(string s) => Convert.ToUInt32(s, 16); uint U(int i) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i));
             var found = Enumerable.Range(0, data.Length / 4 - 1).Select(i => i * 4).Where(i => U(i) == H(edit[1])).ToList();
