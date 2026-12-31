@@ -15,7 +15,8 @@ foreach(var a in args.Skip(4)){var p=a.Split('=');
  // id<paint ID>=<other ID>: that number of the model's gets the other's own material (12 bytes a number, and its place in the common list), so faces can have a colour no respray reaches.
  if(p[0].StartsWith("id")){int to_=int.Parse(p[0][2..]),of=int.Parse(p[1]);
   var tables=Enumerable.Range(0,data.Length/4-768).Select(k=>k*4).Where(k=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(k+4))==0xBBE2B9FD&&Enumerable.Range(0,256).All(n=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(k+12*n+4))==0xBBE2B9FD&&BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(k+12*n+8))==0xE4DF46D5)).ToList();
-  if(tables.Count!=1)throw new Exception($"{tables.Count} paint tables");int table=tables[0];
+  // (Some donors have more numbers right behind the 256: one long run, whose beginning is the table.)
+  if(tables.Count==0||tables[^1]-tables[0]!=12*(tables.Count-1))throw new Exception($"{tables.Count} paint tables");int table=tables[0];
   uint Of(int n)=>BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(table+12*n));ushort At(int k,int n)=>BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(k+2*n));
   // The places: 256 short numbers, the same for the same material and another for another.
   var places=Enumerable.Range(0,data.Length/8-64).Select(k=>k*8).Where(k=>Enumerable.Range(0,256).All(n=>At(k,n)<8192)&&Enumerable.Range(0,256).Select(n=>(Of(n),At(k,n))).Distinct().Count()==Enumerable.Range(0,256).Select(Of).Distinct().Count()&&Enumerable.Range(0,256).Select(n=>At(k,n)).Distinct().Count()==Enumerable.Range(0,256).Select(Of).Distinct().Count()).ToList();
