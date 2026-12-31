@@ -2628,4 +2628,18 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   is a shared stand-in: "does not take the joints' place" means that, and then the engine side is next.
 - **Spreader:** `M.JUMP`: he loads .15 s, both boots leave together, .34 s in the air straight from the pose before (no longer by way of the seat), lands and gives. Up is the world's up. The user's two example
   shorts could not be played here (only their preview pictures), so the timing is ours.
-- `Test-WheelieStanceRuntime.lua`: limbs hung elsewhere three ways, the jump from three poses at three pitches and three rates (`JUMP_HZ=60` for one rate, `SHOW=1` prints it). **Not seen in the game.**
+- `Test-WheelieStanceRuntime.lua`: limbs hung elsewhere three ways, the jump from three poses at three pitches and three rates (`JUMP_HZ=60` for one rate, `SHOW=1` prints it). **User: "the flicker is gone".** No word on the jump yet.
+
+### Batch 215 - All three poses offered in first person; the view stays on the road (user's clip of 14:51, December 30)
+
+- **Missing buttons, two causes.** (1) A pose is searched for on two of three ticks in first person (the third is the view's), and whose turn it was came from a count to three as well: the two kept step and one
+  pose lost EVERY turn until another was done. Now the next after the last that had one; the knee gets every second turn. (2) The body measured in first person sits askew (one leg is mirrored), so the knee landed
+  3 to 5 cm beside its spot in every candidate and height, legacy and middle all gave up. `advance_fit` moves the hips by the miss (up to 3 times, under 16 cm) and checks the whole pose again. Replayed with the
+  body measured in that clip: before none, after 28 steps (a good body: 16).
+- **View drifting while rolling.** In the clip the picture turns off the road to the side within a second and stays there. The game's camera hangs on the bike, and near upright a slight lean turns it far to the side.
+  The mailbox now also has `h<x>,<y>`, the way ridden (length = share: 0 seated, standing still, sliding or with the right stick moved, back a second after it); `along` in `wheelie_view.rs` turns the picture to it.
+  Second, smaller: the camera's place was measured on while we held it elsewhere; if the game answers with OUR place the eyes end up 15 cm off (test). What was measured seated now stands (`guard.camTime`).
+  That the game does answer so is not proven.
+- An old player with the new script would take the longer mailbox line as nothing: both come with the same update.
+- Tests: askew body, a knee that never fits, our own camera answered back, road and right stick in `Test-WheelieStanceRuntime.lua`; four new mailbox lines and `the_view_stays_on_the_road_while_the_bike_leans` in
+  `wheelie_view.rs`. **Not seen in the game.**

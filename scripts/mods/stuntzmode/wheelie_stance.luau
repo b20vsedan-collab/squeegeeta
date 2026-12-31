@@ -29,6 +29,7 @@ local lastLevel,levelled,viewTurn,viewTick=0,0,0,false
 -- The view is not dropped with everything else when a lift is cut short (a hop, a blip in
 -- the readings): it waits a moment for the next one, else it fell to the tank and back.
 local viewDue,eyesIn,airFor=nil,0,0
+local FITS={"knee","stand","knee","spread"} -- the knee takes the longest to find
 -- The seats' real heights by bike, and which modded bike is picked for which
 -- ("double=own.cbr600rr,..."), given by the launcher.
 local seatsOK,SEATS=pcall(require,"bike_seats")
@@ -250,6 +251,26 @@ local function getHands(b,f)
     end
     return h
 end
+-- The way she rides over the ground, for the view of a pose. The game hangs its camera on
+-- the bike, and the nearer the bike is to upright the more a slight lean turns it off the
+-- road. The right stick is hers: the view is let go while she looks round, and for a moment after.
+local travel,road,roadShare,lookedAt=v(0,0,0),nil,0,-9
+local function readRoad(f,before,dt)
+    travel=mul(travel,math.exp(-dt/.25))
+    if before then
+        local went=sub(f.p,before.p)
+        if len(went)<4 then travel=add(travel,v(went[1],went[2],0)) end
+    end
+    if I.pad_connected() and math.abs(I.pad_axis("RX") or 0)>.18 then lookedAt=clock end
+    local speed=len(travel)/.25
+    local way=speed>.5 and unit(travel) or nil
+    if way and dot(way,unit(v(f.y[1],f.y[2],0)) or way)<.5 then way=nil end -- sliding or rolling back
+    local want=way and M.clamp((speed-2)/3,0,1) or 0
+    if clock-lookedAt<1 then want=0 end
+    if way then road=way end
+    roadShare=roadShare+(want-roadShare)*(1-math.exp(-dt/(want<roadShare and .12 or .35)))
+end
+local lastRoad=v(0,0,0)
 local function publish(delta,level)
     -- VISE writes its own small atomic store. The renderer gates FP.
     -- 15 Hz while moving, 3 Hz heartbeat even at perfect balance.
@@ -258,13 +279,14 @@ local function publish(delta,level)
     if delta then
         if clock-lastWrite<0.065 then return end
         level=M.clamp(level or 0,0,1)
-        if lastCamera and len(sub(delta,lastCamera))<0.008 and math.abs(level-lastLevel)<.03 and clock-lastWrite<0.30 then return end
+        local along=road and mul(road,roadShare*eyesIn) or v(0,0,0)
+        if lastCamera and len(sub(along,lastRoad))<.004 and len(sub(delta,lastCamera))<0.008 and math.abs(level-lastLevel)<.03 and clock-lastWrite<0.30 then return end
         local n=len(delta)
         if n>1.1 then delta=mul(delta,1.1/n) end
         lastWrite=clock
-        local ok,accepted=pcall(vise.storage.set,"sq_wheelie_view",string.format("%.5f,%.5f,%.5f,@%d,r%.2f",delta[1],delta[2],delta[3],math.floor(clock*1000),level))
+        local ok,accepted=pcall(vise.storage.set,"sq_wheelie_view",string.format("%.5f,%.5f,%.5f,@%d,r%.2f,h%.4f,%.4f",delta[1],delta[2],delta[3],math.floor(clock*1000),level,along[1],along[2]))
         if ok and accepted~=false then
-            lastCamera=delta;lastLevel=level
+            lastCamera=delta;lastLevel=level;lastRoad=along
             if not viewLogged then
                 viewLogged=true
                 vise.log(string.format("Squeegeeta wheelie view: mailbox published %.3f,%.3f,%.3f m",delta[1],delta[2],delta[3]))
@@ -285,7 +307,14 @@ local function firstPerson()
     local ok,fp=pcall(native,"CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE","->b")
     return ok and fp==true
 end
+local viewMoved=-9
 local function cameraBase(f,before,dt,fp)
+    -- Its place on the bike is fixed. While we hold the view elsewhere the game may answer
+    -- with OUR place, so what was measured seated stands; a pose first seen from third
+    -- person has nothing measured yet and is looked at as before.
+    if eyesIn>.01 then viewMoved=clock end
+    if not camBase then guard.camTime=0 end
+    if clock-viewMoved<.5 and (guard.camTime or 0)>.6 then fp=false end
     local usual=add(rig.ref.Head.p,v(0,-.175,.04))
     camBase=camBase or usual
     if fp then
@@ -296,7 +325,7 @@ local function cameraBase(f,before,dt,fp)
                 local at=localPoint(b,cam);local d=len(sub(at,usual))
                 if d<off then best,off=at,d end
             end
-            if best then camBase=add(camBase,mul(sub(best,camBase),1-math.exp(-dt/(settledView and .8 or .25)))) end
+            if best then guard.camTime=(guard.camTime or 0)+dt;camBase=add(camBase,mul(sub(best,camBase),1-math.exp(-dt/(settledView and .8 or .25)))) end
         end
     end
     return camBase
@@ -745,6 +774,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local basisBefore=lastBasis;lastBasis=f
     if seatSpot and (seatSpot.ped~=p or seatSpot.bike~=b) then seatSpot=nil end
     noteBasis(f)
+    readRoad(f,basisBefore,dt)
     if not seatSpot and basisBefore and len(sub(basisBefore.p,f.p))<.01 then
         local at=vec("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS","h,v3->v3",p,0,0,0)
         if at then seatSpot={at=localPoint(f,at),ped=p,bike=b,when=clock} end
@@ -870,17 +900,18 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local standPending=balanced and not stand and not standDone and not state.landing and rootSupport~=false
     local spreadPending=balanced and not spread and not spreadDone and not state.landing and rootSupport~=false
     if viewTick then viewTick=false;kneePending,standPending,spreadPending=false,false,false end
-    fitTurn=(fitTurn+1)%3
     fitPulse=(fitPulse or 0)+1
     local fitWhilePosed=state.k+state.s+state.x>0
     local didFit=false
     -- Continue the missing stand fit even if the knee button was picked
     -- first. One fitting item every fourth posed frame; never run two
     -- expensive full-body solves in one posed callback.
-    local turn=fitTurn==0 and kneePending and "knee" or fitTurn==1 and standPending and "stand" or fitTurn==2 and spreadPending and "spread"
-        or kneePending and "knee" or standPending and "stand" or spreadPending and "spread"
+    -- The next one after the last that had its turn. A count to three kept step with the
+    -- view's own count to three: in first person one pose lost every single turn.
+    local waiting,turn,slot={knee=kneePending,stand=standPending,spread=spreadPending},nil,nil
+    for i=1,4 do local at=(fitTurn+i-1)%4+1;if not turn and waiting[FITS[at]] then turn,slot=FITS[at],at end end
     if turn=="spread" and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
-        didFit=true
+        didFit=true;fitTurn=slot
         if native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)~=0 then spreadDone=true
         elseif not spreadJob then
             spreadJob=M.begin_fit(rig,rear,designPitch,hands,"spread")
@@ -893,7 +924,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
         end
     elseif turn=="stand" and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
-        didFit=true
+        didFit=true;fitTurn=slot
         local passenger=native("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",b)
         if passenger~=0 then standDone=true
         elseif not standJob then
@@ -913,7 +944,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
         end
     elseif turn=="knee" and (not fitWhilePosed or (fitPulse%3==0 and dt<=.055)) then
-        didFit=true
+        didFit=true;fitTurn=slot
         -- Try the raised target, then the original proven fit, then a
         -- middle seat position if the first two fail. All are real limb IK, not
         -- forced poses. One work item per frame; don't spend the entire
