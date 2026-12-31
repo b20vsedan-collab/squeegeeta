@@ -2854,6 +2854,16 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Flamingo:** the thigh comes across with the shin; the ankle points as the leg goes back and draws up as it swings out (`solo.toe`).
 - Test: half of what it charged a tick was its own button check, now made once a name. The heaviest tick stays 89,100 of 90,000 (a pose being fitted). **Not seen in the game.**
 
+### Batch 233 - RSV4 and 636: liveries sharp close up (user, December 31)
+
+- The user: "when i get close to the bike in first person the quality really looks not good... the cbrs and other bikes we modded dont have this". Seen at the end of the clip of 14:57, on foot beside the RSV4, the Fireblade and the 636.
+- **Cause:** the designs in the player's own colours were cut to 2048 by taking every second dot (Batch 229), so every edge was a staircase; the baked liveries had hard edges and specks too. On two RSV4 designs the big "a" on the tank had a
+  notch: the box that takes out the small "aprilia" reached into it.
+- **Now:** all 17 liveries and 24 own-colour designs of both bikes go through `prep/smooth-designs.py`, the own-colour ones at full 4096 (`.idx4`). The "a" is whole. The Fireblade's own-colour designs are still 2048 with hard edges.
+- **Watch for the shop crash:** full size is back because the loader's guards (Batches 228, 229, 232) held in the user's last clips. If it returns, read the "texture streaming" lines first; `.idx` instead of `.idx4` goes back to 2048.
+- Not changed: the engine. Close up the game shows the `_mid` body, about 12,900 triangles there on the RSV4, 10,500 on the 636, 17,900 on the Fireblade (`_hi`: 39,400, 31,600, 44,000).
+- Pack `SqueeGTA\bikes-v5`, row in `CrxLocal.ps1` from `bikes-v4`'s, backup `own-cars-before-bikes-v5`. Only `own-picture.bin` differs; page 1.94 of 2.09 million: the next bike needs smaller pictures or fewer. **Not seen in the game.**
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".
