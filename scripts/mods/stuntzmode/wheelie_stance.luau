@@ -271,6 +271,10 @@ local function readRoad(f,before,dt)
     roadShare=roadShare+(want-roadShare)*(1-math.exp(-dt/(want<roadShare and .12 or .35)))
 end
 local lastRoad=v(0,0,0)
+-- Degrees the first-person look of a pose is lowered: the nose of the bike comes into the
+-- bottom of the picture (without it only the tip of the front tyre). Seated: not at all.
+local LOOK_DOWN=12
+local lastDown=0
 local function publish(delta,level)
     -- VISE writes its own small atomic store. The renderer gates FP.
     -- 15 Hz while moving, 3 Hz heartbeat even at perfect balance.
@@ -280,13 +284,14 @@ local function publish(delta,level)
         if clock-lastWrite<0.065 then return end
         level=M.clamp(level or 0,0,1)
         local along=road and mul(road,roadShare*eyesIn) or v(0,0,0)
-        if lastCamera and len(sub(along,lastRoad))<.004 and len(sub(delta,lastCamera))<0.008 and math.abs(level-lastLevel)<.03 and clock-lastWrite<0.30 then return end
+        local down=LOOK_DOWN*eyesIn
+        if lastCamera and math.abs(down-lastDown)<.2 and len(sub(along,lastRoad))<.004 and len(sub(delta,lastCamera))<0.008 and math.abs(level-lastLevel)<.03 and clock-lastWrite<0.30 then return end
         local n=len(delta)
         if n>1.1 then delta=mul(delta,1.1/n) end
         lastWrite=clock
-        local ok,accepted=pcall(vise.storage.set,"sq_wheelie_view",string.format("%.5f,%.5f,%.5f,@%d,r%.2f,h%.4f,%.4f",delta[1],delta[2],delta[3],math.floor(clock*1000),level,along[1],along[2]))
+        local ok,accepted=pcall(vise.storage.set,"sq_wheelie_view",string.format("%.5f,%.5f,%.5f,@%d,r%.2f,h%.4f,%.4f,d%.1f",delta[1],delta[2],delta[3],math.floor(clock*1000),level,along[1],along[2],down))
         if ok and accepted~=false then
-            lastCamera=delta;lastLevel=level;lastRoad=along
+            lastCamera=delta;lastLevel=level;lastRoad=along;lastDown=down
             if not viewLogged then
                 viewLogged=true
                 vise.log(string.format("Squeegeeta wheelie view: mailbox published %.3f,%.3f,%.3f m",delta[1],delta[2],delta[3]))

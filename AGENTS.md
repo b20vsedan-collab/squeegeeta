@@ -2643,3 +2643,13 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - An old player with the new script would take the longer mailbox line as nothing: both come with the same update.
 - Tests: askew body, a knee that never fits, our own camera answered back, road and right stick in `Test-WheelieStanceRuntime.lua`; four new mailbox lines and `the_view_stays_on_the_road_while_the_bike_leans` in
   `wheelie_view.rs`. **Not seen in the game.**
+
+### Batch 216 - Poses look down at the bike (user's clip of 17:10, December 30)
+
+- The user: no drift and no flicker any more, but "i only see my front tire", the top of the bike should show at the bottom of the screen. In the clip the horizon is at 60% of the height (the look is held 4 to 10
+  degrees up); the fairing starts about 11 degrees under the bottom edge standing and in the knee-knocker, the spreader has only its edge.
+- `LOOK_DOWN=12` in `wheelie_stance.luau` (degrees), sent as `d<degrees>` at the end of the mailbox line by the pose's share, taken off in `levelled`. Seated 0. To change the amount only that number is needed
+  (engine takes 0 to 30). By the clip's proportions the horizon comes to about half the height and the fairing into the bottom tenth to fifth. An old player takes the longer line as nothing; both come with one update.
+- `actual_file_mailbox_updates_only_the_eligible_camera` fails about 1 run in 20, before this change too: the file is read between its emptying and its writing, both in one tick of the file clock. In the game the
+  next heartbeat mends it.
+- **Not seen in the game.**

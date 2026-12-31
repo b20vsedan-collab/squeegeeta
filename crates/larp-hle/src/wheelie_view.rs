@@ -24,12 +24,14 @@ struct Sample {
     /// The way ridden over the ground (world x and y), as long as the view is to be turned
     /// to it: 0 not at all, 1 fully.
     road: [f32; 2],
+    /// Degrees the look is lowered by.
+    down: f32,
     at: Instant,
 }
 
-/// Offset, level, road.
-type Wish = [f32; 6];
-const NOTHING: Wish = [0.0; 6];
+/// Offset, level, road, down.
+type Wish = [f32; 7];
+const NOTHING: Wish = [0.0; 7];
 
 static INBOX: OnceLock<Mutex<Option<Sample>>> = OnceLock::new();
 static EASED: Mutex<Eased> = Mutex::new(Eased {
@@ -40,7 +42,7 @@ static EASED: Mutex<Eased> = Mutex::new(Eased {
 
 // VISE writes this exact string key into its own JSON object. The rest of
 // that object's user settings are irrelevant and must never be modified here.
-fn parse(text: &str) -> Option<(Vec3, f32, [f32; 2])> {
+fn parse(text: &str) -> Option<(Vec3, f32, [f32; 2], f32)> {
     let (_, rest) = text.split_once("\"sq_wheelie_view\"")?;
     let rest = rest
         .trim_start()
@@ -70,22 +72,27 @@ fn parse(text: &str) -> Option<(Vec3, f32, [f32; 2])> {
         ],
         None => [0.0; 2],
     };
+    let down = match items.next() {
+        Some(item) => item.strip_prefix('d')?.parse::<f32>().ok()?,
+        None => 0.0,
+    };
     if items.next().is_some()
         || !road.iter().all(|x| x.is_finite())
         || road[0].hypot(road[1]) > 1.01
         || !(0.0..=1.0).contains(&level)
+        || !(0.0..=30.0).contains(&down)
         || !v.iter().all(|x| x.is_finite())
         || v.iter().map(|x| x * x).sum::<f32>() > 1.101_f32.powi(2)
     {
         return None;
     }
-    Some((v, level, road))
+    Some((v, level, road, down))
 }
 
 fn fresh(sample: Option<Sample>, now: Instant) -> Wish {
     sample
         .filter(|s| now.saturating_duration_since(s.at) <= EXPIRES)
-        .map_or(NOTHING, |s| [s.value[0], s.value[1], s.value[2], s.level, s.road[0], s.road[1]])
+        .map_or(NOTHING, |s| [s.value[0], s.value[1], s.value[2], s.level, s.road[0], s.road[1], s.down])
 }
 
 struct Eased {
@@ -130,10 +137,10 @@ pub(crate) fn posing() -> bool {
 }
 
 /// The way to the rider's eyes, metres, how much of the lean to take out, and the way
-/// ridden, as long as the view is to be turned to it.
-pub(crate) fn offset(active: impl FnOnce() -> bool) -> (Vec3, f32, [f32; 2]) {
+/// ridden, as long as the view is to be turned to it, and the degrees to look lower by.
+pub(crate) fn offset(active: impl FnOnce() -> bool) -> (Vec3, f32, [f32; 2], f32) {
     let Some(inbox) = INBOX.get() else {
-        return (ZERO, 0.0, [0.0; 2]);
+        return (ZERO, 0.0, [0.0; 2], 0.0);
     };
     let now = Instant::now();
     let sample = inbox.try_lock().ok().map(|v| *v);
@@ -148,7 +155,7 @@ pub(crate) fn offset(active: impl FnOnce() -> bool) -> (Vec3, f32, [f32; 2]) {
         }
         eased.step(active(), target, now)
     });
-    ([v[0], v[1], v[2]], v[3], [v[4], v[5]])
+    ([v[0], v[1], v[2]], v[3], [v[4], v[5]], v[6])
 }
 
 fn dot(a: Vec3, b: Vec3) -> f32 {
@@ -203,10 +210,10 @@ fn held(angle: f32) -> f32 {
 }
 
 /// The camera's axes with its lean over the road taken out and its look held on the
-/// road ahead, both by `share`. The title hangs its first-person camera on the bike: up
+/// road ahead, `down` degrees lower than it would be, all by `share`. The title hangs its first-person camera on the bike: up
 /// on the back wheel a slight lean threw the horizon 40 degrees and more over and back
 /// within a second, and the view went up with the front wheel and came down with it.
-pub(crate) fn levelled([right, forward, up]: [Vec3; 3], share: f32) -> Option<[Vec3; 3]> {
+pub(crate) fn levelled([right, forward, up]: [Vec3; 3], share: f32, down: f32) -> Option<[Vec3; 3]> {
     let near = |a: f32, b: f32| (a - b).abs() < 0.01;
     let made = cross(right, forward);
     if share <= 0.0
@@ -239,7 +246,7 @@ pub(crate) fn levelled([right, forward, up]: [Vec3; 3], share: f32) -> Option<[V
     let lean = dot(right, above(angle)).atan2(dot(right, level));
     let limit = LEAN_LEFT.to_radians();
     let left = lean + ((lean * 0.25).clamp(-limit, limit) - lean) * share;
-    let angle = angle + (held(angle) - angle) * share;
+    let angle = angle + (held(angle) - down.to_radians() - angle) * share;
     let above = above(angle);
     let (sin, cos) = left.sin_cos();
     Some([
@@ -291,10 +298,11 @@ fn start_path(path: PathBuf) {
                     && let Ok(text) = fs::read_to_string(&path)
                 {
                     previous = Some(modified);
-                    let value = parse(&text).map(|(value, level, road)| Sample {
+                    let value = parse(&text).map(|(value, level, road, down)| Sample {
                         value,
                         level,
                         road,
+                        down,
                         at: Instant::now(),
                     });
                     if let Some(inbox) = INBOX.get()
@@ -315,19 +323,23 @@ mod tests {
     fn accepts_only_bounded_finite_triples() {
         assert_eq!(
             parse(r#"{"settings":{"on":true},"sq_wheelie_view":"-0.2,0.05,0.14"}"#),
-            Some(([-0.2, 0.05, 0.14], 0.0, [0.0; 2]))
+            Some(([-0.2, 0.05, 0.14], 0.0, [0.0; 2], 0.0))
         );
         assert_eq!(
             parse(r#"{"sq_wheelie_view":"-0.2,0.05,0.14,@12345"}"#),
-            Some(([-0.2, 0.05, 0.14], 0.0, [0.0; 2]))
+            Some(([-0.2, 0.05, 0.14], 0.0, [0.0; 2], 0.0))
         );
         assert_eq!(
             parse(r#"{"sq_wheelie_view":"-0.2,0.05,0.14,@12345,r0.80"}"#),
-            Some(([-0.2, 0.05, 0.14], 0.8, [0.0; 2]))
+            Some(([-0.2, 0.05, 0.14], 0.8, [0.0; 2], 0.0))
         );
         assert_eq!(
             parse(r#"{"sq_wheelie_view":"-0.2,0.05,0.14,@12345,r0.80,h0.6000,-0.8000"}"#),
-            Some(([-0.2, 0.05, 0.14], 0.8, [0.6, -0.8]))
+            Some(([-0.2, 0.05, 0.14], 0.8, [0.6, -0.8], 0.0))
+        );
+        assert_eq!(
+            parse(r#"{"sq_wheelie_view":"-0.2,0.05,0.14,@12345,r0.80,h0.6000,-0.8000,d12.0"}"#),
+            Some(([-0.2, 0.05, 0.14], 0.8, [0.6, -0.8], 12.0))
         );
         for bad in [
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r1.5"}"#,
@@ -335,6 +347,9 @@ mod tests {
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0.5"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h1.5,0"}"#,
             r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,0"}"#,
+            r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,d31"}"#,
+            r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,dNaN"}"#,
+            r#"{"sq_wheelie_view":"0.1,0,0,@123,r0.5,h0,0,d1,2"}"#,
             "{}",
             r#"{"sq_wheelie_view":"NaN,0,0"}"#,
             r#"{"sq_wheelie_view":"0.8,0.8,0"}"#,
@@ -353,9 +368,10 @@ mod tests {
             value: [0.2, 0.0, 0.0],
             level: 0.5,
             road: [0.0, 1.0],
+            down: 12.0,
             at: now,
         });
-        assert_eq!(fresh(s, now + Duration::from_millis(500)), [0.2, 0.0, 0.0, 0.5, 0.0, 1.0]);
+        assert_eq!(fresh(s, now + Duration::from_millis(500)), [0.2, 0.0, 0.0, 0.5, 0.0, 1.0, 12.0]);
         assert_eq!(fresh(s, now + Duration::from_millis(701)), NOTHING);
     }
     #[test]
@@ -400,7 +416,7 @@ mod tests {
     fn smooth_while_active_and_no_offset_on_camera_cut() {
         let now = Instant::now();
         let mut e = Eased { first: NOTHING, value: NOTHING, at: None };
-        let to = [0.2, 0.0, 0.0, 0.8, 0.0, 0.0];
+        let to = [0.2, 0.0, 0.0, 0.8, 0.0, 0.0, 12.0];
         let v = e.step(true, to, now);
         assert!(v[0] > 0.0 && v[0] < 0.2);
         assert_eq!(e.step(false, to, now + POLL), NOTHING);
@@ -417,7 +433,7 @@ mod tests {
         for frame in 0..180u32 {
             let ms = frame * 16;
             let step = (ms / 66 * 66) as f32 * 0.0005; // half a metre a second
-            let v = e.step(true, [step, 0.0, 0.0, 0.0, 0.0, 0.0], start + Duration::from_millis(ms.into()))[0];
+            let v = e.step(true, [step, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], start + Duration::from_millis(ms.into()))[0];
             if frame > 60 {
                 slow = slow.min(v - last);
                 fast = fast.max(v - last);
@@ -471,7 +487,7 @@ mod tests {
     fn the_horizon_is_held_and_the_look_kept() {
         for (yaw, lean) in [(0.3f32, 0.8f32), (-2.0, -0.7), (3.0, 0.2)] {
             let from = camera(yaw, 0.05, lean);
-            let made = levelled(from, 1.0).unwrap();
+            let made = levelled(from, 1.0, 0.0).unwrap();
             let want = (lean * 0.25).clamp(-LEAN_LEFT.to_radians(), LEAN_LEFT.to_radians());
             let right = camera(yaw, 0.05, want);
             for row in 0..3 {
@@ -479,17 +495,17 @@ mod tests {
                     assert!((made[row][i] - right[row][i]).abs() < 1e-4);
                 }
             }
-            assert!(levelled(from, 0.0).is_none());
+            assert!(levelled(from, 0.0, 0.0).is_none());
         }
         // Not three axes at right angles, or no horizon to hold: hands off.
-        assert!(levelled([[1.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.0, 0.0, 1.0]], 1.0).is_none());
+        assert!(levelled([[1.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.0, 0.0, 1.0]], 1.0, 0.0).is_none());
     }
 
     #[test]
     fn the_look_stays_on_the_road_while_the_bike_comes_up() {
         let mut last: Option<[Vec3; 3]> = None;
         for degrees in 0..=110 {
-            let made = levelled(camera(0.6, (degrees as f32).to_radians(), 0.0), 1.0).unwrap();
+            let made = levelled(camera(0.6, (degrees as f32).to_radians(), 0.0), 1.0, 0.0).unwrap();
             // Ahead, never up into the sky, upright, and without a jump on the way.
             assert!(made[1][2] < 10.5f32.to_radians().sin(), "{degrees}: {:?}", made[1]);
             assert!(made[2][2] > 0.97 && made[0][2].abs() < 1e-3);
@@ -500,17 +516,30 @@ mod tests {
             last = Some(made);
         }
         // A look about within the road ahead is the player's.
-        let free = levelled(camera(0.0, -0.3, 0.0), 1.0).unwrap();
+        let free = levelled(camera(0.0, -0.3, 0.0), 1.0, 0.0).unwrap();
         assert!((free[1][2] - (-0.3f32).sin()).abs() < 1e-4);
         // Fades in: a little share is a little change.
         let from = camera(0.2, 1.0, 0.3);
-        let made = levelled(from, 0.02).unwrap();
+        let made = levelled(from, 0.02, 0.0).unwrap();
         assert!((0..3).all(|r| (0..3).all(|i| (made[r][i] - from[r][i]).abs() < 0.04)));
         // Leant over and nearly straight up: still three axes at right angles.
         for (pitch, lean) in [(1.4f32, 0.5f32), (1.57, -0.8), (1.8, 0.4), (-1.5, 0.2)] {
-            let m = levelled(camera(1.0, pitch, lean), 1.0).unwrap();
+            let m = levelled(camera(1.0, pitch, lean), 1.0, 0.0).unwrap();
             assert!((dot(m[0], m[1])).abs() < 1e-4 && (dot(m[1], m[1]) - 1.0).abs() < 1e-4);
             assert!((0..3).all(|i| (cross(m[0], m[1])[i] - m[2][i]).abs() < 1e-4));
+        }
+    }
+
+    /// A pose looks lower by just so much, and no less upright for it.
+    #[test]
+    fn a_pose_looks_lower() {
+        let pitch = |a: [Vec3; 3]| a[1][2].asin().to_degrees();
+        for degrees in [0.0f32, 20.0, 65.0, 85.0] {
+            let from = camera(0.6, degrees.to_radians(), 0.2);
+            let (was, made) = (levelled(from, 1.0, 0.0).unwrap(), levelled(from, 1.0, 12.0).unwrap());
+            assert!((pitch(was) - pitch(made) - 12.0).abs() < 0.01, "{degrees}");
+            assert!((made[1][0] / made[1][1] - was[1][0] / was[1][1]).abs() < 1e-3);
+            assert!((0..3).all(|i| (cross(made[0], made[1])[i] - made[2][i]).abs() < 1e-4));
         }
     }
 

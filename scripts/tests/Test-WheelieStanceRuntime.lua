@@ -339,7 +339,7 @@ posed=nil;activeRows={} -- native TTL expires the grounded identity
 pitch=19;onground=false;step(1);assert(boneCoordCalls<=15,"wheel-up callback performs whole-body bone sampling")
 step(70) -- slow first lift used to capture the launch clip at 19 degrees
 pitch=60;lowFoot=true;step(10)
-lowFoot=false;step(38);assert(poseCount==warmCount and storage.sq_wheelie_view:match(',r[01]%.%d%d,h[-%d%.]+,[-%d%.]+$') and not next(activeRows),"stock sitting overridden")
+lowFoot=false;step(38);assert(poseCount==warmCount and storage.sq_wheelie_view:match(',r[01]%.%d%d,h[-%d%.]+,[-%d%.]+,d0%.0$') and not next(activeRows),"stock sitting overridden")
 -- The game's own Circle on a bike is a kick: both buttons are the stances' from the wheel-up on.
 assert(kick>=100 and handbrake==kick and jumpOff==kick,"the kick or the handbrake still answers Circle/Square before the prompts")
 local a=storage.sq_wheelie_view
@@ -397,7 +397,7 @@ local face=M.rotate(posed.Head.q,M.unit(M.v(.055267,.278055,-.000191)))
 assert(M.dot(face,forward)>.75,"head not facing the world horizon")
 pitch=60;step(18)
 local b=storage.sq_wheelie_view
-assert(b:match(",@%d+,r[%d%.]+,h[%d%.-]+,[%d%.-]+$"),"camera heartbeat missing")
+assert(b:match(",@%d+,r[%d%.]+,h[%d%.-]+,[%d%.-]+,d[%d%.]+$"),"camera heartbeat missing")
 -- In first person the view ends up at her eyes, wherever the game's camera sits.
 fp=true;step(120,1/60)
 do
@@ -727,10 +727,13 @@ end)();
  R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
  fp=true;posed=nil;activeRows={};bikeAt,riderAt=0,0;pitch=0;onground=true;step(120)
  local function go(n) for i=1,n do bikeAt=bikeAt+.2;riderAt=bikeAt;step(1) end end
- local function way() local x,y=storage.sq_wheelie_view:match(",h([%d%.-]+),([%d%.-]+)$");return tonumber(x),tonumber(y) end
+ local function way() local x,y=storage.sq_wheelie_view:match(",h([%d%.-]+),([%d%.-]+),d");return tonumber(x),tonumber(y) end
  pitch=9;go(20);pitch=60;onground=false;go(200)
  local x,y=way();assert(math.abs(x)+math.abs(y)<.01,"seated the view is the game's")
+ assert(storage.sq_wheelie_view:match(",d0%.0$"),"seated the look is lowered")
  squarePressed=true;go(150);x,y=way();assert(math.abs(x)<.01 and y>.97,"the view does not follow the road")
+ local function down() return tonumber(storage.sq_wheelie_view:match(",d([%d%.]+)$")) end
+ assert(math.abs(down()-12)<.3,"a pose does not look down at the bike")
  axes.RX=.8;go(40);x,y=way();assert(y<.05,"the right stick does not have the view")
  axes.RX=0;go(200);x,y=way();assert(y>.97,"the view does not come back to the road")
  step(60);x,y=way();assert(y<.4,"standing still there is no road to follow")
