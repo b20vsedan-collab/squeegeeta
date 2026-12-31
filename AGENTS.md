@@ -8,6 +8,8 @@ unresolved failures, and the next concrete step.
 
 - **Stable is `rtx3080-baseline`: the user's friend plays on it. Beta is the branch `beta`, Alpha is `alpha`.** The user picks one on the launcher's Testing tab ("Launcher version", "Switch and reload"), per PC.
 - **Something to be tried in the game first (poses, cameras, graphics, engine, new vehicles) goes to `beta`** (`alpha` for a second or riskier thing at the same time), **and to `rtx3080-baseline` only when the user says it is stable.** Say which one it is on.
+- **What story mode's Beta and Alpha are for (user): simple mods that do not break the story. No cheats, no save edits there.** Model conversions and scripts found elsewhere are tried there too; the user watches which build is on and
+  keeps out of missions with an untried script. So say with every test whether it is safe in a mission or only for free roam.
 - Before pushing a test: `git merge origin/rtx3080-baseline` into it, so a test is Stable plus the test. Promote with a merge of the test into `rtx3080-baseline`, then bring the other test up to it. All three only ever go forward:
   no force push, no rebase, no deleting (the launcher takes fast-forwards only). An idle test is brought up to Stable now and then.
 - The choice is the branch checked out (`scripts/Versions.ps1`; any other branch follows Stable). Going to a test keeps Stable's settings, cars, picture and mod settings in `squeegeeta-data\versions\stable`; leaving it puts them back and the
