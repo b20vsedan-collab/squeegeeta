@@ -9,7 +9,8 @@ The tools are in `scripts/car-tools/friend-pack`. No model, texture, game file o
 
 1. **Never pack by hand and never patch one pack.** Add the vehicle to `packs.json` and make *all* packs again with `make-pack.py`. Packs made together know each other.
 2. **Nothing is sent before `test-pack.py` says `ALL GOOD`.** "The files are in the zip" and "it installs" prove nothing: the pack of December 29 passed both and crashed the game.
-3. **Any order.** The friend may put the mods in and take them out in any order, twice, half, over an old version. No instruction may say "first this one, then that one". If one is needed, the installer is wrong.
+3. **Whatever else of ours is in stays in.** An installer adds its own vehicle and takes none away, whichever version the others are.
+   **Any order.** The friend may put the mods in and take them out in any order, twice, half, over an old version. No instruction may say "first this one, then that one". If one is needed, the installer is wrong.
 4. **One installer.** `Mod.ps1` is the same file in every pack. What differs is in `data\pack.txt`. A fix goes into the one file, and all packs are made again.
 5. **When one pack changes, send all of them again**, or at least every one the friend has. Same file names, so tell them to delete the old zips.
 6. **The friend's PC is not ours.** No car pack in front, no renamed shop entries, no VISE scripts, no launcher of ours. Whatever the vehicle needs from those must be in the pack or in its readme.
@@ -43,10 +44,10 @@ On the PC, in `Documents\ChatGPT\SqueeGTA` (the work folder). `friend-pack` ther
 6. Close the game (the installers refuse while it runs) and test. The real game folder is only read:
 
    ```bash
-   python -I friend-pack/tools/test-pack.py friend-pack/out D:/GTA6 friend-pack/scratch zx6r/share/old
+   python -I friend-pack/tools/test-pack.py friend-pack/out D:/GTA6 friend-pack/scratch friend-pack/before-dec30 friend-pack/before-fireblade-downloads zx6r/share/old
    ```
 
-   With three mods about 20 minutes and 6 GB on the drive, with four three times as many steps. Nothing may run that is called squeegta, larp or vodka. The last folder has the packs from before December 30 (leave it out if it is gone).
+   With three mods about 20 minutes and 6 GB on the drive, with four three times as many steps. Nothing may run that is called squeegta, larp or vodka. The last folders have older packs, as many as there are: **keep a copy of every version that went to a friend** and add its folder here. `open` at the end: the game may run meanwhile. `rest`: without the orders (two tests can run at once, in two scratch folders).
 7. `ALL GOOD`: copy the folders from `out` to `Downloads`. Keep pictures (`caps`) that are there. Then the text for the friend, below.
 
 ## What the friend has to be told
@@ -74,6 +75,8 @@ Ask for a picture of the installer's window (3-Check.cmd) and VODKA's **Copy dia
 | `levels validation failed, leaving stock data in use` | The game's files have a new date (moved, repaired): 1-Install.cmd again. Or all data together is over 4 GB |
 | "Another mod changed the game's vehicle stickers" | Another livery mod is in. Take it out or repair the game's files. Nothing was changed |
 | "don't know each other yet" | Packs made at different times: send all of them, made together |
+| One of my vehicles is gone after another went in | An installer from before December 31 took out an older copy. Run the newest 1-Install.cmd of the one that is gone |
+| "The ZFT version of one of these mods is in" | Both kinds at once. ZFT for all, or installers for all |
 | "change the same vehicle" | Two mods for one donor. Only one can be in |
 | "Close the game and its launcher first" | It is still running, perhaps in the background |
 
@@ -97,7 +100,12 @@ Uninstalling puts the original back. A file changed by somebody else is never ov
 
 **What was there comes back.** Another pack for the same loader goes to `friend-mods\before` after a question and comes back with the last mod out. The same for another build of the loader.
 
-**Packs from before December 30, 2026** (folder `friend-cars`, crash the game) are taken out by the new installer, whichever they are, and it says which ones to install anew.
+**An install never takes another of these mods out.** Packs from before December 30, 2026 (folder `friend-cars`) are taken over: their vehicles' data is the same as now, so only the lists around it are made
+again, from `data\older\<id>` (tags in today's way, the designs, checksums of the two data files it is good for). `make-older.py` made those once, into the work folder's `friend-pack/older`; `make-pack.py` puts
+them in every pack. Only a copy whose data isn't known can't stay; the installer says so. (Until December 31 the new installer removed all of them, the repaired ones from late December 29 too: a friend's
+working ZX-6R went when he put in a CBR, with one line of text about it.)
+
+**The ZFT (stream) version beside it.** Both kinds bring their own version of the same tables. If one of our folders is in the launcher's `packages`, `1-Install.cmd` says no and changes nothing (`streams` in `pack.txt`).
 
 ## What the test does
 
@@ -110,7 +118,8 @@ place the game would. It compares with the data that was packed. It does that af
 - another car pack and another loader there first
 - the game repaired with the mods in; the loader taken by an antivirus
 - another mod in the sticker file, before and after ours
-- the old crashing packs in five mixes, under each new one
+- older packs in five mixes, under each new one, for any number of folders with older packs (also of today's kind, made at another time): all others stay, and the uninstaller takes only its own
+- an old installer over new packs; an older copy that isn't known; the ZFT version beside it
 
 It can't see: how the vehicle looks, whether the friend's launcher loads native mods, and anything in the game itself.
 

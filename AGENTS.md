@@ -2772,3 +2772,13 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   and rest on top of the bike. A toe drag was only an example (needs ground contact and the bike's own swing).
 - High chair goes to the spreader (Triangle), stand (Square) or sitting (Circle, as there is no knee knocker from here; my choice of buttons). Its Cross stays open for a later move (user).
 - Cross on a bike is the e-brake (user). `STANCE_BUTTONS` already switches `VEH_HANDBRAKE` off from the wheel-up to the landing, so it is free there. A Cross held from before the lift must not start a move: only a fresh press.
+
+## Batch 225 - Friend packs: installing one takes no other out (December 31)
+
+The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".
+
+- **Cause (most likely, not confirmed on the friend's PC):** `Remove-Old` in `Mod.ps1` took out every pack of the `friend-cars` kind, with one line of text. The ones sent late on December 29 were already repaired and worked.
+- **Now** they are taken over (`Add-Older`, `data/older`, `make-older.py`). ZFT folder of ours in `packages`: the installer says no and changes nothing. Vehicles' data in the packs unchanged.
+- How it works and what the test covers now: docs/friend-packs.md. Work folder: `tools7`, `out7`, `older`; what was in Downloads: `before-dec31-downloads`.
+- **For later:** keep a copy of every version that went out and give its folder to `test-pack.py`.
+
