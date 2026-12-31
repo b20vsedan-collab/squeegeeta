@@ -395,7 +395,7 @@ $defaults = [ordered]@{
     Quality4 = 'quality'          # quality | ultraquality | balanced | performance | ultra | dlaa
     DlssModel = 'auto'            # auto | M | L | K | 0 (12-24: auto is K on RTX 20/30, whose cards lack the FP8 maths M is made for)
     Display = 'borderless'        # windowed | maximized | borderless
-    Resolution = ''               # '' (the title's) | 1080p | 1440p | 4k
+    Resolution = ''               # '' (the title's) | match (this PC's screen) | a Value of $SqSizes (SetupCheck.ps1)
     # The title's own cap is 30 (2026-12-08 log: 117 of 330 frame lines sat at 30 fps, none above): 60 by default,
     # as larp's own launch.ps1 and GIMZZY's do.
     FrameRate3 = '60'             # 30 | 40 | 60 | '' (the title's, 30) (12-24: 60, as the measured sessions are played)
@@ -558,7 +558,7 @@ function Set-PcSettings($s, $saved) {
         # Settings this PC has not saved yet: its own first ones and those of its card and processor, not the main PC's.
         $own = @{}
         foreach ($k in 'GpuPick', 'CpuPick') { if ($null -eq $saved -and $pcFirst -and $pcFirst.$k) { $s[$k] = [string]$pcFirst.$k } }
-        if ($s.GpuPick -and $s.GpuPick -ne 'other') { $v = Get-SqGpuValues $s.GpuPick (Get-SqScreenHeight); foreach ($k in $v.Keys) { $own[$k] = [string]$v[$k] } }
+        if ($s.GpuPick -and $s.GpuPick -ne 'other') { $v = Get-SqGpuValues $s.GpuPick (Get-SqScreenHeight) -ScreenWidth (Get-SqScreenWidth); foreach ($k in $v.Keys) { $own[$k] = [string]$v[$k] } }
         if ($s.CpuPick -and $s.CpuPick -ne 'other') { $v = Get-SqCpuValues $s.CpuPick; foreach ($k in $v.Keys) { $own[$k] = [string]$v[$k] } }
         if ($pcFirst) { foreach ($p in $pcFirst.PSObject.Properties) { $own[$p.Name] = [string]$p.Value } }
         foreach ($k in $own.Keys) { if ($s.Contains($k) -and ($null -eq $saved -or $null -eq $saved.PSObject.Properties[$k])) { $s[$k] = $own[$k] } }
@@ -1150,7 +1150,8 @@ function Start-Game($s, [scriptblock]$Say) {
         $picture.frame_generator = $Matches[1]
         $picture.frame_generation = "$($Matches[2])x"
     }
-    if ($s.Resolution) { $env_.LARP_RESOLUTION = $s.Resolution }
+    $size = Get-SqResolution $s.Resolution $gimzzy
+    if ($size) { $env_.LARP_RESOLUTION = $size }
     if ($gimzzy) { $env_.LARP_PERF_OVERLAY = $s.Overlay } else { Set-FpsCounter $data $s.Overlay }
     # The launcher's Controls tab writes controls.ini beside the game's settings: named, so it is the one read.
     $ctlFile = Join-Path $data '7952987A\controls.ini'
@@ -1895,7 +1896,7 @@ New-Page 'Play'
 Add-Section 'Picture'
 $console = Add-Choice 'Console version' @((Item 'Xbox Series S (faster)' 'series-s'), (Item 'Xbox Series X (heavier)' 'series-x')) $settings.Console "Which Xbox the game thinks it runs on.`nSeries S: faster.  Series X: more detail, and more work for the card and processor."
 $display = Add-Choice 'Window' @((Item 'Full screen (borderless)' 'borderless'), (Item 'Window' 'windowed'), (Item 'Maximized window' 'maximized')) $settings.Display 'How the game sits on your screen. Borderless lets you switch to other programs quickly.'
-$resolution = Add-Choice 'Screen size' @((Item 'Game default' ''), (Item '1920 x 1080' '1080p'), (Item '2560 x 1440' '1440p'), (Item '3840 x 2160 (4K)' '4k')) $settings.Resolution 'Size of the finished picture. Bigger is sharper and slower. Takes effect at the next start.'
+$resolution = Add-Choice 'Screen size' (@((Item 'Game default' ''), (Item 'Match my monitor' 'match')) + @($SqSizes | ForEach-Object { Item $_.Text $_.Value })) $settings.Resolution "Size of the finished picture. Bigger is sharper and slower; menus and the HUD stay the same size. Taken at the next start.`nUltrawide monitor: Match my monitor fills it without black bars. Keep an upscaler on there."
 $upscaler = Add-Choice 'Upscaler' @((Item 'NVIDIA DLSS (recommended)' 'dlss'), (Item 'AMD FSR' 'fsr'), (Item 'Off (built-in)' 'off')) $settings.Upscaler "Draws the game smaller, then enlarges it cleanly for more FPS.`nDLSS: NVIDIA RTX cards.  FSR: any card."
 $quality = Add-Choice 'Upscaler quality' @((Item 'Quality (recommended)' 'quality'), (Item 'Ultra quality (sharper)' 'ultraquality'), (Item 'Balanced' 'balanced'), (Item 'Performance' 'performance'), (Item 'Ultra performance' 'ultra'), (Item 'Native / DLAA (heaviest)' 'dlaa')) $settings.Quality4 "How big the game is drawn before enlarging, on each side:`nNative 100%.  Ultra quality 77%.  Quality 67%.  Balanced 58%.  Performance 50%.  Ultra performance 33%.`nThe graphics card is the limit in the city, so this is the strongest FPS setting."
 $modelRow = Add-Choice 'DLSS model' @((Item 'Automatic (recommended)' 'auto'), (Item 'M (newest, heaviest)' 'M'), (Item 'L' 'L'), (Item 'K (lighter on RTX 20 / 30)' 'K'), (Item 'NVIDIA default' '0')) $settings.DlssModel "Which DLSS version cleans up the picture. The drawing size stays the same.`nAutomatic: K on RTX 20 and 30, where M costs much more; M on RTX 40 and newer."
@@ -2541,18 +2542,18 @@ if ($script:hwRows) {
     if ($fullReflRow) { $script:hwTargets.FullReflections = $fullReflRow }
     $script:hwOwn = @{}
     foreach ($k in $script:hwTargets.Keys) { $script:hwOwn[$k] = [string]$script:hwTargets[$k].SelectedItem.Value }
-    $script:hwReflections = ''; $script:hwPc = $null; $script:hwScreen = 0
+    $script:hwReflections = ''; $script:hwPc = $null; $script:hwScreen = 0; $script:hwWide = 0
 }
 function Set-HardwareValues([string]$Part, [string]$Key) {
     if ($Part -eq 'Gpu') {
-        if (-not $script:hwScreen) { $script:hwScreen = Get-SqScreenHeight }
+        if (-not $script:hwScreen) { $script:hwScreen = Get-SqScreenHeight; $script:hwWide = Get-SqScreenWidth }
         $vram = 0; $name = ''
         if ($Key -eq 'other') {
             if (-not $script:hwPc) { $script:hwPc = Get-SqHardware }
             $g = $(if ($script:hwPc.Nvidia.Present) { $script:hwPc.Nvidia } else { $script:hwPc.Gpus | Select-Object -First 1 })
             if ($g) { $vram = $g.VramMB; $name = $g.Name }
         }
-        $values = Get-SqGpuValues $Key $script:hwScreen $vram $name
+        $values = Get-SqGpuValues $Key $script:hwScreen $vram $name $script:hwWide
     } else { $values = Get-SqCpuValues $Key }
     $own = -not $Key
     $changed = 0

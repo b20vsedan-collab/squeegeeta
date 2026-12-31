@@ -642,7 +642,9 @@ function Find-SqCpu([string]$Name) {
 # with Ultra quality (1.33 times the pixels), so about 21.5 ms whatever the size and 10.5 ms for Quality's pixels. Each
 # picture below as that card would take it; a card gets the best one its speed brings under 33.3 ms, 30 fps.
 # (Only the first two are measured.) 'other': the lightest that still looks like the game.
-function Get-SqGpuValues([string]$Key, [int]$ScreenHeight, [int]$VramMB = 0, [string]$Name = '') {
+# An ultrawide screen (width given) gets an ultrawide picture on every card: a 16:9 one would leave black bars.
+function Get-SqGpuValues([string]$Key, [int]$ScreenHeight, [int]$VramMB = 0, [string]$Name = '', [int]$ScreenWidth = 0) {
+    $wide = @(Get-SqWideSizes $ScreenWidth $ScreenHeight)
     $v = [ordered]@{ Console = 'series-s'; Resolution = ''; Upscaler = 'dlss'; Quality4 = 'quality'; DlssModel = 'auto'; FullReflections = '1'; FrameGen2 = 'off'; Reflex = 'on' }
     $g = $SqGpus | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
     if ($g) {
@@ -650,11 +652,19 @@ function Get-SqGpuValues([string]$Key, [int]$ScreenHeight, [int]$VramMB = 0, [st
         if ($ScreenHeight -ge 2160) { $steps += @{ R = '1440p'; Q = 'quality'; Ms = 41.7 }, @{ R = '4k'; Q = 'performance'; Ms = 49.0 }, @{ R = '4k'; Q = 'quality'; Ms = 67.0 } }
         elseif ($ScreenHeight -ge 1440) { $steps += @{ R = '1440p'; Q = 'quality'; Ms = 41.7 }, @{ R = '1440p'; Q = 'ultraquality'; Ms = 47.9 } }
         else { $steps += @{ R = ''; Q = 'dlaa'; Ms = 45.0 } }
+        if ($wide) {
+            # The times above as a line over the pixels drawn (1 = Quality at 1920x1080), the lightest first.
+            $steps = @(foreach ($z in $wide) { foreach ($q in @('performance', 0.5), @('balanced', 0.58), @('quality', (2 / 3)), @('ultraquality', 0.77)) {
+                @{ R = $z.Value; Q = $q[0]; Ms = 20.0 + 11.7 * $z.W * $z.H * $q[1] * $q[1] / (1280 * 720) }
+            } }) | Sort-Object { $_.Ms }
+            $v.Resolution = $steps[0].R; $v.Quality4 = $steps[0].Q
+        }
         foreach ($st in $steps) { if ($st.Ms / $g.Speed -le 33.3) { $v.Resolution = $st.R; $v.Quality4 = $st.Q } }
         $gb = $g.VramGB
     } else {
         $gb = [Math]::Round($VramMB / 1024)
         $v.Quality4 = 'balanced'; $v.FullReflections = '0'
+        if ($wide) { $v.Resolution = $wide[0].Value }
         if ($Name -and $Name -notmatch 'RTX') { $v.Upscaler = 'fsr'; $v.Reflex = $(if ($Name -match 'NVIDIA|GeForce') { 'on' } else { 'off' }) }
     }
     $v.StreamBudget2 = $(if ($gb -ge 20) { '10000' } elseif ($gb -ge 15) { '8000' } elseif ($gb -ge 11) { '6500' } elseif ($gb -ge 10) { '5000' } else { '3000' })
@@ -669,9 +679,77 @@ function Get-SqCpuValues([string]$Key) {
         default { return [ordered]@{ Crowd = '0.7'; Traffic = '0.7'; GameDetail2 = 'smart'; Governor5 = '30'; FrameRate3 = '30' } }
     }
 }
-# The height of the main screen in real pixels (Windows' display scaling aside).
-function Get-SqScreenHeight {
-    $h = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentVerticalResolution } | Sort-Object -Descending)
-    if ($h -and $h[0] -gt 0) { return $h[0] }
-    return 1080
+# The picture sizes the player has (crates/larp-game/src/settings.rs `resolution`), as the launcher keeps and shows them.
+# Old: the other engines (VODKA, GIMZZY) have it too.
+$SqSizes = @(
+    @{ Value = '720p'; W = 1280; H = 720; Old = $true; Text = '1280 x 720 (lightest)' }
+    @{ Value = '936p'; W = 1664; H = 936; Old = $true; Text = '1664 x 936' }
+    @{ Value = '1080p'; W = 1920; H = 1080; Old = $true; Text = '1920 x 1080' }
+    @{ Value = '1440p'; W = 2560; H = 1440; Old = $true; Text = '2560 x 1440' }
+    @{ Value = '4k'; W = 3840; H = 2160; Old = $true; Text = '3840 x 2160 (4K)' }
+    @{ Value = '2560x1080'; W = 2560; H = 1080; Old = $false; Text = '2560 x 1080 (ultrawide 21:9)' }
+    @{ Value = '3440x1440'; W = 3440; H = 1440; Old = $true; Text = '3440 x 1440 (ultrawide 21:9)' }
+    @{ Value = '3840x1600'; W = 3840; H = 1600; Old = $false; Text = '3840 x 1600 (ultrawide 24:10)' }
+    @{ Value = '3840x1080'; W = 3840; H = 1080; Old = $false; Text = '3840 x 1080 (super ultrawide 32:9)' }
+    @{ Value = '3840x1200'; W = 3840; H = 1200; Old = $true; Text = '3840 x 1200 (super ultrawide 32:10)' }
+    @{ Value = '5120x1440'; W = 5120; H = 1440; Old = $true; Text = '5120 x 1440 (super ultrawide 32:9)' }
+)
+# The size for a screen: its own, else of the sizes shaped like it (within 1%, else the nearest shape) the biggest that
+# is not over it. 5120x2160 gets 3440x1440 and 7680x2160 gets 5120x1440: the same shape, made bigger to fill the screen.
+function Get-SqFitSize([int]$Width, [int]$Height, [switch]$OldOnly) {
+    if ($Width -lt 1 -or $Height -lt 1) { return $null }
+    $all = @($SqSizes | Where-Object { $_.Old -or -not $OldOnly })
+    $off = { param($z) [Math]::Abs(($z.W / $z.H) / ($Width / $Height) - 1) }
+    $least = ($all | ForEach-Object { & $off $_ } | Measure-Object -Minimum).Minimum
+    $like = @($all | Where-Object { (& $off $_) -le [Math]::Max(0.01, $least + 0.0001) } | Sort-Object { $_.W * $_.H })
+    $in = @($like | Where-Object { $_.W -le $Width -and $_.H -le $Height })
+    if ($in) { return $in[-1] }
+    return $like[0]
 }
+# The sizes for an ultrawide screen, the smallest first; none for any other screen.
+function Get-SqWideSizes([int]$Width, [int]$Height) {
+    $fit = Get-SqFitSize $Width $Height
+    if (-not $fit -or $fit.W / $fit.H -lt 2) { return }
+    $SqSizes | Where-Object { $_.W -le $fit.W -and [Math]::Abs(($_.W / $_.H) / ($fit.W / $fit.H) - 1) -le 0.02 } | Sort-Object { $_.W * $_.H }
+}
+# What LARP_RESOLUTION gets for the launcher's Screen size: 'match' is this PC's screen, and an engine without a size
+# gets the nearest shape it has.
+function Get-SqResolution([string]$Value, [bool]$OldOnly = $false) {
+    if (-not $Value) { return '' }
+    if ($Value -eq 'match') { $w = Get-SqScreenWidth; $h = Get-SqScreenHeight }
+    else {
+        $z = $SqSizes | Where-Object { $_.Value -eq $Value } | Select-Object -First 1
+        if (-not $z -or $z.Old -or -not $OldOnly) { return $Value }
+        $w = $z.W; $h = $z.H
+    }
+    $fit = Get-SqFitSize $w $h -OldOnly:$OldOnly
+    if ($fit) { return $fit.Value }
+    return ''
+}
+# The main screen in real pixels (Windows' display scaling aside).
+function Get-SqScreenSize {
+    try {
+        if (-not ('SqScreen' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SqScreen {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int mode, byte[] into);
+    // DEVMODEW: 220 bytes, dmSize at 68, dmPelsWidth at 172, dmPelsHeight at 176; -1 is the mode in use, null the main screen.
+    public static int[] Size() {
+        var m = new byte[220]; m[68] = 220;
+        if (!EnumDisplaySettingsW(null, -1, m)) return new int[] { 0, 0 };
+        return new int[] { BitConverter.ToInt32(m, 172), BitConverter.ToInt32(m, 176) };
+    }
+}
+'@
+        }
+        $z = [SqScreen]::Size()
+        if ($z[0] -gt 0 -and $z[1] -gt 0) { return $z }
+    } catch { }
+    $c = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentVerticalResolution -gt 0 } | Sort-Object { [int]$_.CurrentVerticalResolution } -Descending | Select-Object -First 1
+    if ($c) { return @([int]$c.CurrentHorizontalResolution, [int]$c.CurrentVerticalResolution) }
+    return @(1920, 1080)
+}
+function Get-SqScreenWidth { (Get-SqScreenSize)[0] }
+function Get-SqScreenHeight { (Get-SqScreenSize)[1] }

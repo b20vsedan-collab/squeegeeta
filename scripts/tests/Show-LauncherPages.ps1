@@ -78,7 +78,7 @@ if ($script:hwRows) {
         for ($i = $row.Items.Count - 1; $i -ge 1; $i--) {
             $row.SelectedIndex = $i; $key = $row.Items[$i].Value
             if ($key -eq 'other') { continue }
-            $want = $(if ($part -eq 'Gpu') { Get-SqGpuValues $key $script:hwScreen } else { Get-SqCpuValues $key })
+            $want = $(if ($part -eq 'Gpu') { Get-SqGpuValues $key $script:hwScreen -ScreenWidth $script:hwWide } else { Get-SqCpuValues $key })
             foreach ($k in $want.Keys) { $t = $script:hwTargets[$k]; if ($t -and [string]$t.SelectedItem.Value -ne [string]$want[$k]) { $bad++; "profile $key, ${k}: row has '$($t.SelectedItem.Value)', want '$($want[$k])'" } }
         }
         $row.SelectedIndex = 0

@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 $scripts = Split-Path -Parent $PSScriptRoot; $here = Split-Path -Parent $scripts
 . (Join-Path $scripts 'SetupCheck.ps1')
 function Get-SqScreenHeight { 1440 }
+function Get-SqScreenWidth { 2560 }
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $scripts 'Squeegeeta.ps1'), [ref]$null, [ref]$null)
 $text = $ast.Extent.Text
 $a = $text.IndexOf('$defaults = [ordered]@{'); $b = $text.IndexOf('# ---- Playing ---'); if ($a -lt 0 -or $b -lt $a) { throw 'Settings part not found.' }

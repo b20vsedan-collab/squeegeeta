@@ -385,7 +385,9 @@ pub fn run(
 }
 
 fn uses_native_ultrawide(size: (u32, u32)) -> bool {
-    matches!(size, (3440, 1440) | (3840, 1200) | (5120, 1440))
+    // Squeegeeta: 3840x1600, 3840x1080 and 2560x1080 besides larp's three. No more pixels than 3840x2160:
+    // `larp_gpu::indirect` splits the final gather's dispatch in as many parts as that takes.
+    matches!(size, (2560, 1080) | (3440, 1440) | (3840, 1080 | 1200 | 1600) | (5120, 1440))
 }
 
 #[cfg(test)]
@@ -399,6 +401,9 @@ fn native_ultrawide_modes_are_explicit_startup_choices() {
         ("3840x1200", (3840, 1200)),
         ("3440x1440", (3440, 1440)),
         ("5120x1440", (5120, 1440)),
+        ("3840x1600", (3840, 1600)),
+        ("3840x1080", (3840, 1080)),
+        ("2560x1080", (2560, 1080)),
     ] {
         let choice = setting.choices.iter().find(|c| c.text == label);
         assert_eq!(choice.map(|c| size_of(c.value)), Some(size), "{label}");
@@ -406,6 +411,12 @@ fn native_ultrawide_modes_are_explicit_startup_choices() {
     }
     assert!(!uses_native_ultrawide((3840, 2160)));
     assert!(!uses_native_ultrawide((2560, 800)));
+    // Every size on the list wider than 16:9 is shown natively: a new one can't be forgotten above.
+    for choice in setting.choices {
+        let (w, h) = size_of(choice.value);
+        assert_eq!(uses_native_ultrawide((w, h)), w * 9 > h * 16, "{}", choice.text);
+        assert!(w * h <= 3840 * 2160, "{}", choice.text);
+    }
     assert!(setting.choices.iter().all(|c| c.text != "2560x800"));
 }
 

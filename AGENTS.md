@@ -2658,3 +2658,13 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - `actual_file_mailbox_updates_only_the_eligible_camera` fails about 1 run in 20, before this change too: the file is read between its emptying and its writing, both in one tick of the file clock. In the game the
   next heartbeat mends it.
 - **Not seen in the game.**
+
+### Batch 217 - Ultrawide screens (for the user's friend, December 31)
+
+- The player had native ultrawide output (`uses_native_ultrawide` in `run.rs`), the launcher only offered 16:9. New in the player: 3840x1600, 3840x1080, 2560x1080. The launcher's Screen size lists all sizes
+  (`$SqSizes`, SetupCheck.ps1) and `match` (the main screen, read at each start). `Test-ScreenSizes.ps1` compares the list with the player's.
+- No size has more pixels than 3840x2160: the final gather's split (`SPLIT` in `indirect.rs`) holds no more. 5120x2160 screens get 3440x1440, 7680x2160 gets 5120x1440: the same shape, scaled up. 16:10 screens
+  keep 16:9 with bars: a native 16:10 picture crops the sides of the menus (`interface_u_scale`).
+- **Menus and HUD don't shrink with a bigger picture**: the title lays them out on 3840x2160 always (`legacy_ui_size`), scaled to the picture's height. Windows' display scaling plays no part in it.
+- The hardware profile picked 16:9 by the screen's height; with the width it stays ultrawide on every card and lowers the quality instead. Times estimated from the 16:9 ones.
+- VODKA and GIMZZY get the nearest shape larp had. **Not seen on an ultrawide screen.**
