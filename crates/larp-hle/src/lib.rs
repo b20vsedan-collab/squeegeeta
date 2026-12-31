@@ -53,6 +53,7 @@ pub mod rrtitle;
 pub mod settings;
 pub mod weather;
 pub mod spatial_fallback;
+pub mod texstream;
 pub mod vehicle;
 pub mod actionnames;
 

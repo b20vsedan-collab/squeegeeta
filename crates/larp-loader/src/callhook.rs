@@ -228,6 +228,34 @@ pub unsafe fn patch_bytes(at: usize, expected: &[u8], new: &[u8]) -> Result<()> 
     unsafe { write_code(at, new) }
 }
 
+/// Runs `new` in place of the title's instructions at `at` (which must be
+/// `expected`, whole instructions of at least 5 bytes; refuses, changing
+/// nothing, otherwise), then goes on behind them. For a replacement that is
+/// longer than what it replaces. `new` is position independent, leaves the
+/// stack as it found it and may change what the replaced ones changed.
+///
+/// # Safety
+/// `at` is mapped title code that no thread runs yet, and no code jumps
+/// into the middle of `expected`.
+pub unsafe fn replace_code(at: usize, expected: &[u8], new: &[u8]) -> Result<()> {
+    if expected.len() < 5 {
+        bail!("{} bytes have no room for a jump", expected.len());
+    }
+    // SAFETY: the caller's mapped code.
+    let found = unsafe { std::slice::from_raw_parts(at as *const u8, expected.len()) };
+    if found != expected {
+        bail!("bytes at {at:#x} are {found:02x?}, expected {expected:02x?}");
+    }
+    let mut code = new.to_vec();
+    code.extend([0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip]
+    code.extend(((at + expected.len()) as u64).to_le_bytes());
+    let mut jump = vec![0xE9];
+    jump.extend(rel32(at + 5, place(at, &code)?)?);
+    jump.resize(expected.len(), 0x90);
+    // SAFETY: the caller's promise.
+    unsafe { write_code(at, &jump) }
+}
+
 /// The address of a stub that calls `after` (see the module); one per
 /// routine, made once.
 pub fn after_stub(after: After) -> Result<usize> {

@@ -332,6 +332,9 @@ pub fn run(
     // The gameplay camera's field of view (F10), before the title runs.
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::fov::install(&hash, image.base()) };
+    // The hole in the title's texture streaming that ended it in the vehicle shop, before the title runs.
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { larp_hle::texstream::install(&hash, image.base()) };
     crate::hooks::rain_height_range(&hash, image.base());
     crate::reflection_tiles::install(&hash, image.base());
     // The stuck weather (the `weather_fix` option, build 1.0.2.1 only), before the title runs.
