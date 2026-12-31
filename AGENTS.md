@@ -31,7 +31,7 @@ A fresh conversion; the first Fireblade pack (`fbshop`) and the separate `cbr100
 - **Names:** the SFB 1000 has a third label, 4E4EFE36, which the Scooter Bros app and "Jason's ..." in the shop use (found with `textfind`); it was not in `$sqCarLabels`. All of them say **CBR1000RR-R** now, "KD's SFB 1000" too.
   The Cars tab keeps "Honda CBR1000RR (Fireblade)". Tested in Test-StoryMods. **Not seen in the game.**
 - **Friend packs with the Fireblade (30 December):** source `fireblade-v1/packs6` now (V1.5: of the four packs only the Fireblade's contents changed), four mods made together (installer and stream version). The ZX-6R's designs file is made again: three of its masks were big pictures of one colour,
-  the kind that crashed the shop. All four: ALL GOOD on December 30 (71 steps between sets, old packs too), in Downloads with both installs in one zip. Names: `friend-pack/names/names4.txt`, `names/stock4`; stream output `stream-out4`. See docs/friend-packs.md.
+  the kind that crashed the shop. All four: ALL GOOD on December 30 (71 steps between sets, old packs too), in Downloads with both installs in one zip. Names: `friend-pack/names/names4.txt`, `names/stock4`; stream output `stream-out5`. V1.5: ALL GOOD again (`out5`, `test5.log`), only the Fireblade's replaced in Downloads (`to-downloads5.py`; the user's README there has no "Private copy" line: keep it so). See docs/friend-packs.md.
 - **Still to look at in the game:** the lettering without a livery and after a respray, under each livery, the customizable colours, traffic colours, flames, shadow, dash.
 - Open: the Carbon RS's 12 patterns still have the game's pictures on the ZX-6R; traffic may show them as patches.
 
