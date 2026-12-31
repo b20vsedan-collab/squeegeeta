@@ -80,6 +80,9 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 if (-not $CheckOnly) {
     if (Test-Path -LiteralPath (Join-Path $RepoDir '.git')) {
         Say 'Squeegeeta is there already: getting the latest...' 'Cyan'
+        # (On a test, this folder stays on it: the launcher's Testing tab goes back to Stable, with Stable's settings.)
+        $at = "$(& git -C $RepoDir rev-parse --abbrev-ref HEAD)"
+        if (-not $PSBoundParameters.ContainsKey('Branch') -and $at -in 'beta', 'alpha') { $Branch = $at }
         & git -C $RepoDir fetch --quiet origin $Branch
         & git -C $RepoDir checkout --quiet $Branch
         & git -C $RepoDir merge --ff-only --quiet "origin/$Branch"
