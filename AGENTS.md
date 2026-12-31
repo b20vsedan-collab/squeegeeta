@@ -2750,8 +2750,21 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Seated no row of ours runs. In a pose the four left arm rows (clavicle to hand) fade out by `guard.off`, so the game's arm shows on our body; the watch follows the live forearm; the left hand is not counted as a lost grip.
 - The log says .8 s after each press whether the game takes the button and how far the hand is from its grip. **Not seen in the game.**
 
+### Batch 224 - One hander, no hander, flamingo (from the user's three clips, December 31)
+
+- The clips: a red sport bike ("point, swing, let it hang"; at 14 s both hands off, left out, right up), a supermoto from behind (the left boot leaves the peg, goes out and back and hooks under it, THEN the hand lets go), a YZ450
+  (standing: bicep flex; then on the left leg, the right one kicked back level, out to his right, crossed behind to the left, about 1.6 s a swing).
+- **Cross = one hander**, a toggle, sitting, on the knee and standing: a loop until pressed again (`M.COMBO.sit`, `.stand` with the flex). Seated the boot braces first (.62 s), and goes back after the hand; not needed on the knee or feet (user).
+- **R3 = no hander**, sitting only (user's choice of button; L1 stays aim, "may be hilarious content to be able to shoot cops"; look behind is off while the wheel is up). **Circle while standing = flamingo** instead of the knee-knocker
+  (user); again puts the foot down, Square sits, Triangle spreader. The knee is reached from the seat only. Any button the user names may lose its normal job while the wheel is up (user).
+- **How** (`wheelie_pose_math.luau`): arms and the free leg are directions as the rider sees them (`M.ARMS`, `M.LEGS`), turned with the elbow as a hinge, blended joint by joint (`letgo`), so nothing stretches and the same numbers fit both riders.
+  To change a move, change those tables. In a pose they go through the solver (`hands.free`, `motion.solo`); seated the body stays the game's and only boot, arms, neck and watch are sent (`guard.sendSeated`).
+- Before another pose from the seat, hands and boot go back first; from the flamingo the foot comes down first (without that the leg whipped at 7.8 m/s, now 5.5).
+- **Open:** the log of Batch 223 shows the game's flip-off lifting the hand while sitting (.33 to .53 m off the grip), on the knee only .04: there it may not show. The user said "works well for now". **Not seen in the game.**
+
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
+- Done in Batch 224: one hander, no hander, flamingo. Left: pat the bike, high chair (each with a reference from the user first).
 - **Do not build yet:** first the user finishes testing the poses with Jason and Lucia, then sends reference clips for each new move. "Dont assume anything based on these descriptions."
 - Each pose offers only its own moves, and only those are in the prompts. Circle knee knocker, Square stand, Triangle spreader, Cross the pose's own fourth; the button of the pose one is in sits down.
   - Sitting: knee, stand, spreader, **one hander**. Knee: sit, stand, **one hander**; no spreader. Stand: knee, sit, spreader, **pat the bike**. Spreader: knee, stand, sit (stays, "that animation looks fine"), **high chair**.

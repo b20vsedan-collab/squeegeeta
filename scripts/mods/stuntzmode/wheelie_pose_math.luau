@@ -278,7 +278,148 @@ local function chain(r,out,a,b,c,tip,pole,tipq)
     out[c]=frame(tip,tipq or qmul(out[b].q,r.loc[c].q))
     return true
 end
-local function arms(r,out,hands)
+-- Hands off the grips, from the user's reference clips. Directions as the rider sees them, not
+-- the bike: x right, y ahead, z up in the world. Left side; the right one is mirrored.
+-- arm, forearm, palm ("in": towards where the elbow bends).
+M.ARMS={
+    hang={v(-.24,-.10,-.97),v(-.12,.14,-.98),v(1,0,0)},
+    back={v(-.36,-.44,-.82),v(-.26,-.24,-.93),v(1,0,0)},
+    ahead={v(-.26,.34,-.90),v(-.12,.86,-.50),v(1,0,0)},
+    point={v(-.97,-.10,-.02),v(-.97,.16,.04),v(0,0,-1)},
+    wave={v(-.95,-.12,.12),v(-.94,.18,.20),v(0,0,-1)},
+    flex={v(-.96,.10,.12),v(.52,.10,.85),"in"},
+    pump={v(-.95,.10,.20),v(.78,.12,.61),"in"},
+    high={v(-.56,.02,.83),v(-.36,.12,.92),v(1,0,0)},
+}
+-- What they do, one after the other: pose, seconds on the way there, seconds held. From `again` it repeats.
+M.COMBO={
+    sit={again=2,{"hang",.32,.10},{"point",.55,1.15},{"wave",.45,.35},{"hang",.60,.05},{"ahead",.42,0},{"back",.52,0},{"ahead",.52,0},{"hang",.40,.80}},
+    stand={again=2,{"hang",.30,0},{"flex",.55,.55},{"pump",.22,.10},{"flex",.24,.10},{"pump",.22,.75},{"hang",.60,.05},{"point",.60,.95},{"hang",.60,0},{"ahead",.42,0},{"back",.52,0},{"hang",.42,.45}},
+    noneL={again=2,{"hang",.30,0},{"point",.55,1.5},{"wave",.45,1.0},{"hang",.60,.70}},
+    noneR={again=2,{"hang",.30,0},{"high",.65,1.5},{"point",.55,.90},{"hang",.60,.70}},
+}
+local function limbs(r,s,name)
+    r.free=r.free or {}
+    local key=s..name
+    if r.free[key] then return r.free[key] end
+    local ref,m=r.ref,s=="L" and 1 or -1
+    local function side(d) return unit(v(d[1]*m,d[2],d[3])) end
+    local U,F,H=ref[s.."_UpperArm"],ref[s.."_Forearm"],ref[s.."_Hand"]
+    local want=M.ARMS[name]
+    local u,f=side(want[1]),side(want[2])
+    local d1,d2=unit(sub(F.p,U.p)),unit(sub(H.p,F.p))
+    -- An elbow is a hinge: it is turned so that it bends the way the rig's own does.
+    local h0,h=unit(cross(d1,d2)),unit(cross(u,f))
+    local function turned(q,d,h1,d1,h2)
+        return normq(qmul(qbasis(d1,h2,cross(d1,h2)),qmul(inv(qbasis(d,h1,cross(d,h1))),q)))
+    end
+    local uq=turned(U.q,d1,h0,u,h);local fq=turned(F.q,d2,h0,f,h)
+    -- The hand's own fingers and palm, read off it as it lies on the grip.
+    local palm=rotate(inv(H.q),v(0,0,-1));local finger=rotate(inv(H.q),v(-.1*m,1,-.1))
+    finger=unit(sub(finger,mul(palm,dot(finger,palm))))
+    local to=want[3]=="in" and cross(h,f) or side(want[3])
+    to=unit(sub(to,mul(f,dot(to,f))))
+    local hq=normq(qmul(qbasis(f,to,cross(f,to)),inv(qbasis(finger,palm,cross(finger,palm)))))
+    -- Half of the hand's turn is made by the forearm, as in life.
+    local plain=rotate(normq(qmul(fq,r.loc[s.."_Hand"].q)),palm);plain=unit(sub(plain,mul(f,dot(plain,f))))
+    if plain then fq=normq(qmul(axisq(f,.5*atan2(dot(f,cross(plain,to)),dot(plain,to))),fq)) end
+    r.free[key]={uq,fq,hq}
+    return r.free[key]
+end
+-- One arm of a combo after `t` seconds: three rotations, the rider's directions. The elbow comes
+-- after the shoulder and the hand after both, so that the arm swings.
+function M.combo(r,s,name,t)
+    local list=M.COMBO[name];local out={}
+    for joint=1,3 do
+        local at=math.max(0,t-(joint-1)*.055);local i,from=1,"hang"
+        while true do
+            local step=list[i]
+            if at<step[2]+step[3] then
+                local e=clamp(at/step[2],0,1);e=e*e*(3-2*e)
+                out[joint]=blendq(limbs(r,s,from)[joint],limbs(r,s,step[1])[joint],e)
+                break
+            end
+            at=at-step[2]-step[3];from=step[1];i=i+1
+            if i>#list then
+                i=list.again
+                local round=0;for n=i,#list do round=round+list[n][2]+list[n][3] end
+                at=at%round
+            end
+        end
+    end
+    return out
+end
+-- The arm let go of its grip: `g` 0 on it, 1 free. Joint by joint, so it never stretches.
+local function letgo(r,out,s,free,g,pitch)
+    if not free or g<=0 then return end
+    local parent=out[s.."_Clavicle"];local q0=parent.q
+    local lay=axisq(v(1,0,0),-rad(pitch))
+    local names={s.."_UpperArm",s.."_Forearm",s.."_Hand"}
+    local l={}
+    for i,n in ipairs(names) do
+        l[i]=localof(i==1 and parent or out[names[i-1]],out[n])
+        local q=qmul(lay,free[i])
+        l[i].q=blendq(l[i].q,normq(qmul(inv(q0),q)),g);q0=q
+    end
+    for i,n in ipairs(names) do out[n]=worldof(parent,l[i]);parent=out[n] end
+end
+function M.free_arm(r,s,clavicle,grip,free,g,pitch)
+    local out={}
+    out[s.."_Clavicle"]=clavicle;out[s.."_UpperArm"]=worldof(clavicle,r.loc[s.."_UpperArm"])
+    local a,b,c=s.."_UpperArm",s.."_Forearm",s.."_Hand"
+    -- Live, the shoulder can be a little too far from the grip measured before.
+    local most=.985*(length(sub(r.ref[b].p,r.ref[a].p))+length(sub(r.ref[c].p,r.ref[b].p)))
+    local d=sub(grip.p,out[a].p);local far=length(d)
+    local tip=far>most and add(out[a].p,mul(d,most/far)) or grip.p
+    if not chain(r,out,a,b,c,tip,r.ref[b].p,grip.q) then return nil end
+    letgo(r,out,s,free,g,pitch)
+    return out
+end
+-- The left boot off its peg, out and back, and hooked under it, so that he can pull himself
+-- to the bike with it. `t`: how far. Seated, on the hips as the game holds them.
+function M.brace(r,pelvis,t)
+    local ref=r.ref;local out={Pelvis=pelvis,L_Thigh=worldof(pelvis,r.loc.L_Thigh)}
+    local e=t*t*(3-2*t);local round=sin(math.pi*t)
+    local tip=add(ref.L_Foot.p,add(mul(v(-.01,-.045,-.13),e),mul(v(-.085,-.055,.01),round)))
+    local q=normq(qmul(axisq(v(1,0,0),rad(16*e-14*round)),ref.L_Foot.q))
+    if not chain(r,out,"L_Thigh","L_Calf","L_Foot",tip,add(ref.L_Calf.p,v(-.04*e,0,0)),q) then return nil end
+    return out
+end
+-- Standing on the left leg, the right one swings: back and up behind him, out to his side,
+-- behind the standing leg to the other side. Thigh and shin, the rider's directions.
+M.LEGS={
+    behind={v(.10,-.30,-.95),v(.04,-.88,-.47)},
+    kick={v(.10,-.81,-.58),v(.04,-.99,.10)},
+    out={v(.52,.14,-.84),v(.58,-.06,-.81)},
+    cross={v(.10,-.22,-.97),v(-.84,-.50,-.18)},
+}
+M.SWING={again=3,{"behind",.34,0},{"kick",.42,.45},{"behind",.38,0},{"out",.42,.12},{"behind",.34,0},{"cross",.40,.14},{"behind",.34,0},{"out",.42,.12},{"behind",.34,0},{"cross",.40,.55},{"behind",.30,0},{"kick",.40,.40}}
+function M.swing(t)
+    local out={}
+    for joint=1,2 do
+        local at=math.max(0,t-(joint-1)*.07);local i,from=1,"behind"
+        while true do
+            local step=M.SWING[i]
+            if at<step[2]+step[3] then
+                -- Through the middle without stopping there: a swing, not stations.
+                local e=clamp(at/step[2],0,1)
+                e=step[3]>0 and sin(e*math.pi/2) or 1-cos(e*math.pi/2)
+                out[joint]=unit(mix(M.LEGS[from][joint],M.LEGS[step[1]][joint],e))
+                break
+            end
+            at=at-step[2]-step[3];from=step[1];i=i+1
+            if i>#M.SWING then
+                i=M.SWING.again
+                local round=0;for n=i,#M.SWING do round=round+M.SWING[n][2]+M.SWING[n][3] end
+                at=at%round
+            end
+        end
+    end
+    -- How far he bows over the bars: with the leg up behind him.
+    out.bow=clamp((-out[2][2]-.70)/.28,0,1)*clamp((out[2][3]+.35)/.45,0,1)
+    return out
+end
+local function arms(r,out,hands,pitch)
     for _,s in ipairs({"L","R"}) do
         local a,b,c,cl=s.."_UpperArm",s.."_Forearm",s.."_Hand",s.."_Clavicle"
         local h=hands and hands[s] or r.ref[c]
@@ -300,6 +441,7 @@ local function arms(r,out,hands)
             end
         end
         if not chain(r,out,a,b,c,h.p,ref[b].p,h.q) then return false end
+        if hands and hands.free then letgo(r,out,s,hands.free[s],hands.g or 0,pitch or M.RIDE) end
     end
     return true
 end
@@ -784,10 +926,13 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
     bounce=add(bounce,v(0,0,hop*(1-leap)))
     if leap>0 then bounce=add(bounce,mul(v(0,sin(rad(pitch)),cos(rad(pitch))),motion.jump or 0)) end
     shift=add(shift,bounce)
+    -- On one leg: over the standing foot, and bowed as the other goes up behind.
+    local solo=type(motion)=="table" and motion.solo or nil
+    if solo then shift=add(shift,mul(v(-.045,0,0),solo.w)) end
     local torso=sub(ref.Head.p,ref.Spine0.p)
     -- The chest does not travel in step with the hips: it folds towards the
     -- bars while the legs are pushing and opens again as they arrive.
-    local fold=sin(math.pi*clamp(k,0,1))*7+(type(motion)=="table" and motion.crouch or 0)
+    local fold=sin(math.pi*clamp(k,0,1))*7+(type(motion)=="table" and motion.crouch or 0)+(solo and 15*solo.w*solo.bow or 0)
     local chest,over=rad(knock.angle+fold),rad(knock.side)
     local late=k*k*(3-2*k)*.35+k*.65
     local dir=mix(torso,mul(v(sin(over),sin(chest)*cos(over),cos(chest)*cos(over)),length(torso)),late)
@@ -854,6 +999,19 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
         -- In the jump the boots swing out level with the hips, where a knee that was under
         -- the leg would snap over it: it is drawn up in front of him instead.
         pole=add(pole,v(0,.4*between*kl*leap,0))
+        if solo and s=="R" and solo.w>0 then
+            local l1,l2=length(sub(ref[calf].p,ref[thigh].p)),length(sub(ref[boot].p,ref[calf].p))
+            local up,ahead=v(0,sin(rad(pitch)),cos(rad(pitch))),v(0,cos(rad(pitch)),-sin(rad(pitch)))
+            local function to(d) return add(v(d[1],0,0),add(mul(ahead,d[2]),mul(up,d[3]))) end
+            local w=solo.w
+            local knee=add(out[thigh].p,mul(to(solo[1]),l1))
+            local foot=add(knee,mul(to(solo[2]),l2))
+            -- Up off the seat first, then away.
+            tip=add(mix(tip,foot,w),mul(add(up,mul(ahead,-.8)),.07*4*w*(1-w)))
+            local span=sub(tip,out[thigh].p);local far=length(span)
+            if far>.995*(l1+l2) then tip=add(out[thigh].p,mul(span,.995*(l1+l2)/far)) end
+            pole=mix(pole,add(knee,mul(sub(knee,mix(out[thigh].p,foot,.5)),2)),w)
+        end
         local level=ref[boot].q
         if s=="R" then level=normq(qmul(axisq(v(1,0,0),rad(-10*clamp(brake or 0,0,1)*kl*onpeg)),level)) end
         if not chain(r,out,thigh,calf,boot,tip,pole,nil) then return nil end
@@ -886,9 +1044,15 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
                 q=blendq(q,target,w[i])
             end
         end
+        if solo and s=="R" and solo.w>0 then
+            -- The ankle hangs loose off the shin.
+            local shin=unit(sub(out[boot].p,out[calf].p));local toe=rotate(follow,toeLocal)
+            local off=unit(sub(toe,mul(shin,dot(toe,shin))))
+            if off then q=blendq(q,normq(qmul(arc(toe,add(mul(shin,math.cos(rad(58))),mul(off,sin(rad(58))))),follow)),solo.w) end
+        end
         out[boot].q=q
     end
-    if not arms(r,out,hands) then return nil end
+    if not arms(r,out,hands,pitch) then return nil end
     -- The neck hangs off the live chest from its native local joints, then the
     -- four joints share a turn towards where the rider looks. The look lags the
     -- bike and swings with it (M.live), so the head is carried, not pinned.
