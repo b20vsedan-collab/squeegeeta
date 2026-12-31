@@ -208,6 +208,10 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
 - **The shop crashes at `+0xfd193` and `+0x3e439b4`** (scrolling through lettering colours on the Fireblade, through the player's own designs on the 636) are holes in the game's own texture streaming: a request for parts that were asked for
   already, and a list of requests shorter than the game counted. The loader closes both (`crates/larp-hle/src/texstream.rs`; the play log says "texture streaming: ..." at the start and counts how often). Pictures of one colour are kept at
   64 x 64, streamed parts 0 (`livery-pictures.cs`): the game loads those whole.
+- **No words twice.** The bodywork's own black lettering always shows through a design in the player's colours (its number 0), never through a finished livery. So take the source livery's own names out of the index picture wherever the bodywork
+  has some, and stickers too: in three tones they are blank rectangles. Leave number 0 under the letters and a thin rim of the bike's colour round them, else black letters vanish on a dark ground. Check those designs with the body's
+  letters drawn on top; renders without them hid it (seen in game: "Kawasaki" under "Ninja", "RSV4" twice). A big initial or word that is the design itself stays.
+- **Also look at each livery's borders, not only its words:** baked ones came out ragged on the nose, with screws and scraps of cut-off stickers. Redraw such an edge as one line in the side view (position of each dot, not the sheet).
 - **Designs in the player's own colours are 2048, not 4096**, as every one of the game's is; of 4096 the game has almost none. `livery-pictures.cs` halves them by taking every second dot (a mix of two numbers would be a third colour).
   That took the picture file from page 1.98 to 1.85 of 2.09 million (21 bits): room for one more bike.
 - **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out; `design` puts something else there.

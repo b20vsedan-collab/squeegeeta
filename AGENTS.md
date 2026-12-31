@@ -2825,6 +2825,15 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Pictures:** the player's-own-colours designs of the Fireblade, RSV4 and 636 are 2048 like the game's own, a quarter of the data to load while scrolling; page 1.85 of 2.09 million.
 - Pack `SqueeGTA\zx636-v2`, row in `CrxLocal.ps1` from `rsv4-v2`'s, backup `own-cars-before-zx636-v2`. **Not seen in the game.** Open: which of the 24 patterns "looked off" (renders of all three drawn shapes look right).
 
+### Batch 230 - RSV4 and 636: every livery checked in the user's two clips (user, December 31)
+
+- The user: "i recorded 2 videos one of the 636 in the shop going through parts. one of the rsv4, check the liveries make sure they look accurate." The clips also show the crash guard at work: 7 requests passed over, the whole 636 list scrolled, no crash.
+- **636 race designs:** "Kawasaki" on the belly was cut at the lower edge with half a Pirelli sticker behind it: whole and higher now, sticker gone. White one side and coloured the other side of the nose, and the steep "Ninja" on the left, are the source's own.
+- **RSV4:** white/gold and lilac/red had a ragged edge at the nose; white/gold also dark specks, screws and a stray "1"; tricolour had scraps of cut stripes. Redrawn. Black/red got the nose edge too, black/gold is made from it.
+- **Player's-own-colours designs, both bikes:** names stood twice (the source livery's under the bodywork's black ones), stickers were blank rectangles. Taken out; a thin rim keeps the black letters readable. X-Trenta's large "a", "LIMITED" and wing words stay.
+- Red mirrors or fork feet under another livery are the sprayed colour of the shop's Mirror and Fork Material, not a livery fault.
+- Work: `fix3.py` in `rsv4-v1` and `zx636-v1` (before: `liv-v2`), pack `SqueeGTA\bikes-v3`, row in `CrxLocal.ps1` from `zx636-v2`'s, backup `own-cars-before-bikes-v3`. Only `own-picture.bin` differs. **Not seen in the game.**
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".
