@@ -649,7 +649,7 @@ end
 local function letGo(reason)
     clearPose()
     wanted=nil;settledAt=nil;poseReadback=nil;contactFailures=0
-    state.standing=false;state.k=0;state.s=0;state.x=0;state.target="seated"
+    state.standing=false;state.k=0;state.s=0;state.x=0;state.legs=nil;state.target="seated"
     vise.log("Squeegeeta wheelie stance: "..reason.."; seated, the buttons stay")
 end
 local function stopStanding(reason)
@@ -657,7 +657,7 @@ local function stopStanding(reason)
     local key=ped0 and N.handle_valid(ped0) and N.handle_valid(bike0) and modelKey(ped0,bike0)
     if key then proven[key]=nil end
     rootSupport=false;wanted=nil;knock=nil;fitJob=nil;stand=nil;standJob=nil;standDone=true;spread=nil;spreadJob=nil;spreadDone=true;rear=nil;settledAt=nil
-    state.unlocked=false;state.standing=false;state.k=0;state.s=0;state.x=0;state.target="seated";contactFailures=0
+    state.unlocked=false;state.standing=false;state.k=0;state.s=0;state.x=0;state.legs=nil;state.target="seated";contactFailures=0
     promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false
     vise.log("Squeegeeta wheelie stance: "..reason.."; stock seated body retained")
 end
@@ -1018,6 +1018,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         if wasTarget=="seated" and state.k+state.s+state.x<=.06 and not poseSent then
             local base=bonePoint(p,"ROOT",riderBase(p) or f)
             if base then for _,pose in pairs({knee=knock,stand=stand,spread=spread}) do pose.rootBase=base end end
+            -- And how the game holds the head just now: a pose starts from there and ends there.
+            local seen=boneFrame(p,"Head",riderBase(p) or f,false)
+            guard.head=seen and {q=seen.q,pitch=pitch} or guard.head
             life,lifeDt,jolt=M.new_life(),dt,0
         end
         vise.log("Squeegeeta wheelie stance: "..pressed.." button -> "..state.target)
@@ -1126,7 +1129,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             if guard.strikes>=3 then stopStanding(why.."; stance released for this lift") else letGo(why) end
             grossMisses,rootMisses=0,0
             publish(nil);lastSolved=nil;lastPoseWeight=0
-            state.fromK,state.fromS,state.fromX,state.tk,state.ts,state.tx=0,0,0,0,0,0
+            state.fromK,state.fromS,state.fromX,state.tk,state.ts,state.tx=0,0,0,0,0,0;state.fromL,state.fromR=nil,nil
             return
         end
     end
@@ -1142,6 +1145,11 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         state.recoveryLimit=lastPoseWeight
     elseif state.target~="seated" then state.recoveryLimit=nil end
     if state.recoveryLimit then poseWeight=math.min(poseWeight,state.recoveryLimit) end
+    -- What the game is told. Less than all of it blends with the bare riding clip, which
+    -- looks down at the tank: for the last tenth of a second of every change the head
+    -- bowed and then jumped up again. The solve itself comes from the seated body and goes
+    -- back to it, so it is given whole; only a pose that has failed is faded out here.
+    local service=state.recoveryLimit and math.min(1,(guard.given or 1)) or 1
     if mode=="standing" then
         local shared={}
         local rf=riderBase(p) or f
@@ -1166,7 +1174,9 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             motion.jump,motion.crouch,motion.leap=state.jump or 0,state.crouch or 0,state.leap or 0
             motion.lateL,motion.lateR=state.lateL or 1,state.lateR or 1
             local poses={}
-            for _,e in ipairs({{knock,state.k},{stand,state.s},{spread,state.x}}) do if e[1] and e[2]>0 then poses[#poses+1]=e end end
+            local L,R=state.legs and state.legs.L or state,state.legs and state.legs.R or state
+            for _,e in ipairs({{knock,state.k,L=L.k,R=R.k},{stand,state.s,L=L.s,R=R.s},{spread,state.x,L=L.x,R=R.x}}) do if e[1] and (e[2]>0 or e.L>0 or e.R>0) then poses[#poses+1]=e end end
+            motion.rest=guard.head
             local settled=poseWeight>.99 and (state.k==1 or state.s==1 or state.x==1)
             if hips.ok==nil and hips.sent and settled then
                 -- The first time ever: eased in over a settled pose, solved on the hips as
@@ -1184,7 +1194,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             end
             hips.sent=nil
             if hips.ok or hips.ok==nil and settled then hips.mix=math.min(1,hips.mix+dt*(hips.ok and 2 or .8)) end
-            shared.turns=hips.ok and hips.mix*poseWeight or nil
+            shared.turns=hips.ok and hips.mix*service or nil
             result=M.solve_poses(rig,shared.ROOT,state.lean,poses,pitch,hands,brake,shared,motion)
         end
         if result then
@@ -1198,6 +1208,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             if elapsed>.30 and state.target~="seated" then state.target="seated" end
             local fade=M.clamp(1-(elapsed-.30)/.35,0,1)
             poseWeight=math.min(poseWeight,lastPoseWeight,fade*fade*(3-2*fade))
+            service=math.min(service,(guard.given or 1),fade*fade*(3-2*fade))
             result=lastSolved
         else
             state.target="seated";mode="seated"
@@ -1222,7 +1233,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local wrist=watchRow(result)
     if wrist then rows[#rows+1]=wrist end
     if gearRows then for _,row in ipairs(gearRows) do rows[#rows+1]=row end end
-    local opts={weight=poseWeight,additive=false,ttl=130}
+    local opts={weight=service,additive=false,ttl=130}
     local ok,err
     if #rows>baseCount then
         local called,accepted,detail=pcall(P.set_many,p,rows,opts)
@@ -1235,7 +1246,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     else ok,err=P.set_many(p,rows,opts) end
     if not ok then fail(err or "pose service rejected batch");return end
     poseHandle,poseSent,poseMode=p,true,mode
-    lastPoseWeight=poseWeight
+    lastPoseWeight,guard.given=poseWeight,service
     bridgeWarm=true
     -- Only one refresh after the settled pose's helper check has evaluated.
     if gearRefreshPending=="applied" then

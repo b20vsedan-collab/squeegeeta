@@ -2706,3 +2706,17 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   swing there. Knee and stand unchanged ("pretty damn nailed").
 - The user's DVR clips can be broken at the front (stripes, `missing picture`) and fine later on: seek further in before giving up.
 - `Test-SpreaderLegs.lua` holds hips, thighs, and the order landing -> legs. **Not seen in the game.**
+
+### Batch 220 - From pose to pose: one foot always stands; the head no longer bows (user's clip of 20:43, December 30)
+
+- The user: "our main uncanny part now is the transitions", then "a weird head twitch in between pose swaps". **On `beta`, not on Stable.**
+- **Head, seen frame by frame:** for the last 0.12 s of every change to seated, and the first 0.1 s of every change from it, the head dropped to the tank and snapped up. Those are the frames in which the rows were sent
+  with a weight under 1. The pose service blends with the **bare riding clip**, which looks down; the game lifts the head itself only on a body without rows. So: **never fade a pose out by the service's weight.**
+  The solve starts and ends in the seated body anyway and is sent whole (`service` = 1); only a failed pose is still faded. The head comes from, and returns to, where the game held it at the press (`guard.head`,
+  turned with the pitch since then). `Test-WheelieStanceRuntime.lua` has such a bowing clip under the rows now.
+- **Legs, measured** (`Test-PoseChanges.lua`, the CBR rider's rig): between knee and stand nothing stood under the rider for 0.47 of 0.60 s, both knees out at once (the sweeps round the bike of both poses added up).
+  Now each leg has its own weights (`state.legs`) and its own part of the time (`M.STEPS`): up, hips push, left foot, then right; down, right foot to its peg, then left. From one place on the seat to the next there is
+  no sweep. Two steps take .72 to .78 s, one step as before.
+- **Out of the spreader** the body goes straight to the next pose and only the feet go by way of the pegs (`over_stand`, `over_knee`). Before, it stopped dead on the way to the seat (1.5 m/s in a frame at the head).
+- The neck's limits are eased (`reach`, `ahead`): hard ones jerked the head in and out of the spreader. Settled poses are otherwise the same.
+- Same script for both riders; the test also has a body of 94 %. `lua scripts/tests/Test-PoseChanges.lua <math file> <out file>` writes the joints of every change for drawing. **Not seen in the game.**

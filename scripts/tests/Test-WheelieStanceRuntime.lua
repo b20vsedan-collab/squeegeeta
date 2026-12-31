@@ -247,6 +247,9 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
          out[n]={p=M.add(stock.ROOT.p,d),q=q}
      else
          local l=rig.loc[n];local q=l.q
+         -- The bare riding clip under the rows looks down at the tank; the game itself
+         -- lifts the head only on a body without them. Any weight under 1 shows it.
+         if n=="Head" and activeRows.Spine0 then q=M.qmul(M.axisq(M.v(1,0,0),math.rad(-55)),q) end
          
      if n=="Pelvis" or n=="Spine_Root" then q=M.qmul(q,M.axisq(M.v(1,0,0),math.rad(sharedAngle))) end
          if row and row.rot then
@@ -460,7 +463,24 @@ for i=1,65 do
     assert(M.length(M.sub((posed or stock).ROOT.p,previousRoot))<.045,"seat transition root snapped")
     previousRoot=(posed or stock).ROOT.p
 end
-assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and storage.sq_wheelie_view:match(',r1%.00,h') and lowestWeight<.01,"same stance button did not ease to native seated")
+assert(has("KNEE-KNOCKER") and has("STAND UP") and not next(activeRows) and storage.sq_wheelie_view:match(',r1%.00,h'),"same stance button did not ease to native seated")
+assert(lowestWeight>.999,"a pose was blended with the bare riding clip: the head bows")
+-- Up from the seat and back down, pose to pose: the head turns evenly, also where the
+-- rows begin and end, and nothing jumps when they are let go.
+for _,hz in ipairs({30,60,120}) do for _,way in ipairs({{"knee"},{"stand"},{"knee","stand"},{"stand","knee"}}) do
+    local last,turned,moved=stock,0,0
+    local function follow(n) for i=1,n do step(1,1/hz);local now=posed or stock
+        turned=math.max(turned,M.angle(now.Head.q,last.Head.q)*hz)
+        for _,bone in ipairs({"ROOT","Head","L_Foot","R_Foot","L_Calf","R_Calf"}) do moved=math.max(moved,M.length(M.sub(now[bone].p,last[bone].p))*hz) end
+        last=now end end
+    local function press(what) if what=="knee" then pressed=true else squarePressed=true end end
+    for _,what in ipairs(way) do press(what);follow(hz) end
+    press(way[#way]);follow(hz)
+    assert(not next(activeRows),"not seated again after "..table.concat(way," and "))
+    if os.getenv("SHOW") then print(string.format("%3d Hz seated > %-12s > seated: head turns %.0f deg/s, fastest joint %.1f m/s",hz,table.concat(way," > "),turned,moved)) end
+    assert(turned<240,"the head twitches in a change: "..math.floor(turned).." deg/s")
+    assert(moved<7,"something jumps in a change")
+end end
 assert(not standSignal,"standing camera tilt leaked into stock seated")
 family="xbox";step(3);assert(has("KNEE-KNOCKER") and has("STAND UP"))
 squarePressed=true;step(65);assert(has("SIT DOWN") and has("KNEE-KNOCKER"),"Xbox X stand unavailable")
