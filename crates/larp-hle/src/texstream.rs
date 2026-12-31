@@ -98,7 +98,7 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
         }
     }
     let watch = std::thread::Builder::new().name("texstream".into()).spawn(|| {
-        let mut told = (0, 0);
+        let mut told = (0u32, 0u32);
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             let now = (UP_TO_DATE.load(Ordering::Relaxed), SHORT.load(Ordering::Relaxed));
