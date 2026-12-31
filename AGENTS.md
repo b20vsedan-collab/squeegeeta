@@ -2815,6 +2815,16 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Pack: `SqueeGTA\rsv4-v2` (`build.py`, `pics.sh`), row in `CrxLocal.ps1` from the 636's, backup `own-cars-before-rsv4-v2`. All 834 model files are the 636 pack's, byte for byte. **Not seen in the game.**
 - Room: the picture file is at page 1.98 of 2.09 million. A bike takes 60,000 to 140,000: the next one needs smaller pictures (2048, as the game's own patterns are) or fewer.
 
+### Batch 229 - 636 V2: the plate off the tail tidy, and the shop crash again (user, December 31)
+
+- The user: "one of the 636 customizable liveries crashed again but i got through more this time. also could you actually delete the plate completely from the tail tidy option". The RSV4 V2 was not tested because of the crash.
+- **Crash:** Batch 228's guard worked (its line is in the play log) and the game ended one step on, at `+0x3e439b4`: it took a request off an empty list. `texstream.rs` is now two guards in place of that one: a request for parts that were asked
+  for already is served without a command, and a count longer than its list is passed over. **Why the list runs short is not known**, so this may not be the last of it. The play log counts both ("requests passed over so far"); on the next
+  report read that line and `larp\data\7952987A\crashes.log` first. Two unit tests with the title's own instructions, `cargo check -p larp`.
+- **Plate:** the tidy's own hook (`mod_plate_r`) is inside the tank now, at every level. Three files of 834 differ from the pack before.
+- **Pictures:** the player's-own-colours designs of the Fireblade, RSV4 and 636 are 2048 like the game's own, a quarter of the data to load while scrolling; page 1.85 of 2.09 million.
+- Pack `SqueeGTA\zx636-v2`, row in `CrxLocal.ps1` from `rsv4-v2`'s, backup `own-cars-before-zx636-v2`. **Not seen in the game.** Open: which of the 24 patterns "looked off" (renders of all three drawn shapes look right).
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".

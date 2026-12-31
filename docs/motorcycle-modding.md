@@ -84,6 +84,7 @@ The CBR600RR's moves (metres, y forward, z up), as a first guess for the next sp
 - **Tail tidy (no plate):** the number plate is a shared part of its own on the bone `plate_r`. A plate mount whose list has `plate_r` too shows none: the game does
   it itself on the SFB1000 and the Blista. The third plate mount of the Double-T is that now, cut back to the arms that hold the tail lamp.
 
+  **Two plates to get rid of:** the bike's (`plate_r` in the part's `hide` line) and the part's own hook, the bone `mod_plate_r` in all its levels. Put that one deep in the tank (`mkparts.py`). Forgotten on the 636: the plate still hung there (seen).
 - **A part has bones of its own, and they must move with it.** The exhaust's flames come out of its `mod_exhaust` bones, the plate hangs from `mod_plate_r`, lamps glow at theirs. Moving only the
   mesh leaves the flames in the old place (seen: they came from under the tail lamp). `move-parts.cs` moves both; `flame` in its list gives the pipe's mouth for a shortened exhaust.
 
@@ -204,9 +205,11 @@ A GTA V model with a RIDE 6 bike of the same type as second source (paint, one e
   ("Finish Line") lets them through. Take the forced liveries out again: `preset <preset> <item> -`, `default <slot> <item> -`.
 - **What throws the default sticker out** is a piece of type 51AAB7C1 in a livery, with A814E988 + an item (F9C5B06D) or B5B07125 + a slot (EE36D320). Bikes that spawn by chance get theirs from the vehicle's own definition
   (FC1C7000, 1725B490): on the SFB 1000 it always picked one of the twelve patterns.
-- **The shop crash at `+0xfd193`** (scrolling through lettering colours on the Fireblade, through the player's own designs on the 636) is a hole in the game's own texture streaming: a picture asked for at full size again while its
-  last part is still loading is read at index -1. The loader closes it now (`crates/larp-hle/src/texstream.rs`; the log says "texture streaming: ..." at the start). The register rdx less r12, over 8, is the texture's place in the picture file,
-  so the entry that was on screen can be named. Pictures of one colour are kept at 64 x 64, streamed parts 0 (`livery-pictures.cs`): the game loads those whole. That was thought to be the cure at first; the 636's crash was an ordinary picture.
+- **The shop crashes at `+0xfd193` and `+0x3e439b4`** (scrolling through lettering colours on the Fireblade, through the player's own designs on the 636) are holes in the game's own texture streaming: a request for parts that were asked for
+  already, and a list of requests shorter than the game counted. The loader closes both (`crates/larp-hle/src/texstream.rs`; the play log says "texture streaming: ..." at the start and counts how often). Pictures of one colour are kept at
+  64 x 64, streamed parts 0 (`livery-pictures.cs`): the game loads those whole.
+- **Designs in the player's own colours are 2048, not 4096**, as every one of the game's is; of 4096 the game has almost none. `livery-pictures.cs` halves them by taking every second dot (a mix of two numbers would be a third colour).
+  That took the picture file from page 1.98 to 1.85 of 2.09 million (21 bits): room for one more bike.
 - **The donor's name is a sticker** (item 0C5CF9A9, slot 2B768E01, "SFB1000" on both sides), as are the numbers of some patterns. `liverydrop <item> <pieces> [slot]` with the item's slot takes them out; `design` puts something else there.
 - **Hide lists of mirrors** hang in slots of their own (5A323121 left, 70E8DE62 right). The builder knows them now.
 - **Tail tidy:** all three plate mounts have `plate_r` in their lists; the third is cut to a short bracket with its two indicators, and its own `mod_plate_r` lies inside the tank.

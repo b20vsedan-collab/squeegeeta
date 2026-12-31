@@ -7,18 +7,21 @@ using System.Runtime.InteropServices; using OpenSix.Core.Formats.Gta6;
 const string file="ttdb_vehicles_loose_1_1.ttpf",other="ttdb_vehicles_loose_1_1.ttpf";
 var (game,outp,size)=(args[0],args[1],int.Parse(args[2]));string src=$"{game}/data/ttdb/vehicles/{file}",tmp=outp+".ttpf";File.Copy(src,tmp,true);File.SetAttributes(tmp,FileAttributes.Normal);
 var like=Gta6TexturePack.Open($"{game}/data/ttdb/vehicles/{other}").ShapeOf(0x13E05EA67884F5DB)!;
+// The player's own colours: 2048 like the game's own index pictures. Every second dot, never a mix: the dots are numbers.
+var half=Gta6TexturePack.Open(src).ShapeOf(0x000DD1F79FD7DF89)!;
+static byte[] Half(byte[] s,int side){var o=new byte[s.Length/4];for(int y=0;y<side/2;y++)for(int x=0;x<side/2;x++)Array.Copy(s,(y*2*side+x*2)*4,o,(y*side/2+x)*4,4);return o;}
 Gta6TextureShape Shape(byte dxgi)=>like with{Texture=like.Texture with{DxgiFormat=dxgi},A=like.A&~(0x7FUL<<35)|(ulong)dxgi<<35};
 var add=new List<(ulong,byte[],int,int)>();var shapes=new Dictionary<ulong,Gta6TextureShape>();
 // One colour all over: a small picture of the kind the game loads whole (64 x 64, no streamed parts). As a big one it crashed the game's streaming.
 var little=Gta6TexturePack.Open(src).Textures.Where(t=>t.Width==64&&t.Height==64&&t.DxgiFormat==98&&t.Dimension==1&&t.Depth==1&&!t.IsArray).Select(t=>Gta6TexturePack.Open(src).ShapeOf(t.Hash)!).First(s=>(s.A>>32&7)==0);
 Gta6TextureShape Little(byte dxgi)=>little with{Texture=little.Texture with{DxgiFormat=dxgi},A=little.A&~(0x7FUL<<35)|(ulong)dxgi<<35};
 void Add(ulong id,byte[] px,int side,byte dxgi){bool one=true;for(int i=4;i<px.Length&&one;i+=4)one=px[i]==px[0]&&px[i+1]==px[1]&&px[i+2]==px[2];
- if(one){add!.Add((id,px[..(64*64*4)],64,64));shapes![id]=Little(dxgi);Console.WriteLine($"{id:X} one colour");}else{add!.Add((id,px,side,side));shapes![id]=Shape(dxgi);}}
+ if(one){add!.Add((id,px[..(64*64*4)],64,64));shapes![id]=Little(dxgi);Console.WriteLine($"{id:X} one colour");}else{add!.Add((id,px,side,side));shapes![id]=side==2048&&dxgi==98?half:Shape(dxgi);}}
 Console.WriteLine($"like {like.Texture} A {like.A:X16} -> {Shape(99).A:X16} {Shape(98).A:X16}");
 
 foreach(var a in args.Skip(3)){var p=a.Split('=',2);ulong id=Convert.ToUInt64(p[0],16);var s=File.ReadAllBytes(p[1]);int side=(int)Math.Sqrt(s.Length/4);bool flat=side<size;var c=new byte[s.Length];var m=new byte[s.Length];
  for(int i=0;i<s.Length;i+=4){c[i]=s[i+2];c[i+1]=s[i+1];c[i+2]=s[i];c[i+3]=255;m[i]=24;m[i+1]=255;m[i+2]=s[i+3];m[i+3]=255;}
- if(p[1].EndsWith(".idx")){Add(id,c,side,98);continue;}
+ if(p[1].EndsWith(".idx")){if(side==4096){c=Half(c,side);side=2048;}Add(id,c,side,98);continue;}
  Add(id,c,side,99);if(flat)continue;Add(id+1,m,size,98);}
 var before=Gta6TexturePack.Open(src);foreach(var (id,_,_,_) in add)if(before.Find(id)!=null)throw new Exception($"{id:X} is taken");
 foreach(var l in Gta6TexturePack.AddTextures(tmp,add,shapes:shapes))Console.WriteLine(l);
