@@ -234,6 +234,10 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $n3 = [IO.File]::ReadAllText($nf); $c3 = [IO.File]::ReadAllText($nc)
     Check 'R34: all three native Elegy label hashes, existing Double-T unchanged' ($n3.Contains('{ 0x6C96B42C, "Nissan R34 Skyline" }') -and $n3.Contains('{ 0x0BBA2261, "R34 Skyline" }') -and $n3.Contains('{ 0xF856EFDB, "R34 Skyline" }') -and $n3.Contains('{ 0x9C669788, "CBR600RR" }'))
     Check 'R34: Real Florida conflicting labels suppressed only while selected' (@($c3 -split "`n" | Where-Object { $_ -match '^--sq .*0x(6C96B42C|0BBA2261|F856EFDB)' }).Count -eq 3)
+    # The SFB 1000's three names (the last is the Scooter Bros app's) and the story's own one.
+    Add-Content "$no\own-cars.txt" "sfb1000`tfireblade`tHonda CBR1000RR (Fireblade)`tredirect AA 11 22 x"
+    Set-SqCarNames $nb @('sfb1000=own.fireblade') $true $true; $n4 = [IO.File]::ReadAllText($nf)
+    Check 'Fireblade: CBR1000RR-R on every SFB 1000 label, the phone''s too' ($n4.Contains('{ 0xDB32E778, "Honda CBR1000RR-R" }') -and $n4.Contains('{ 0x0881C14E, "CBR1000RR-R" }') -and $n4.Contains('{ 0x4E4EFE36, "CBR1000RR-R" }') -and $n4.Contains('{ 0xC18D5CFB, "KD''s CBR1000RR-R" }'))
     Set-SqCarNames $nb @('double=own.cbr') $true $true
     Check 'stock Elegy: no R34 names when the swap is unselected' (-not [IO.File]::ReadAllText($nf).Contains('R34 Skyline') -and -not ([IO.File]::ReadAllText($nc) -match '(?m)^--sq .*0x(6C96B42C|0BBA2261|F856EFDB)'))
     Set-SqCarNames $nb @('elegy=own.r34') $false $false
