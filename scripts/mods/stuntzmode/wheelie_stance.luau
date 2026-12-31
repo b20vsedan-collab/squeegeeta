@@ -979,6 +979,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         return
     end
     local hands=getHands(b,f)
+    if balanced and rig and guard.g<=0 and guard.off<=0 and not (fitJob or standJob or spreadJob) then guard.readFinger(p,f) end
     if hands and guard.g>0 and guard.kind then
         -- One hand leaves after the other, and is back before it.
         local gs={}
@@ -988,6 +989,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         if guard.kind=="none" then for _,s in ipairs({"L","R"}) do hands.free[s]=M.combo(rig,s,"none"..s,guard.at,guard.limb,dt) end
         else hands.free.L=M.combo(rig,"L",state.s>.5 and "stand" or "sit",guard.at,guard.limb,dt) end
     end
+    if hands and hands.free then guard.sendFingers(p,hands) end
     if hands and rig then
         -- The leg, and what his back and shoulders do about it all.
         if guard.one>0 then guard.leg=M.swing(guard.swing,guard.limb,dt);guard.leg.w=guard.one*guard.one*(3-2*guard.one)*M.clamp(state.s,0,1)
@@ -1443,6 +1445,75 @@ end
 -- Do not carry a previous session's head displacement into a new ride.
 pcall(vise.storage.remove,"sq_wheelie_view")
 guard.arm={L_Clavicle=true,L_UpperArm=true,L_Forearm=true,L_Hand=true}
+-- The fingers, by the names and numbers the game gives them (a hash of the name). Read once for a rider and
+-- bike, a finger a tick, while the hand is on its grip; opened as the arm is off it (M.OPEN). A batch of their own: if the game
+-- does not take it the hands stay fists, as they were, and nothing else is lost.
+guard.fingers={}
+function guard.tag(name)
+    local h=0
+    for i=1,#name do
+        h=(h*16+name:upper():byte(i))%4294967296
+        local top=math.floor(h/268435456)
+        if top>0 then
+            -- h ~ (top << 4), and the top four bits off.
+            h=h-top*268435456
+            local low=math.floor(h/16)%16;local mixed,bit=0,1
+            for _=1,4 do if math.floor(low/bit)%2~=math.floor(top/bit)%2 then mixed=mixed+bit end;bit=bit*2 end
+            h=h+(mixed-low)*16
+        end
+    end
+    return h%65167+368
+end
+function guard.readFinger(p,f)
+    local got=guard.fingers
+    if got.rig~=rig then got={rig=rig,off=got.off,told=got.told,at=0,miss=0,L={},R={}};guard.fingers=got end -- another rider, another hand
+    if got.off or got.done then return end
+    if got.at>9 or got.miss>60 then
+        got.done=true
+        if got.told~=got.at then got.told=got.at;vise.log("Squeegeeta wheelie stance: "..got.at.." of 10 fingers can open") end
+        return
+    end
+    local s,which=got.at<5 and "L" or "R",got.at%5
+    local rf=riderBase(p) or f
+    local before=boneFrame(p,s.."_Hand",rf,false);local held={}
+    got.miss=got.miss+1 -- unless it goes well: the same one again on the next tick
+    for j=1,3 do
+        local n=s.."_Finger"..which..(j-1)
+        TAG[n]=TAG[n] or guard.tag("SKEL_"..n)
+        local now=before and boneFrame(p,n,rf,true)
+        if not now or len(sub(now.p,before.p))>.16 then return end
+        -- Along its x? If not these are not the bones they are taken for.
+        if j>1 and M.dot(M.unit(sub(now.p,before.p)) or v(0,0,0),M.rotate(before.q,v(1,0,0)))<.8 then return end
+        held[j]=M.qmul(M.inv(before.q),now.q);before=now
+    end
+    got[s][which+1]={held=held,open=M.finger(held,which)}
+    got.at,got.miss=got.at+1,got.miss-1
+end
+function guard.sendFingers(p,hands)
+    local got=guard.fingers
+    if got.off or not got.done then return end
+    local made
+    for _,s in ipairs({"L","R"}) do
+        local free,side=hands.free[s],got[s]
+        local g=free and (hands.gs and hands.gs[s] or hands.g) or 0
+        if g>0 and #side==5 then
+            -- Open once it is clear of the grip, closed again as it comes back to it. Made anew only when it
+            -- has moved, and one hand a tick.
+            local o=(free.open or 0)*M.clamp((g-.25)/.6,0,1)
+            if not side.rows or not made and math.abs(o-side.o)>.004 then
+                local rows={};side.rows,side.o,made=rows,o,true
+                for which,e in ipairs(side) do for j=1,3 do
+                    local q=M.blendq(e.held[j],e.open[j],o)
+                    rows[#rows+1]={bone="SKEL_"..s.."_Finger"..(which-1)..(j-1),rot={x=q[1],y=q[2],z=q[3],w=q[4]}}
+                end end
+            end
+            local ok,taken,why=pcall(P.set_many,p,side.rows,{weight=1,additive=false,ttl=130})
+            if not (ok and taken) then
+                got.off=true;vise.log("Squeegeeta wheelie stance: fingers not taken: "..tostring(ok and why or taken));return
+            end
+        else side.rows=nil end
+    end
+end
 -- How the game holds the seated head: under any row of ours it would drop to the riding clip's.
 function guard.readNeck(p,f,pitch)
     local rf=riderBase(p) or f

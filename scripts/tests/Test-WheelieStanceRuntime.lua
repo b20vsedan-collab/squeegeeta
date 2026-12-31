@@ -175,8 +175,13 @@ local lowFoot=false
 local gameHang=nil
 local hangBy={L_Clavicle=M.v(.31,.2,-.3),R_Clavicle=M.v(.31,.2,-.3),L_Thigh=M.v(-.3,.3,.15),R_Thigh=M.v(-.3,.3,.15)}
 local boneCoordCalls=0
+local buttonSeen={}
 local function call(n,sig,...)
  local h,b,x,y,z=...
+ if n=="PAD::DISABLE_CONTROL_ACTION" then
+  -- First and checked once a name: this, the test's own work, was half of what a tick was charged with.
+  if not buttonSeen[b] then buttonSeen[b]=true;assert(b:match("^INPUT_") and not b:match("CAMERA") and not b:match("MENU") and not b:match("LOOK") and not b:match("FRONTEND"),b) end
+   if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  if n=="PAD::SET_CONTROL_VALUE_NEXT_FRAME" then assert(sig=="i32,u32,f32->b" and h==0 and x==1);held[b]=true;return true end
  if n=="WEAPON::IS_PED_ARMED" then return armed end
  if n=="PLAYER::PLAYER_PED_ID" or n=="VEHICLE::GET_DRIVER_OF_VEHICLE" then return "ped" end
@@ -195,7 +200,7 @@ local function call(n,sig,...)
    return transform(b,x,y)
  end
  if n=="PED::GET_PED_BONE_INDEX" then return tags[b] and b or -1 end
- if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;if jumpAfter then jumpAfter=jumpAfter-1;if jumpAfter<=0 then x=x+.45 end end;local f=(posed or stock)[tags[b]]; if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));if lowFoot and tags[b]=="L_Foot" then q[3]=q[3]-.20 end;local X,Y,Z=transform(table.unpack(q));return X,Y+riderY(),Z end
+ if n=="PED::GET_PED_BONE_COORDS" then boneCoordCalls=boneCoordCalls+1;if jumpAfter then jumpAfter=jumpAfter-1;if jumpAfter<=0 then x=x+.45 end end;local f=(posed or stock)[tags[b]] or fingerAt(tags[b]); if corruptRig and posed and (tags[b]=="R_Foot" or tags[b]=="L_Hand") then x=x+.7 end; local q=M.add(f.p,M.rotate(f.q,M.v(x,y,z)));if lowFoot and tags[b]=="L_Foot" then q[3]=q[3]-.20 end;local X,Y,Z=transform(table.unpack(q));return X,Y+riderY(),Z end
  if n=="ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME" then return (b=="seat_r" and 1) or (b=="seat_f" and 2) or -1 end
  if n=="ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE" then return transform(rear[1],rear[2]+(b==2 and .42 or 0),rear[3]) end
  if n=="VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS" then return 0 end
@@ -204,8 +209,6 @@ local function call(n,sig,...)
   local x,y,z=transform(table.unpack(gameCam))
   if camEcho and storage.sq_wheelie_view then local a,b,c=storage.sq_wheelie_view:match("^([^,]+),([^,]+),([^,]+),");x,y,z=x+tonumber(a),y+tonumber(b),z+tonumber(c) end
   return x,y,z end
- if n=="PAD::DISABLE_CONTROL_ACTION" then assert(b:match("^INPUT_") and not b:match("CAMERA") and not b:match("MENU") and not b:match("LOOK") and not b:match("FRONTEND"),b)
-   if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  error("unmocked "..n)
 end
 vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown end;assert(b=="B" or b=="X" or b=="Y" or b=="RB" or b=="A" or b=="RS");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="A" then local p=crossPressed;crossPressed=false;return p end;if button=="RS" then local p=stickPressed;stickPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
@@ -330,6 +333,23 @@ vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSign
  if not freezeHelper or not activeRows.ROOT or activeRows.BM_Head then hatWorld=out.PH_Hat_loc.p end
  return true
  end,clear_all=function()cleared=cleared+1;posed=nil;activeRows={};return true end}},storage={set=function(k,v)storage[k]=v;return true end,remove=function(k)storage[k]=nil;return true end},joaat=function(n)return n end,log=function(s)assert(not lowFoot and pitch>=35 or not s:find("reference refreshed",1,true),"captured dangling launch foot");assert(not s:find("native riding unchanged",1,true),s);if s:find("SQ wheelie ref ",1,true) then assert(#s<230,"truncated calibration");calibrationLines=calibrationLines+1 end;print(s) end}
+-- Fingers, curled round the grip: their own numbers, and their own batch.
+do
+ local take=vise.anim.pose.set_many
+ fingerRows,fingerBatches={},0
+ local bend,along=M.axisq(M.v(0,0,1),math.rad(-48)),M.arc(M.v(1,0,0),M.v(0,1,0))
+ function fingerAt(n) local s,w,j=n:match("^(.)_Finger(%d)(%d)$");local f=(posed or stock)[s.."_Hand"];f={p=f.p,q=M.qmul(f.q,along)}
+  for i=0,tonumber(j) do f={p=M.add(f.p,M.rotate(f.q,M.v(i==0 and .08 or .035,i==0 and (tonumber(w)-2)*.02 or 0,0))),q=M.qmul(f.q,bend)} end
+  return f end
+ -- As in the game: 41403 is the left thumb, 41323 the left first finger, 16763 the right little one.
+ for i,first in ipairs({41403,41323,41307,41355,41339}) do for j=0,2 do tags[first+j]="L_Finger"..(i-1)..j;tags[first-24576+j]="R_Finger"..(i-1)..j end end
+ vise.anim.pose.set_many=function(p,b,o)
+  if not b[1].bone:match("_Finger") then return take(p,b,o) end
+  assert(#b==15 and o.ttl==130 and not o.additive,"odd finger batch: "..#b)
+  fingerBatches=fingerBatches+1;if fingerRows["SKEL_L_Finger00"] and b[1].bone:match("_L_") then fingerRows={} end
+  for _,row in ipairs(b) do assert(not row.pos and math.abs(row.rot.w)<=1.0001);fingerRows[row.bone]=row.rot end
+  return true end
+end
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))()
@@ -934,6 +954,8 @@ for _,view in ipairs({false,true}) do
  local out,low=0,0;follow(420,function(o) out=math.max(out,-(o.L_Hand.p[1]-o.L_UpperArm.p[1]));low=math.min(low,rel(o,"L_UpperArm","L_Hand",up))
   assert(M.length(M.sub(o.Watch_Root.p,M.worldof(o.L_Forearm,watchOffset).p))<.06,"the watch left the wrist") end)
  local arm=M.length(rig.loc.L_Forearm.p)+M.length(rig.loc.L_Hand.p)
+ local function curl() local r=fingerRows.SKEL_L_Finger21;return r and math.deg(2*math.acos(math.min(1,math.abs(r.w)))) or -1 end
+ assert(fingerBatches>300 and curl()<35,"the hand stays a fist: "..curl())
  assert(out>.9*arm and low<-.9*arm,"no point or no hang: "..out.." "..low)
  crossPressed=true;local back,down;n=0
  follow(120,function(o) n=n+1;if off(o,"L_Hand")<.01 and not back then back=n end;if off(o,"L_Foot")<.02 and not down then down=n end end)

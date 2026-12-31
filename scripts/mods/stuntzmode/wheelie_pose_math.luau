@@ -296,6 +296,8 @@ M.ARMS={
     high={v(-.50,-.02,.86),v(-.38,.24,.89),v(1,0,0)},
     higher={v(-.62,-.10,.76),v(-.30,.22,.93),v(1,0,0)},
 }
+-- How far the hand is open in each: 0 the fist it holds the grip with, 1 nearly flat.
+M.OPEN={hang=.72,load=.70,back=.66,ahead=.62,point=1,reach=.90,wave=1,flex=0,pump=0,high=1,higher=.80}
 -- What they do, one after the other: pose, seconds on the way there, seconds held. From `again` it repeats.
 -- Hardly anything is held: he drifts from one to the next like someone at ease.
 M.COMBO={
@@ -329,7 +331,8 @@ local function limbs(r,s,name)
     -- Half of the hand's turn is made by the forearm, as in life.
     local plain=rotate(normq(qmul(fq,r.loc[s.."_Hand"].q)),palm);plain=unit(sub(plain,mul(f,dot(plain,f))))
     if plain then fq=normq(qmul(axisq(f,.5*atan2(dot(f,cross(plain,to)),dot(plain,to))),fq)) end
-    r.free[key]={uq,fq,hq}
+    -- (And the elbow and the wrist by themselves, as they sit on the joint before.)
+    r.free[key]={uq,normq(qmul(inv(uq),fq)),normq(qmul(inv(fq),hq))}
     return r.free[key]
 end
 -- A limb has weight: it comes after what it is told, swings a little past it and settles.
@@ -378,6 +381,7 @@ function M.combo(r,s,name,t,state,dt)
             if at<step[2]+step[3] then
                 local e=clamp(at/step[2],0,1);e=e*e*(3-2*e)
                 out[joint]=blendq(limbs(r,s,from)[joint],limbs(r,s,step[1])[joint],e)
+                if joint==3 then out.open=M.OPEN[from]+(M.OPEN[step[1]]-M.OPEN[from])*e end
                 break
             end
             at=at-step[2]-step[3];from=step[1];i=i+1
@@ -391,12 +395,32 @@ function M.combo(r,s,name,t,state,dt)
     if state then
         local m=s=="L" and 1 or -1
         for j=1,3 do
-            local q=normq(chase(state,s..j,out[j],2.75-.35*j,.98-.16*j,dt))
+            -- Shoulder, elbow, wrist, each on the one before: with every part on a spring of its own in the
+            -- world the elbow bent the wrong way and the wrist broke off to the side in a quick swing.
+            local q=normq(chase(state,s..j,out[j],2.75-.2*j,.98-.13*j,dt))
             -- The wind and his own breath: never quite still, and no joint in step with another.
-            local w=.6+.9*j;local p=j*1.3+(m>0 and 0 or 2)
-            local up,fro=w*sin(1.9*t+p)+.35*j*sin(6.1*t+p*2),.8*w*sin(1.35*t+p*1.7)+.25*j*sin(7.7*t+p)
-            out[j]=normq(qmul(qmul(axisq(v(0,1,0),rad(up)),axisq(v(0,0,1),rad(fro))),q))
+            local w=j==1 and 1.5 or 1.1;local p=j*1.3+(m>0 and 0 or 2)
+            local up,fro=w*sin(1.9*t+p)+.35*sin(6.1*t+p*2),.8*w*sin(1.35*t+p*1.7)
+            local sway=qmul(axisq(v(0,1,0),rad(up)),axisq(v(0,0,1),rad(fro)))
+            out[j]=normq(j==1 and qmul(sway,q) or qmul(q,sway))
         end
+        out.open=clamp(chase(state,s.."open",{out.open},2.2,.8,dt)[1],0,1)
+    end
+    out[2]=normq(qmul(out[1],out[2]));out[3]=normq(qmul(out[2],out[3]))
+    return out
+end
+-- One finger as it holds the grip (three joints, each on the one before) and how it lies opened. A bone runs
+-- along its own x, so whatever that is off the bone before is the bend; opened, a little of it stays,
+-- more to the little finger's side. The thumb (0) only loosens.
+function M.finger(held,which)
+    local out={}
+    for j=1,3 do
+        local x=rotate(held[j],v(1,0,0))
+        local bent=math.acos(clamp(x[1],-1,1))
+        local left=which==0 and bent*.6 or math.min(bent,rad((j==2 and 17 or 11)+3*(which-1)))
+        local side=unit(v(0,x[2],x[3]))
+        local want=side and add(v(cos(left),0,0),mul(side,sin(left))) or x
+        out[j]=normq(qmul(arc(x,want),held[j]))
     end
     return out
 end
@@ -461,7 +485,8 @@ M.LEGS={
     behind={v(.10,-.30,-.95),v(.04,-.88,-.47)},
     kick={v(.10,-.81,-.58),v(.04,-.99,.10)},
     out={v(.54,.10,-.84),v(.46,-.34,-.82)},
-    cross={v(.02,-.20,-.98),v(-.74,-.58,-.34)},
+    -- (The thigh comes across too: with the shin alone the foot looked twisted off to the side.)
+    cross={v(-.16,-.24,-.96),v(-.56,-.68,-.47)},
 }
 M.SWING={again=3,{"behind",.38,0},{"kick",.52,.22},{"behind",.42,0},{"out",.44,.05},{"behind",.38,0},{"cross",.42,.06},{"behind",.38,0},{"out",.44,.05},{"behind",.38,0},{"cross",.42,.16},{"behind",.36,0},{"kick",.50,.26}}
 function M.swing(t,state,dt)
@@ -492,6 +517,8 @@ function M.swing(t,state,dt)
     end
     -- How far he bows over the bars: with the leg up behind him.
     out.bow=clamp((-out[2][2]-.70)/.28,0,1)*clamp((out[2][3]+.35)/.45,0,1)
+    out.toe=66-18*out.bow+8*abs(out[1][1])
+    if state then out.toe=chase(state,"toe",{out.toe},1.6,.45,dt)[1]+2.5*sin(2.1*t+1) end
     return out
 end
 local function arms(r,out,hands,pitch)
@@ -727,9 +754,13 @@ function M.begin_trick(r,rear,pitch,hands,profile)
     end
     local candidates={}
     for i,h in ipairs(hips) do
-        local base=add(ref.Spine0.p,h.shift)
+        -- Unrolled, as `rotate` is: this is the heaviest tick of a ride.
+        local base,l,m=add(ref.Spine0.p,h.shift),ref.L_Hand.p,ref.R_Hand.p
+        local lx,ly,lz,mx,my,mz=base[1]-l[1],base[2]-l[2],base[3]-l[3],base[1]-m[1],base[2]-m[2],base[3]-m[3]
         for _,a in ipairs(angles) do
-            local far=math.max(length(sub(add(base,a.L),ref.L_Hand.p))-arm.L,length(sub(add(base,a.R),ref.R_Hand.p))-arm.R)
+            local p,q=a.L,a.R
+            local x,y,z,X,Y,Z=lx+p[1],ly+p[2],lz+p[3],mx+q[1],my+q[2],mz+q[3]
+            local far=math.max(sqrt(x*x+y*y+z*z)-arm.L,sqrt(X*X+Y*Y+Z*Z)-arm.R)
             if far<.05 then
                 candidates[#candidates+1]={i=i,angle=a.h,cost=h.cost+abs(a.h-want)*(seat and .017 or .040)+math.max(0,far+.01)*6}
             end
@@ -1132,7 +1163,9 @@ local function trySolve(r,root,lean,poses,pitch,hands,brake,shared,motion)
             -- The ankle hangs loose off the shin.
             local shin=unit(sub(out[boot].p,out[calf].p));local toe=rotate(follow,toeLocal)
             local off=unit(sub(toe,mul(shin,dot(toe,shin))))
-            if off then q=blendq(q,normq(qmul(arc(toe,add(mul(shin,math.cos(rad(58))),mul(off,sin(rad(58))))),follow)),solo.w) end
+            -- Pointed as it goes up behind him, drawn up a little as it swings out and round.
+            local flex=rad(solo.toe or 64)
+            if off then q=blendq(q,normq(qmul(arc(toe,add(mul(shin,math.cos(flex)),mul(off,sin(flex)))),follow)),solo.w) end
         end
         out[boot].q=q
     end

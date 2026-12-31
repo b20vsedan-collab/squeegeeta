@@ -2841,6 +2841,19 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Now each design has its own number (`fix3.py`: RSV4 dc, 49, 4e, 24 = 1, aa, 57 = 0, 1a = 4; 636 the number of the tank), read off the clips with the bike sprayed red and yellow. RSV4 `8c` isn't in the shop's list; not known, no rim there.
 - Pack `SqueeGTA\bikes-v4`, row in `CrxLocal.ps1` from `bikes-v3`'s, backup `own-cars-before-bikes-v4`. Only `own-picture.bin` differs. **This fix not seen in the game yet.**
 
+### Batch 232 - The crash in the wheelie; hands, wrists and feet (user, December 31: "some times the arms/wrists/feet look unnatural")
+
+- **Crash (`+0x3e425da`, 13:31):** not the moves. The game's list of open textures has a fixed number of places and none was left, after 3 minutes of scrolling liveries and then a fast ride. `texstream.rs` gives the pool twice the places
+  (`POOL_SIZE`, 16 bytes each, never over 0xE000). The play log says "texture streaming: open textures", with `taken`, `places` and `titles` (what the game wanted; 0 = the change came too late), at the start and each time it gets a sixteenth fuller.
+  **Why places are not given back is not known**; if `taken` only ever climbs, something leaks and this only puts the end off.
+- **Seen in the clip (Lucia, 636):** hands stayed the fist of the grip in every move; wrist and elbow came apart in quick swings; the flamingo's shin and foot looked twisted.
+- **Hands:** the fingers open by station (`M.OPEN`: flat for point and up, loose for hanging, a fist for the flex) and close on the way back. Bones `SKEL_[LR]_Finger<0-4><0-2>`; their numbers are the game's hash of the name
+  (`guard.tag`: ELF hash of the capitals, mod 65167, plus 368; matches every number we had). Read once on the grip, a batch of their own: if the game refuses them the hands stay fists and nothing else is lost
+  (log: "10 of 10 fingers can open", "fingers not taken").
+- **Arms:** elbow and wrist are sprung on the joint before them, not in the world. Most the hand turned off its forearm in the drawings: 99 degrees before, 7 now.
+- **Flamingo:** the thigh comes across with the shin; the ankle points as the leg goes back and draws up as it swings out (`solo.toe`).
+- Test: half of what it charged a tick was its own button check, now made once a name. The heaviest tick stays 89,100 of 90,000 (a pose being fitted). **Not seen in the game.**
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".

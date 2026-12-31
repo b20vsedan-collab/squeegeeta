@@ -1,4 +1,4 @@
-//! Two holes in the title's texture streaming, closed.
+//! Three holes in the title's texture streaming, closed.
 //!
 //! A big texture is loaded in parts, coarse to fine. The title keeps lists
 //! of textures that want another number of parts than they had. Every tick
@@ -18,7 +18,14 @@
 //!   December). Why it runs short is not known. The rest of the count is
 //!   passed over now.
 //!
-//! How often either happened goes to the log, so a report says if they matter.
+//! - **The list of open textures is full.** Every texture in use has a place
+//!   in a pool of fixed size, from the title's own configuration; with none
+//!   left the title stops itself at `+0x3e425da` (seen 31 December, on a
+//!   fast ride after a lot of scrolling through liveries). The pool has twice
+//!   the places now. A place is 16 bytes, and the one array sized after it
+//!   (`SLOTS`, the pool and 4096 more) reads its size from the pool.
+//!
+//! How often each happened, and how full the pool got, goes to the log, so a report says if they matter.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -41,6 +48,16 @@ const SLOTS: usize = 0x9C3E108;
 const TAKE: usize = 0x3E439B0;
 const TAKE_BYTES: [u8; 7] = [0x49, 0x0F, 0x44, 0xCE, 0x8B, 0x41, 0x04];
 
+/// `mov rcx, rdi; mov edx, esi; mov r8d, 16`: before the call that makes the
+/// pool of open textures; `esi` is the number of places the title wants.
+const POOL_SIZE: usize = 0x5DC104F;
+const POOL_SIZE_BYTES: [u8; 11] = [0x48, 0x89, 0xF9, 0x89, 0xF2, 0x41, 0xB8, 0x10, 0, 0, 0];
+/// Where the title keeps the pool's address; `+0xc` its places, `+0x10` those taken.
+const POOL: usize = 0x98D26A0;
+/// The most places: a texture's number is 16 bits wide, and 4096 more slots than places are made.
+const MOST_PLACES: u32 = 0xE000;
+
+static TITLES_PLACES: AtomicU32 = AtomicU32::new(0);
 static UP_TO_DATE: AtomicU32 = AtomicU32::new(0);
 static SHORT: AtomicU32 = AtomicU32::new(0);
 
@@ -75,6 +92,20 @@ fn take_guarded(count: usize) -> Vec<u8> {
     c
 }
 
+/// `POOL_SIZE_BYTES`, but with twice the places (at most `MOST_PLACES`, never fewer than wanted).
+fn places_doubled(wanted: usize) -> Vec<u8> {
+    let mut c = vec![0x48, 0xB8]; // mov rax, wanted
+    c.extend((wanted as u64).to_le_bytes());
+    c.extend([0x89, 0x30]); // mov [rax], esi
+    c.extend([0x8D, 0x14, 0x36]); // lea edx, [rsi+rsi]
+    c.push(0xB8); // mov eax, most
+    c.extend(MOST_PLACES.to_le_bytes());
+    c.extend([0x39, 0xC2, 0x0F, 0x47, 0xD0]); // cmp edx, eax; cmova edx, eax
+    c.extend([0x39, 0xF2, 0x0F, 0x42, 0xD6]); // cmp edx, esi; cmovb edx, esi
+    c.extend([0x48, 0x89, 0xF9, 0x41, 0xB8, 0x10, 0, 0, 0]); // mov rcx, rdi; mov r8d, 16
+    c
+}
+
 /// Closes the holes, if the image is build 1.0.2.1 (`blake3_hex`).
 ///
 /// # Safety
@@ -97,7 +128,13 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
             return;
         }
     }
-    let watch = std::thread::Builder::new().name("texstream".into()).spawn(|| {
+    let places = places_doubled(TITLES_PLACES.as_ptr() as usize);
+    // SAFETY: as above.
+    if let Err(e) = unsafe { callhook::replace_code(base + POOL_SIZE, &POOL_SIZE_BYTES, &places) } {
+        tracing::warn!(error = %e, "texture streaming: the list of open textures keeps the title's size");
+    }
+    let watch = std::thread::Builder::new().name("texstream".into()).spawn(move || {
+        let mut most = 0;
         let mut told = (0u32, 0u32);
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
@@ -106,6 +143,19 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
             if now.1 != told.1 || now.0 > told.0.saturating_mul(2) {
                 tracing::info!(up_to_date = now.0, short_lists = now.1, "texture streaming: requests passed over so far");
                 told = now;
+            }
+            // SAFETY: the title's own place for the pool's address, mapped for as long as it runs.
+            let pool = unsafe { ((base + POOL) as *const usize).read_volatile() };
+            if pool != 0 {
+                // SAFETY: the pool is made whole before its address is written, and never freed.
+                let (places, taken) =
+                    unsafe { (((pool + 0xC) as *const u32).read_volatile(), ((pool + 0x10) as *const u32).read_volatile()) };
+                // At the first look, then each time it is a sixteenth of the pool fuller than ever.
+                if most == 0 || taken > most + places / 16 {
+                    let titles = TITLES_PLACES.load(Ordering::Relaxed);
+                    tracing::info!(taken, places, titles, "texture streaming: open textures");
+                    most = taken.max(1);
+                }
             }
         }
     });
@@ -180,5 +230,25 @@ mod tests {
         // None: the entry on the stack, on list 5, with nothing else set.
         assert_eq!(f(std::ptr::null_mut(), 0), 5 << 29);
         assert_eq!(count.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn the_pool_has_twice_the_places_within_sixteen_bits() {
+        // push rsi; push rdi; mov rdi, rcx; mov esi, edx | the title's three | mov eax, edx;
+        // cmp rcx, rdi; jne bad; cmp r8d, 16; je good; bad: xor eax, eax; good: pop rdi; pop rsi; ret
+        let mut code = vec![0x56, 0x57, 0x48, 0x89, 0xCF, 0x89, 0xD6];
+        let at = code.len();
+        code.extend(POOL_SIZE_BYTES);
+        code.extend([0x89, 0xD0, 0x48, 0x39, 0xF9, 0x75, 0x06, 0x41, 0x83, 0xF8, 0x10, 0x74, 0x02, 0x31, 0xC0, 0x5F, 0x5E, 0xC3]);
+        let start = page(&code);
+        let wanted = AtomicU32::new(0);
+        // SAFETY: our page, not running.
+        unsafe { callhook::replace_code(start + at, &POOL_SIZE_BYTES, &places_doubled(wanted.as_ptr() as usize)) }.unwrap();
+        // SAFETY: our page with a Win64 routine of these arguments.
+        let f: extern "C" fn(usize, u32) -> u32 = unsafe { std::mem::transmute(start) };
+        assert_eq!(f(0x1234_5678_9ABC, 20_000), 40_000);
+        assert_eq!(wanted.load(Ordering::Relaxed), 20_000);
+        assert_eq!(f(1, 40_000), MOST_PLACES);
+        assert_eq!(f(1, 60_000), 60_000);
     }
 }
