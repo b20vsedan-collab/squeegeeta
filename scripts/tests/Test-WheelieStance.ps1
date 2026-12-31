@@ -23,7 +23,10 @@ $text=Set-SqTwelveStance $original $true
 $vendorPart = $text.Substring(0, $text.IndexOf('-- sq-wheelie-stance begin')).TrimEnd()
 $vendorPart = $vendorPart.Replace('local STANDARD = { on = true, stances = true, height =', 'local STANDARD = { on = true, height =')
 $vendorPart = [regex]::Replace($vendorPart, '\r?\n                toggle\("StuntzMode", "stances", [^\r\n]+\),', '')
-Check ($vendorPart -ceq $original.TrimEnd()) 'Vendor physics and settings unchanged except stance toggle'
+$free='if dial.button == 1 or up ~= nil and dial.stances == true then'
+Check ($vendorPart.Contains($free)) 'R1 does not drop the bike while the wheel is up'
+$vendorPart = $vendorPart.Replace($free, 'if dial.button == 1 then')
+Check ($vendorPart -ceq $original.TrimEnd()) 'Vendor physics and settings unchanged except the stance toggle and R1'
 Check ($text.Contains('stances = true') -and $text.Contains('toggle("StuntzMode", "stances",') -and $text.Contains('vise.log("StuntzMode: ready")') -and $text.Contains('dial.on and dial.stances == true and not fault')) 'StuntzMode persists in vendor settings and gates all pose updates'
 Check ($text.Contains('up ~= nil, true, dial.height)')) 'Camera enabled only at requested patch site'
 Check ($text.Contains('sqPose.bind_ui(UI, function()')) 'Contextual HUD registered through existing vendor UI tick'

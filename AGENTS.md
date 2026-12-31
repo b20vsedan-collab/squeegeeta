@@ -2730,6 +2730,19 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   the chest really is, so the head does not bow with the bare riding clip. Never all by one weight: under 1 the head bows, at 1 the body jumps.
 - `Test-WheelieStanceRuntime.lua` leans its rider 14 degrees both ways: shoulders 10.9 m/s in the last frame before, nothing now. Sitting down takes a little longer (.54, .68). **Not seen in the game.**
 
+### Batch 222 - Elbows, the spreader's landing, and the finger on R1 (user's clip of 22:23, December 30)
+
+- "Still some glitchiness that happens mid-pose", third person, from where the bag comes off. In the clip: torso, arms and legs jump from frame to frame on the way into and out of the spreader.
+- **Elbows** (`arms`): an arm near its full length took the shoulder along in ten steps; each step popped the elbow by up to 7 cm (forearm 4,731 degrees/s into the spreader, 4,344 out of it). Now the shoulder's
+  place is worked out exactly (law of cosines): 650 and 184. This was so in held spreader poses too.
+- **Spreader:** flight .38 s, softer landing without the hard start of the crouch, legs swing up over 1.25 s; out of it `off` .62, `over_stand` 1.1, `over_knee` 1.0. A change to the seat turns the legs at 560 instead of 860 degrees/s.
+- **R1 / RB = the finger**, a toggle, while sitting, standing or on the knee ("press it to flip off and press it again to return"); not in the spreader, not with L1 held (that shoots). It stays through a change
+  between those poses and goes down for the spreader and at the landing. Left arm by our own IK (`raised`, `M.free_arm`, `guard.off`), not the game's animation. The fingers come from the hand as it holds the
+  grip: joints read once per rider, the middle one straight, the others bent further about their own axes. Bone number = ELF hash of the upper-case name % 0xFE8F + 0x170 (`SKEL_L_FINGER21` = 41308).
+- **Why holding R1 dropped the bike:** Twelve O'Clock's *Swerve Button* was on "Handbrake" (RB: over .15 s without steering drops the wheelie). `Set-SqTwelveStance` makes that the horn's job while the wheel is up
+  and StuntzMode is on; the saved setting is left alone. The game's second handbrake (`VEH_HANDBRAKE_ALT`) and `INTERACT_MIDDLE_FINGER`, both on RB, are switched off for the lift.
+- Seated, any row of ours takes the game's hold of the head away, so the four neck joints are sent as they were at the press (`guard.neck`). **Not seen in the game:** the look of the fist, and the head when the hand goes up seated.
+
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
 - **Do not build yet:** first the user finishes testing the poses with Jason and Lucia, then sends reference clips for each new move. "Dont assume anything based on these descriptions."
