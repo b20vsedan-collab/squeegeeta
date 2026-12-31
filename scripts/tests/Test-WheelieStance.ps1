@@ -47,7 +47,7 @@ Check $rejected 'Unknown vendor revision rejected'
 $stance=[IO.File]::ReadAllText((Join-Path $root 'mods\stuntzmode\wheelie_stance.luau'))
 Check (-not $stance.Contains('coroutine.create') -and -not $stance.Contains('coroutine.resume')) 'Restricted VISE sandbox needs no coroutine API'
 Check ($stance.Contains('pad_just_pressed("Y")') -and $stance.Contains('"VEH_EXIT"') -and $stance.Contains('"ENTER"')) 'Triangle is a pose, not a jump off the bike'
-Check ($stance.Contains('pad_just_pressed("B")') -and $stance.Contains('pad_just_pressed("X")') -and -not $stance.Contains('pad_just_pressed("R3")') -and -not $stance.Contains('0x9959A6F0')) 'Circle/B and Square/X context, R3 look-back untouched'
+Check ($stance.Contains('pad_just_pressed("B")') -and $stance.Contains('pad_just_pressed("X")') -and $stance.Contains('pad_just_pressed("A")') -and $stance.Contains('pad_just_pressed("RS")')) 'Circle/B, Square/X, Cross/A and R3 context'
 $tmp=[IO.Path]::GetTempPath()
 $stage=Join-Path $tmp ('sq-wheelie-stance-'+[guid]::NewGuid())
 try {
