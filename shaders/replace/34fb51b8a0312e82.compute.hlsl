@@ -392,6 +392,9 @@ void main(uint3 dtid : SV_DispatchThreadID)
     // Reprojected UV and gather coordinates.
     float2 prevUV = mad(mvScale, mv, uv);
     float2 prevPixF = mad(screenParams.xy, prevUV, -0.5f);
+#ifdef LARP_STEADY_LIGHT
+    const float movedBy = length(mvScale * mv * screenParams.xy);
+#endif
     float2 gatherUV = (floor(prevPixF) + 1.0f) * screenParams.zw;
 
     uint giFlags = giFlagsTex.Load(int3(pix, 0)).y;
@@ -586,7 +589,7 @@ void main(uint3 dtid : SV_DispatchThreadID)
             float lightFactor = 1.0f - (1.0f / (float)min(maxHist, lightFrames));
 
 #ifdef LARP_STEADY_LIGHT
-            steady_mix(steady_share(min(maxHist, lightFrames)), int2(pix), int2(maxCoord), surfaceClass, N, depth, cam8.y + 1.0f, hasSpec, expCur.x,
+            steady_mix(steady_share(min(maxHist, lightFrames)), linearZ, movedBy, int2(pix), int2(maxCoord), surfaceClass, N, depth, cam8.y + 1.0f, hasSpec, expCur.x,
                 curDiff, curSpec);
 #endif
             // Perceptually compressed HDR temporal blend for diffuse GI.
@@ -599,7 +602,7 @@ void main(uint3 dtid : SV_DispatchThreadID)
     if ((enableReproj != 0u) & !lightFound)
     {
 #ifdef LARP_STEADY_LIGHT
-        steady_mix(1.0f, int2(pix), int2(maxCoord), surfaceClass, N, depth, cam8.y + 1.0f, hasSpec, expCur.x, curDiff, curSpec);
+        steady_mix(1.0f, linearZ, movedBy, int2(pix), int2(maxCoord), surfaceClass, N, depth, cam8.y + 1.0f, hasSpec, expCur.x, curDiff, curSpec);
         diffOut = curDiff;
 #else
         diffOut = light_released(light_round(int2(pix), int2(maxCoord), surfaceClass, linearZ, cam8.xy, light_pressed(curDiff), expCur.x));

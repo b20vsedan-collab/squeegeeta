@@ -3011,7 +3011,10 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   indirect shade, worst at speed. The frames agree: 10 to 50 % of the points of every kind of surface had two frames or fewer.
 - **`LARP_STEADY_LIGHT`** (`shaders/replace/light_steady.hlsli`; Picture > "Grain in shaded areas", **on**): a point with fewer than 8 frames takes the mean of this frame's light in the 5 x 5 round it (same kind, plane, direction), the more the fewer
   frames it has; diffuse light and the probes' reflections. Keeping more frames instead leaves a trail behind what moves (simulated), so the frames stay the title's. It runs Darner's source of the program, where the title's translation ran before.
-  The dots' grid right after a change of GI level is wider than 5 x 5 and may still show for half a second. **Not seen in the game.**
+  The dots' grid right after a change of GI level is wider than 5 x 5 and may still show for half a second.
+- **First clip with it (00:54 on January 1; the log has the program in use):** the user sees little change. Measured by eye in brightened frames: the ring of sharp black specks is down to a few dots at the tyre's edge, but the shade under the bike has a lumpy edge
+  that changes each frame (the noise comes in lumps wider than 5 x 5). Second step: the last frame's light **of the same place on the screen** (`steady_still`), for the shade of a followed vehicle stands still there; only where the ground moves over the screen by
+  more than a texel, same kind and distance, as far as it agrees. Simulated: flicker to a quarter; a passing car's trail 0.06 > 0.13. **The second step is not seen in the game.**
 - **`cargo test -p larp-gpu --lib` compiles again** (blocked since about batch 100 by two hardware tests of `HostList::scratch_words`, which is gone: scratch memory is handed out on 256-byte lines by `scratch_view`, and the tests now ask that; both pass on the
   3080 with `--ignored`). 780 pass, one fails: `a_debug_second_leaves_the_host_uncreated` (a logged second of the meter makes the host device when there is none; in the game there always is one). Cause not looked for.
 - Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
