@@ -351,10 +351,10 @@ do
   for _,row in ipairs(b) do assert(not row.pos and math.abs(row.rot.w)<=1.0001);fingerRows[row.bone]=row.rot end
   return true end
 end
--- Whatever moves his body, in any pose, move or change between them: the clothes hear of it.
+-- Whatever moves his body (fingers wear nothing), in any pose, move or change between them: the clothes hear of it.
 bodySent,unheard,bodyTicks=false,0,0
 do local take=vise.anim.pose.set_many
- vise.anim.pose.set_many=function(p,b,o) if not o.additive and o.weight>.02 and #b>1 then bodySent=true end;return take(p,b,o) end
+ vise.anim.pose.set_many=function(p,b,o) if not o.additive and o.weight>.02 and #b>1 and not b[1].bone:match("_Finger") then bodySent=true end;return take(p,b,o) end
 end
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end

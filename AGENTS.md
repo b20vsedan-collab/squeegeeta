@@ -2924,6 +2924,20 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Not known:** whose material it was, and why it was drawn without its texture. About 100 other routines of the title read views the same way; only this one has been seen to fail. If N is large in a log, look for the cause.
 - `opensix-mods.log` lists reads only at 1, 2, 4 ... 512: the last one before a crash says nothing about the crash.
 
+### Batch 238 - Jason's sleeves in the seated moves; the game stood still (user, December 31: "his shirt sleeves lock in place when doing one and no hander")
+
+- **Sleeves, seen in the clip of 18:25** (seated one and no hander; right while standing and on the knee): a loose shirt gets our pose only while the script publishes (Batch 204, `wheelie_view::posing`). Seated in third person it published nothing,
+  so the shirt stayed on the game's rider, both hands on the grips. Lucia's tight clothes are bones and never showed it.
+- **Fix:** `guard.hush` in `wheelie_stance.luau`: with a hand or the boot off he publishes zeros (no view asked for). Also, standing up straight out of a no hander had a gap of four ticks (the 65 ms throttle after a pause): published at once now.
+- The runtime test now checks all poses, moves and changes, in both views: whatever moves the body (fingers aside), the clothes hear of it within three ticks. **Any new move must keep that.**
+- **The game stood still, 18:34, after a crash in first person:** not the view. All threads waited for one that walked a list of textures still to load (`+0x4f9a3d0`, caught at `+0x4f9a470`); 30 s later the title's watchdog ended it (`+0x23cf683`).
+  That the list went round in a circle is concluded from the code and where it was caught; the title's `.dmp` is the one of December 15 (it never replaces it), so the links were not seen. Our guard for textures asked for twice had counted 2 in the same
+  seconds, but it had 1 and 7 in other runs without this. **What spoils the list is not known.**
+- **Fix:** `texstream.rs`, `mend`: each list is looked through before the title walks it and put together again if a link is wrong, also list 4 (textures given back). Log: "the lists are looked through before each walk", and
+  "a list with a wrong link was put together again" with the count. Unit test on the PC; the five calls checked against the build's bytes.
+- Open textures: 13,204 at 18:20, 17,388 and 21,429 within ten seconds just before it stood still, of 57,344.
+- **Neither seen in the game yet.**
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".

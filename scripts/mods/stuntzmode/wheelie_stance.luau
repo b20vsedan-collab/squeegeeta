@@ -295,7 +295,8 @@ local function publish(delta,level)
     -- An incrementing timestamp ensures a stable pose is still a new
     -- write if the storage service deduplicates identical strings.
     if delta then
-        if clock-lastWrite<0.065 then return end
+        -- After a pause at once: the clothes wait for it.
+        if lastCamera and clock-lastWrite<0.065 then return end
         level=M.clamp(level or 0,0,1)
         local along=road and mul(road,roadShare*eyesIn) or v(0,0,0)
         local all=state.k+state.s+state.x
