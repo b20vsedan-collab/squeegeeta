@@ -10,10 +10,13 @@ With the wheel in the air:
 | Circle / B | Knee-knocker |
 | Square / X | Stand up, both feet on the back seat |
 | Triangle / Y | Spreader, up on the gas tank |
-| The same button again | Sit back down |
+| Cross / A | One hand off (not in the spreader) |
+| R3 | Sitting: no hands. Standing: flamingo, on one leg |
+| R1 / RB | Middle finger (not in the spreader) |
+| The same button again | Back out of it |
 
 - Straight from one pose to another; into the spreader the rider jumps. The rider moves with the bike and watches the road ahead.
-- None of the three buttons kicks, brakes or jumps off the bike until you land. R3 still looks back.
+- None of the buttons kicks, brakes, draws a gun (L1 / LB) or jumps off the bike until you land.
 - Every bike is measured as you ride it; the CBR600RR and the ZX-6R of the Cars tab have measured seats (`bike_seats.luau`).
 - With Knee Down on, first person follows the rider's head.
 - In a pose, first person looks along the road, and down enough to see the nose of the bike. The right stick looks around; about a second after you let go it is back on the road.

@@ -71,6 +71,8 @@ for _,name in ipairs({"VEHICLE_MELEE","VEH_RELOAD","RELOAD","VEH_SMASH_WINDOW","
     "VEH_EXIT","ENTER","VEH_RAPPEL","CONTEXT_Y","IGNITE","LOOT","LOOT2","DYNAMIC_SCENARIO","EMOTE_DANCE","INTERACT_LOCKON_Y","QUICK_SWAP_WEAPON",
     "VEH_DUCK","DUCK","VEH_AUTODRIVE_TOGGLE","VEH_CAR_BOOST","CONTEXT_B","CONTEXT_ACTION","EMOTE_TAUNT","VEH_SELECT_NEXT_WEAPON",
     "VEH_HANDBRAKE_ALT","VEH_PUSHBIKE_REAR_BRAKE",
+    -- L1, a move's (user): on a bike it only draws and aims the gun.
+    "VEH_AIM","VEH_CAR_AIM","VEH_TOGGLE_HOLSTER",
     -- R3, the no hander: look behind and what else is on it.
     "LOOK_BEHIND","VEH_LOOK_BEHIND","PING","PING_SP","CINEMATIC_CAM_HOLD","CINEMATIC_CAM_CHANGE_SHOT","FOCUS_CAM_HOLD","CONSUMABLE_INFO_CARD","STUNT_JUMP_CANCEL_CINEMATIC_CAMERA"}) do
     STANCE_BUTTONS[#STANCE_BUTTONS+1]=vise.joaat("INPUT_"..name)
@@ -88,14 +90,13 @@ local function blockButtons()
     if not I.pad_connected() then return end
     for _,action in ipairs(STANCE_BUTTONS) do pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
     -- R1 is the finger: the game's own animation, its button held for the player while `guard.up`.
-    -- The attack on the same button only with empty hands; with L1 held it stays the player's.
-    if I.pad_is_down("LB") and not guard.up then return end
+    -- The attack on the same button only with empty hands: with the wheel up nobody shoots.
     for i,action in ipairs(guard.fingerButtons) do
         if guard.up and (i==1 or guard.unarmed) then pcall(native,"PAD::SET_CONTROL_VALUE_NEXT_FRAME","i32,u32,f32->b",0,action,1.0)
         else pcall(native,"PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,action,false) end
     end
 end
-local function stanceButtonDown() return I.pad_connected() and (I.pad_is_down("B") or I.pad_is_down("X") or I.pad_is_down("Y") or I.pad_is_down("RB") or I.pad_is_down("A") or I.pad_is_down("RS")) end
+local function stanceButtonDown() return I.pad_connected() and (I.pad_is_down("B") or I.pad_is_down("X") or I.pad_is_down("Y") or I.pad_is_down("RB") or I.pad_is_down("A") or I.pad_is_down("RS") or I.pad_is_down("LB")) end
 local function gameplayPrompt()
     -- A missing optional camera/UI native must never disable the rider pose.
     local ok1,game=pcall(native,"CAMERA::IS_GAMEPLAY_CAM_RENDERING","->b")
@@ -808,15 +809,18 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local square=pad and I.pad_just_pressed("X")
         local triangle=pad and I.pad_just_pressed("Y")
         if (circle and 1 or 0)+(square and 1 or 0)+(triangle and 1 or 0)==1 and uiAvailable and not state.landing and gameplayPrompt() then
-            -- On his feet, Circle is the one leg; its own button puts the foot back.
-            if circle and state.target=="stand" and state.unlocked then
-                guard.solo=not guard.solo
-                vise.log("Squeegeeta wheelie stance: flamingo "..(guard.solo and "on" or "off"))
-            else
-                wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
-            end
+            -- (On his feet Circle will be the staggered stand, with the knee from there; until then the knee.)
+            wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
         end
         local cross,stick=pad and I.pad_just_pressed("A"),pad and I.pad_just_pressed("RS")
+        if stick and state.target=="stand" then
+            -- On his feet, R3 is the one leg; it puts the foot back too.
+            stick=false
+            if uiAvailable and state.unlocked and not state.landing and gameplayPrompt() then
+                guard.solo=not guard.solo
+                vise.log("Squeegeeta wheelie stance: flamingo "..(guard.solo and "on" or "off"))
+            end
+        end
         if (cross or stick) and uiAvailable and rig and state.unlocked and not state.landing and state.target~="spread" and gameplayPrompt() then
             local kind=cross and "one" or state.target=="seated" and state.k+state.s+state.x<=0 and "none" or nil
             if kind or guard.trick then
@@ -825,7 +829,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
                 vise.log("Squeegeeta wheelie stance: "..(guard.trick=="one" and "one hander" or guard.trick=="none" and "no hander" or "hands back"))
             end
         end
-        if pad and I.pad_just_pressed("RB") and not I.pad_is_down("LB") and uiAvailable and state.unlocked and not state.landing and state.target~="spread" and gameplayPrompt() then
+        if pad and I.pad_just_pressed("RB") and uiAvailable and state.unlocked and not state.landing and state.target~="spread" and gameplayPrompt() then
             guard.up=not guard.up;guard.trick=nil
             local ok,armed=pcall(native,"WEAPON::IS_PED_ARMED","h,i32->b",p,7)
             guard.unarmed=ok and armed==false
@@ -1127,14 +1131,14 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     state=M.step(state,dt,true,up,pitch,rate,pressed,ready,true)
     local eligible=viewOK and state.unlocked and state.active and not state.landing
     if eligible then
-        promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or state.target~="stand" and "KNEE-KNOCKER" or nil) or nil
-        if state.target=="stand" then promptLabel=guard.solo and "FOOT DOWN" or "FLAMINGO" end
+        promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or "KNEE-KNOCKER") or nil
         promptStandLabel=ready.stand and (state.target=="stand" and "SIT DOWN" or "STAND UP") or nil
         promptSpreadLabel=ready.spread and (state.target=="spread" and "SIT DOWN" or "SPREADER") or nil
     else promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false end
     guard.label=eligible and rig and state.target~="spread" and (guard.up and "HAND DOWN" or "FLIP OFF") or nil
     guard.handLabel=guard.label and (guard.trick and "GRAB THE BARS" or "ONE HANDER") or nil
     guard.bothLabel=guard.label and not guard.trick and state.target=="seated" and "NO HANDER" or nil
+    if guard.label and state.target=="stand" then guard.bothLabel=guard.solo and "FOOT DOWN" or "FLAMINGO" end
     if state.unlocked and not wasUnlocked then
         vise.log("Squeegeeta wheelie stance: controls unlocked; seated until Circle, Square or Triangle")
     elseif pressed and state.target~=wasTarget then
