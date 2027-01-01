@@ -2816,6 +2816,9 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Bold = not built, waits for the user's reference. The user: "high chair and spreader should both have a 'stand up' option so that high chair doesnt have to go back through spreader to stand up", and that way out has to look clean.
   Square in the high chair = stand, straight there, never by way of the spreader.
 - Done: flamingo moved from Circle to R3; Circle does nothing while standing until the staggered stand is there. **Not seen in the game.**
+- **Tiers (user):** sitting, knee, standing, spreader are tier 1; what starts from one of them is tier 2 (staggered, high chair, flamingo ...). A tier 2 move must also lead on to tier 1 moves it did not come from, "without going backwards".
+  First one: wheelie, knee, **staggered, stand up** ("you cant get to staggered from standup"). So staggered needs Square = stand, straight there. Same rule for the high chair. Give every new tier 2 move its exits when it is built, and test each way out.
+- **To confirm:** read like that, staggered starts from the knee (R3 is the open button there) and no longer from standing (Circle there would be open again). The table still has the user's earlier word, Circle while standing.
 - Not answered by the user: keep spreader from the knee (Triangle) and knee from the spreader (Circle)? They stay until then.
 
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
