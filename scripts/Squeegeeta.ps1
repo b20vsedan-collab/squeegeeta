@@ -2200,7 +2200,7 @@ if ($layer) { foreach ($o in $layer) { Add-GameOption $o } }
 # ---- Testing
 New-Page 'Testing'
 # (Beta: the first test run asked for came back as an ordinary Play, January 1. So it starts from this tab too.)
-if ((Get-SqVersion $here) -eq 'beta' -and (Read-Settings).TestWanted -eq '1') {
+if ((Get-SqVersion $here) -eq 'beta') {
     Add-Section 'Test run' 'Asked to do a test run? This button is all you need. Leave everything else on this page as it is.'
     $testStart = New-Object System.Windows.Forms.Button
     $testStart.Text = 'Start test run'; $testStart.Tag = 'primary'; $testStart.Font = $headFont; $testStart.Width = 210; $testStart.Height = 32
@@ -2615,7 +2615,7 @@ $testClick = {
     if ($go -ne 'OK') { return }
     & $testStartNow
 }
-if ((Get-SqVersion $here) -eq 'beta' -and (Read-Settings).TestWanted -eq '1') { Add-Button 'Test run' 125 -Primary $testClick }
+if ((Get-SqVersion $here) -eq 'beta') { Add-Button 'Test run' 125 -Primary $testClick }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
 
 # ---- Check my PC and the hardware profile (2026-12-23, for playing Squeegeeta on another PC). scripts/SetupCheck.ps1.
