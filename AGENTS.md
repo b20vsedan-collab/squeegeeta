@@ -2938,6 +2938,18 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Open textures: 13,204 at 18:20, 17,388 and 21,429 within ten seconds just before it stood still, of 57,344.
 - **Neither seen in the game yet.**
 
+### Batch 239 - The picture broke when a vehicle was called in (user, December 31: "the game is tweakin now when i called in my fireblade too i think its not model related")
+
+- **Not the models**, as the user thought. Log of 19:46: `dynamic descriptor slots: no free run`, 20:35:17-31 and 20:42:42-43:13, over 800,000 refusals, up to 1,130 draws and 2,390 indirect executions a frame dropped.
+- **Cause:** `larp-land` gives finished lists back, with the slots and memory they hold. Since batch 36 it ran below normal, while the title's recording and job threads run at the highest level. With every processor full it hardly
+  ran: 50-115 ms a frame (usually 5-8; its plain memory work stretched as much as the rest), the lists piled up (the process +4.6 GB, the PC's shared memory +2.9 GB) until the 131,072 slots were gone.
+  How many lists waited was not in the log; it is now.
+- **Fix:** `landpace.rs`: from 192 waiting lists the thread runs at the title's level, from 512 or with under a quarter of the slots left above it, back down at 48. With 1,024 waiting, or few slots left, a submission waits for it,
+  24 ms at most. Log: "landed lists: the thread ... fell behind", and the refusal line now names `free` and `lists_waiting`.
+- Also seen: the PC's commit stood at 79,431 of 79,865 MB just before the second time (Windows then made the page file larger). Not the cause of the first.
+- Unit test passes by itself; `cargo check -p larp` fine on the PC. `cargo test -p larp-gpu --lib` does not build (`scratch_words` missing in ten test lines of `host.rs` and `hardware_test.rs`, from before this).
+  **Not seen in the game yet.**
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".
