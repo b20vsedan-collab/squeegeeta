@@ -56,6 +56,48 @@ const EASE_SECONDS: f32 = 0.15;
 /// The horizontal degrees chosen for each view, `f32` bits; 0 the title's.
 static CHOSEN: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 
+/// RealStuntz's own choice for first person in a vehicle (its settings page), `f32` bits; 0 none.
+/// While there is one it goes before the F10 row's.
+static MOD_FIRST_VEHICLE: AtomicU32 = AtomicU32::new(0);
+
+/// The width in the mod's saved file: VISE writes the key and its text value into one JSON object.
+fn mod_width(text: &str) -> Option<f32> {
+    let (_, rest) = text.split_once("\"realstuntz_fov\"")?;
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let width = rest.split_once('"')?.0.parse::<f32>().ok()?;
+    (60.0..=130.0).contains(&width).then_some(width)
+}
+
+/// Follows the mod's file, off the title's threads. Only when the launcher names it (RealStuntz is on).
+fn follow_mod() {
+    let Some(path) = std::env::var_os("LARP_REALSTUNTZ_FILE").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let _ = std::thread::Builder::new().name("realstuntz-fov".into()).spawn(move || {
+        let mut previous = None;
+        loop {
+            if let Ok(info) = std::fs::metadata(&path)
+                && let Ok(modified) = info.modified()
+                && Some(modified) != previous
+                && info.len() <= 65536
+                && let Ok(text) = std::fs::read_to_string(&path)
+            {
+                previous = Some(modified);
+                let bits = mod_width(&text).map_or(0, f32::to_bits);
+                if MOD_FIRST_VEHICLE.swap(bits, Ordering::AcqRel) != bits {
+                    tracing::info!(width = f32::from_bits(bits), "field of view: RealStuntz's width for first person in a vehicle (0: none)");
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    });
+}
+
+/// The degrees chosen for `view`, as bits; 0 the title's. `own` is the mod's.
+fn chosen(view: FovView, own: u32) -> u32 {
+    if view == FovView::FirstVehicle && own != 0 { own } else { CHOSEN[slot(view)].load(Ordering::Acquire) }
+}
+
 fn slot(view: FovView) -> usize {
     match view {
         FovView::ThirdOnFoot => 0,
@@ -142,7 +184,7 @@ fn current_view(held: Option<FovView>) -> Option<FovView> {
 fn adjusted(fov: f32) -> f32 {
     let mut eased = EASED.lock().unwrap_or_else(PoisonError::into_inner);
     let view = current_view(eased.view);
-    let wanted = view.map_or(1.0, |v| factor_of(f32::from_bits(CHOSEN[slot(v)].load(Ordering::Acquire))));
+    let wanted = view.map_or(1.0, |v| factor_of(f32::from_bits(chosen(v, MOD_FIRST_VEHICLE.load(Ordering::Acquire)))));
     let now = Instant::now();
     let seconds = eased.at.replace(now).map_or(0.0, |was| now.duration_since(was).as_secs_f32());
     let factor = eased.step(view, wanted, seconds);
@@ -340,6 +382,7 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
             // SAFETY: the caller's image, of the build checked above.
             unsafe { vehicle::know_image(base) };
             MASTER.lock().unwrap_or_else(PoisonError::into_inner).at = base + MASTER_FRAME;
+            follow_mod();
             crate::wheelie_view::start();
             if crate::wheelie_view::enabled() {
                 // SAFETY: as above, before any title thread.
@@ -422,6 +465,20 @@ mod tests {
             assert_eq!(other.before(pose(7.0), pose(1.0)), None);
         }
         assert_eq!(other.after(pose(1.0), pose(1.5)), None);
+    }
+
+    #[test]
+    fn the_mods_width_is_read_and_is_for_first_person_in_a_vehicle_only() {
+        assert_eq!(mod_width(r#"{"feel4":{"turn":55},"realstuntz_fov":"105","settings":{"fov":105}}"#), Some(105.0));
+        assert_eq!(mod_width("{\n  \"realstuntz_fov\": \"80\"\n}"), Some(80.0));
+        for none in ["{}", r#"{"realstuntz_fov":"0"}"#, r#"{"realstuntz_fov":"NaN"}"#, r#"{"realstuntz_fov":"500"}"#, r#"{"realstuntz_fov":"10"#] {
+            assert_eq!(mod_width(none), None, "{none}");
+        }
+        let own = 105f32.to_bits();
+        assert_eq!(chosen(FovView::FirstVehicle, own), own);
+        assert_eq!(chosen(FovView::FirstOnFoot, own), 0);
+        assert_eq!(chosen(FovView::ThirdVehicle, own), 0);
+        assert_eq!(chosen(FovView::FirstVehicle, 0), 0);
     }
 
     #[test]

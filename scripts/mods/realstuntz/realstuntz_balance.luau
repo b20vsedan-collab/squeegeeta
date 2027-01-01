@@ -82,7 +82,9 @@ function B.step(s, i, t, dt)
     if s.phase == "down" then
         if i.back < 0.22 or i.gas < 0.06 or i.brake > 0.3 or not i.grounded or mph < 1.5 or mph > t.fade_from
             or i.angle < -12 or i.angle > 40 or math.abs(i.leaning) > 30 then return nil end
+        local trim = s.trim -- the same bike pulls the same way the next time
         table.clear(s)
+        s.trim, s.straight = trim or 0, 0
         s.phase, s.why, s.up_time, s.air_time, s.top, s.base, s.aim, s.speed, s.came = "up", "", 0, 0, i.angle, i.angle, i.angle, i.speed, i.speed
         s.rate, s.turning, s.leaning, s.ask, s.fall = 0, 0, 0, 0, 0
         return nil
@@ -145,7 +147,13 @@ function B.step(s, i, t, dt)
             s.ask = 0
             s.bend = (s.bend or 0) * math.exp(-dt / 0.12)
             yaw = 0.5 * s.turning
+            -- The game keeps turning it left by about 2 degrees a second (0.4.0), and calming alone never takes that away.
+            -- So it learns what it takes, slowly, never much (it takes about 7), and not from a turn that is still running out.
+            s.straight += dt
+            if s.straight > 0.4 and math.abs(s.turning) < 20 then s.trim = clamp(s.trim - 4 * s.turning * share * dt, -12, 12) end
+            yaw += s.trim
         else
+            s.straight = 0
             if ask * s.ask < 0 then s.ask, s.bend = 0, 0 end -- the stick went across
             s.ask = s.swerving and ask or s.ask + (ask - s.ask) * (1 - math.exp(-dt / 0.42))
             yaw = s.ask * (s.swerving and 1.8 or 1.15) + reach(s, "bend", s.ask, s.turning, (s.swerving and 16 or 4) * share, s.swerving and 140 or 60, dt)

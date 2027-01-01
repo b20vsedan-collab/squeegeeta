@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.4.0"
+local VERSION = "0.4.1"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -13,7 +13,7 @@ local function call(name, sig, ...)
 end
 
 ---- Settings -------------------------------------------------------------------------------------
-local set = { on = true, log = true }
+local set = { on = true, log = true, fov = 0 } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
     local saved, feel = vise.storage.get("settings"), vise.storage.get("feel4") -- (4: the numbers of 0.3 mean something else)
@@ -126,10 +126,10 @@ local function ride_log(b, angle, c, i, was_up, dt)
         log_due -= dt
         if log_due > 0 then return end
         log_due = 0.03 -- every frame up to 30 a second: how turning and leaning mix is worked out from this
-        -- time | angle aim rate told made-up | turning told and done, lean rate told and done | mph | stick gas brake steer | lean heading slip | ground swerve
+        -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve
         local o = state.told
-        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f|%.0f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s", state.up_time, angle, state.aim, i.rate,
-            o and o.pitch or i.rate, state.front or 0, o and o.yaw or i.turn, i.turn, o and o.lean or i.lean_rate, i.lean_rate, b.speed * 2.23694,
+        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.0f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s", state.up_time, angle, state.aim, i.rate,
+            o and o.pitch or i.rate, state.front or 0, o and o.yaw or i.turn, i.turn, o and o.lean or i.lean_rate, i.lean_rate, state.trim or 0, b.speed * 2.23694,
             c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or ""))
     end
 end
@@ -227,6 +227,13 @@ vise.exports.provide("realstuntz.state", function()
         angle = last and last.pitch or 0, speed = last and last.speed or 0, time = up and state.up_time or 0 }
 end)
 
+---- First person width -----------------------------------------------------------------------------
+-- No native sets the game's own view and VISE only reads memory, so a launcher has to do it: it reads `realstuntz_fov` from our
+-- saved file (.data/realstuntz.json), horizontal degrees at 16:9. Without one that does, this changes nothing.
+local WIDTHS = { "As It Is" }
+for w = 80, 130, 5 do table.insert(WIDTHS, tostring(w)) end
+local function fov_at() return set.fov >= 80 and math.clamp(math.round((set.fov - 75) / 5) + 1, 2, #WIDTHS) or 1 end
+
 ---- Settings page: F3, or RealStuntz on the Mods page ----------------------------------------------
 local page, sliders
 local function slider(key, label, lo, hi, step, desc, format)
@@ -257,6 +264,10 @@ page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
         UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift. Turn Twelve O'Clock off first: only one of them can have the bike." }),
         UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
+        UI.choice("First Person FOV", WIDTHS, fov_at(), function(v)
+            set.fov = tonumber(v) or 0
+            save_due = 0.2
+        end, { desc = "How wide first person is in a vehicle. Works with the **SqueeGTA launcher**. As It Is leaves it to the launcher's own setting." }),
     } },
     { name = "Testing", rows = sliders },
     { name = "Log", rows = {
@@ -301,6 +312,7 @@ vise.on_tick(function(dt)
         if save_due <= 0 then
             save_due = nil
             vise.storage.set("settings", set)
+            vise.storage.set("realstuntz_fov", tostring(set.fov))
             vise.storage.set("feel4", tune)
         end
     end
