@@ -24,7 +24,8 @@ try {
     Add-Text "@echo off`npowershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File `"%~dp0files\Install.ps1`"`n" 'Install.cmd'
     Add-Text (($s.readme -join "`n") + "`n") 'README.txt'
     Add-Text ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Install.ps1'))) 'files/Install.ps1'
-    Add-Text ([ordered]@{ title = $s.title; question = $s.question; picks = @($s.picks); files = $files } | ConvertTo-Json -Depth 5) 'files/pack.json'
+    Add-Text ([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\VehiclePack.ps1'))) 'files/VehiclePack.ps1'
+    Add-Text ([ordered]@{ kind = 'squeegeeta-vehicles'; format = 1; title = $s.title; question = $s.question; picks = @($s.picks); files = $files } | ConvertTo-Json -Depth 5) 'files/pack.json'
     foreach ($f in $files) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $Cars $f.name), "$top/files/$($f.name)", 'Optimal') }
 } finally { $zip.Dispose() }
 Move-Item -LiteralPath $tmp -Destination $To -Force
