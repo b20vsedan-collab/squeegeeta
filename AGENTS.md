@@ -3063,6 +3063,8 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - **First try (friend, January 1, 21:06): not a test run.** It was started with Play: no A/B, no card file, no recording. Card timing was on and the processor recording at "Whole session, once" (that one waits for under 26 fps).
   **Why is not known:** they were told to change nothing, and their settings of the run before put through the same launcher (4d7cff08) come out with both off; the wheel does not change a closed list. So on Beta the button is at the top of the Testing tab too, and both are pink.
   What that log did say: no errors, 35.7 fps on average (34.8 the time before, other roads; the same by draws), 99% busy; the grain fix's program 0.52 ms a frame, 0.17 before it (+0.35 ms, ~1% of the frame). "no noticible issues".
+- **Second try (21:53): again an ordinary Play, and why:** Play pulls the newest files and builds the engine from them, but the window that is open stays the old one (and a click in its first seconds puts off its own update). The engine was eeffcc74, the window from before the button. Not the friend's doing.
+  Now a window older than the files opens again by itself and goes on with what was pressed (`Test-SqWindowOld`, `-Then`). And where a test run is wanted (`TestWanted` in `pc-changes.json`, Beta), **Play asks for it** until one of 8 minutes is done.
 - The next test needs no new button: change `Set-TestRun`. `scripts/tests/Test-TestRun.ps1` holds the parts. **Not yet run in the game.**
 
 ### Batch 247 - Stutter from VISE 1.2.6's file dates, not from Alpha (user, January 1: "stuttering and sluggish in alpha, doesnt feel as smooth")

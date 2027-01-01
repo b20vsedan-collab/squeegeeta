@@ -10,7 +10,7 @@ $n = 0; function Check($Got, $Want, $What) { if ([string]$Got -ne [string]$Want)
 $home_ = Join-Path $env:TEMP ('sqtest-' + [guid]::NewGuid()); [void][IO.Directory]::CreateDirectory("$home_\logs"); $larpExe = 'none'
 function Get-SqVersion { 'test' }
 try {
-    foreach ($f in 'Step-Run', 'Step-CardLog', 'Copy-Shared', 'Save-Run', 'Set-TestRun') {
+    foreach ($f in 'Step-Run', 'Step-CardLog', 'Copy-Shared', 'Save-Run', 'Set-TestRun', 'Test-SqWindowOld') {
         $def = $ast.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $f }.GetNewClosure(), $true)
         . ([scriptblock]::Create($def.Extent.Text.Replace("[Environment]::GetFolderPath('Desktop')", '$home_')))
     }
@@ -35,6 +35,15 @@ try {
     $known = Get-Content -LiteralPath (Join-Path $here 'crates\larp-game\src\settings.rs') -Raw
     $abs = @($e.LARP_AB_SETTING -split ','); foreach ($x in $abs) { Check ($known -match "untested\(`"$(($x -split ':')[0])`".*When::Now\)") $true "Changes at once: $x" }
     Check @($abs | ForEach-Object { ($_ -split ':')[3] } | Select-Object -Unique).Count $abs.Count 'Halves'
+    # A window from before the files that are there now.
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $g = Join-Path $home_ 'repo'; [void][IO.Directory]::CreateDirectory("$g\scripts"); $ErrorActionPreference = 'Continue'
+        $save = { param($f, $t) $t | Set-Content "$g\$f"; & git -C $g add -A 2>$null; & git -C $g -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm x 2>$null; & git -C $g rev-parse HEAD }
+        & git -C $g init -q 2>$null; $one = & $save 'scripts\a.ps1' '1'; $two = & $save 'engine.rs' '2'; $ErrorActionPreference = 'Stop'
+        Check (Test-SqWindowOld $g $two) $false 'The same'; Check (Test-SqWindowOld $g $one) $false 'Only the engine is newer'
+        $ErrorActionPreference = 'Continue'; [void](& $save 'scripts\a.ps1' '3'); $ErrorActionPreference = 'Stop'
+        Check (Test-SqWindowOld $g $two) $true 'The launcher is newer'; Check (Test-SqWindowOld $g '') $false 'Not known'
+    }
     # An ordinary run asks the card nothing.
     $run.Test = $false; $run.CardAsk = $null; $run.CardNext = Get-Date; [void](Step-Run $run); Check ($null -eq $run.CardAsk) $true 'Play asks nothing'
 } finally { Remove-Item -LiteralPath $home_ -Recurse -Force }
