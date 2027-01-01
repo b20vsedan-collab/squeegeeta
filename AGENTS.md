@@ -2938,6 +2938,17 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - Open textures: 13,204 at 18:20, 17,388 and 21,429 within ten seconds just before it stood still, of 57,344.
 - **Neither seen in the game yet.**
 
+### Batch 239 - RSV4: the name on the tank in every style of a custom design (user, December 31: "was missing something from the tank or something")
+
+- **Seen in the clip of 20:31** (readable from 200 s on): on Moto-Racer Sponsored 2 in Lava over red, and on 3, a solid blob lies where "aprilia" belongs. The body's black letters show only through the **sprayed** number; the three styles share one
+  picture but each sprays another number (1: 0, 2: 2, 3: 1), so the plate of 0 under the letters was right for style 1 alone.
+- **Now** the designs have the letters themselves (`T='draw'` in the work folder's `common.py`): number 1, on a thin rim of 0 (on the tank 0 on 1 where the ground is mostly 1). Readable whichever number is sprayed. Moto-Racer, both Streamline, Torpedo Shark, Oilu,
+  Machina, and the unlisted one. Ultimate Rogue has one style and keeps its plate. Frayed stripe edges on the tank are straight, also on the finished black/red/purple livery.
+- **Compared with RIDE's originals, right as they are:** the finished black/red (f2), tricolour (f1), X-Trenta (its name runs across the front of the tank).
+- Only `own-picture.bin` differs. Pack `SqueeGTA\bikes-v7`, backup `own-cars-before-bikes-v7`. **Not seen in the game.**
+- **636, open:** the clip of 20:41 is damaged for its first 80 s, the whole shop visit; the user will record again once the game runs well. They see "just a couple more issues", and "RS Sports" always has a brass sheen: cause not known yet. The 636's designs still
+  use the plate under the letters, so its second styles may have the same blob: check there first.
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".
