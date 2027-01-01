@@ -76,7 +76,14 @@ function Install-SqModUpdate([string]$Stage, [string]$Id, $News, $Shared) {
     if ($u.Hold) { throw "$($u.Name) is not updated by button: $($u.Hold)." }
     if ($u.Package) { Install-SqPackage $Stage 'VISE' @('vise_core.dll', 'xinput1_4.dll', 'vise-luau.asi') 'Getting the newest VISE' $true $Shared; return }
     Use-SqUpdates $Stage; $was = $mine[$Id]; $zip = "$Stage\mod-update\$Id.zip"
+    # (A download stopped half way is the other version's: it must not be gone on with.)
+    $half = @{ CustomRadio = 'radio\radio.zip'; Emotes = 'emotes\emotes.zip'; Homestead = 'homestead\homestead.zip'; ExtendedShops = 'shops\shops.zip'; BetterGps = 'gps\gps.zip'; RealFlorida = 'florida\florida.zip' }[$Id]
+    $clear = { if (Test-Path -LiteralPath "$Stage\$half") { Remove-Item -LiteralPath "$Stage\$half" -Force } }
     $put = {
+        & $clear
+        # (The same program in both versions: everything else would count as there already.)
+        $part = @{ CustomRadio = 'radio\gta6-custom-radio.asi'; ExtendedShops = 'shops\ExtendedShops.asi' }[$Id]
+        if ($part -and (& $script:sqMods[$Id].Test $Stage)) { Remove-Item -LiteralPath "$Stage\$part" -Force }
         if ($Id -eq 'RealFlorida' -and (Test-Path -LiteralPath "$Stage\florida\units.txt")) {
             # (Its 5,000 files whole: what a version no longer has must not stay.)
             Set-SqFlorida $Stage $false $false; if (Test-Path -LiteralPath "$Stage\florida-before") { Remove-Item -LiteralPath "$Stage\florida-before" -Recurse -Force }
@@ -112,7 +119,7 @@ function Install-SqModUpdate([string]$Stage, [string]$Id, $News, $Shared) {
         } else { $mine.Remove($Id) }
         Write-SqUpdates $Stage $mine; Use-SqUpdates $Stage
         try { & $put } catch {
-            $why = $_.Exception.Message
+            $why = $_.Exception.Message; & $clear
             if ($was) { $mine[$Id] = $was } else { $mine.Remove($Id) }; Write-SqUpdates $Stage $mine; Use-SqUpdates $Stage
             if (Test-Path -LiteralPath "$Stage\florida-before") { if (Test-Path -LiteralPath "$Stage\florida") { Remove-Item -LiteralPath "$Stage\florida" -Recurse -Force }; [IO.Directory]::Move("$Stage\florida-before", "$Stage\florida") }
             throw "$why You keep $($u.Name) $(Get-SqModVersion $Stage $Id): press Install / update if it says Not installed."

@@ -52,6 +52,18 @@ $script:modSwitch.Wheelies.SelectedIndex=1
 if (!$script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -notcontains 'StuntzMode') { throw 'StuntzMode with Twelve O''Clock' }
 $script:sqTitles.StuntzMode.PerformClick(); Capture-ModPage 'stuntz'; $script:sqTitles.CustomRadio.PerformClick()
 Capture-ModPage 'story'
+# An Update button stands in for "Installed" when a newer release is known, and is gone in the VISF view.
+$keepTest=$script:sqMods.BetterGps.Test; $script:sqMods.BetterGps.Test={ $true }
+$script:sqNews.BetterGps=[pscustomobject]@{Id='BetterGps';Version='99.1';Url='';Size=1;Sha='';Notes=''}
+Show-SqModState
+if (!$script:sqNewsButtons.BetterGps.Visible -or $script:sqBadges.BetterGps.Visible -or $script:sqNewsButtons.BetterGps.Text -ne 'Update 99.1') { throw 'Update button missing' }
+if ($script:sqNewsButtons.Emotes.Visible -or $script:sqNewsButtons.Contains('KneeDown') -or $script:sqNewsButtons.Contains('Wheelies')) { throw 'Update button where none belongs' }
+$script:sqTitles.BetterGps.PerformClick(); if ($script:sqBack.Visible) { throw 'Back button without an update' }
+$script:sqGps.Updated='99.1'; Show-SqBack; if (!$script:sqBack.Visible -or $script:sqBack.Text -ne 'Back to 0.3.3') { throw 'Back button' }
+Capture-ModPage 'update'
+$script:sqMods.BetterGps.Test=$keepTest; $script:sqNews.Remove('BetterGps'); Show-SqModState
+if ($script:sqNewsButtons.BetterGps.Visible -or !$script:sqBadges.BetterGps.Visible) { throw 'Update button stayed' }
+$script:sqTitles.CustomRadio.PerformClick()
 # Knee Down's settings: first person width without the mod, then the mod's own lines in both copies of a stand-in script.
 $script:sqTitles.KneeDown.PerformClick()
 if (!$script:sqTune.Visible -or $script:sqMusic.Visible) { throw 'Knee Down button' }
