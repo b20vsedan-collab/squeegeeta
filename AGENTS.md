@@ -3054,6 +3054,7 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 
 ### Batch 246 - Test run: one button for friends (user, January 1: "gotta make this user friendly", "i dont want to bother him 20x")
 
+- **Both buttons show only while a test is wanted of the PC (`TestWanted` 1).**
 - **Shown on Beta only (user: "i dont need that option on stable");** the code is in both.
 - **Test run** beside Play (`$script:testRun`, `Set-TestRun`, `Step-CardLog`, `Complete-TestRun`): a box says what to do, the game starts with the player's own settings, and at its end the ZIP is made without a question and shown in its folder.
 - In the one ZIP: the log with the card's time by render phase and program, the processor's recording (first 4 minutes of play, with our exe and pdb), `card-<stamp>.csv` (nvidia-smi every 10 s: clock, power and limit, heat, what holds the card back, bus width),
@@ -3069,6 +3070,10 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   39.8 fps on average (30.5 to 49.6), the card 97% busy and 22.9 ms a frame. Medium against low, whole card, ms a frame: volumetrics -0.14 +-0.36, lighting -0.52 +-0.39, screen-space samples +0.15 +-0.49, water +0.17 +-0.49, ray-traced moving shadows -0.57 +-0.62: none told apart from nothing. The log shows the switches given to the title.
   What does count is how much is drawn: about +1.5 ms of card time per 1000 draws. Fixed: frame generation 3x 2.6, Ray Reconstruction 2.0.
   The card is healthy: 2800 MHz, 57 C, PCIe 5 x16, no power or heat limit (reason 0x400, voltage reliability, is the usual one). Only ~190 W of 360 W though 99% busy: much of the frame is waiting or small work, so what is left is engine work, not settings.
+- **Lead for the card's low power: the title's async compute is off with us.** More than five recording threads switch it off (`apps/larp/src/subrender.rs`: no track slots for the added threads' second contexts), and the log shows nothing on the compute queue.
+  On the friend's PC the game side has room: ~9.7 ms of Reflex sleep a frame, 95% of the draws recorded by the 19th of 25 ms, the card the limit. Five threads ("Drawing threads" 5, `LARP_SUBRENDER_WORKERS=5`) leave it on. **Not tried yet:** to compare 8 and 5 on the same road, and to look for wrong pictures, since ours has only run with one queue in use.
+  **On the friend's PC from now on** (`friend-five-threads-0101`, user: "push to his beta build with it on by default and turn off the testing stuff"): plays as normal, no timings; compare the `fps` lines by draws with the test run's. Back: `RecordThreads2` 8.
+  Batch 98's "8 threads, async off" was a processor-limited finding. Check in the log: `compute queue` in the cardzones line above 0.
 - The next test needs no new button: change `Set-TestRun`. `scripts/tests/Test-TestRun.ps1` holds the parts. Run in the game: yes.
 
 ### Batch 247 - Stutter from VISE 1.2.6's file dates, not from Alpha (user, January 1: "stuttering and sluggish in alpha, doesnt feel as smooth")
