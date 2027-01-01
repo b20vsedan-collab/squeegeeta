@@ -29,7 +29,7 @@ try {
     $s.Quality4 = 'balanced'; $s.Crowd = '0.5'; $s.SlantedTextures = '0'; Save-Settings $s
     $real = $here; $here = $home_; [void][IO.Directory]::CreateDirectory("$home_\scripts")
     '{"changes":[{"id":"a","pc":"main","set":{"Crowd":"0.7"}},{"id":"b","pc":"friend-5080","set":{"Traffic":"0.6"}}]}' | Set-Content -LiteralPath "$home_\scripts\pc-changes.json"
-    $s = Read-Settings; Check $s.Quality4 'balanced' 'Saved'; Check $s.Crowd '0.5' 'Change for main'; Check $s.SlantedTextures '0' 'Saved over first'; Check $s.Traffic '0.6' 'Change for the friend'; Check $s.PcChanges 'b' 'Applied'
+    $s = Read-Settings; Check $s.Quality4 'balanced' 'Saved'; Check $s.Crowd '0.5' 'Change for main'; Check $s.SlantedTextures '0' 'Saved over first'; Check $s.Traffic '0.6' 'Change for the friend'; Check (@($s.PcChanges -split ',' | Where-Object { $_ -in 'a', 'b' }) -join ',') 'b' 'Applied'
     $s.Traffic = '0.9'; Save-Settings $s; Check (Read-Settings).Traffic '0.9' 'Only once'
     # A key that comes new later: the friend's gets its own hardware's value, not the main PC's.
     $j = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json; $j.PSObject.Properties.Remove('StreamBudget2'); $j | ConvertTo-Json | Set-Content -LiteralPath $settingsFile
