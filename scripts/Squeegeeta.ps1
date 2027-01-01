@@ -462,6 +462,7 @@ $defaults = [ordered]@{
                                   # 12-15: 6.5 GB, the card at ~9 of its 12 GB in play with 5 GB)
     ShaderPack = 'ours'           # ours | larp: the replacement shaders built with our engine, or larp 1.2.2's package's
     CardTimes2 = '0'              # 0 | 1: the card's per-pass timestamps (LARP_CARD_TIMES; ~0.8 ms of the card a frame, ~0.7 % of the title's threads)
+    FrameSave1 = '0'              # 0 | 1: the engine built with diagnostics; F7 saves one frame with every picture it is made of (LARP_CAPTURE)
     RtFastTrace2 = '1'            # 0 | 1 | all: ray-tracing structures built preferring fast tracing (12-09: ~2 % faster)
     RecordThreads2 = '8'          # 8 | 6 | 5 | alternate: the game's draw-recording threads (12-12: 8 and 6 the same, 42.1 ms at 5k)
     RecordThreadsLast = ''        # the count the last 'alternate' session ran
@@ -929,6 +930,8 @@ function Start-Game($s, [scriptblock]$Say) {
         $script:larpExe = Join-Path $here 'target\release\squeegta.exe'
         $cargoArgs = @('build', '--release', '--locked', '-p', 'larp')
         $oldRustFlags = $env:RUSTFLAGS
+        # Save a frame (F7): the same engine with its diagnostics, in a folder of its own (target\diag). Not with the counts.
+        $frameSave = ($s.FrameSave1 -eq '1' -and $s.Pgo3 -ne 'train')
         $kept = @(Get-ChildItem -LiteralPath $pgoDir -Filter '*.profraw' -File -ErrorAction SilentlyContinue)
         if ($s.Pgo3 -eq '') { $s.Pgo3 = $(if ($kept) { 'on' } else { 'off' }); Save-Settings $s }
         if ($s.Pgo3 -eq 'on' -and $kept) {
@@ -944,6 +947,10 @@ function Start-Game($s, [scriptblock]$Say) {
             $cargoArgs += @('--features', 'pgo-gen', '--target-dir', (Join-Path $here 'target\pgo-gen'))
             $script:larpExe = $pgoTrainExe
             & $Say 'Optimize for my PC: building the training squeegta.exe (several minutes; it plays slower this once)...'
+        } elseif ($frameSave) {
+            $cargoArgs = @('build', '--profile', 'diag', '--locked', '-p', 'larp', '--features', 'diagnostics')
+            $script:larpExe = Join-Path $here 'target\diag\squeegta.exe'
+            & $Say 'Save a frame is on: building the squeegta.exe that can do it. The first time takes several minutes...'
         } elseif ($s.Pgo3 -eq 'on') {
             # (12-13: fat LTO + x86-64-v3 tried again on this build, run 160946: 3-5 ms slower a frame at the same
             # draws than thin PGO (122149), the title's threads at 9.4 cores against 8.6-8.9. Second time; back.)
@@ -965,13 +972,13 @@ function Start-Game($s, [scriptblock]$Say) {
         }
         Push-Location $here
         # cargo reports its progress on stderr, which Windows PowerShell turns into errors under 'Stop'.
-        $buildLog = Join-Path $home_ $(if ($s.Pgo3 -in 'on', 'train') { 'logs\build-pgo.log' } else { 'logs\build.log' })
+        $buildLog = Join-Path $home_ $(if ($s.Pgo3 -in 'on', 'train' -and -not $frameSave) { 'logs\build-pgo.log' } else { 'logs\build.log' })
         $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         try {
             & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog | Out-Host
             $code = $LASTEXITCODE
         } finally { $ErrorActionPreference = $old; Pop-Location; $env:RUSTFLAGS = $oldRustFlags; Remove-Item Env:CARGO_PROFILE_RELEASE_LTO -ErrorAction SilentlyContinue }
-        if ($code -ne 0 -and $s.Pgo3 -ne 'off') {
+        if ($code -ne 0 -and $s.Pgo3 -ne 'off' -and -not $frameSave) {
             # The optimized or training build failing leaves the plain one to play.
             $why = @(Get-Content -LiteralPath $buildLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '^error|LLVM ERROR|error:' } | Select-Object -First 2) -join ' / '
             & $Say "The optimized build failed: $why (log: $buildLog, also in this run's ZIP). Playing the plain build; Optimize for my PC is off."
@@ -1159,6 +1166,12 @@ function Start-Game($s, [scriptblock]$Say) {
     if (-not $gimzzy -and (Test-Path -LiteralPath $ctlFile)) { $env_.LARP_CONTROLS_INI = $ctlFile }
     # Where the card's time goes, by kind of work (crates/larp-gpu/src/cardzones.rs): now that the card is the limit.
     if ($s.CardTimes2 -eq '1') { $env_.LARP_CARD_TIMES = '1' }
+    # Save a frame: F7 in the game saves the next frame with every picture it is made of.
+    if ($s.FrameSave1 -eq '1' -and -not $gimzzy -and -not $vodka) {
+        $frames = Join-Path $home_ 'frames'
+        New-Item -ItemType Directory -Force $frames | Out-Null
+        $env_.LARP_CAPTURE = $frames
+    }
     # The game's Sleep(2) polling loops as Sleep(1) (crates/larp-hle/src/modules/waits.rs `short_sleeps`); 'ab' flips
     # it every 60 s in one run, so the halves meet the same places (tools/ab.py: `sleep short A/B`).
     if ($s.SleepShort2 -in '1', 'ab' -and -not $gimzzy) { $env_.LARP_SLEEP_SHORT = '1' }
@@ -2126,6 +2139,7 @@ Add-Row 'Logs' $zipBox 'Ticked: asks how it went, then saves the logs as a ZIP o
 Add-Section 'Measuring' 'Leave these off to just play.'
 $profileBox = Add-Choice 'Processor recording' @((Item 'Off' 'off'), (Item 'During city tests' 'series'), (Item 'Whole session, once' 'rolling'), (Item '15 minutes, once' 'low'), (Item 'First 15 minutes, once' 'full')) $settings.Capture102 "Records what the processor is doing for the logs.`nAll but First 15 minutes save only slow moments (below 26 FPS)."
 $cardTimesRow = Add-Choice 'Graphics card timing' @((Item 'Off (recommended)' '0'), (Item 'On (costs about 2%)' '1')) $settings.CardTimes2 'Logs how long the card spends on each kind of work.'
+$frameSaveRow = Add-Choice 'Save a frame with F7' @((Item 'Off (recommended)' '0'), (Item 'On (slower game)' '1')) $settings.FrameSave1 "Saves every picture one frame is made of, to find what draws a fault. The game stands still while it saves.`nThe first start builds a second engine and takes several minutes."
 $abRow = Add-Choice 'On/off test while playing' @((Item 'Off' '0'), (Item 'Game thread priority' 'titlecap'), (Item 'Detail settings' 'detail3'), (Item 'Ray-traced moving shadows' 'rtshadows'), (Item 'larp PR #424' 'pr424'), (Item 'Drawing threads on 2 cores' 'recordcores'), (Item 'Drawing priority: high / max' 'recordlevel'), (Item 'Drawing priority + sending' 'record+sendprep'), (Item 'Send frames as prepared' 'sendprep'), (Item 'Drawing thread priority' 'record'), (Item 'Wake helper threads' 'join')) $settings.AbTest13 "Switches one thing on and off about every 60 seconds so the log can compare them.`nDetail settings switches particles, decals, car detail, lighting and reflections, each on its own timer."
 $paceRow = Add-Choice 'Reflex wait test' @((Item 'Off' 'off'),(Item 'Next start, once' 'once')) $settings.Pace106 'Compares Reflex timing for about two minutes. Needs Reflex on, the city drive test off and frame generation off. Controls may feel different briefly.'
 $trialRow = Add-Choice 'Frame generation trial' @((Item 'Off' '0'),(Item 'Next start, once' '1')) $settings.Trial104 'Tries FSR 2x once and logs the real FPS. Needs the upscaler on, the city drive test off and Frame generation off.'
@@ -2326,6 +2340,7 @@ function Get-Chosen {
     if ($fullReflRow) { $s.FullReflections = $fullReflRow.SelectedItem.Value }
     $s.ShaderPack = $shaderPackRow.SelectedItem.Value
     $s.CardTimes2 = $cardTimesRow.SelectedItem.Value
+    $s.FrameSave1 = $frameSaveRow.SelectedItem.Value
     $s.StreamBudget2 = $streamRow.SelectedItem.Value
     $s.SleepShort2 = $sleepRow.SelectedItem.Value
     $s.RecordThreads2 = $recordThreadsRow.SelectedItem.Value
