@@ -2876,7 +2876,16 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Found on the way:** standing with one hand off, the wheel at 60 degrees or lower, the whole lean took the other hand out of reach on Lucia's measurements: no solution, and he would sit down. The lean is smaller there, and goes away if a pose fails.
 - **Not seen in the game.**
 
-### Batch 235 - Crash on a texture that is not loaded yet (user, December 31: "game crashed again though")
+### Batch 235 - RSV4: every design in the player's colours takes the picked colour (user, December 31: "is that how you intended custom liveries to change colors?")
+
+- **From the clip of 15:57 (off-white spray):** right on Ultimate Rogue, Moto-Racer Sponsored 1 to 3, Oilu Racer 1 and 2, Machina 2. **Dead:** both Streamline Racers (white band, nothing picked) and Torpedo Shark (no shape; 1 did nothing, 2 painted everything).
+- **Now** those four records have the colours of Moto-Racer 1 and 2 (`@` in `livery-records.cs`): FA73085C and CAFDDCAA as B1C5F66C, 3F1164D0 and E08462FD as 8A69F66C. Pictures: 4e in three numbers, 24 the shape of the factory livery f1 (8c has the same one, but the shop doesn't list it).
+- Read back from the built records: colours, picture, own id. Models, names and car list are byte for byte the ones before; `own-packs` and `own-picture.bin` differ. Pack `SqueeGTA\bikes-v6` (`built.py` there is the full recipe now), backup `own-cars-before-bikes-v6`.
+- **The 636 is not checked:** none of the clips shows its customizable list with colours being picked. Its records for 1EF4, 631D, 315F, F1D4 and 8B00 look like the RSV4's dead ones (mask 790E, own fixed colours), so look there first.
+- **New crash, once, cause not known:** 16:13:35, riding the 636 in first person, not in the shop: `+0x17cf30f`, read of 0x18, called from `+0x17cbae7`. Not the texture streaming ones. Open textures were far from the limit at the last count (19,961 of 57,344, seven minutes before).
+- **Not seen in the game.**
+
+### Batch 236 - Crash on a texture that is not loaded yet (user, December 31: "game crashed again though")
 
 - **`+0x17cf30f`, reading 0x18, 16:13, on the 636, 65 things streaming:** the title writes the texture list of a layered material (`+0x17cbb00`, up to 8 layers of 7). A slot that names no texture gets a stand-in of the title's; a texture that is named but has no view
   (`texture+0x28` null: not loaded yet, or given back) is not checked for, and it reads through null. Not the poses: the last wheelie move had ended, and no mod code is in the stack.
