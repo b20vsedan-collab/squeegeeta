@@ -5,6 +5,7 @@
     { "id": "friend-hdr-peak-0101", "pc": "friend-5080", "set": {}, "game": { "picture": { "hdr_peak_nits": "default" } } },
     { "id": "friend-timing-off-0101", "pc": "friend-5080", "set": { "CardTimes2": "0" } },
     { "id": "friend-recording-off-0101", "pc": "friend-5080", "set": { "CardTimes2": "0", "Capture102": "off" } },
-    { "id": "friend-test-wanted-0101", "pc": "friend-5080", "set": { "TestWanted": "1" } }
+    { "id": "friend-test-wanted-0101", "pc": "friend-5080", "set": { "TestWanted": "1" } },
+    { "id": "friend-test-done-0101", "pc": "friend-5080", "set": { "TestWanted": "0" } }
   ]
 }
