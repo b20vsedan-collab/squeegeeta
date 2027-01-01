@@ -3044,4 +3044,6 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   and an in-run A/B of five options (`LARP_AB_SETTING`: volumetrics 20 s, lighting 25, screen-space samples 35, water 45, ray-traced moving shadows 65 a half).
 - **To read it:** the `setting <key> A/B:` lines give the halves; take the differences of neighbouring 5 s windows of `cardzones` (the road's own change falls out) and fit the five at once; by render phase it is sharper.
   Simulated on 10 minutes: +-0.3 to 0.5 ms an option of the whole frame. FPS as played: the windows after the recording's 4 minutes.
+- **First try (friend, January 1, 21:06): not a test run.** They opened the Testing tab, set card timing and the processor recording by hand and pressed Play: no A/B, no card file, no recording (that one waits for under 26 fps). So on Beta the button is at the top of the Testing tab too, and both are pink.
+  What that log did say: no errors, 35.7 fps on average (34.8 the time before, other roads; the same by draws), 99% busy; the grain fix's program 0.52 ms a frame, 0.17 before it (+0.35 ms, ~1% of the frame). "no noticible issues".
 - The next test needs no new button: change `Set-TestRun`. `scripts/tests/Test-TestRun.ps1` holds the parts. **Not yet run in the game.**
