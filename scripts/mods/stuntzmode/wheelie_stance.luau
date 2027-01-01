@@ -800,10 +800,8 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local square=pad and I.pad_just_pressed("X")
         local triangle=pad and I.pad_just_pressed("Y")
         if (circle and 1 or 0)+(square and 1 or 0)+(triangle and 1 or 0)==1 and uiAvailable and not state.landing and gameplayPrompt() then
-            -- On his feet Circle is kept for the staggered stand (user), which is not made yet.
-            if not (circle and state.target=="stand") then
-                wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
-            end
+            -- (On his feet Circle will be the staggered stand, with the knee from there; until then the knee.)
+            wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
         end
         local cross,stick=pad and I.pad_just_pressed("A"),pad and I.pad_just_pressed("RS")
         if stick and state.target=="stand" then
@@ -1124,7 +1122,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     state=M.step(state,dt,true,up,pitch,rate,pressed,ready,true)
     local eligible=viewOK and state.unlocked and state.active and not state.landing
     if eligible then
-        promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or state.target~="stand" and "KNEE-KNOCKER" or nil) or nil
+        promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or "KNEE-KNOCKER") or nil
         promptStandLabel=ready.stand and (state.target=="stand" and "SIT DOWN" or "STAND UP") or nil
         promptSpreadLabel=ready.spread and (state.target=="spread" and "SIT DOWN" or "SPREADER") or nil
     else promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false end

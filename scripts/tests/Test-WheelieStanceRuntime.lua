@@ -467,7 +467,7 @@ for i=1,65 do
     assert(M.length(M.sub(posed.Head.p,previousHead))<.045,"direct stance transition snapped head")
     previousHead=posed.Head.p
 end
-assert(cleared==beforeClear and has("SIT DOWN") and has("FLAMINGO") and not has("KNEE-KNOCKER"),"Square did not blend directly to stand")
+assert(cleared==beforeClear and has("SIT DOWN") and has("FLAMINGO") and has("KNEE-KNOCKER"),"Square did not blend directly to stand")
 for _,n in ipairs({"L_Toe0","R_Toe0","L_Hand","R_Hand"}) do assert(M.length(M.sub(posed[n].p,hold[n]))<.006,n.." contact lost in stand") end
 assert(worldHeight(posed.Head.p)-worldHeight(ref.Head.p)>.2,"stand not raised")
 -- The body follows the bike's actual world-space movement; a brief bump
@@ -971,8 +971,11 @@ for _,view in ipairs({false,true}) do
  -- Standing up from it: hands and boot first.
  squarePressed=true;follow(200);assert(has("SIT DOWN") and has("FLAMINGO") and not has("NO HANDER") and has("ONE HANDER"),"no way up from the no hander")
  local feet={L=now().L_Foot.p,R=now().R_Foot.p}
- -- Circle waits for the staggered stand: it does nothing on his feet.
- pressed=true;follow(40);assert(has("FLAMINGO") and has("SIT DOWN") and M.length(M.sub(now().R_Foot.p,feet.R))<.03 and off(now(),"R_Hand")<.02,"Circle moved him")
+ -- Circle on his feet: down on the knee and up again, without the seat; from the flamingo too.
+ pressed=true;follow(120);assert(has("SIT DOWN") and has("STAND UP") and has("KNEE-KNOCKER")==false and next(activeRows),"no way from standing to the knee")
+ squarePressed=true;follow(150);assert(has("FLAMINGO") and M.length(M.sub(now().R_Foot.p,feet.R))<.03,"not up again")
+ stickPressed=true;follow(150);pressed=true;follow(200);assert(has("STAND UP") and not has("FOOT DOWN") and next(activeRows),"no way from the flamingo to the knee")
+ squarePressed=true;follow(150);assert(has("FLAMINGO") and M.length(M.sub(now().R_Foot.p,feet.R))<.03,"not up again after the flamingo")
  -- One hand on his feet: the flex, both boots stay.
  crossPressed=true;local flex=0;follow(200,function(o) if rel(o,"L_UpperArm","L_Hand",up)>.45*arm and rel(o,"L_Forearm","L_Hand",M.v(1,0,0))>.05 then flex=flex+1 end;assert(M.length(M.sub(o.L_Foot.p,feet.L))<.03,"a boot slipped") end)
  assert(flex>40,"he does not flex: "..flex)
