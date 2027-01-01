@@ -141,6 +141,8 @@ $script:sqMods = [ordered]@{
     Wheelies = @{ Name = 'Twelve O''Clock'; Test = { param($Stage) Test-SqWheelies $Stage } }
     # (12-30, user: our own part of the wheelies apart from the download.) Ours, in this repository: mods\stuntzmode. It is there after every update.
     StuntzMode = @{ Name = 'StuntzMode'; Test = { param($Stage) Test-SqStuntz } }
+    # (1-1, user.) Our own wheelies, a try on Alpha: made in the repository RealStuntz, copied to mods\realstuntz. In place of Twelve O'Clock, never with it.
+    RealStuntz = @{ Name = 'RealStuntz'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqRealStuntz) } }
     CustomRadio = @{ Name = 'Custom radio'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqRadio $Stage) } }
     SpotifyApp = @{ Name = 'Spotify App'; Test = { param($Stage) (Test-SqPackage $Stage 'VISE') -and (Test-SqSpotify $Stage) } }
     Dashboard = @{ Name = 'Dashboard'; Test = { param($Stage) Test-SqPackage $Stage 'VISE' } }
@@ -153,11 +155,11 @@ $script:sqMods = [ordered]@{
     TrueKeys = @{ Name = 'Truekeys'; Test = { param($Stage) Test-SqTrueKeys $Stage } }
 }
 # These run on VISE, which is there while any of them is on.
-$script:sqViseMods = 'Wheelies', 'CustomRadio', 'SpotifyApp', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown', 'RealFlorida'
+$script:sqViseMods = 'Wheelies', 'RealStuntz', 'CustomRadio', 'SpotifyApp', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown', 'RealFlorida'
 function Get-SqModsOn($s) {
     # Also enforce exclusion for settings saved outside the UI (Spotify wins if both are on).
-    # StuntzMode is an add-on to Twelve O'Clock (the key Wheelies): on its own it is nothing.
-    @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' -and ($_ -ne 'CustomRadio' -or $s.SpotifyApp -ne '1') -and ($_ -ne 'StuntzMode' -or $s.Wheelies -eq '1') })
+    # StuntzMode is an add-on to Twelve O'Clock (the key Wheelies): on its own it is nothing. RealStuntz wins over Twelve O'Clock: one of them has the bike.
+    @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' -and ($_ -ne 'CustomRadio' -or $s.SpotifyApp -ne '1') -and ($_ -ne 'StuntzMode' -or $s.Wheelies -eq '1') -and ($_ -notin 'Wheelies', 'StuntzMode' -or $s.RealStuntz -ne '1') })
 }
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
@@ -409,6 +411,8 @@ function Test-SqPackage([string]$Stage, [string]$Id) {
 }
 function Test-SqWheelies([string]$Stage) { (Test-SqPackage $Stage 'VISE') -and (Test-SqPackage $Stage 'Wheelies') }
 $script:sqStuntzFiles = 'bike_seats.luau', 'wheelie_pose_math.luau', 'wheelie_stance.luau'
+$script:sqRealStuntzFiles = 'realstuntz.luau', 'realstuntz_balance.luau', 'realstuntz_camera.luau'
+function Test-SqRealStuntz { -not @($script:sqRealStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\realstuntz\$_") }).Count }
 function Test-SqStuntz { -not @($script:sqStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\stuntzmode\$_") }).Count }
 
 # One file, resumed where an earlier try stopped, its size and checksum checked.
@@ -1378,6 +1382,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     # What starts each of them: there while its switch is on. (Their data stays: nothing else reads it.)
     $starts = [ordered]@{
         Wheelies = @($(if ($Mods -contains 'Wheelies') { "$(& $payload 'Wheelies' 'TwelveOClock.luau')\TwelveOClock.luau" }), 'scripts\TwelveOClock.luau')
+        RealStuntz = @($script:sqRealStuntzFiles | ForEach-Object { "$script:sqScripts\mods\realstuntz\$_"; $(if ($_ -eq 'realstuntz.luau') { "scripts\$_" } else { "scripts\lib\$_" }) })
         CustomRadio = @("$stage\radio\gta6-custom-radio.asi", 'plugins\gta6-custom-radio.asi')
         Dashboard = @("$script:sqScripts\dashboard\painel_carro.luau", 'scripts\painel_carro.luau')
         Emotes = @("$stage\emotes\vi_emotes.luau", 'scripts\vi_emotes.luau', "$stage\emotes\vi-emotes-pose.asi", 'plugins\vi-emotes-pose.asi')
@@ -1586,7 +1591,7 @@ function Get-SqModResult($Run, [string]$LauncherHome, [string]$GameDir) {
     $log = Get-Item -LiteralPath (Join-Path $bin 'vise.log') -ErrorAction SilentlyContinue
     $vise = $(if ($log -and $log.LastWriteTime -ge $Run.Started) { Get-Content -LiteralPath $log.FullName -Raw } else { '' })
     # What each of VISE's writes there once it runs.
-    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; StuntzMode = 'StuntzMode: ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; SpotifyApp = "(?s)(?=.*loaded plugin 'spotify_phone\.asi')(?=.*loaded (?:plugin|plain ASI) 'vi_radio\.asi')"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
+    $ready = [ordered]@{ Wheelies = 'Twelve O''Clock [\d.]+ \| ready'; StuntzMode = 'StuntzMode: ready'; RealStuntz = 'RealStuntz [\d.]+ \| ready'; CustomRadio = "loaded plugin 'gta6-custom-radio\.asi'"; SpotifyApp = "(?s)(?=.*loaded plugin 'spotify_phone\.asi')(?=.*loaded (?:plugin|plain ASI) 'vi_radio\.asi')"; Dashboard = '\[dashboard\] ready'; Emotes = 'vi-emotes-pose: ready'; ExtendedShops = "loaded plugin 'ExtendedShops"; KneeDown = 'bike_camera: loaded'; RealFlorida = '\[RealBrandsVI\] v[\d.]+ .* loaded' }
     foreach ($m in $ready.Keys) { if ($m -in (Get-SqModsOn $Run.Settings)) { $say += "$($script:sqMods[$m].Name) $(if ($vise -match $ready[$m]) { if ($m -eq 'SpotifyApp') {'plugins loaded.'} else {'worked.'} } else { 'did not start.' })" } }
     if ($Run.Settings.Homestead -eq '1') {
         $log = Get-Item -LiteralPath (Join-Path $bin 'mods\Homestead\homestead.log') -ErrorAction SilentlyContinue

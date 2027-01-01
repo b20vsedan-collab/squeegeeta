@@ -136,6 +136,7 @@ function Add-SqModLibrary($Settings) {
     $script:sqCards=[ordered]@{
         Wheelies=@('Twelve O''Clock','Slow, controlled wheelies. Balance a bike, quad or bicycle on one wheel. Invite a crew to ride with you.','Lift   Stick back + gas or Ctrl + W|Swerve   Hold horn and flick the stick|Crew   Hold D-pad right and tap L1|Settings   F12 or D-pad down + L1','The wheelie mod itself, by ywsav. Install / update downloads it from its own page; uses VISE. StuntzMode below adds rider poses to it.')
         StuntzMode=@('StuntzMode','Rider poses for your wheelies, by SqueeGTA. An add-on: Twelve O''Clock has to be on for it to work.','Circle   Knee-knocker|Square   Stand up on the back seat|Triangle   Spreader, up on the gas tank|Same button again   Sit back down','Use them once the wheel is up. The rider moves with the bike and watches the road. No kicking, braking or jumping off by accident until you land. With Knee Down on, first person follows your head. Nothing to download: it comes with Update + reload.')
+        RealStuntz=@('RealStuntz','Our own wheelies, a first test build. Motorcycles only. Turning it on turns Twelve O''Clock off: one of them has the bike.','Lift   Stick back + gas or Ctrl + W|Loop   Burst of gas, stick all the way back|F4   First person with a level horizon|Settings   F3, or Mods in the game','For free roam, not for missions yet. Brake brings the front down. The help fades from 45 mph. Use its first person or Knee Down''s, not both. Nothing to download: it comes with Update + reload.')
         KneeDown=@('Knee Down','A first-person motorcycle camera that follows turns, braking, bumps and lean.','F7   Switch first and third person|Right stick   Look around','Manual download. Leave the Knee Down ZIP from libertycity.net in Downloads, then Install / update. The button below changes the view, head movement and shake, with the game open or closed. By mrbobmac.')
         BetterGps=@('Better GPS','Route guidance with road arrows, shorter routes and minimap zoom.','Home   Open navigation settings|Arrow keys   Move and adjust','Smart routing can send you against one-way traffic. Choose Legal to follow road rules. x3GPS by Alexr03.')
         Dashboard=@('Dashboard','Speed, revs, fuel and warning lights for the vehicle you are driving.','\   Edit or save layout|Arrows and J / K   Move and resize|L   Switch units in edit mode|J / K   Indicators    L   Lights    ]   Lock','Seat belt is apostrophe. Unbuckle before exiting. Semicolon turns on hazards. US keyboard bindings. By Valenza.dev.')
@@ -169,7 +170,7 @@ function Add-SqModLibrary($Settings) {
         }
         # (An add-on stands in under the mod it needs.)
         $in=if ($key -eq 'StuntzMode') {16} else {0}
-        $b=New-SqModWidget $box Button ('  '+$script:sqCards[$key][0]) $in $y (173-$in) 30
+        $b=New-SqModWidget $box Button ('  '+$script:sqCards[$key][0]) $in $y (173-$in) 28
         $b.Tag=$key; $b.TextAlign='MiddleLeft'
         $b.Add_Click({ Show-SqModDetails $this.Tag })
         $script:sqTitles[$key]=$b
@@ -184,7 +185,7 @@ function Add-SqModLibrary($Settings) {
         $c.Add_SelectedIndexChanged({
             $id=$this.Tag
             if ($this.SelectedIndex -eq 1) {
-                $other=if ($id -eq 'SpotifyApp') {'CustomRadio'} elseif ($id -eq 'CustomRadio') {'SpotifyApp'}
+                $other=if ($id -eq 'SpotifyApp') {'CustomRadio'} elseif ($id -eq 'CustomRadio') {'SpotifyApp'} elseif ($id -eq 'RealStuntz') {'Wheelies'} elseif ($id -eq 'Wheelies') {'RealStuntz'}
                 if ($other -and $script:modSwitch.ContainsKey($other) -and $script:modSwitch[$other].SelectedIndex -eq 1) {
                     $script:modSwitch[$other].SelectedIndex=0
                 }
@@ -192,7 +193,7 @@ function Add-SqModLibrary($Settings) {
             Show-SqModDetails $id
             Update-SqModSummary
         })
-        $y+=33
+        $y+=30
     }
     $script:sqInfo=New-SqModWidget $box Panel '' 409 46 421 326
     $info=$script:sqInfo
@@ -250,6 +251,7 @@ function Add-SqModLibrary($Settings) {
     if ($script:modSwitch.SpotifyApp.SelectedIndex -eq 1 -and $script:modSwitch.CustomRadio.SelectedIndex -eq 1) {
         $script:modSwitch.CustomRadio.SelectedIndex=0
     }
+    if ($script:modSwitch.RealStuntz.SelectedIndex -eq 1) { $script:modSwitch.Wheelies.SelectedIndex=0 }
     Show-SqModDetails 'Wheelies'
     Update-SqModSummary
 }

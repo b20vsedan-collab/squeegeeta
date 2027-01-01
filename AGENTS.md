@@ -2595,6 +2595,15 @@ Batch 204's clothes were seen right in that clip (Jason, side views of every pos
 - Tested: Lua tests with new cases, Rust units, Windows compile, 8 s of rough riding per pose for six measured riders. **Not seen in the game.** Look at: hair with the arm in view, shadows and sound in a first-person pose
   (they read the same frame), log lines "shared with the title's own camera frame" or "is not where it was".
 
+## RealStuntz: our own wheelies, a try on ALPHA only (user, January 1)
+
+The user: "this is all going to the alpha branch ... update and restart should be enough when you do code changes". Not for Stable or Beta until the user says so. For free roam, not for missions.
+
+- Made in its own repository, `b20vsedan-collab/RealStuntz` (tests, plan, findings there). `scripts/mods/realstuntz` here is a **copy**: change it there, then copy the three files over and push to `alpha`.
+- Key `RealStuntz`, default '0'. On, Twelve O'Clock and StuntzMode are out of that session (`Get-SqModsOn`) and its switch goes off on the tab. VISE only. Rows on the Mods tab are 30 apart now, for the twelfth.
+- Our own code: Twelve O'Clock's and Knee Down's scripts are not to be opened or copied for it.
+- vise.log: "RealStuntz 0.1.0 | ready", and the ride log in lines starting with RS. Not seen in the game yet.
+
 ## Batch 211 - StuntzMode: our wheelie poses are a mod of their own (30 December)
 
 The user: "seperate my addon from the wheelies mod ... include my mod with in my repo", named StuntzMode, under the wheelie mod by its real name, which it needs.

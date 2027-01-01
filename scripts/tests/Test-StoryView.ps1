@@ -25,7 +25,7 @@ function Capture-ModPage($name) {
     $image.Save((Join-Path $Out "$name.png"))
     $image.Dispose()
 }
-if ($help.Visible -or $script:sqTitles.Count -ne 11 -or $script:sqSession.SelectedIndex -ne 0) { throw 'Initial view' }
+if ($help.Visible -or $script:sqTitles.Count -ne 12 -or $script:sqSession.SelectedIndex -ne 0) { throw 'Initial view' }
 foreach ($id in $script:sqTitles.Keys) {
     $script:sqTitles[$id].PerformClick()
     if ($script:sqTitle.Text -ne $script:sqCards[$id][0]) { throw "Wrong help for $id" }
@@ -51,6 +51,11 @@ $script:modSwitch.Wheelies.SelectedIndex=1
 if (!$script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -notcontains 'StuntzMode') { throw 'StuntzMode with Twelve O''Clock' }
 $script:sqTitles.StuntzMode.PerformClick(); Capture-ModPage 'stuntz'; $script:sqTitles.CustomRadio.PerformClick()
 Capture-ModPage 'story'
+$script:modSwitch.RealStuntz.SelectedIndex=1
+if ((Get-Chosen).Wheelies -ne '0' -or $script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -notcontains 'RealStuntz') { throw 'RealStuntz must turn Twelve O''Clock off' }
+$script:sqTitles.RealStuntz.PerformClick(); Capture-ModPage 'realstuntz'
+$script:modSwitch.Wheelies.SelectedIndex=1
+if ((Get-Chosen).RealStuntz -ne '0') { throw 'Twelve O''Clock must turn RealStuntz off' }
 # Knee Down's settings: first person width without the mod, then the mod's own lines in both copies of a stand-in script.
 $script:sqTitles.KneeDown.PerformClick()
 if (!$script:sqTune.Visible -or $script:sqMusic.Visible) { throw 'Knee Down button' }

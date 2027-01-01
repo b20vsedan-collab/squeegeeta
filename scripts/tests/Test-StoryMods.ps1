@@ -74,6 +74,11 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Check 'Twelve O''Clock alone: the author''s script as it came' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     $s.StuntzMode = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'StuntzMode on: on the session''s copy, the download untouched' ([IO.File]::ReadAllText($twelve).Contains('StuntzMode: ready') -and (Test-Path "$bin\scripts\lib\wheelie_stance.luau") -and (& $sha $vendor) -eq $was)
+    $s.RealStuntz = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    $ours = "$bin\scripts\realstuntz.luau", "$bin\scripts\lib\realstuntz_balance.luau", "$bin\scripts\lib\realstuntz_camera.luau"
+    Check 'RealStuntz on: its three scripts, Twelve O''Clock and StuntzMode away' (-not @($ours | Where-Object { -not (Test-Path $_) }).Count -and -not (Test-Path $twelve) -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
+    $s.RealStuntz = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'RealStuntz off: its scripts gone, Twelve O''Clock back' (-not @($ours | Where-Object { Test-Path $_ }).Count -and (Test-Path $twelve))
     $s.StuntzMode = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'StuntzMode off again: the author''s script' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))

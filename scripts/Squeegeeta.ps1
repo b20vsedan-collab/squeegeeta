@@ -429,6 +429,7 @@ $defaults = [ordered]@{
     RealLogos = '0'               # 1: robin00795's real makers' badges on the vehicles left on default (Cars tab)
     Wheelies = '0'                # 1: ywsav's Twelve O'Clock, on VISE
     StuntzMode = '1'              # 1: our poses on top of Twelve O'Clock (scripts/mods/stuntzmode); counts only with Wheelies on, as it always came with it
+    RealStuntz = '0'              # 1: our own wheelies (scripts/mods/realstuntz) in place of Twelve O'Clock, on VISE
     Vignette = 'default'          # default | off: the game's dark edges (Mods tab)
     ColorTint = 'default'         # default | off: the game's yellow-green tint (Mods tab)
     SpotifyApp = '0'              # Local Spotify phone mod; mutually exclusive with Custom Radio
@@ -1087,7 +1088,7 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_AUDIO_DEVICE = $s.AudioDeviceId
         LARP_AUDIO_VOLUME = $s.Volume
     }
-    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.Wheelies -eq '1' -and $s.StuntzMode -eq '1' -and $s.KneeDown -eq '1') { $env_.LARP_WHEELIE_VIEW_FILE = Join-Path (Get-SqStage $modsHome) 'bin\scripts\.data\TwelveOClock.json' }
+    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.Wheelies -eq '1' -and $s.RealStuntz -ne '1' -and $s.StuntzMode -eq '1' -and $s.KneeDown -eq '1') { $env_.LARP_WHEELIE_VIEW_FILE = Join-Path (Get-SqStage $modsHome) 'bin\scripts\.data\TwelveOClock.json' }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
