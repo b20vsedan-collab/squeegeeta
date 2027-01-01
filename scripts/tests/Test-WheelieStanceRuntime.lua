@@ -350,6 +350,11 @@ do
   for _,row in ipairs(b) do assert(not row.pos and math.abs(row.rot.w)<=1.0001);fingerRows[row.bone]=row.rot end
   return true end
 end
+-- Whatever moves his body, in any pose, move or change between them: the clothes hear of it.
+bodySent,unheard,bodyTicks=false,0,0
+do local take=vise.anim.pose.set_many
+ vise.anim.pose.set_many=function(p,b,o) if not o.additive and o.weight>.02 and #b>1 then bodySent=true end;return take(p,b,o) end
+end
 local oldRequire=require
 require=function(n) if n=="wheelie_pose_math" then return M end;return oldRequire(n) end
 local R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))()
@@ -374,6 +379,7 @@ local function step(n,dt)
         R.tick(dt or 1/60,"bike","street",enabled,menu,not onground and not vendorEnded,true,designPitch)
         debug.sethook()
         maxSteps=math.max(maxSteps,count)
+        if bodySent then bodyTicks=bodyTicks+1;unheard=storage.sq_wheelie_view and 0 or unheard+1;assert(unheard<3,"a pose the clothes do not hear of") end;bodySent=false
         -- Includes expensive mock-native bone reconstruction; retain headroom
         -- below VISE's 120k Luau budget. PUC Lua counts are a proxy, not VISE itself.
         assert(count<90000,"unbounded wheelie callback: "..count)
@@ -994,5 +1000,6 @@ for _,view in ipairs({false,true}) do
  crossPressed=true;follow(100);pitch=2;onground=true;step(60);assert(not next(activeRows),"hand off after the landing")
 end
 print("Maximum mocked callback instructions: "..maxSteps)
+assert(bodyTicks>5000,"poses not watched: "..bodyTicks)
 print("PASS: stock seated without overrides, watch follows wrist, PS glyphs with virtual XInput, FP stand fallback, smooth direct and seated transitions, transient solver failures, hair anchor (native rotation), camera heartbeat, contacts, bob, warmup, rearm and disable")
 
