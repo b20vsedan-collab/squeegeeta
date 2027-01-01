@@ -2552,13 +2552,14 @@ $playClick = {
 }
 $script:testRun = $false
 Add-Button 'Play' 15 -Primary $playClick
-Add-Button 'Test run' 125 {
+# (Only on Beta: the user does not want it on Stable.)
+if ((Get-SqVersion $here) -eq 'beta') { Add-Button 'Test run' 125 {
     if ($script:run) { & $say 'The game is already running.'; return }
     $go = [System.Windows.Forms.MessageBox]::Show("This starts the game and measures how it runs.`r`n`r`n1. Press OK. The game starts.`r`n2. Drive around as you normally do, for about 10 minutes.`r`n3. Quit the game.`r`n`r`nSmall changes in the picture while you drive are part of the test. Your settings stay as they are.`r`n`r`nThe file to send is then made for you. Keep this launcher open while you play.", 'Test run', 'OKCancel')
     if ($go -ne 'OK') { return }
     $script:testRun = $true
     try { & $playClick } finally { $script:testRun = $false }
-}
+} }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
 
 # ---- Check my PC and the hardware profile (2026-12-23, for playing Squeegeeta on another PC). scripts/SetupCheck.ps1.
