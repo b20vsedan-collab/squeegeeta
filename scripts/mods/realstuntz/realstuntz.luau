@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.4.2"
+local VERSION = "0.4.3"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -253,8 +253,9 @@ local function fov_tick(dt)
     fov_repeat -= dt
     if fov_due > 0 or (set.fov == 0 and fov_said == 0) then return end
     fov_due = 0.1
-    -- On the motorcycle, in the game's first person, and not in one of its film cameras.
-    local w = set.fov > 0 and bike and bike_ok and N.available() and call("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE", "->b") == true
+    -- In any vehicle, cars too (the owner likes it there), in the game's first person, and not in one of its film cameras.
+    local v = set.fov > 0 and ped and N.available() and call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
+    local w = v and N.handle_valid(v) and call("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE", "->b") == true
         and call("CAMERA::IS_CINEMATIC_CAM_RENDERING", "->b") ~= true and set.fov or 0
     if w == fov_said and (w == 0 or fov_repeat > 0) then return end
     fov_said, fov_repeat = w, 0.5
@@ -298,7 +299,7 @@ page = UI.page({ title = "RealStuntz", tabs = {
         UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift. Turn Twelve O'Clock off first: only one of them can have the bike." }),
         UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
         UI.choice("First Person FOV", WIDTHS, fov_at(), function(v) pick_fov(tonumber(v) or 0) end,
-            { desc = "How wide first person is on a motorcycle. Game's Own leaves it to the game, or to your launcher." }),
+            { desc = "How wide first person is in cars, on bikes and in everything else you ride. Game's Own leaves it to the game, or to your launcher." }),
     } },
     { name = "Testing", rows = sliders },
     { name = "Log", rows = {
