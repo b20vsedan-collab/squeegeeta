@@ -2999,3 +2999,13 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 
 - Both ZIPs land on the desktop and both began with `squeegeeta-`. Check my PC > Export runtime now asks first and says where the logs are (No is the default), and its file is `NOT-LOGS-runtime-for-another-PC.zip`. Import takes any name, old ones too.
 - The friend's logs come by Google Drive ("SqueeGTA logs"). The Drive connector here does not list files the friend owns: the user downloads them to Downloads.
+
+### Batch 244 - Beta: the friend's PC, first look (log of January 1, 18:45; RTX 5080, 7800X3D)
+
+- **The card is the limit:** ~100% busy, 35 fps of the title (31 to 41), shown ~105 by DLSS 3x; frame times even (95th percentile 1 to 2 ms over the median), no long frame after loading but two of ~70 ms. Reflex holds each frame back ~12 to 14 ms: the processor has room.
+  Card memory 9.7 of 15.2 GB. No `no free run`, no lists behind.
+- **How they play:** 3440x1440 (not 2560x1440 as thought), HDR, DLSS Performance = 1728x720 drawn, Ray Reconstruction with raw reflections (preset F), frame generation 3x, Series X, textures ultra, full-size reflections, leaf shadows day and night.
+- So fewer pixels will not help much; what the card does in them is the question, and the log had no card timing.
+- **Set here for `friend-5080` (`pc-changes.json`): Series S and graphics card timing on.** Before = the log above. Read `cardzones: the card's time by what ran` in the next one, then choose between Ray Reconstruction, full-size reflections, leaf shadows and 3x.
+  **Before any of it goes to Stable: take card timing (`CardTimes2`) out of the line again**, and keep Series S only if the friend likes it.
+- Seen, not changed: the detail governor (30) took the view distance to 0.8 - 0.7 for most of the drive, which helps the processor, not the card. `hdr_peak_nits` is 2000, their monitor says 455.
