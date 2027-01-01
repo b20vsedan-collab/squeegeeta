@@ -235,6 +235,10 @@ fn folder_identity(dir: &Path) -> [u8; 32] {
         "sun-leaves/heap-2097152",
         "night-leaves",
         "night-leaves/heap-2097152",
+        "steady-light",
+        "steady-light/heap-2097152",
+        "steady-leaves",
+        "steady-leaves/heap-2097152",
     ] {
         let at = if sub.is_empty() { dir.to_path_buf() } else { dir.join(sub) };
         let Ok(entries) = std::fs::read_dir(&at) else {
@@ -318,8 +322,13 @@ pub fn open() -> Result<(), String> {
 }
 
 /// Squeegeeta: the subdirectories a variable set to `1` puts in place of, or beside, the folder's programs
-/// (`apps/larp/build.rs` `CHOSEN`), each a look the player picks. Both are Darner's.
-const CHOSEN: [(&str, &str); 2] = [("LARP_SUN_LEAVES", "sun-leaves"), ("LARP_NIGHT_LEAVES", "night-leaves")];
+/// (`apps/larp/build.rs` `CHOSEN`), each a look the player picks. The leaves' two are Darner's. The last is two of the others in one program.
+const CHOSEN: [(&str, &str); 4] = [
+    ("LARP_SUN_LEAVES", "sun-leaves"),
+    ("LARP_NIGHT_LEAVES", "night-leaves"),
+    ("LARP_STEADY_LIGHT", "steady-light"),
+    ("LARP_STEADY_LEAVES", "steady-leaves"),
+];
 
 /// `files` with the programs of the subdirectories asked for. One in place of another takes that one's structure views and interface.
 fn chosen(dir: &Path, mut files: HashMap<(String, &'static str), File>) -> HashMap<(String, &'static str), File> {

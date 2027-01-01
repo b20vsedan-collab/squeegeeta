@@ -51,6 +51,7 @@
  "SlantedTextures": "0",
  "SunLeaves": "0",
  "NightLeaves": "0",
+ "SteadyLight": "1",
  "WholeFades": "1",
  "RecordSide": "priority",
  "PR424": "1",

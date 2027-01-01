@@ -3006,6 +3006,12 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   lit, blue-noise-edged dots some 50 output pixels (33 rendered) apart, which fills in within about half a second. So a pixel with no history takes its light from a probe picked with noise, and most probes there have none yet. The ring round the tyre is the same on a small
   scale: road just revealed. Likely cure: where a pixel has no history, leave out probes without light and weigh the rest. The program is not identified yet (not in `shaders/replace`; the title's translation runs); the F11 frame is to name it.
   More GI quality does not help (ultra tried), which fits.
+- **Found in four saved frames (F11, January 1): the program that gathers the indirect light over the frames, 34fb51b8a0312e82.** FinalGather (2dc364df5d3278b8, 940c2635dc1312f4) writes for each point how many frames its light may be kept (the low four
+  bits of the R8_UINT target, `gbufRoughTex` in our source) and a contact shading (three bits; a change of it also drops the history). Near what moves the first is 1, so one frame's few rays are shown as they are. The user: it is all
+  indirect shade, worst at speed. The frames agree: 10 to 50 % of the points of every kind of surface had two frames or fewer.
+- **`LARP_STEADY_LIGHT`** (`shaders/replace/light_steady.hlsli`; Picture > "Grain in shaded areas", **on**): a point with fewer than 8 frames takes the mean of this frame's light in the 5 x 5 round it (same kind, plane, direction), the more the fewer
+  frames it has; diffuse light and the probes' reflections. Keeping more frames instead leaves a trail behind what moves (simulated), so the frames stay the title's. It runs Darner's source of the program, where the title's translation ran before.
+  The dots' grid right after a change of GI level is wider than 5 x 5 and may still show for half a second. **Not seen in the game.**
 - Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
 - If it costs too much: eight angles the same way (`q < 4u`, `% 4u`, `1.0f / 8.0f`) are 0.040 and 0.0077.
 

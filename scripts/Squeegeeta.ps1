@@ -447,6 +447,7 @@ $defaults = [ordered]@{
     SlantedTextures = '0'         # 1: 16 samples for every surface seen at a slant (Darner; LARP_ANISO=16)
     SunLeaves = '0'               # 1: ray-traced sun shadows go through the gaps between leaves (Darner; LARP_SUN_LEAVES)
     NightLeaves = '0'             # 1: steadier light on leaves at night (Darner; LARP_NIGHT_LEAVES)
+    SteadyLight = '1'             # 1: no grain in indirect light where things move and at speed (LARP_STEADY_LIGHT)
     WholeFades = '1'              # 1: objects fading in or out at a distance are drawn whole, not in the game's dot pattern (LARP_WHOLE_FADES)
     RecordSide = 'priority'              # 0 | priority | report: frame recording threads at the job pools' priority (GIMZZY's LARP_RECORD_SIDE)
     # The A/B being run: its default is the test due next, under a key renamed per test so a saved choice of an
@@ -1344,7 +1345,10 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($s.TextureDetail -eq '1') { $env_.LARP_UPSCALER_MIP_BIAS = '1' }
         if ($s.SlantedTextures -eq '1') { $env_.LARP_ANISO = '16' }
         if ($s.SunLeaves -eq '1') { $env_.LARP_SUN_LEAVES = '1' }
-        if ($s.NightLeaves -eq '1') { $env_.LARP_NIGHT_LEAVES = '1' }
+        # One program does both, so the two together are a third.
+        if ($s.NightLeaves -eq '1' -and $s.SteadyLight -eq '1') { $env_.LARP_STEADY_LEAVES = '1' }
+        elseif ($s.NightLeaves -eq '1') { $env_.LARP_NIGHT_LEAVES = '1' }
+        elseif ($s.SteadyLight -eq '1') { $env_.LARP_STEADY_LIGHT = '1' }
     } elseif (-not $vodka) {
         $env_.LARP_JOIN_WAKE = $s.JoinWake
         $env_.LARP_RECORD_SIDE = @{ '0' = '0'; priority = '1'; report = 'report' }[$s.RecordSide]
@@ -1919,6 +1923,7 @@ $fadesRow = Add-Choice 'Distant objects' @((Item 'Clean switch (default)' '1'), 
 $detailRow = Add-Choice 'Texture sharpness' @((Item 'What the game asks for (default)' '1'), (Item 'Softer, as before' '0')) $settings.TextureDetail 'With DLSS or FSR the game asks for sharper textures, and we used to leave that out. Also lets daylight through windows in reflections. If fences or cloth shimmer, choose Softer.'
 $slantRow = Add-Choice 'Textures seen at an angle' @((Item 'The game''s own (default)' '0'), (Item 'Sharper' '1')) $settings.SlantedTextures 'Keeps roads, signs and writing on trucks sharp when you see them from the side. Costs a little on the graphics card.'
 $sunLeavesRow = Add-Choice 'Tree shadows from the sun' @((Item 'The game''s own (default)' '0'), (Item 'Leaf shapes' '1')) $settings.SunLeaves 'Sunlight comes through the gaps between leaves, instead of each clump casting a solid block. Only does something when ray-traced sun shadows are above low. The first start after a change prepares some shaders again.'
+$steadyLightRow = Add-Choice 'Grain in shaded areas' @((Item 'Smoothed (default)' '1'), (Item 'The game''s own' '0')) $settings.SteadyLight 'Smooths the specks in light that is not direct: round moving wheels, on walls, and everywhere at speed. New: fine detail in shade may look a little softer. The first start after a change prepares some shaders again.'
 $nightLeavesRow = Add-Choice 'Leaves at night' @((Item 'The game''s own (default)' '0'), (Item 'Steadier light' '1')) $settings.NightLeaves 'Calms the flicker on trees and bushes lit by street lamps. New, so turn it off if light on them looks smeared. The first start after a change prepares some shaders again.'
 # Max: the engine's raw reflection rays, offered on cards with the speed and the memory for them (Get-SqMaxRays).
 $fgNames = @()
@@ -2322,6 +2327,7 @@ function Get-Chosen {
     $s.TextureDetail = $detailRow.SelectedItem.Value
     $s.SlantedTextures = $slantRow.SelectedItem.Value
     $s.SunLeaves = $sunLeavesRow.SelectedItem.Value
+    $s.SteadyLight = $steadyLightRow.SelectedItem.Value
     $s.NightLeaves = $nightLeavesRow.SelectedItem.Value
     $s.RayRecon = $rayRecon.SelectedItem.Value
     if ($script:modCars) { $s.VisfSolo = $script:sqSession.SelectedItem.Value; $s.RealCars = $script:modCars.SelectedItem.Value; $s.CarPicks = Get-SqCarChoice; $s.RealLogos = $script:modLogos.SelectedItem.Value; foreach ($m in $script:modSwitch.Keys) { $s.$m = $script:modSwitch[$m].SelectedItem.Value }; $s.Vignette = $script:modEdges.SelectedItem.Value; $s.ColorTint = $script:modTint.SelectedItem.Value }
