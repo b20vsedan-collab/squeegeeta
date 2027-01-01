@@ -38,7 +38,7 @@ B.around = around
 function B.new()
     -- phase: "down", "up", "over" (past the balance point), "thrown"
     return { phase = "down", rate = 0, brake_time = 0, air_time = 0, rest = 0, up_time = 0, top = 0,
-        pull = { pitch = 0, lean = 0 }, told = nil }
+        pull = { pitch = 0 }, told = nil }
 end
 
 function B.is_up(s) return s.phase == "up" or s.phase == "over" end
@@ -54,18 +54,16 @@ local function middle(a, b, c) return math.max(math.min(a, b), math.min(math.max
 local function feel_pull(s, i, dt)
     local t = s.told
     if not t then return end
-    local k = 1 - math.exp(-dt / 0.1)
     local p = s.pull
     local now = clamp(t.pitch - i.rate, -60, 130) + push(i)
     local felt = middle(now, p.a or now, p.b or now)
     p.a, p.b = now, p.a
     p.pitch += (felt - p.pitch) * (1 - math.exp(-dt / (0.1 + 0.3 * smooth(i.angle, 54, 62) * smooth(i.speed, CATCH_SPEED - 1, CATCH_SPEED + 1))))
-    p.lean += (clamp(t.lean - i.lean_rate, -60, 60) - p.lean) * k
 end
 
 local function finish(s, phase)
     s.phase, s.rate, s.brake_time, s.air_time, s.told = phase, 0, 0, 0, nil
-    s.pull.pitch, s.pull.lean, s.pull.a, s.pull.b = 0, 0, nil, nil
+    s.pull.pitch, s.pull.a, s.pull.b = 0, nil, nil
 end
 
 -- i: angle (to the road), rate, yaw, lean_rate (degrees/s, as measured), leaning (degrees, to the right),
@@ -150,7 +148,6 @@ function B.step(s, i, t, dt)
     local yaw = -i.steer * math.min(t.turn, math.deg(7 / math.max(i.speed, 1))) -- no tighter than the tyre would hold
     local lean = clamp(6 * (i.steer * t.lean - i.leaning), -60, 60)
     local share = smooth(i.angle, 6, 20) * strength
-    lean += s.pull.lean
     local told = {
         pitch = i.rate + (pitch - i.rate) * strength,
         yaw = i.yaw + (yaw - i.yaw) * share,

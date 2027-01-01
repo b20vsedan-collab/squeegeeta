@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.3.0"
+local VERSION = "0.3.1"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -34,6 +34,7 @@ local light = false        -- a dirt bike
 local last                 -- last tick's readings of the same bike
 local accel, slope = 0, 0
 local cut_now = 0
+local clock_off = 0         -- how far the game's clock and VISE's came apart in one tick, ms (for the log)
 local kept                 -- the speed a lift must not cost
 local stood_aside = false
 local LIGHT = { ["0x502184DCCEADEC47"] = "Sanchez" }
@@ -130,7 +131,7 @@ local function ride_log(b, angle, c, i, was_up, dt)
     if not set.log then return end
     local up = B.is_up(state)
     if up and not was_up then
-        rows, log_due = {}, 0
+        rows, log_due, clock_off = {}, 0, 0
         vise.perf.reset()
         table.insert(queue, string.format("RS start %.0f mph%s", b.speed * 2.23694, light and ", dirt bike" or ""))
     end
@@ -153,7 +154,7 @@ local function log_end(why)
     if ok and type(p) == "table" then
         for _, s in ipairs(p.scripts or {}) do table.insert(cost, string.format("%s %.2f (most %.1f)", s.name, s.avg_ms, s.max_ms)) end
     end
-    table.insert(queue, string.format("RS end %s after %.1f s, top %.0f. ms a frame: %s", why, state.up_time, state.top, table.concat(cost, ", ")))
+    table.insert(queue, string.format("RS end %s after %.1f s, top %.0f, clocks up to %.0f ms apart. ms a frame: %s", why, state.up_time, state.top, clock_off, table.concat(cost, ", ")))
 end
 
 ---- First person: the game's own view, asked for the way the game does. Works under any launcher. -----
@@ -200,11 +201,19 @@ local function ride(dt)
 
     local b = read(bike)
     if not b then log_end("on its side") let_go() return end
+    -- The bike moves by the game's clock. VISE's time between ticks can differ from it, and turning rates worked out with that jump about.
+    b.clock = call("MISC::GET_GAME_TIMER", "->i32")
+    if type(b.clock) ~= "number" then return end
     if not last then
         last, accel = b, 0
         slope = b.speed > 3 and math.clamp(DEG(math.atan2(b.climb, b.speed)), -35, 35) or 0
         return
     end
+    local step = (b.clock - last.clock) / 1000
+    if step == 0 then return end
+    if step < 0 or step > 0.2 then last, state.told = b, nil return end
+    if B.is_up(state) then clock_off = math.max(clock_off, math.abs(step - dt) * 1000) end
+    dt = step
     accel += ((b.speed - last.speed) / dt - accel) * (1 - math.exp(-dt / 0.12))
     local hill = b.speed > 3 and math.clamp(DEG(math.atan2(b.climb, b.speed)), -35, 35) or 0
     slope += (hill - slope) * (1 - math.exp(-dt / 0.25))
