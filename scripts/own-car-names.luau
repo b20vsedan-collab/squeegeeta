@@ -40,42 +40,58 @@ local function find_car()
     if type(m) == "string" then car = (string.gsub(string.upper(m), "^0X", "")) end
 end
 
+-- One name, put in place; `again_too`: also when it is there already (a shop loads its texts late and over ours).
+local function put(n: any, again_too: boolean)
+    if not n[3] or n[3] == car then
+        if not n[1] and again_too then
+            local key, seen = item_text(n[4])
+            n[1] = key or false
+            if key or not n.told then
+                vise.log(string.format("[squeegta] shop part %08X (%s): ", n[4], n[2]) .. (if key then string.format("text %08X", key) else "no text of its own found," .. seen))
+            end
+            n.told = true
+        end
+        if n[1] and (again_too or not n.on) then
+            if again_too or not n.tried then
+                local ok, res = pcall(vise.gameui.text_override, n[1], n[2])
+                n.text = ok and res ~= false
+                n.tried = true
+            end
+            local on = call("VISE::_SET_TEXT_LABEL", "u32,str->b", n[1], n[2]) == true
+            if on and not n.on and n[3] then vise.log("[squeegta] shop name set: " .. n[2]) end
+            n.on = on or n.on
+        end
+    elseif n.on or n.tried then
+        call("VISE::_CLEAR_TEXT_LABEL", "u32->b", n[1])
+        pcall(vise.gameui.text_clear, n[1])
+        n.on, n.tried = false, false
+    end
+end
+
+-- Every 10 seconds all of them again, ONE A FRAME: each takes about a millisecond, and all 29 at once stopped the game for 28 ms.
+local at = 0
 vise.on_tick(function(dt)
     clock += dt
+    if at > 0 then
+        put(NAMES[at], true)
+        at += 1
+        if at <= #NAMES then return end
+        at = 0
+        if not said then
+            local labels, texts, wanted = 0, 0, 0
+            for _, n in ipairs(NAMES) do
+                if not n[3] or n[3] == car then wanted += 1 end
+                if n.on then labels += 1 end
+                if n.text then texts += 1 end
+            end
+            vise.log("[squeegta] car names: " .. labels .. " and " .. texts .. " of " .. wanted .. " set")
+            said = true
+        end
+        return
+    end
     if clock < look then return end
     look = clock + 0.25
-    local all = clock >= again
-    if all then again = clock + 10 end
     find_car()
-    local labels, texts, wanted = 0, 0, 0
-    for _, n in ipairs(NAMES) do
-        if not n[3] or n[3] == car then
-            wanted += 1
-            if not n[1] and all then
-                local key, seen = item_text(n[4])
-                n[1] = key or false
-                if key or not n.told then
-                    vise.log(string.format("[squeegta] shop part %08X (%s): ", n[4], n[2]) .. (if key then string.format("text %08X", key) else "no text of its own found," .. seen))
-                end
-                n.told = true
-            end
-            if n[1] and (all or not n.on) then
-                if all or not n.tried then
-                    local ok, res = pcall(vise.gameui.text_override, n[1], n[2])
-                    if ok and res ~= false then texts += 1 end
-                    n.tried = true
-                end
-                local on = call("VISE::_SET_TEXT_LABEL", "u32,str->b", n[1], n[2]) == true
-                if on and not n.on and n[3] then vise.log("[squeegta] shop name set: " .. n[2]) end
-                n.on = on or n.on
-            end
-            if n.on then labels += 1 end
-        elseif n.on or n.tried then
-            call("VISE::_CLEAR_TEXT_LABEL", "u32->b", n[1])
-            pcall(vise.gameui.text_clear, n[1])
-            n.on, n.tried = false, false
-        end
-    end
-    if not said then vise.log("[squeegta] car names: " .. labels .. " and " .. texts .. " of " .. wanted .. " set") end
-    said = true
+    if clock >= again and #NAMES > 0 then again, at = clock + 10, 1 return end
+    for _, n in ipairs(NAMES) do put(n, false) end
 end)

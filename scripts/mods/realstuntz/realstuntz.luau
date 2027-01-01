@@ -1,8 +1,7 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.1.0"
+local VERSION = "0.2.0"
 local B = require("realstuntz_balance")
-local Camera = require("realstuntz_camera")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
 local DEG, RAD = math.deg, math.rad
@@ -14,10 +13,10 @@ local function call(name, sig, ...)
 end
 
 ---- Settings -------------------------------------------------------------------------------------
-local set = { on = true, first_person = false, fov = 75, log = true }
+local set = { on = true, log = true }
 local tune = table.clone(B.DEFAULTS)
 do
-    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel")
+    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel2") -- (2: the numbers of 0.1 mean something else)
     if type(saved) == "table" then
         for k, v in pairs(set) do if type(saved[k]) == type(v) then set[k] = saved[k] end end
     end
@@ -30,14 +29,14 @@ local function changed() save_due = 1 end
 
 ---- The ride -------------------------------------------------------------------------------------
 local state = B.new()
-local bike, bike_ok, model_checked   -- the bike, whether it is a motorcycle, and its model
-local last                           -- last tick's readings of the same bike
+local ped, bike, bike_ok   -- the player, the bike being ridden, whether it is a motorcycle
+local light = false        -- a dirt bike
+local last                 -- last tick's readings of the same bike
 local accel, slope = 0, 0
 local cut_now = 0
+local kept                 -- the speed a lift must not cost
 local stood_aside = false
--- SET_ENTITY_ANGULAR_VELOCITY is taken to want world axes, as in the earlier games. Measured while
--- riding: when the bike answers as if they were its own axes, we change over.
-local axes = { own = false, done = false, asked = nil, n = 0 }
+local LIGHT = { ["0x502184DCCEADEC47"] = "Sanchez" }
 
 -- L1 is the clutch's later on, and with the wheel up it must not bring up the gun or the weapon wheel.
 local BLOCK = {}
@@ -53,11 +52,10 @@ end
 
 local function let_go()
     power(0)
-    state, last, accel, slope = B.new(), nil, 0, 0
-    axes.asked = nil
+    state, last, kept, accel, slope = B.new(), nil, nil, 0, 0
 end
 
-local function find_bike(ped)
+local function find_bike()
     local v = call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
     if not v or not N.handle_valid(v) or call("VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", v, -1) ~= ped then return nil end
     return v
@@ -69,6 +67,7 @@ local function is_motorcycle(v)
     local yes = call("VEHICLE::IS_THIS_MODEL_A_BIKE", "u64->b", model) == true
         and call("VEHICLE::IS_THIS_MODEL_A_BICYCLE", "u64->b", model) ~= true
         and call("VEHICLE::IS_THIS_MODEL_A_QUADBIKE", "u64->b", model) ~= true
+    light = LIGHT[tostring(model)] ~= nil
     vise.log(string.format("RealStuntz: %s model %s, mass %s", yes and "motorcycle," or "not a motorcycle,",
         tostring(model), tostring(call("ENTITY::_GET_ENTITY_MASS", "h->f32", v))))
     return yes
@@ -97,129 +96,111 @@ local function read(v)
         pitch = DEG(math.atan2(f[3], f[1] * ahead[1] + f[2] * ahead[2])),
         heading = DEG(math.atan2(-ahead[1], ahead[2])),
         leaning = -DEG(math.asin(math.clamp(r[3], -1, 1))),
-        speed = math.sqrt(vx * vx + vy * vy), climb = vz,
+        speed = math.sqrt(vx * vx + vy * vy), vx = vx, vy = vy, climb = vz,
     }
 end
 
-local function around(a) return (a + 180) % 360 - 180 end
-
 local function controls()
     if I.pad_connected() then
-        return { back = -I.pad_axis("LY"), steer = I.pad_axis("LX"), gas = I.pad_axis("RT"), brake = I.pad_axis("LT"),
-            rx = I.pad_axis("RX"), ry = I.pad_axis("RY") }
+        return { back = -I.pad_axis("LY"), steer = I.pad_axis("LX"), gas = I.pad_axis("RT"), brake = I.pad_axis("LT") }
     end
     local function key(k) return I.is_down(k) and 1 or 0 end
-    return { back = key("CTRL") - key("SHIFT"), steer = key("D") - key("A"), gas = key("W"), brake = key("S"), rx = 0, ry = 0 }
+    return { back = key("CTRL") - key("SHIFT"), steer = key("D") - key("A"), gas = key("W"), brake = key("S") }
 end
 
--- Turn the bike: pitch about its own right side, yaw about straight up, lean about the way ahead.
-local function turn(v, b, pitch, yaw, lean)
-    local w = { RAD(pitch) * b.right[1] + RAD(lean) * b.ahead[1], RAD(pitch) * b.right[2] + RAD(lean) * b.ahead[2], RAD(pitch) * b.right[3] + RAD(yaw) }
-    axes.asked = { pitch, lean, DEG(w[1]), DEG(w[2]) } -- what we would see: by world axes, by its own
-    if axes.own then
-        local function along(a) return w[1] * a[1] + w[2] * a[2] + w[3] * a[3] end
-        w = { along(b.right), along(b.front), along(b.up) }
-    end
-    call("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", "h,v3->", v, w[1], w[2], w[3])
+-- Turn the bike: pitch about its own right side, yaw about straight up, lean about the way ahead. (World axes, seen in the game.)
+local function turn(v, b, o)
+    local p, l = RAD(o.pitch), RAD(o.lean)
+    call("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", "h,v3->", v, p * b.right[1] + l * b.ahead[1], p * b.right[2] + l * b.ahead[2], p * b.right[3] + RAD(o.yaw))
 end
 
--- Which of the two the bike's answer points along. Only the direction counts: tyres and weight may well
--- make it turn slower than asked.
-local function check_axes(pitch, lean, angle)
-    local a = axes.asked
-    if axes.done or not a or angle > 45 or math.abs(a[1] - a[3]) + math.abs(a[2] - a[4]) < 25 then return end
-    if axes.n == 0 then axes.world, axes.mine, axes.ww, axes.mm, axes.gg = 0, 0, 0, 0, 0 end
-    axes.n += 1
-    axes.world += a[1] * pitch + a[2] * lean
-    axes.mine += a[3] * pitch + a[4] * lean
-    axes.ww += a[1] ^ 2 + a[2] ^ 2
-    axes.mm += a[3] ^ 2 + a[4] ^ 2
-    axes.gg += pitch ^ 2 + lean ^ 2
-    if axes.n < 5 or axes.gg / axes.n < 150 then return end
-    local world = axes.world / math.sqrt(axes.ww * axes.gg + 1e-6)
-    local own = axes.mine / math.sqrt(axes.mm * axes.gg + 1e-6)
-    axes.n = 0
-    if world > 0.8 or (own > 0.8 and world < 0.3) then
-        axes.done, axes.own = true, world <= 0.8
-        if axes.own then state = B.new() end -- start the lift again, the right way round
-        vise.log(string.format("RealStuntz: turning by %s axes (fit: world %.2f, own %.2f)", axes.own and "the bike's own" or "world", world, own))
-    end
+-- Turning the front up drags the rear tyre, which took 12 mph down to 1. For the first moment of a lift on the gas the bike
+-- keeps the speed it came with. Something in the way (a far harder stop than that) ends it.
+local function keep_speed(v, b, c, dt)
+    if not kept or state.up_time > 0.8 or c.gas < 0.3 or c.brake > 0.08 or b.speed < 0.5 then kept = nil return end
+    if b.speed >= kept then kept = b.speed return end
+    if (kept - b.speed) / dt > 30 then kept = nil return end
+    local k = kept / b.speed
+    call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", v, b.vx * k, b.vy * k, b.climb)
 end
 
----- Ride log: one line for every wheelie, and ten readings a second while it is up ----------------
-local log = { rows = {}, due = 0, was = false }
-local function write_rows()
-    if #log.rows > 0 then vise.log("RS| " .. table.concat(log.rows, " ; ")) end
-    log.rows = {}
-end
-local function ride_log(b, angle, rate, c, grounded, dt)
-    local up = B.is_up(state)
+---- Ride log: kept in memory while the front is up, written a line a tick once it is down -----------
+local rows, queue, log_due = {}, {}, 0
+local function ride_log(b, angle, c, i, was_up, dt)
     if not set.log then return end
-    if up and not log.was then
-        log.time, log.due = 0, 0
-        vise.log(string.format("RS start %.0f mph", b.speed * 2.23694))
+    local up = B.is_up(state)
+    if up and not was_up then
+        rows, log_due = {}, 0
+        vise.perf.reset()
+        table.insert(queue, string.format("RS start %.0f mph%s", b.speed * 2.23694, light and ", dirt bike" or ""))
     end
     if up then
-        log.time += dt
-        log.due -= dt
-        if log.due <= 0 then
-            log.due = 0.1
-            -- time phase angle rate asked mph accel stick gas brake steer lean ground
-            table.insert(log.rows, string.format("%.1f %s %.0f %.0f %.0f %.0f %.1f %.2f %.2f %.2f %.2f %.0f %d", log.time, state.phase:sub(1, 1),
-                angle, rate, state.rate, b.speed * 2.23694, accel, c.back, c.gas, c.brake, c.steer, b.leaning, grounded and 1 or 0))
-            if #log.rows >= 10 then write_rows() end
-        end
-    elseif log.was then
-        write_rows()
-        vise.log(string.format("RS end %s after %.1f s, top %.0f, %.0f mph", state.phase, log.time, log.top or 0, b.speed * 2.23694))
+        log_due -= dt
+        if log_due > 0 then return end
+        log_due = 0.1
+        -- time phase angle rate | pull of the game: pitch yaw | mph accel | stick gas brake steer | lean, heading, way it rolls | ground
+        local course = b.speed > 2 and B.around(DEG(math.atan2(-b.vx, b.vy)) - b.heading) or 0
+        table.insert(rows, string.format("%.1f %s %.0f %.0f|%.0f %.0f|%.0f %.1f|%.2f %.2f %.2f %.2f|%.0f %.0f %.0f|%d", state.up_time, state.phase:sub(1, 1), angle, i.rate,
+            state.pull.pitch, state.pull.yaw, b.speed * 2.23694, accel, c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, course, i.grounded and 1 or 0))
     end
-    log.top = up and state.top or nil
-    log.was = up
+end
+local function log_end(why)
+    if #rows == 0 then return end
+    for n = 1, math.min(#rows, 300), 3 do table.insert(queue, "RS| " .. table.concat(rows, " ; ", n, math.min(n + 2, #rows))) end
+    rows = {}
+    local ok, p = pcall(vise.perf.stats)
+    local cost = {}
+    if ok and type(p) == "table" then
+        for _, s in ipairs(p.scripts or {}) do table.insert(cost, string.format("%s %.2f (most %.1f)", s.name, s.avg_ms, s.max_ms)) end
+    end
+    table.insert(queue, string.format("RS end %s after %.1f s, top %.0f. ms a frame: %s", why, state.up_time, state.top, table.concat(cost, ", ")))
 end
 
-local function ride(ped, dt)
-    local v = find_bike(ped)
+local function ride(dt)
+    local v = find_bike()
     if v ~= bike then
+        log_end("off the bike")
         let_go()
-        bike, bike_ok, model_checked = v, false, false
+        bike, bike_ok = v, v ~= nil and is_motorcycle(v)
     end
-    if not bike then return nil end
-    if not model_checked then bike_ok, model_checked = is_motorcycle(bike), true end
-    if not bike_ok then return nil end
-    local b = read(bike)
-    if not b then let_go() return nil end
-    if not last then last = b return b end
+    if not bike or not bike_ok then return end
+    local c = controls()
+    if UI.busy() then c.back, c.gas, c.brake, c.steer = 0, 0, 0, 0 end
+    -- Both wheels down and nobody asking for a wheelie: nothing to work out.
+    if state.phase == "down" and c.back < 0.3 then last = nil return end
 
-    local rate = around(b.pitch - last.pitch) / dt
-    local yaw = around(b.heading - last.heading) / dt
-    local lean = (b.leaning - last.leaning) / dt
+    local b = read(bike)
+    if not b then log_end("on its side") let_go() return end
+    if not last then
+        last, accel = b, 0
+        slope = b.speed > 3 and math.clamp(DEG(math.atan2(b.climb, b.speed)), -35, 35) or 0
+        return
+    end
     accel += ((b.speed - last.speed) / dt - accel) * (1 - math.exp(-dt / 0.12))
     local hill = b.speed > 3 and math.clamp(DEG(math.atan2(b.climb, b.speed)), -35, 35) or 0
     slope += (hill - slope) * (1 - math.exp(-dt / 0.25))
-    b.slope = slope
-    last = b
-    check_axes(rate, lean, b.pitch - slope)
-    axes.asked = nil
-
-    local c = controls()
-    b.rx, b.ry = c.rx, c.ry
-    if UI.busy() then c.back, c.gas, c.brake, c.steer = 0, 0, 0, 0 end
-    local grounded = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", bike) ~= true
     local angle = b.pitch - slope
+    local i = { angle = angle, rate = B.around(b.pitch - last.pitch) / dt, yaw = B.around(b.heading - last.heading) / dt,
+        lean_rate = (b.leaning - last.leaning) / dt, heading = b.heading, leaning = b.leaning, speed = b.speed, accel = accel,
+        back = c.back, steer = c.steer, gas = c.gas, brake = c.brake, light = light,
+        grounded = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", bike) ~= true }
+    last = b
     local was = state.phase
-    local out = B.step(state, { angle = angle, rate = rate, speed = b.speed, accel = accel, back = c.back, steer = c.steer, gas = c.gas,
-        brake = c.brake, grounded = grounded, leaning = b.leaning }, tune, dt)
+    local was_up = B.is_up(state)
+    local out = B.step(state, i, tune, dt)
+    local up = B.is_up(state)
+    if up and not was_up then kept = b.speed end
     if out then
-        local k = out.share
-        turn(bike, b, out.pitch, yaw + (out.yaw - yaw) * k, lean + (out.lean - lean) * k)
+        keep_speed(bike, b, c, dt)
+        turn(bike, b, out)
     end
     power(out and out.cut or 0)
     if state.phase == "thrown" and was ~= "thrown" then call("PED::KNOCK_PED_OFF_VEHICLE", "h->", ped) end
-    if B.is_up(state) and angle > 12 and I.pad_connected() then
+    if up and angle > 12 and I.pad_connected() then
         for _, action in ipairs(BLOCK) do call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, false) end
     end
-    ride_log(b, angle, rate, c, grounded, dt)
-    return b
+    ride_log(b, angle, c, i, was_up, dt)
+    if was_up and not up then log_end(state.phase) end
 end
 
 ---- For other mods (the StuntzMode poses) ---------------------------------------------------------
@@ -242,17 +223,17 @@ sliders = {
         changed()
     end, { desc = "Every slider on this tab back to how the mod comes." }),
     UI.header("Up"),
-    slider("hold", "Full Stick Angle", 60, 84, 1, "How high the stick held all the way back takes it. 90 is 12 o'clock."),
+    slider("hold", "Balance Point", 45, 80, 1, "The balance point, where the stick held all the way back takes it. 60 is 11 o'clock."),
     slider("lift", "Lift Speed", 30, 180, 5, "How fast the front comes up."),
     slider("feather", "Gas Feathering", 0, 10, 1, "How much the gas moves the front while it is up."),
     slider("soft", "Softer Power", 0, 0.8, 0.05, "Engine power taken off while the front is up.", "%.2f"),
     UI.header("Down"),
-    slider("sink", "Float", 5, 60, 1, "Stick back, no gas: how fast the front sinks."),
+    slider("sink", "Float", 5, 60, 1, "Stick back, no gas, below the balance point: how fast the front sinks."),
     slider("drop", "Drop", 1, 12, 0.5, "Stick let go: how hard the front falls.", "%.1f"),
     slider("brake", "Rear Brake", 30, 240, 10, "How hard the rear brake pulls the front down."),
     UI.header("Looping"),
-    slider("loop_at", "Point of No Return", 80, 95, 1, "Past this the bike goes over by itself."),
-    slider("surge_from", "Burst Needed", 1, 6, 0.1, "How hard you must speed up before it tips you. Lower loops sooner.", "%.1f"),
+    slider("loop_at", "Point of No Return", 65, 95, 1, "Past this the bike goes over by itself."),
+    slider("surge_from", "Burst Needed", 1, 9, 0.1, "How hard you must speed up before it tips you. Lower loops sooner.", "%.1f"),
     slider("surge_gain", "Burst Strength", 0, 20, 1, "How far a burst of gas tips it."),
     UI.header("Steering"),
     slider("turn", "Turning", 0, 90, 5, "Steering with the front up."),
@@ -262,9 +243,7 @@ sliders = {
 page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
         UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift. Turn Twelve O'Clock off first: only one of them can have the bike." }),
-        UI.header("First Person"),
-        UI.toggle("First Person", set.first_person, function(v) set.first_person = v changed() end, { id = "first_person", desc = "On a motorcycle. Also on **F4**." }),
-        UI.slider("Field of View", { min = 50, max = 110, step = 5, value = set.fov, format = "%d", desc = "First person only." }, function(v) set.fov = v changed() end),
+        UI.info("First Person", "F7, the game's own"),
     } },
     { name = "Testing", rows = sliders },
     { name = "Log", rows = {
@@ -272,16 +251,14 @@ page = UI.page({ title = "RealStuntz", tabs = {
         UI.info("Version", VERSION),
     } },
 } })
+UI.mods_key = nil -- F7 is first person in the launcher. RB + D-pad Down opens the Mods page.
 UI.register("RealStuntz", page, { desc = "Motorcycle wheelies." })
 UI.open_with(page, { key = "F3" })
 
 ---- Every tick ------------------------------------------------------------------------------------
-local look_due = 0
+local look_due, mods_due = 0, 0
 -- Two mods turning one bike fight each other: while Twelve O'Clock is loaded we leave the bike alone.
-local function other_mod(dt)
-    look_due -= dt
-    if look_due > 0 then return end
-    look_due = 2
+local function other_mod()
     local found = false
     for _, name in ipairs(UI.mods()) do
         if string.find(string.lower(name), "twelve", 1, true) then found = true end
@@ -293,6 +270,13 @@ local function other_mod(dt)
     stood_aside = found
 end
 
+local function off()
+    if not bike then return end
+    log_end("off")
+    let_go()
+    bike = nil
+end
+
 vise.on_tick(function(dt)
     UI.tick(dt)
     if save_due then
@@ -300,35 +284,30 @@ vise.on_tick(function(dt)
         if save_due <= 0 then
             save_due = nil
             vise.storage.set("settings", set)
-            vise.storage.set("feel", tune)
+            vise.storage.set("feel2", tune)
         end
     end
-    if not N.available() then return end
-    other_mod(dt)
-    if I.just_pressed("F4") and not UI.busy() then
-        set.first_person = not set.first_person
-        changed()
+    local up = B.is_up(state)
+    if #queue > 0 and not up then vise.log(table.remove(queue, 1)) end
+    look_due -= dt
+    mods_due -= dt
+    if not up then
+        -- On foot, in a car: a look four times a second is all it costs.
+        if look_due > 0 and not (bike and bike_ok) then return end
+        if look_due > 0 and state.phase == "down" and controls().back < 0.3 then last = nil return end
     end
-    local ped = call("PLAYER::GET_PLAYER_PED", "i32->h", 0)
-    local b
-    if dt > 0 and dt < 0.2 and set.on and not stood_aside and ped and N.handle_valid(ped) and call("ENTITY::IS_ENTITY_DEAD", "h->b", ped) ~= true then
-        b = ride(ped, dt)
-    elseif bike then
-        let_go()
-        bike = nil
+    if look_due <= 0 then
+        look_due = 0.25
+        if mods_due <= 0 then mods_due = 10 other_mod() end
+        ped = N.available() and set.on and not stood_aside and call("PLAYER::GET_PLAYER_PED", "i32->h", 0) or nil
+        if ped and (not N.handle_valid(ped) or call("ENTITY::IS_ENTITY_DEAD", "h->b", ped) == true) then ped = nil end
     end
-    local cutscene = call("CAMERA::IS_CINEMATIC_CAM_RENDERING", "->b") == true
-    if b and b.rx and set.first_person and not cutscene and state.phase ~= "thrown" then
-        if not Camera.update(ped, b, set, dt) then set.first_person = false end
-    else
-        Camera.stop()
-    end
+    if not ped then off() return end
+    if dt > 0 and dt < 0.2 then ride(dt) else last, state.told = nil, nil end
 end)
 
 vise.on_unload(function(reason)
-    if reason == "shutdown" then return end
-    power(0)
-    Camera.stop()
+    if reason ~= "shutdown" then power(0) end
 end)
 
 vise.log("RealStuntz " .. VERSION .. " | ready")

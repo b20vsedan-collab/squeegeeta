@@ -411,7 +411,7 @@ function Test-SqPackage([string]$Stage, [string]$Id) {
 }
 function Test-SqWheelies([string]$Stage) { (Test-SqPackage $Stage 'VISE') -and (Test-SqPackage $Stage 'Wheelies') }
 $script:sqStuntzFiles = 'bike_seats.luau', 'wheelie_pose_math.luau', 'wheelie_stance.luau'
-$script:sqRealStuntzFiles = 'realstuntz.luau', 'realstuntz_balance.luau', 'realstuntz_camera.luau'
+$script:sqRealStuntzFiles = 'realstuntz.luau', 'realstuntz_balance.luau'
 function Test-SqRealStuntz { -not @($script:sqRealStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\realstuntz\$_") }).Count }
 function Test-SqStuntz { -not @($script:sqStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\stuntzmode\$_") }).Count }
 
@@ -1395,6 +1395,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
             if ($Mods -contains $m) { Copy-SqNewer $starts[$m][$i] $to } elseif (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Force }
         }
     }
+    if (Test-Path -LiteralPath "$bin\scripts\lib\realstuntz_camera.luau") { Remove-Item -LiteralPath "$bin\scripts\lib\realstuntz_camera.luau" -Force }   # (0.1's own first person)
     Set-SqSpotifySession $stage ($Mods -contains 'SpotifyApp')
     if ($Mods -contains 'KneeDown') { Repair-SqKnee $stage }
     if ($Mods -contains 'ExtendedShops') { Set-SqShopsSettings $stage $GameDir }

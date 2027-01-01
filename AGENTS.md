@@ -2599,10 +2599,12 @@ Batch 204's clothes were seen right in that clip (Jason, side views of every pos
 
 The user: "this is all going to the alpha branch ... update and restart should be enough when you do code changes". Not for Stable or Beta until the user says so. For free roam, not for missions.
 
-- Made in its own repository, `b20vsedan-collab/RealStuntz` (tests, plan, findings there). `scripts/mods/realstuntz` here is a **copy**: change it there, then copy the three files over and push to `alpha`.
+- Made in its own repository, `b20vsedan-collab/RealStuntz` (tests, plan, findings there). `scripts/mods/realstuntz` here is a **copy**: change it there, then copy the two files over and push to `alpha`.
 - Key `RealStuntz`, default '0'. On, Twelve O'Clock and StuntzMode are out of that session (`Get-SqModsOn`) and its switch goes off on the tab. VISE only. Rows on the Mods tab are 30 apart now, for the twelfth.
 - Our own code: Twelve O'Clock's and Knee Down's scripts are not to be opened or copied for it.
-- vise.log: "RealStuntz 0.1.0 | ready", and the ride log in lines starting with RS. Not seen in the game yet.
+- vise.log: "RealStuntz 0.2.0 | ready", and the ride log in lines starting with RS, with every script's ms a frame at each ride's end.
+- 0.1 in the game (user, January 1): lifts well, would not hold, pulled left, first person of its own bad. 0.2: makes up for the game's pull, sits at the balance point without gas, holds its heading, F7 for first person. Not seen yet.
+- **Every 10 s the game stopped for 28 ms, in every session with VISE on**: `scripts/own-car-names.luau` set all 29 names in one frame. One a frame now. On Alpha only, for Stable when the user has seen it.
 
 ## Batch 211 - StuntzMode: our wheelie poses are a mod of their own (30 December)
 

@@ -5,15 +5,15 @@ local B = {}
 
 -- The feel. Found by testing, then fixed: players do not get sliders for these.
 B.DEFAULTS = {
-    hold = 77,        -- where the stick held all the way back puts the bike
-    lift = 95,        -- how fast the front may come up, degrees a second
+    hold = 66,        -- the balance point: where the stick held all the way back puts the bike (11 o'clock is 60)
+    lift = 90,        -- how fast the front may come up, degrees a second
     feather = 3,      -- what more or less gas adds to or takes off the angle
-    sink = 14,        -- stick back without gas: how fast the front floats down
+    sink = 14,        -- stick back without gas, away from the balance point: how fast the front floats down
     drop = 5.0,       -- stick let go: how hard the bike falls back to the road
     brake = 110,      -- rear brake held: how fast it can push the front down
-    loop_at = 86,     -- past this the bike goes over by itself
-    surge_from = 2.8, -- speeding up by less than this (m/s per second) never tips it
-    surge_gain = 7,   -- degrees further back for every m/s per second above that
+    loop_at = 79,     -- past this the bike goes over by itself (the ZX-6R's tail is on the road soon after)
+    surge_from = 4.0, -- speeding up by less than this (m/s per second) never tips it
+    surge_gain = 6,   -- degrees further back for every m/s per second above that
     turn = 40,        -- steering with the wheel up, degrees a second
     lean = 11,        -- leaning with it
     soft = 0.35,      -- power taken off while the wheel is up
@@ -22,35 +22,51 @@ B.DEFAULTS = {
 }
 
 local LIFT_SPEED = 0.9  -- 2 mph
+local CATCH = 18        -- this far under the balance point it still catches itself
+local CATCH_SPEED = 2.2 -- and above 5 mph: slower, it falls
 local THROWN_AT = 97
 local MPH = 2.23694
 
 local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
+local function around(a) return (a + 180) % 360 - 180 end
 local function smooth(x, lo, hi)
     local t = clamp((x - lo) / (hi - lo), 0, 1)
     return t * t * (3 - 2 * t)
 end
-B.clamp, B.smooth = clamp, smooth
+B.around = around
 
 function B.new()
     -- phase: "down", "up", "over" (past the balance point), "thrown"
-    return { phase = "down", rate = 0, brake_time = 0, air_time = 0, rest = 0, up_time = 0, top = 0, strength = 0 }
+    return { phase = "down", rate = 0, brake_time = 0, air_time = 0, rest = 0, up_time = 0, top = 0,
+        pull = { pitch = 0, yaw = 0, lean = 0 }, told = nil, lock = nil }
 end
 
 function B.is_up(s) return s.phase == "up" or s.phase == "over" end
 
-local function finish(s, phase)
-    s.phase, s.rate, s.brake_time, s.air_time = phase, 0, 0, 0
+-- The game pulls at the bike too: the front down by up to 80 degrees a second, the heading off to one side. What it
+-- took off the last thing we told the bike is added to the next, so that the bike does what was meant.
+local function feel_pull(s, i, dt)
+    local t = s.told
+    if not t then return end
+    local k = 1 - math.exp(-dt / 0.1)
+    local p = s.pull
+    p.pitch += (clamp(t.pitch - i.rate, -60, 130) - p.pitch) * k
+    p.yaw += (clamp(t.yaw - i.yaw, -60, 60) - p.yaw) * k
+    p.lean += (clamp(t.lean - i.lean_rate, -60, 60) - p.lean) * k
 end
 
--- i: angle (to the road), rate (degrees/s, as measured), speed, accel, back (1 back .. -1 forward),
---    steer (1 right .. -1 left), gas, brake, grounded, leaning (degrees to the right)
--- Returns what the bike should turn at, or nil to leave it to the game:
---    { pitch, yaw, lean, share, cut }   yaw to the left, lean to the right; `share` of the steering
---    that is ours; `cut` of the engine's power to take off.
+local function finish(s, phase)
+    s.phase, s.rate, s.brake_time, s.air_time, s.told, s.lock = phase, 0, 0, 0, nil, nil
+    s.pull.pitch, s.pull.yaw, s.pull.lean = 0, 0, 0
+end
+
+-- i: angle (to the road), rate, yaw, lean_rate (degrees/s, as measured), heading, leaning (degrees, to the right),
+--    speed, accel, back (1 back .. -1 forward), steer (1 right .. -1 left), gas, brake, grounded,
+--    light (a dirt bike: no weight or power to sit at the balance point, it wants the gas bounced)
+-- Returns what the bike should turn at, or nil to leave it to the game: { pitch, yaw, lean, cut }
+--    yaw to the left, lean to the right; `cut` of the engine's power to take off.
 function B.step(s, i, t, dt)
     local strength = 1 - smooth(i.speed * MPH, t.fade_from, math.max(t.fade_to, t.fade_from + 1))
-    s.strength = strength
     s.rest = math.max(0, s.rest - dt)
 
     if s.phase == "thrown" then
@@ -68,12 +84,13 @@ function B.step(s, i, t, dt)
     s.air_time = i.grounded and 0 or s.air_time + dt
     if s.air_time > 0.25 then finish(s, "down") return nil end
 
+    feel_pull(s, i, dt)
     s.up_time += dt
     s.top = math.max(s.top, i.angle)
     local asked = i.back > 0.15 and i.gas > 0.08
     if i.angle < 2 and (s.rate < 0 or (s.up_time > 0.5 and not asked)) then finish(s, "down") return nil end
 
-    local want, hurry = 0, 420
+    local want, hurry, exact = 0, 420, true -- exact: make up for the game's pull
     if i.brake > 0.08 then
         -- The float is gone at once, and the longer it is held the harder the front comes down.
         s.brake_time += dt
@@ -88,20 +105,25 @@ function B.step(s, i, t, dt)
             if i.back < -0.25 and i.angle < t.loop_at + 5 then want = -60
             else want, hurry = 200, 57.3 * 5 * math.sin(math.rad(i.angle - t.loop_at + 14)) end
         elseif i.back < -0.25 then
-            want = -130
+            want, exact = -130, false
         elseif i.back < 0.15 then
             -- Let go: it falls as a weight on a stick does, slowly at first near the top.
             want, hurry = -150, 57.3 * t.drop * math.sin(math.rad(math.max(8, 84 - i.angle)))
             if s.rate > 0 then hurry = 420 end
-        elseif i.gas < 0.08 then
-            want = -t.sink
+            exact = false
         else
-            local stick = smooth(i.back, 0.15, 0.9)
-            local target = 25 + (t.hold - 25) * stick + t.feather * (i.gas * 2 - 1)
-            -- A burst of gas with the stick back tips it over; steady gas never does.
-            local surge = clamp((i.accel - t.surge_from) * t.surge_gain, 0, 16)
-            target += surge * smooth(i.back, 0.7, 0.95) * smooth(i.angle, 60, 72)
-            want = clamp(4 * (target - i.angle), -35, t.lift)
+            local target = 25 + (t.hold - 25) * smooth(i.back, 0.15, 0.9)
+            if i.gas >= 0.08 then
+                target += t.feather * (i.gas * 2 - 1)
+                -- A burst of gas with the stick back tips it over; steady gas never does.
+                local surge = clamp((i.accel - t.surge_from) * t.surge_gain, 0, 20)
+                target += surge * smooth(i.back, 0.7, 0.95) * smooth(i.angle, t.hold - 14, t.hold - 2)
+                want = clamp(4 * (target - i.angle), -35, t.lift)
+            else
+                -- No gas: at the balance point it sits there while it rolls out. Lower, or nearly stopped, it floats down.
+                local caught = if i.light then 0 else smooth(i.angle, t.hold - CATCH - 4, t.hold - CATCH + 2) * smooth(i.speed, CATCH_SPEED - 1, CATCH_SPEED + 1)
+                want = -t.sink + (clamp(3 * (target - 1 - i.angle), -t.sink, 20) + t.sink) * caught
+            end
         end
     end
     s.rate += clamp(want - s.rate, -hurry * dt, hurry * dt)
@@ -111,20 +133,33 @@ function B.step(s, i, t, dt)
         s.rest = 1.5
         return nil
     end
-    if strength < 0.02 then return nil end
+    if strength < 0.02 then s.told = nil return nil end
 
-    local pitch = s.rate
-    -- The game's own gravity may bring it down faster than we ask, never slower.
-    if i.back < 0.15 and s.phase == "up" and i.brake <= 0.08 then pitch = math.min(pitch, math.max(i.rate, -200)) end
-    pitch = i.rate + (pitch - i.rate) * strength
-    local grip = math.deg(7 / math.max(i.speed, 1)) -- no tighter than the tyre would hold
-    return {
-        pitch = pitch,
-        yaw = -i.steer * math.min(t.turn, grip),
-        lean = clamp(6 * (i.steer * t.lean - i.leaning), -60, 60),
-        share = smooth(i.angle, 6, 20) * strength,
+    local pitch = s.rate + (if exact then s.pull.pitch else 0)
+    -- Let go, the game's own gravity may bring it down faster than we ask, never slower.
+    if not exact then pitch = math.min(pitch, math.max(i.rate, -200)) end
+
+    -- Straight on means straight on: with the stick in the middle the bike keeps the heading it had.
+    local yaw
+    if math.abs(i.steer) > 0.08 then
+        s.lock = nil
+        yaw = -i.steer * math.min(t.turn, math.deg(7 / math.max(i.speed, 1))) -- no tighter than the tyre would hold
+    else
+        s.lock = s.lock or i.heading
+        yaw = clamp(4 * around(s.lock - i.heading), -30, 30)
+    end
+    local lean = clamp(6 * (i.steer * t.lean - i.leaning), -60, 60)
+    local share = smooth(i.angle, 6, 20) * strength
+    yaw += s.pull.yaw
+    lean += s.pull.lean
+    local told = {
+        pitch = i.rate + (pitch - i.rate) * strength,
+        yaw = i.yaw + (yaw - i.yaw) * share,
+        lean = i.lean_rate + (lean - i.lean_rate) * share,
         cut = t.soft * smooth(i.angle, 15, 40) * strength,
     }
+    s.told = told
+    return told
 end
 
 return B
