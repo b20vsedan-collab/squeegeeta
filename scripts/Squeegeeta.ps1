@@ -2182,6 +2182,14 @@ if ($layer) { foreach ($o in $layer) { Add-GameOption $o } }
 
 # ---- Testing
 New-Page 'Testing'
+# (Beta: a friend asked for a test run looked for it on this tab and set two recordings by hand, January 1. So it starts here too.)
+if ((Get-SqVersion $here) -eq 'beta') {
+    Add-Section 'Test run' 'Asked to do a test run? This button is all you need. Leave everything else on this page as it is.'
+    $testStart = New-Object System.Windows.Forms.Button
+    $testStart.Text = 'Start test run'; $testStart.Tag = 'primary'; $testStart.Font = $headFont; $testStart.Width = 210; $testStart.Height = 32
+    $testStart.Add_Click({ & $testClick })
+    Add-Row 'Play for 10 minutes' $testStart
+}
 Add-Section 'Version' 'Only this PC switches. Your game saves are shared by all versions.'
 $script:sqVersion = Get-SqVersion $here
 $versionRow = Add-Choice 'Launcher version' @($script:sqVersions.Keys | ForEach-Object { Item "$($script:sqVersions[$_].Name) ($($script:sqVersions[$_].Branch))" $_ }) $script:sqVersion "Stable: finished updates, for normal play.`nBeta and Alpha: things still being tested. They may break."
@@ -2571,13 +2579,14 @@ $playClick = {
 $script:testRun = $false
 Add-Button 'Play' 15 -Primary $playClick
 # (Only on Beta: the user does not want it on Stable.)
-if ((Get-SqVersion $here) -eq 'beta') { Add-Button 'Test run' 125 {
+$testClick = {
     if ($script:run) { & $say 'The game is already running.'; return }
     $go = [System.Windows.Forms.MessageBox]::Show("This starts the game and measures how it runs.`r`n`r`n1. Press OK. The game starts.`r`n2. Drive around as you normally do, for about 10 minutes.`r`n3. Quit the game.`r`n`r`nSmall changes in the picture while you drive are part of the test. Your settings stay as they are.`r`n`r`nThe file to send is then made for you. Keep this launcher open while you play.", 'Test run', 'OKCancel')
     if ($go -ne 'OK') { return }
     $script:testRun = $true
     try { & $playClick } finally { $script:testRun = $false }
-} }
+}
+if ((Get-SqVersion $here) -eq 'beta') { Add-Button 'Test run' 125 -Primary $testClick }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
 
 # ---- Check my PC and the hardware profile (2026-12-23, for playing Squeegeeta on another PC). scripts/SetupCheck.ps1.
