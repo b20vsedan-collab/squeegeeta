@@ -15,6 +15,7 @@ $form.StartPosition='Manual'
 $form.Location=New-Object Drawing.Point(-6500,0)
 $form.ShowInTaskbar=$false
 $form.Show()
+$script:sqNewsSeen=$true   # (offline: no asking the mods' pages)
 $tabs.SelectedTab=$script:sqModsPage
 [Windows.Forms.Application]::DoEvents()
 function Capture-ModPage($name) {
@@ -56,6 +57,18 @@ if ((Get-Chosen).Wheelies -ne '0' -or $script:modSwitch.StuntzMode.Enabled -or (
 $script:sqTitles.RealStuntz.PerformClick(); Capture-ModPage 'realstuntz'
 $script:modSwitch.Wheelies.SelectedIndex=1
 if ((Get-Chosen).RealStuntz -ne '0') { throw 'Twelve O''Clock must turn RealStuntz off' }
+# An Update button stands in for "Installed" when a newer release is known, and is gone in the VISF view.
+$keepTest=$script:sqMods.BetterGps.Test; $script:sqMods.BetterGps.Test={ $true }
+$script:sqNews.BetterGps=[pscustomobject]@{Id='BetterGps';Version='99.1';Url='';Size=1;Sha='';Notes=''}
+Show-SqModState
+if (!$script:sqNewsButtons.BetterGps.Visible -or $script:sqBadges.BetterGps.Visible -or $script:sqNewsButtons.BetterGps.Text -ne 'Update 99.1') { throw 'Update button missing' }
+if ($script:sqNewsButtons.Emotes.Visible -or $script:sqNewsButtons.Contains('KneeDown') -or $script:sqNewsButtons.Contains('Wheelies')) { throw 'Update button where none belongs' }
+$script:sqTitles.BetterGps.PerformClick(); if ($script:sqBack.Visible) { throw 'Back button without an update' }
+$script:sqGps.Updated='99.1'; Show-SqBack; if (!$script:sqBack.Visible -or $script:sqBack.Text -ne 'Back to 0.3.3') { throw 'Back button' }
+Capture-ModPage 'update'
+$script:sqMods.BetterGps.Test=$keepTest; $script:sqNews.Remove('BetterGps'); Show-SqModState
+if ($script:sqNewsButtons.BetterGps.Visible -or !$script:sqBadges.BetterGps.Visible) { throw 'Update button stayed' }
+$script:sqTitles.CustomRadio.PerformClick()
 # Knee Down's settings: first person width without the mod, then the mod's own lines in both copies of a stand-in script.
 $script:sqTitles.KneeDown.PerformClick()
 if (!$script:sqTune.Visible -or $script:sqMusic.Visible) { throw 'Knee Down button' }
