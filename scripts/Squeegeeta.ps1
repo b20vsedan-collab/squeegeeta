@@ -16,10 +16,15 @@ param(
     # Start the game with the saved settings at once, without the window (for a desktop shortcut "Play").
     [switch]$Play,
     # Set by the launcher itself when it opens again after updating: no second check.
-    [switch]$Updated
+    [switch]$Updated,
+    # With -Updated: go on with what was pressed in the window before ('play' or 'test').
+    [string]$Then = ''
 )
 $ErrorActionPreference = 'Stop'
 $here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+# The commit this window was read from. Play gets the newest files: a window older than those opens again (see Test-SqWindowOld).
+$script:windowAt = ''; $script:goOn = ''
+if (-not $Play) { try { $script:windowAt = [string](& git -C $here rev-parse HEAD 2>$null) } catch { } }
 . (Join-Path $here 'scripts\Versions.ps1')   # Stable, Beta, Alpha: the branch updates come from
 
 # ---- Update at opening ---------------------------------------------------------------
@@ -546,6 +551,7 @@ $defaults = [ordered]@{
     Ordered101 = '0'
     MergeWatch = '0'
     ReuseSlots = '0'
+    TestWanted = '0'              # 1: Play asks for a test run (Beta; set by pc-changes.json, 0 again once one is done)
     PcChanges = ''                # the ids of scripts/pc-changes.json already applied on this PC
 }
 # ---- More than one PC uses this launcher (12-30, user: updates for one must not change the other's settings). pc.json
@@ -644,6 +650,14 @@ function Read-Settings {
 
 function Save-Settings($s) {
     ([pscustomobject]$s) | ConvertTo-Json | Set-Content -LiteralPath $settingsFile -Encoding UTF8
+}
+
+# (January 1: a friend's game was the newest twice while the window was from before the Test run button, which so was not there.)
+function Test-SqWindowOld([string]$Repo, [string]$At) {
+    if (-not $At) { return $false }
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $new = @(& git -C $Repo diff --name-only $At HEAD -- scripts 2>$null); return ($LASTEXITCODE -eq 0 -and $new.Count -gt 0) }
+    catch { return $false } finally { $ErrorActionPreference = $old }
 }
 
 # ---- Playing ------------------------------------------------------------------------------------------------------
@@ -924,6 +938,7 @@ function Start-Game($s, [scriptblock]$Say) {
                     if ($LASTEXITCODE -ne 0) { Write-Host "git pull: $($pulled -join ' ')" }
                 }
             } catch { } finally { $ErrorActionPreference = $oldEap }
+            if (Test-SqWindowOld $here $script:windowAt) { $script:goOn = $(if ($script:testRun) { 'test' } else { 'play' }); throw 'The launcher was updated and opens again.' }
         }
         # (12-30, another PC: without the C++ tools cargo ran into a wall of "link.exe not found".)
         $need = Get-SqBuildNeed (Join-Path $here 'target\release\squeegta.exe')
@@ -1535,7 +1550,9 @@ function Complete-TestRun($run, [scriptblock]$Say) {
     $zip = Save-Run $run 'Test run'
     & $Say "Test run done. Send this file: $zip"
     try { Start-Process explorer.exe -ArgumentList "/select,`"$zip`"" } catch { }
-    $short = $(if (((Get-Date) - $run.Started).TotalMinutes -lt 8) { "``
+    $long = ((Get-Date) - $run.Started).TotalMinutes -ge 8
+    if ($long) { try { $now = Read-Settings; $now.TestWanted = '0'; Save-Settings $now } catch { } }
+    $short = $(if (-not $long) { "``
 ``
 That was a short one. If you can, do one more with about 10 minutes of driving." } else { '' })
     [void][System.Windows.Forms.MessageBox]::Show("All done, thank you!``
@@ -2557,17 +2574,29 @@ $playClick = {
         if ($script:run.Larp -and $script:run.Env.ContainsKey('LARP_SQ_PACE_COMPARE')) { $paceRow.SelectedIndex = 0 }
         if ($script:run.Larp -and $script:run.Trial104) { $trialRow.SelectedIndex = 0 }
         if ($script:run.Larp -and $script:run.Settings.Capture102 -ne 'series' -and $script:run.Env.ContainsKey('LARP_PROFILE')) { $profileBox.SelectedIndex = 0 }
-    } catch { & $say "Could not start: $($_.Exception.Message)" }
+    } catch {
+        & $say "Could not start: $($_.Exception.Message)"
+        if ($script:goOn) { & $say 'Updated. Opening again and going on...'; $script:reloadAfter = $true; $form.Close() }
+    }
 }
 $script:testRun = $false
-Add-Button 'Play' 15 -Primary $playClick
+# A test run that is wanted of this PC (`TestWanted` in pc-changes.json): Play asks for it, until one of 8 minutes is done.
+$playButton = {
+    if (-not $script:run -and (Get-SqVersion $here) -eq 'beta' -and (Read-Settings).TestWanted -eq '1') {
+        $a = [System.Windows.Forms.MessageBox]::Show("Can you do a test run now? It helps make the game run better on your PC.`r`n`r`nYes: the game starts and measures itself. Drive around for about 10 minutes, then quit. The file to send is made for you. Small changes in the picture are normal.`r`n`r`nNo: just play, no test.", 'Test run', 'YesNoCancel')
+        if ($a -eq 'Cancel') { return }
+        if ($a -eq 'Yes') { & $testStartNow; return }
+    }
+    & $playClick
+}
+$testStartNow = { $script:testRun = $true; try { & $playClick } finally { $script:testRun = $false } }
+Add-Button 'Play' 15 -Primary $playButton
 # (Only on Beta: the user does not want it on Stable.)
 $testClick = {
     if ($script:run) { & $say 'The game is already running.'; return }
     $go = [System.Windows.Forms.MessageBox]::Show("This starts the game and measures how it runs.`r`n`r`n1. Press OK. The game starts.`r`n2. Drive around as you normally do, for about 10 minutes.`r`n3. Quit the game.`r`n`r`nSmall changes in the picture while you drive are part of the test. Your settings stay as they are.`r`n`r`nThe file to send is then made for you. Keep this launcher open while you play.", 'Test run', 'OKCancel')
     if ($go -ne 'OK') { return }
-    $script:testRun = $true
-    try { & $playClick } finally { $script:testRun = $false }
+    & $testStartNow
 }
 if ((Get-SqVersion $here) -eq 'beta') { Add-Button 'Test run' 125 -Primary $testClick }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
@@ -2784,6 +2813,12 @@ if ($script:startupFetch) {
     })
     $form.Add_Shown({ $script:startupTimer.Start() })
 }
+# Opened again by Play or Test run for an update: on with it, nothing to press a second time.
+if ($Then) {
+    $goTimer = New-Object System.Windows.Forms.Timer; $goTimer.Interval = 400
+    $goTimer.Add_Tick({ $goTimer.Stop(); if ($Then -eq 'test') { & $testStartNow } else { & $playClick } })
+    $form.Add_Shown({ $goTimer.Start() })
+}
 [void]$form.ShowDialog()
 if ($script:startupTimer) { $script:startupTimer.Stop(); $script:startupTimer.Dispose(); $script:startupTimer = $null }
 Stop-SqStartupFetch
@@ -2804,6 +2839,7 @@ if ($script:run -and -not $script:run.Done) {
 
 # Update + reload: the updated script, read anew from disk, in this process (no second check).
 if ($script:reloadAfter) {
-    & $PSCommandPath -Updated
+    # (Only when it is needed: after a switch of version the file there may be from before -Then.)
+    if ($script:goOn) { & $PSCommandPath -Updated -Then $script:goOn } else { & $PSCommandPath -Updated }
     exit 0
 }

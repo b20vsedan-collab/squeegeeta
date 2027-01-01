@@ -43,7 +43,7 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
 }
 '@
     $repo = $here; $here = "$t\repo"
-    [void][IO.Directory]::CreateDirectory("$here\scripts"); Copy-Item "$repo\trainer" "$here\trainer" -Recurse; Copy-Item "$repo\scripts\dashboard" "$here\scripts\dashboard" -Recurse; Copy-Item "$repo\scripts\mods" "$here\scripts\mods" -Recurse; Copy-Item "$repo\scripts\truekeys.ini", "$repo\scripts\own-car-names.luau", "$repo\scripts\ModsView.ps1", "$repo\scripts\VisfSession.ps1", "$repo\scripts\TrueKeysTab.ps1" "$here\scripts"
+    [void][IO.Directory]::CreateDirectory("$here\scripts"); Copy-Item "$repo\trainer" "$here\trainer" -Recurse; Copy-Item "$repo\scripts\dashboard" "$here\scripts\dashboard" -Recurse; Copy-Item "$repo\scripts\mods" "$here\scripts\mods" -Recurse; Copy-Item "$repo\scripts\truekeys.ini", "$repo\scripts\own-car-names.luau", "$repo\scripts\ModsView.ps1", "$repo\scripts\ModUpdates.ps1", "$repo\scripts\VisfSession.ps1", "$repo\scripts\TrueKeysTab.ps1" "$here\scripts"
     [IO.File]::WriteAllText("$here\scripts\StoryMods.ps1", [IO.File]::ReadAllText("$repo\scripts\StoryMods.ps1") + $x)
     Set-Content "$here\scripts\story-cars.txt" '# table','Bikes|One|one|Real One|1','Bikes|Two|two|Real Two|2','Super|Schafter|schafter3|Real Three|4'
     . "$here\scripts\StoryMods.ps1"
@@ -74,6 +74,9 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     Check 'Twelve O''Clock alone: the author''s script as it came' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     $s.StuntzMode = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'StuntzMode on: on the session''s copy, the download untouched' ([IO.File]::ReadAllText($twelve).Contains('StuntzMode: ready') -and (Test-Path "$bin\scripts\lib\wheelie_stance.luau") -and (& $sha $vendor) -eq $was)
+    $ahead = Get-Item "$bin\scripts\lib\ui_kit.luau"; $ahead.LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(7)
+    [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'no script dated in the future' (-not @(Get-ChildItem "$bin\scripts" -Recurse -Filter *.luau | Where-Object { $_.LastWriteTimeUtc -gt [DateTime]::UtcNow }).Count)
     $s.StuntzMode = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'StuntzMode off again: the author''s script' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))
