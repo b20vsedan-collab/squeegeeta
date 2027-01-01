@@ -1217,7 +1217,8 @@ impl HostHeap {
             static REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let failures = REFUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             if dynamic_refusal_due(failures) {
-                tracing::warn!(n, failures, "dynamic descriptor slots: no free run, what asked for it is not made");
+                let (free, lists_waiting) = (self.free.load(std::sync::atomic::Ordering::Relaxed), crate::landpace::waiting());
+                tracing::warn!(n, failures, free, lists_waiting, "dynamic descriptor slots: no free run, what asked for it is not made");
             }
             #[cfg(feature = "diagnostics")]
             {
@@ -1230,7 +1231,8 @@ impl HostHeap {
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::DynamicNs, started.elapsed().as_nanos() as u64);
         taken[first..first + n].fill(true);
-        self.free.fetch_sub(n as u32, std::sync::atomic::Ordering::Relaxed);
+        let free = self.free.fetch_sub(n as u32, std::sync::atomic::Ordering::Relaxed) - n as u32;
+        crate::landpace::slots_left(std::ptr::from_ref(self) as usize, free, self.dynamic);
         #[cfg(feature = "diagnostics")]
         drawstat::free_left(self.free.load(std::sync::atomic::Ordering::Relaxed));
         *next = ((first + n) % self.dynamic as usize) as u32;
@@ -1709,7 +1711,8 @@ impl HostHeap {
             return;
         };
         let old = give_back(&self.next, &self.kept, self.dynamic_base, self.dynamic, at, n, |given| {
-            self.free.fetch_add(given, std::sync::atomic::Ordering::Relaxed);
+            let free = self.free.fetch_add(given, std::sync::atomic::Ordering::Relaxed) + given;
+            crate::landpace::slots_left(std::ptr::from_ref(self) as usize, free, self.dynamic);
             self.too_long.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
         });
         for old in old {

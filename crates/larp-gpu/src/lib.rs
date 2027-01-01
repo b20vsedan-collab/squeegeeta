@@ -92,6 +92,7 @@ pub mod hdr;
 pub mod hwinfo;
 pub(crate) mod hudless;
 mod host;
+mod landpace;
 pub mod nvapi;
 mod indirect;
 pub mod list;

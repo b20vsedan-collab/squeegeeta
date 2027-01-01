@@ -8047,14 +8047,9 @@ fn lander() {
         frame_thread();
     }
     // Squeegeeta (2026-12-11): ~11-13 ms a frame of a processor here, on a processor the title fills; nothing
-    // waits for it (the lists come back for later recordings), so below the title's threads.
-    // `LARP_LAND_PRIORITY=normal` leaves it as it was.
-    #[cfg(windows)]
-    if !std::env::var("LARP_LAND_PRIORITY").is_ok_and(|v| v.trim().eq_ignore_ascii_case("normal")) {
-        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
-        // SAFETY: this thread's own pseudo handle.
-        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
-    }
+    // waits for it (the lists come back for later recordings), so below the title's threads
+    // (`LARP_LAND_PRIORITY=normal` leaves it as it was) for as long as it keeps up (`crate::landpace`).
+    crate::landpace::begin();
     loop {
         let landed = {
             let mut line = line();
@@ -8066,7 +8061,9 @@ fn lander() {
         };
         let _zones = crate::submitzones::enter(crate::submitzones::Place::Land);
         for (at, lists, order) in landed {
+            let n = lists.len();
             crate::list::recycle(lists, &order);
+            crate::landpace::given_back(n);
             LAND_STATS[1].fetch_max(at.elapsed().as_micros() as u64, Ordering::Relaxed);
         }
     }
@@ -11286,6 +11283,7 @@ impl Host {
             } = &mut *line;
             if !landed.is_empty() {
                 let at = std::time::Instant::now();
+                crate::landpace::landed(landed.iter().map(|(lists, _)| lists.len()).sum());
                 kept.extend(landed.into_iter().map(|(lists, order)| (at, lists, order)));
                 let waiting: usize = kept.iter().map(|(_, lists, _)| lists.len()).sum();
                 LAND_STATS[0].fetch_max(waiting as u64, Ordering::Relaxed);
@@ -12043,6 +12041,8 @@ impl Host {
         } else {
             LINE_MOVED.notify_one();
         }
+        // Unless it is so far behind that the slots its lists hold run out (`crate::landpace`).
+        crate::landpace::hold_submission();
         // (The lists of landed flights are reset by the lander, which each
         // landing wakes: not here, on the thread the frame waits for, nor
         // on the relay, whose landings every settle waits for.)
