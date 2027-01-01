@@ -147,6 +147,15 @@ function B.step(s, i, t, dt)
 
     local yaw = -i.steer * math.min(t.turn, math.deg(7 / math.max(i.speed, 1))) -- no tighter than the tyre would hold
     local lean = clamp(6 * (i.steer * t.lean - i.leaning), -60, 60)
+    -- Near the top the bike does a third of the turning it is told, and turns away from the side it is told to lean to (logs of
+    -- 0.2 and 0.3.0). So there: more turning, and little leaning back against the stick until it is well over.
+    local high = smooth(i.angle, 42, 58)
+    yaw *= 1 + 0.6 * high
+    local side = if i.steer > 0.15 then 1 elseif i.steer < -0.15 then -1 else 0
+    if side ~= 0 and lean * side < 0 then
+        local over = (i.leaning - i.steer * t.lean) * side
+        lean *= 1 - high * (1 - smooth(over, 2, 10))
+    end
     local share = smooth(i.angle, 6, 20) * strength
     local told = {
         pitch = i.rate + (pitch - i.rate) * strength,

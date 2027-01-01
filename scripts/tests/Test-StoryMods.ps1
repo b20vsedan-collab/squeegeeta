@@ -75,12 +75,17 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $s.StuntzMode = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'StuntzMode on: on the session''s copy, the download untouched' ([IO.File]::ReadAllText($twelve).Contains('StuntzMode: ready') -and (Test-Path "$bin\scripts\lib\wheelie_stance.luau") -and (& $sha $vendor) -eq $was)
     $ahead = Get-Item "$bin\scripts\lib\ui_kit.luau"; $ahead.LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(7)
+<<<<<<< HEAD
     $s.RealStuntz = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'no script dated in the future' (-not @(Get-ChildItem "$bin\scripts" -Recurse -Filter *.luau | Where-Object { $_.LastWriteTimeUtc -gt [DateTime]::UtcNow }).Count)
     $ours = "$bin\scripts\realstuntz.luau", "$bin\scripts\lib\realstuntz_balance.luau"
     Check 'RealStuntz on: its scripts, Twelve O''Clock and StuntzMode away' (-not @($ours | Where-Object { -not (Test-Path $_) }).Count -and -not (Test-Path $twelve) -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     $s.RealStuntz = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'RealStuntz off: its scripts gone, Twelve O''Clock back' (-not @($ours | Where-Object { Test-Path $_ }).Count -and (Test-Path $twelve))
+=======
+    [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'no script dated in the future' (-not @(Get-ChildItem "$bin\scripts" -Recurse -Filter *.luau | Where-Object { $_.LastWriteTimeUtc -gt [DateTime]::UtcNow }).Count)
+>>>>>>> origin/rtx3080-baseline
     $s.StuntzMode = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'StuntzMode off again: the author''s script' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))

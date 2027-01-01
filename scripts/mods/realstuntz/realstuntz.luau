@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.3.1"
+local VERSION = "0.3.2"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -138,16 +138,16 @@ local function ride_log(b, angle, c, i, was_up, dt)
     if up then
         log_due -= dt
         if log_due > 0 then return end
-        log_due = 0.1
-        -- time phase angle rate | pull of the game, yaw told and done | mph accel | stick gas brake steer | lean, heading, way it rolls | ground
+        log_due = 0.03 -- every frame up to 30 a second: how turning and leaning mix is worked out from this
+        -- time phase angle rate | pull of the game, yaw told and done, lean rate told and done | mph accel | stick gas brake steer | lean, heading, way it rolls | ground
         local course = b.speed > 2 and B.around(DEG(math.atan2(-b.vx, b.vy)) - b.heading) or 0
-        table.insert(rows, string.format("%.1f %s %.0f %.0f|%.0f %.0f %.0f|%.0f %.1f|%.2f %.2f %.2f %.2f|%.0f %.0f %.0f|%d", state.up_time, state.phase:sub(1, 1), angle, i.rate,
-            state.pull.pitch, state.told and state.told.yaw or 0, i.yaw, b.speed * 2.23694, accel, c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, course, i.grounded and 1 or 0))
+        table.insert(rows, string.format("%.2f %s %.0f %.0f|%.0f %.0f %.0f %.0f %.0f|%.0f %.1f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d", state.up_time, state.phase:sub(1, 1), angle, i.rate,
+            state.pull.pitch, state.told and state.told.yaw or 0, i.yaw, state.told and state.told.lean or 0, i.lean_rate, b.speed * 2.23694, accel, c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, course, i.grounded and 1 or 0))
     end
 end
 local function log_end(why)
     if #rows == 0 then return end
-    for n = 1, math.min(#rows, 300), 3 do table.insert(queue, "RS| " .. table.concat(rows, " ; ", n, math.min(n + 2, #rows))) end
+    for n = 1, math.min(#rows, 450), 3 do table.insert(queue, "RS| " .. table.concat(rows, " ; ", n, math.min(n + 2, #rows))) end
     rows = {}
     local ok, p = pcall(vise.perf.stats)
     local cost = {}
