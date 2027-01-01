@@ -3012,6 +3012,8 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - **`LARP_STEADY_LIGHT`** (`shaders/replace/light_steady.hlsli`; Picture > "Grain in shaded areas", **on**): a point with fewer than 8 frames takes the mean of this frame's light in the 5 x 5 round it (same kind, plane, direction), the more the fewer
   frames it has; diffuse light and the probes' reflections. Keeping more frames instead leaves a trail behind what moves (simulated), so the frames stay the title's. It runs Darner's source of the program, where the title's translation ran before.
   The dots' grid right after a change of GI level is wider than 5 x 5 and may still show for half a second. **Not seen in the game.**
+- **`cargo test -p larp-gpu --lib` compiles again** (blocked since about batch 100 by two hardware tests of `HostList::scratch_words`, which is gone: scratch memory is handed out on 256-byte lines by `scratch_view`, and the tests now ask that; both pass on the
+  3080 with `--ignored`). 780 pass, one fails: `a_debug_second_leaves_the_host_uncreated` (a logged second of the meter makes the host device when there is none; in the game there always is one). Cause not looked for.
 - Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
 - If it costs too much: eight angles the same way (`q < 4u`, `% 4u`, `1.0f / 8.0f`) are 0.040 and 0.0077.
 
