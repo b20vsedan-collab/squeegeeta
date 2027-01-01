@@ -16,7 +16,7 @@ B.DEFAULTS = {
     lean = 10,      -- leaning into a turn
     soft = 1,       -- 1: the bike gains speed gently while the wheel is up, 0: as the game has it
     window = 18,    -- the balance: this many degrees up to 86 in which the front is nearly weightless
-    still = 0.12,   -- the gas that just keeps it still at the top; more takes it up and over
+    steady = 0.25,  -- gas up to this settles in the balance when rolling slowly, half as much again at speed; more takes it up and over
     fade_from = 45, -- mph where the help starts to go; 20 later it is gone
 }
 
@@ -68,15 +68,17 @@ local function aim_for(s, i, t)
     return clamp(aim, s.base, math.max(s.base, highest))
 end
 
--- The gas that keeps the front where it is, the less the higher it is: nearly all of it low down, next to none at the top.
-function B.still(angle, t)
-    if angle > 79 then return t.still * (1 - between(angle, 79, WINDOW_TOP)) end
-    return 0.95 - (0.95 - t.still) * between(angle, 15, 79) ^ 2
+-- The gas that keeps the front where it is, the less the higher it is: nearly all of it low down, little at the top. The faster it
+-- rolls the more it takes, as a higher gear pulls less on the front: a steady light gas must not loop it just by gaining speed (0.6.0 did).
+function B.still(angle, t, mph)
+    local most = t.steady * (1 + 0.5 * between(mph, 10, 40))
+    if angle > 79 then return most * (1 - 0.6 * between(angle, 79, TIPS)) end
+    return 0.95 - (0.95 - most) * between(angle, 15, 79) ^ 2
 end
 -- How hard more gas than that pushes it up and over, 0 to 1. Gas and height decide, the stick has no part in it (the owner's wish).
 -- A little too much is a slow drift that can be caught, a lot is a loop.
-function B.push(angle, gas, t)
-    local still = B.still(angle, t)
+function B.push(angle, gas, t, mph)
+    local still = B.still(angle, t, mph)
     return clamp((gas - still) / (1.05 - still), 0, 1) ^ 1.5
 end
 -- How near the loop is, 0 to 1, for the rumble: where the front will be in a moment counts, so a fast one warns sooner.
@@ -127,10 +129,10 @@ function B.step(s, i, t, dt)
 
     s.revs += (i.gas - s.revs) * (1 - math.exp(-dt / (i.gas > s.revs and 0.15 or 0.8))) -- the engine, as far as the gas tells
     s.aim = aim_for(s, i, t)
-    local still = math.max(0.01, B.still(i.angle, t))
+    local still = B.still(i.angle, t, mph)
     local fall = B.falling(mph, s.revs, t) * (1 - between(i.gas, 0, still))
 
-    local over = s.dropping and 0 or (1 - smooth(i.brake, 0.05, 0.4)) * B.push(i.angle, i.gas, t) * (i.angle > 40 and 1 or 1 - smooth(mph, t.fade_from, gone))
+    local over = s.dropping and 0 or (1 - smooth(i.brake, 0.05, 0.4)) * B.push(i.angle, i.gas, t, mph) * (i.angle > 40 and 1 or 1 - smooth(mph, t.fade_from, gone))
     s.over += (over - s.over) * (1 - math.exp(-dt / (over > s.over and 0.25 or 0.06))) -- builds up, so that a blip does nothing, and is gone at once off the gas
 
     -- In the window the front is balanced: the stick's height no longer holds it, only the gas moves it, and off the gas it drifts.
@@ -157,6 +159,9 @@ function B.step(s, i, t, dt)
             -- And only for a moment without any gas: as the engine runs down it starts to fall from there too.
             local sink = (1.5 + 0.14 * fall * (1 - s.revs)) * (1 - between(i.gas, 0, still))
             local drift = -(s.fall + (sink - s.fall) * hang)
+            -- A light gas has its own height up here too, and it comes back to that from above and below.
+            local own = low + 4 + 8 * math.min(1, i.gas / B.still(79, t, mph))
+            drift += (clamp((i.angle < own and 2 or 0.8) * (own - i.angle), -12, 12) - drift) * smooth(mph, 4, 14) * between(i.gas, 0.03, 0.1) * (1 - between(i.gas - still, 0, 0.08))
             go += (drift + 95 * s.over - go) * float
         end
         -- The rear brake goes by how hard it is squeezed, and the stick held back does not work against it.

@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.6.0"
+local VERSION = "0.6.1"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -154,7 +154,8 @@ local function ride_log(b, angle, c, i, was_up, dt)
 end
 local function log_end(why)
     if #rows == 0 then return end
-    for n = 1, math.min(#rows, 450), 3 do table.insert(queue, "RS| " .. table.concat(rows, " ; ", n, math.min(n + 2, #rows))) end
+    -- (The last 15 seconds: how it ended is what has to be seen.)
+    for n = math.max(1, #rows - 449), #rows, 3 do table.insert(queue, "RS| " .. table.concat(rows, " ; ", n, math.min(n + 2, #rows))) end
     rows = {}
     local ok, p = pcall(vise.perf.stats)
     local cost = {}
@@ -204,7 +205,7 @@ local function ride(dt)
     if UI.busy() then c.back, c.gas, c.brake, c.steer = 0, 0, 0, 0 end
     if addon_gas and B.is_up(state) then
         -- The clutch is held in: the front stays where it is. In the realistic ride a steady gas would take it over.
-        c.gas = set.easy and addon_gas or math.min(addon_gas, B.still(last and last.pitch or 0, tune))
+        c.gas = set.easy and addon_gas or math.min(addon_gas, B.still(last and last.pitch or 0, tune, last and last.speed * 2.23694 or 0))
     end
     -- Both wheels down and nobody asking for a wheelie: nothing to work out.
     if state.phase == "down" and c.back < 0.3 then last = nil return end
@@ -327,7 +328,7 @@ sliders = {
     slider("soft", "Softer Power", 0, 1, 0.25, "Gains speed gently while the front is up. 0 is the game's own.", "%.2f"),
     UI.header("Balance"),
     slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
-    slider("still", "Balance Gas", 0, 0.4, 0.02, "The gas that keeps it still at the top. More than that takes it over. Lower is harder.", "%.2f"),
+    slider("steady", "Balance Gas", 0.06, 0.5, 0.02, "Gas up to this settles at the top when slow, half as much again at speed. More takes it over. Lower is harder.", "%.2f"),
     UI.header("Down"),
     slider("fall", "Fall", 40, 250, 10, "Off the gas: how hard the front falls when slow. The faster you go, the less of it."),
     slider("brake", "Brake", 20, 150, 10, "The rear brake (LT): how fast a full squeeze brings the front down. A light one only settles it."),
