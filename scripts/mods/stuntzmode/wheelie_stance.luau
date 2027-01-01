@@ -800,15 +800,20 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         local square=pad and I.pad_just_pressed("X")
         local triangle=pad and I.pad_just_pressed("Y")
         if (circle and 1 or 0)+(square and 1 or 0)+(triangle and 1 or 0)==1 and uiAvailable and not state.landing and gameplayPrompt() then
-            -- On his feet, Circle is the one leg; its own button puts the foot back.
-            if circle and state.target=="stand" and state.unlocked then
-                guard.solo=not guard.solo
-                vise.log("Squeegeeta wheelie stance: flamingo "..(guard.solo and "on" or "off"))
-            else
+            -- On his feet Circle is kept for the staggered stand (user), which is not made yet.
+            if not (circle and state.target=="stand") then
                 wanted={kind=circle and "knee" or square and "stand" or "spread",at=clock}
             end
         end
         local cross,stick=pad and I.pad_just_pressed("A"),pad and I.pad_just_pressed("RS")
+        if stick and state.target=="stand" then
+            -- On his feet, R3 is the one leg; it puts the foot back too.
+            stick=false
+            if uiAvailable and state.unlocked and not state.landing and gameplayPrompt() then
+                guard.solo=not guard.solo
+                vise.log("Squeegeeta wheelie stance: flamingo "..(guard.solo and "on" or "off"))
+            end
+        end
         if (cross or stick) and uiAvailable and rig and state.unlocked and not state.landing and state.target~="spread" and gameplayPrompt() then
             local kind=cross and "one" or state.target=="seated" and state.k+state.s+state.x<=0 and "none" or nil
             if kind or guard.trick then
@@ -1120,13 +1125,13 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     local eligible=viewOK and state.unlocked and state.active and not state.landing
     if eligible then
         promptLabel=ready.knee and (state.target=="knee" and "SIT DOWN" or state.target~="stand" and "KNEE-KNOCKER" or nil) or nil
-        if state.target=="stand" then promptLabel=guard.solo and "FOOT DOWN" or "FLAMINGO" end
         promptStandLabel=ready.stand and (state.target=="stand" and "SIT DOWN" or "STAND UP") or nil
         promptSpreadLabel=ready.spread and (state.target=="spread" and "SIT DOWN" or "SPREADER") or nil
     else promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false end
     guard.label=eligible and rig and state.target~="spread" and (guard.up and "HAND DOWN" or "FLIP OFF") or nil
     guard.handLabel=guard.label and (guard.trick and "GRAB THE BARS" or "ONE HANDER") or nil
     guard.bothLabel=guard.label and not guard.trick and state.target=="seated" and "NO HANDER" or nil
+    if guard.label and state.target=="stand" then guard.bothLabel=guard.solo and "FOOT DOWN" or "FLAMINGO" end
     if state.unlocked and not wasUnlocked then
         vise.log("Squeegeeta wheelie stance: controls unlocked; seated until Circle, Square or Triangle")
     elseif pressed and state.target~=wasTarget then

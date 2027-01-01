@@ -2801,6 +2801,23 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
   The road under the hand: `GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD` or the rear tyre's contact; neither tried. Twelve O'Clock goes to 82 degrees at most.
 - **Not seen in the game.**
 
+### StuntzMode's buttons: the user's plan (December 31, newest; it replaces the older tree below where they differ)
+
+| Button | Sitting | Knee | Standing | Spreader |
+|---|---|---|---|---|
+| Circle | knee | sit | **staggered** (new) | knee |
+| Square | stand | stand | sit | stand |
+| Triangle | spreader | spreader | spreader | sit |
+| Cross | one hander | one hander | one hander + flex | **high chair** (new) |
+| R1 | finger | finger | finger | open |
+| R3 | no hander | open | flamingo | open |
+| L1 | **hand on the ground** (new) | **pat the bike** (new) | **one-legged high chair** (new) | open |
+
+- Bold = not built, waits for the user's reference. The user: "high chair and spreader should both have a 'stand up' option so that high chair doesnt have to go back through spreader to stand up", and that way out has to look clean.
+  Square in the high chair = stand, straight there, never by way of the spreader.
+- Done: flamingo moved from Circle to R3; Circle does nothing while standing until the staggered stand is there. **Not seen in the game.**
+- Not answered by the user: keep spreader from the knee (Triangle) and knee from the spreader (Circle)? They stay until then.
+
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
 - Done in Batches 224 and 227: one hander, no hander, flamingo. Left: pat the bike, high chair (each with a reference from the user first).

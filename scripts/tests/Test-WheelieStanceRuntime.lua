@@ -518,7 +518,7 @@ for _,hz in ipairs({30,60,120}) do for _,turning in ipairs({0,14,-14}) do lean=t
         turned=math.max(turned,M.angle(now.Head.q,last.Head.q)*hz)
         for _,bone in ipairs({"ROOT","Head","Spine6","L_UpperArm","R_UpperArm","L_Foot","R_Foot","L_Calf","R_Calf"}) do moved=math.max(moved,M.length(M.sub(now[bone].p,last[bone].p))*hz) end
         last=now end end
-    local function press(what) if what=="knee" or what=="flamingo" then pressed=true else squarePressed=true end end
+    local function press(what) if what=="knee" then pressed=true elseif what=="flamingo" then stickPressed=true else squarePressed=true end end
     for _,what in ipairs(way) do press(what);follow(hz) end
     press(way[#way]=="flamingo" and "stand" or way[#way]);follow(math.floor(hz*1.5))
     assert(not next(activeRows),"not seated again after "..table.concat(way," and "))
@@ -936,7 +936,7 @@ for _,view in ipairs({false,true}) do
  pitch=2;onground=true;step(60);assert(not next(held),"button held after the landing")
  blocked={};step(5);assert(not blocked.INPUT_VEH_AIM,"no gun on the ground")
 end
--- X: one hander, R3: no hander, Circle on his feet: the flamingo; from the user's clips, both views.
+-- X: one hander, R3: no hander, on his feet the flamingo; from the user's clips, both views.
 tricks=true
 for _,view in ipairs({false,true}) do
  R=assert(loadfile("scripts/mods/stuntzmode/wheelie_stance.luau"))();R.bind_ui(ui,function()return menu end)
@@ -971,21 +971,22 @@ for _,view in ipairs({false,true}) do
  -- Standing up from it: hands and boot first.
  squarePressed=true;follow(200);assert(has("SIT DOWN") and has("FLAMINGO") and not has("NO HANDER") and has("ONE HANDER"),"no way up from the no hander")
  local feet={L=now().L_Foot.p,R=now().R_Foot.p}
- stickPressed=true;follow(20);assert(off(now(),"R_Hand")<.02,"no hander on his feet")
+ -- Circle waits for the staggered stand: it does nothing on his feet.
+ pressed=true;follow(40);assert(has("FLAMINGO") and has("SIT DOWN") and M.length(M.sub(now().R_Foot.p,feet.R))<.03 and off(now(),"R_Hand")<.02,"Circle moved him")
  -- One hand on his feet: the flex, both boots stay.
  crossPressed=true;local flex=0;follow(200,function(o) if rel(o,"L_UpperArm","L_Hand",up)>.45*arm and rel(o,"L_Forearm","L_Hand",M.v(1,0,0))>.05 then flex=flex+1 end;assert(M.length(M.sub(o.L_Foot.p,feet.L))<.03,"a boot slipped") end)
  assert(flex>40,"he does not flex: "..flex)
  crossPressed=true;follow(60);assert(off(now(),"L_Hand")<.02)
  -- The flamingo: left boot stays, the right leg goes back, out and across; then back down.
- pressed=true;local far,wide,across=0,-9,9
+ stickPressed=true;local far,wide,across=0,-9,9
  follow(330,function(o) far=math.max(far,-rel(o,"R_Thigh","R_Foot",ahead));wide=math.max(wide,o.R_Foot.p[1]);across=math.min(across,o.R_Foot.p[1])
   assert(M.length(M.sub(o.L_Foot.p,feet.L))<.03 and off(o,"L_Hand")<.02 and off(o,"R_Hand")<.02,"he lost his footing") end)
  local leg=M.length(rig.loc.R_Calf.p)+M.length(rig.loc.R_Foot.p)
  assert(has("FOOT DOWN") and far>.75*leg and wide>.35 and across<-.12,string.format("no swing: back %.2f of %.2f, out %.2f, across %.2f",far,leg,wide,across))
  print(string.format("flamingo: back %.2f m, out %.2f m, across %.2f m",far,wide,across))
- pressed=true;follow(60);assert(has("FLAMINGO") and M.length(M.sub(now().R_Foot.p,feet.R))<.03,"foot not back on the seat")
+ stickPressed=true;follow(60);assert(has("FLAMINGO") and M.length(M.sub(now().R_Foot.p,feet.R))<.03,"foot not back on the seat")
  -- Out of it straight to the seat, with a hand off as well.
- pressed=true;follow(150);crossPressed=true;follow(120);squarePressed=true;follow(120);assert(not next(activeRows) and has("ONE HANDER"),"did not sit down from the flamingo")
+ stickPressed=true;follow(150);crossPressed=true;follow(120);squarePressed=true;follow(120);assert(not next(activeRows) and has("ONE HANDER"),"did not sit down from the flamingo")
  pressed=true;follow(100);crossPressed=true;follow(120);assert(has("GRAB THE BARS") and off(now(),"L_Hand")>.2,"no one hander on the knee")
  trianglePressed=true;follow(150);assert(not has("ONE HANDER") and not has("GRAB THE BARS"),"one hander in the spreader")
  trianglePressed=true;follow(100)

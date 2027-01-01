@@ -992,7 +992,7 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera, [string]$Bikes) {
     $dropNew = '    if dial.button == 1 or up ~= nil and dial.stances == true then'
     $Text = $Text.Replace($dropNew, $dropOld)
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
-    $menuRow = 'toggle("StuntzMode", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. R1/RB: middle finger up, again for the hand back (swerve with the horn button). Cross/A: one hand off. R3: both hands off, sitting. Standing, Circle/B is the flamingo, on one leg. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuRow = 'toggle("StuntzMode", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. R1/RB: middle finger up, again for the hand back (swerve with the horn button). Cross/A: one hand off. R3: both hands off, sitting. Standing, R3 is the flamingo, on one leg. L1/LB draws no gun. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
     $menuNewLF = $menuOld + "`n                " + $menuRow
     $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
     # Whatever an earlier version of ours wrote there goes first.

@@ -10,7 +10,10 @@ With the wheel in the air:
 | Circle / B | Knee-knocker |
 | Square / X | Stand up, both feet on the back seat |
 | Triangle / Y | Spreader, up on the gas tank |
-| The same button again | Sit back down |
+| Cross / A | One hand off (not in the spreader) |
+| R3 | Sitting: no hands. Standing: flamingo, on one leg |
+| R1 / RB | Middle finger (not in the spreader) |
+| The same button again | Back out of it |
 
 - Straight from one pose to another; into the spreader the rider jumps. The rider moves with the bike and watches the road ahead.
 - None of the buttons kicks, brakes, draws a gun (L1 / LB) or jumps off the bike until you land.
