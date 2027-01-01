@@ -15,6 +15,7 @@ $form.StartPosition='Manual'
 $form.Location=New-Object Drawing.Point(-6500,0)
 $form.ShowInTaskbar=$false
 $form.Show()
+$script:sqNewsSeen=$true   # (offline: no asking the mods' pages)
 $tabs.SelectedTab=$script:sqModsPage
 [Windows.Forms.Application]::DoEvents()
 function Capture-ModPage($name) {
