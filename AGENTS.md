@@ -3051,3 +3051,13 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - **For each new vehicle from now on:** `scripts/car-tools/vehicle-update/Make-VehicleUpdate.ps1` with a `spec.json` (title, question, picks, retired, readme). Always the whole set. `instead` is the vehicle a pick replaces; every other choice of the friend stays. Work folder `SqueeGTA\vehicle-update`.
   Output: `Downloads\SqueeGTA-Launcher-New-Bikes\SqueeGTA-Launcher-New-Bikes.zip` (1.1 GB: 636, RSV4, newest Fireblade).
 - Check: `scripts/tests/Test-VehiclePack.ps1`, and the real zip into a copy of the friend's December 30 set. **The button has not been pressed in the real launcher yet, and the friend has not installed the zip.**
+
+### Batch 246 - Test run: one button for friends (user, January 1: "gotta make this user friendly", "i dont want to bother him 20x")
+
+- **Shown on Beta only (user: "i dont need that option on stable");** the code is in both.
+- **Test run** beside Play (`$script:testRun`, `Set-TestRun`, `Step-CardLog`, `Complete-TestRun`): a box says what to do, the game starts with the player's own settings, and at its end the ZIP is made without a question and shown in its folder.
+- In the one ZIP: the log with the card's time by render phase and program, the processor's recording (first 4 minutes of play, with our exe and pdb), `card-<stamp>.csv` (nvidia-smi every 10 s: clock, power and limit, heat, what holds the card back, bus width),
+  and an in-run A/B of five options (`LARP_AB_SETTING`: volumetrics 20 s, lighting 25, screen-space samples 35, water 45, ray-traced moving shadows 65 a half).
+- **To read it:** the `setting <key> A/B:` lines give the halves; take the differences of neighbouring 5 s windows of `cardzones` (the road's own change falls out) and fit the five at once; by render phase it is sharper.
+  Simulated on 10 minutes: +-0.3 to 0.5 ms an option of the whole frame. FPS as played: the windows after the recording's 4 minutes.
+- The next test needs no new button: change `Set-TestRun`. `scripts/tests/Test-TestRun.ps1` holds the parts. **Not yet run in the game.**

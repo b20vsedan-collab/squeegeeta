@@ -1183,7 +1183,7 @@ function Start-Game($s, [scriptblock]$Say) {
     $ctlFile = Join-Path $data '7952987A\controls.ini'
     if (-not $gimzzy -and (Test-Path -LiteralPath $ctlFile)) { $env_.LARP_CONTROLS_INI = $ctlFile }
     # Where the card's time goes, by kind of work (crates/larp-gpu/src/cardzones.rs): now that the card is the limit.
-    if ($s.CardTimes2 -eq '1') { $env_.LARP_CARD_TIMES = '1' }
+    if ($s.CardTimes2 -eq '1' -or $script:testRun) { $env_.LARP_CARD_TIMES = '1' }
     # Save a frame: F11 in the game saves the next frame with every picture it is made of.
     if ($s.FrameSave1 -eq '1' -and -not $gimzzy -and -not $vodka) {
         $frames = Join-Path $home_ 'frames'
@@ -1400,6 +1400,7 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($lowProfile) { $env_.LARP_SQ_LOW_PROFILE = '1' }
         if ($s.Engine2 -eq 'squeegeeta') { $env_.LARP_SQ_HEAP_TIMING = '1' }
     }
+    if ($script:testRun) { Set-TestRun $env_ $profileFile ($s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     # The streaming pool (crates/larp-gpu/src/pager.rs): raised past the console's when asked (12-11).
@@ -1450,6 +1451,7 @@ function Start-Game($s, [scriptblock]$Say) {
         Shell = $shell; Larp = $larp; Log = $log; Started = $started; Stamp = $stamp; Settings = $s
         Cache = $cache; Data = $data; Maximize = ($s.Display -eq 'maximized'); Maximized = $false
         Trial104 = $trial104; Env = $env_; Done = $false; Profile = $profileFile; Engine = $s.Engine2
+        Test = [bool]$script:testRun; CardLog = (Join-Path $home_ "logs\card-$stamp.csv"); CardAsk = $null; CardNext = (Get-Date)
     }
 }
 
@@ -1501,6 +1503,7 @@ function Get-PaceResult($file) {
 
 function Step-Run($run) {
     if ($run.Done) { return $true }
+    if ($run.Test) { try { Step-CardLog $run } catch { } }
     if ($run.Maximize -and -not $run.Maximized -and $run.Larp) {
         try { if ([SqWindow]::Maximize([uint32]$run.Larp.Id) -gt 0) { $run.Maximized = $true } } catch { }
     }
@@ -1510,6 +1513,54 @@ function Step-Run($run) {
         try { Complete-CityRun $run } catch { Write-Warning "City comparison unchanged: $_" }
     }
     return $ended
+}
+
+# Test run (January 1, user: "i dont want to bother him 20x"): one drive of 10 minutes brings as much as it can.
+# The processor's recording is over after 4 minutes of play, so the rest shows the frame rate without it. Five of the game's
+# options that change at once, without its renderer made anew, go between two choices, each on a half of its own (seconds):
+# halves that do not fall together, so what each costs the card can be told apart (to ~0.3 to 0.5 ms; better by render phase).
+# For this run only: nothing of it is written to a file.
+function Set-TestRun($Env_, [string]$ProfileFile, [bool]$Ours) {
+    $Env_.LARP_CARD_TIMES = '1'
+    $Env_.LARP_PROFILE = "0,240,20,$ProfileFile"; $Env_.LARP_PROFILE_PLAYING = '1'
+    foreach ($k in 'LARP_SQ_LOW_PROFILE', 'LARP_SQ_ROLL_PROFILE') { [void]$Env_.Remove($k) }
+    if ($Ours) { $Env_.LARP_SQ_BASE_LOG = '1'; $Env_.LARP_SQ_HEAP_TIMING = '1' }
+    $Env_.LARP_AB_SETTING = 'volumetrics_quality:medium:low:20,lighting_quality:medium:low:25,ssro_sample_count:2:1:35,water_quality:medium:low:45,rt_dynamic_shadows:on:off:65'
+}
+
+# Test run: how fast the card runs and what holds it back, every ten seconds, one short nvidia-smi at a time (nothing is
+# left running when the launcher is closed). Its answer is read a second later, so the window never waits for it.
+$cardFields = 'timestamp,name,pstate,clocks.gr,clocks.max.gr,clocks.mem,power.draw,power.limit,temperature.gpu,utilization.gpu,memory.used,pcie.link.gen.current,pcie.link.gen.max,pcie.link.width.current,pcie.link.width.max,clocks_throttle_reasons.active'
+function Step-CardLog($run) {
+    if ($run.CardAsk) {
+        if (-not $run.CardAsk.HasExited) { return }
+        $line = $run.CardAsk.StandardOutput.ReadToEnd().Trim(); $run.CardAsk.Dispose(); $run.CardAsk = $null
+        if (-not (Test-Path -LiteralPath $run.CardLog)) { Add-Content -LiteralPath $run.CardLog -Value $cardFields -Encoding UTF8 }
+        if ($line) { Add-Content -LiteralPath $run.CardLog -Value $line -Encoding UTF8 }
+    }
+    if ((Get-Date) -lt $run.CardNext) { return }
+    $run.CardNext = (Get-Date).AddSeconds(10)
+    $smi = Get-SqNvidiaSmi; if (-not $smi) { return }
+    $i = New-Object Diagnostics.ProcessStartInfo $smi, "--query-gpu=$cardFields --format=csv,noheader"
+    $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardOutput = $true
+    $run.CardAsk = [Diagnostics.Process]::Start($i)
+}
+
+# A test run ended: its ZIP, without a question, shown in its folder, and what to do with it.
+function Complete-TestRun($run, [scriptblock]$Say) {
+    & $Say 'Test run done. Making the ZIP, this can take a minute...'
+    $zip = Save-Run $run 'Test run'
+    & $Say "Test run done. Send this file: $zip"
+    try { Start-Process explorer.exe -ArgumentList "/select,`"$zip`"" } catch { }
+    $short = $(if (((Get-Date) - $run.Started).TotalMinutes -lt 8) { "``
+``
+That was a short one. If you can, do one more with about 10 minutes of driving." } else { '' })
+    [void][System.Windows.Forms.MessageBox]::Show("All done, thank you!``
+``
+Send this file:``
+$(Split-Path -Leaf $zip)``
+``
+It is on your desktop, in the folder that just opened.$short", 'Test run')
 }
 
 function Complete-CityRun($run) {
@@ -1562,6 +1613,7 @@ function Save-Run($run, [string]$Note) {
     New-Item -ItemType Directory -Force $work | Out-Null
     $n = 0
     $files = @(Get-Item -LiteralPath $run.Log -ErrorAction SilentlyContinue)
+    if ($run.Test) { $files += Get-Item -LiteralPath $run.CardLog -ErrorAction SilentlyContinue }
     # The optimized build's log when it was built for this run (12-12: a failed one was overwritten by the plain one's).
     $pgoLog = Get-Item -LiteralPath (Join-Path $home_ 'logs\build-pgo.log') -ErrorAction SilentlyContinue
     if ($pgoLog -and $pgoLog.LastWriteTime -ge $run.Started.AddHours(-2)) { $files += $pgoLog }
@@ -1602,7 +1654,7 @@ function Save-Run($run, [string]$Note) {
     $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) "squeegeeta-$($run.Stamp).zip"
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
     Compress-Archive -Path (Join-Path $work '*') -DestinationPath $zip -CompressionLevel Optimal
-    if ((Get-Item -LiteralPath $zip).Length -gt 28MB) {
+    if (-not $run.Test -and (Get-Item -LiteralPath $zip).Length -gt 28MB) {
         $in = [IO.File]::OpenRead($zip)
         try {
             $buf = New-Object byte[] (25MB); $part = 0
@@ -2429,6 +2481,7 @@ $script:buttonX = 16
 # What each button at the foot does, shown as for the settings (user: a button nobody can place goes unused).
 $buttonAbout = @{
     'Play' = 'Saves your settings and starts the game. After an update it first builds the new version, which takes a few minutes (10 to 30 the very first time).'
+    'Test run' = 'For helping us find problems: play as usual for about 10 minutes, then quit. The launcher measures it and makes the file to send by itself. Your settings stay as they are.'
     'Save' = 'Keeps the settings you picked without starting the game.'
     'Check my PC' = 'Looks for anything missing on this PC: drivers, Resizable BAR, the game folder, build tools. It can fix most of it for you. Use it on a new PC, or when the game does not start.'
     'Update + reload' = 'Gets the newest version and opens this window again. Your settings and saves stay.'
@@ -2478,6 +2531,11 @@ $watch.Add_Tick({
         if (Complete-PgoTraining $say) { $saved = Read-Settings; $saved.Pgo3 = 'on'; Save-Settings $saved }
     }
     $script:lastRun = $r
+    if ($r.Test) {
+        if ($storyMods) { Show-SqModState }
+        try { Complete-TestRun $r $say } catch { & $say "The ZIP could not be made: $($_.Exception.Message). Log: $($r.Log)" }
+        return
+    }
     if ($script:uploadWarning -and -not $zipBox.Checked) { & $say 'Direct uploads fell back. Check Resizable BAR in NVIDIA System Information.'; return }
     if (-not $zipBox.Checked -and $r.Env.ContainsKey('LARP_SQ_PACE_COMPARE')) {
         try { & $say (Get-PaceResult $r.Log); return } catch { Write-Warning "Pacing summary unavailable: $_" }
@@ -2495,7 +2553,7 @@ $watch.Add_Tick({
     & $say 'Zipping the logs...'
     try { $zip = Save-Run $r $note; & $say "Logs: $zip (send this ZIP)" } catch { & $say "The logs could not be zipped: $($_.Exception.Message). Log: $($r.Log)" }
 })
-Add-Button 'Play' 15 -Primary {
+$playClick = {
     if ($script:run) { & $say 'The game is already running.'; return }
     if ($script:sqSetup) { & $say 'The mods are still downloading. Play when they are done, or press Stop on the Mods tab.'; return }
     $s = Get-Chosen; Save-Settings $s
@@ -2510,6 +2568,16 @@ Add-Button 'Play' 15 -Primary {
         if ($script:run.Larp -and $script:run.Settings.Capture102 -ne 'series' -and $script:run.Env.ContainsKey('LARP_PROFILE')) { $profileBox.SelectedIndex = 0 }
     } catch { & $say "Could not start: $($_.Exception.Message)" }
 }
+$script:testRun = $false
+Add-Button 'Play' 15 -Primary $playClick
+# (Only on Beta: the user does not want it on Stable.)
+if ((Get-SqVersion $here) -eq 'beta') { Add-Button 'Test run' 125 {
+    if ($script:run) { & $say 'The game is already running.'; return }
+    $go = [System.Windows.Forms.MessageBox]::Show("This starts the game and measures how it runs.`r`n`r`n1. Press OK. The game starts.`r`n2. Drive around as you normally do, for about 10 minutes.`r`n3. Quit the game.`r`n`r`nSmall changes in the picture while you drive are part of the test. Your settings stay as they are.`r`n`r`nThe file to send is then made for you. Keep this launcher open while you play.", 'Test run', 'OKCancel')
+    if ($go -ne 'OK') { return }
+    $script:testRun = $true
+    try { & $playClick } finally { $script:testRun = $false }
+} }
 Add-Button 'Save' 125 { Save-Settings (Get-Chosen); & $say "Saved to $settingsFile" }
 
 # ---- Check my PC and the hardware profile (2026-12-23, for playing Squeegeeta on another PC). scripts/SetupCheck.ps1.
@@ -2732,6 +2800,7 @@ Stop-SqStartupFetch
 if ($script:run -and -not $script:run.Done) {
     $watch.Stop()
     while (-not (Step-Run $script:run)) { Start-Sleep -Seconds 1 }
+    if ($script:run.Test) { Complete-TestRun $script:run { }; return }
     if ((Read-Settings).ZipLogs -eq '0') { return }
     Add-Type -AssemblyName Microsoft.VisualBasic
     $note = [Microsoft.VisualBasic.Interaction]::InputBox(

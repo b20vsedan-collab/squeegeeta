@@ -2,6 +2,7 @@
   "about": "Setting changes for one PC, applied once each. set: the launcher's, game: section and key of the game's settings.ini. pc: main, friend-5080 or all. See Squeegeeta.ps1, Set-PcSettings.",
   "changes": [
     { "id": "friend-series-s-timing-0101", "pc": "friend-5080", "set": { "Console": "series-s", "CardTimes2": "1" } },
-    { "id": "friend-hdr-peak-0101", "pc": "friend-5080", "set": {}, "game": { "picture": { "hdr_peak_nits": "default" } } }
+    { "id": "friend-hdr-peak-0101", "pc": "friend-5080", "set": {}, "game": { "picture": { "hdr_peak_nits": "default" } } },
+    { "id": "friend-timing-off-0101", "pc": "friend-5080", "set": { "CardTimes2": "0" } }
   ]
 }
