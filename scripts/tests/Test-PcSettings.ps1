@@ -31,6 +31,12 @@ try {
     '{"changes":[{"id":"a","pc":"main","set":{"Crowd":"0.7"}},{"id":"b","pc":"friend-5080","set":{"Traffic":"0.6"}}]}' | Set-Content -LiteralPath "$home_\scripts\pc-changes.json"
     $s = Read-Settings; Check $s.Quality4 'balanced' 'Saved'; Check $s.Crowd '0.5' 'Change for main'; Check $s.SlantedTextures '0' 'Saved over first'; Check $s.Traffic '0.6' 'Change for the friend'; Check (@($s.PcChanges -split ',' | Where-Object { $_ -in 'a', 'b' }) -join ',') 'b' 'Applied'
     $s.Traffic = '0.9'; Save-Settings $s; Check (Read-Settings).Traffic '0.9' 'Only once'
+    # The game's own settings: once, only there, the rest of the file as it was; a later choice stays.
+    $fn = $text.IndexOf('function Set-KeyLines('); $fe = $text.IndexOf("`n}", $fn) + 2; . ([scriptblock]::Create($text.Substring($fn, $fe - $fn)))
+    '{"changes":[{"id":"a","pc":"main","set":{"Crowd":"0.7"}},{"id":"g","pc":"friend-5080","set":{},"game":{"picture":{"hdr_peak_nits":"default"}}},{"id":"h","pc":"main","set":{},"game":{"picture":{"gamma":"9"}}}]}' | Set-Content -LiteralPath "$home_\scripts\pc-changes.json"
+    $gi = "$home_\game.ini"; "[picture]`r`nhdr = on`r`nhdr_peak_nits = 2000 ; note`r`ngamma = 5`r`n[untested]`r`ndesired_fps = 60" | Set-Content -LiteralPath $gi -Encoding UTF8
+    Set-PcGameSettings $s $gi; Check ((Get-Content -LiteralPath $gi) -join '|') '[picture]|hdr = on|hdr_peak_nits = default ; note|gamma = 5|[untested]|desired_fps = 60' 'Game setting'
+    (Get-Content -LiteralPath $gi) -replace 'default', '1000' | Set-Content -LiteralPath $gi -Encoding UTF8; $s = Read-Settings; Set-PcGameSettings $s $gi; Check ((Get-Content -LiteralPath $gi)[2]) 'hdr_peak_nits = 1000 ; note' 'Game setting only once'
     # A key that comes new later: the friend's gets its own hardware's value, not the main PC's.
     $j = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json; $j.PSObject.Properties.Remove('StreamBudget2'); $j | ConvertTo-Json | Set-Content -LiteralPath $settingsFile
     Check (Read-Settings).StreamBudget2 '8000' 'New key'

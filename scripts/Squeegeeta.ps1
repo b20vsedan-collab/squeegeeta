@@ -576,6 +576,22 @@ function Set-PcSettings($s, $saved) {
     } catch { Write-Warning "pc-changes.json could not be read: $($_.Exception.Message)" }
 }
 
+# The same list for the game's own settings (`game`: section, key, value in larp's settings.ini): once each, at Play, on
+# the PC it is for. A value chosen in F10 or on the Picture tab afterwards stays.
+function Set-PcGameSettings($s, [string]$File) {
+    try { $list = Get-Content -LiteralPath (Join-Path $here 'scripts\pc-changes.json') -Raw -ErrorAction Stop | ConvertFrom-Json } catch { return }
+    foreach ($c in $list.changes) {
+        $id = "$($c.id).game"
+        if ($null -eq $c.game -or $c.pc -notin $pcName, 'all' -or $id -in ($s.PcChanges -split ',') -or -not (Test-Path -LiteralPath $File)) { continue }
+        foreach ($part in $c.game.PSObject.Properties) {
+            $to = @{}; foreach ($p in $part.Value.PSObject.Properties) { $to[$p.Name] = [string]$p.Value }
+            Set-KeyLines $File $part.Name $to
+        }
+        $s.PcChanges = @(@($s.PcChanges -split ',' | Where-Object { $_ }) + $id) -join ','
+        Save-Settings $s
+    }
+}
+
 function Read-Settings {
     $s = [ordered]@{}; $saved = $null
     foreach ($k in $defaults.Keys) { $s[$k] = $defaults[$k] }
@@ -1307,6 +1323,7 @@ function Start-Game($s, [scriptblock]$Say) {
     }
     Set-GameDetail $data $s.GameDetail2
     Set-Picture $data $picture $s
+    if (-not $gimzzy -and (Get-Command Set-KeyLines -ErrorAction SilentlyContinue)) { Set-PcGameSettings $s (Join-Path $data '7952987A\settings.ini') }
     # With the larger streaming pool, the streamer's upgrades a frame from the Series S's 5 to 20 (12-11: textures
     # still soft at very high speed with no refusals left): only while the file holds the game's default.
     if ($s.StreamBudget2 -and -not $gimzzy) {

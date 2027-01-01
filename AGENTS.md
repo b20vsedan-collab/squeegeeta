@@ -3010,4 +3010,4 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - So fewer pixels will not help much; what the card does in them is the question, and the log had no card timing.
 - **Set here for `friend-5080` (`pc-changes.json`): Series S and graphics card timing on.** Before = the log above. Read `cardzones: the card's time by what ran` in the next one, then choose between Ray Reconstruction, full-size reflections, leaf shadows and 3x.
   **Before any of it goes to Stable: take card timing (`CardTimes2`) out of the line again**, and keep Series S only if the friend likes it.
-- Seen, not changed: the detail governor (30) took the view distance to 0.8 - 0.7 for most of the drive, which helps the processor, not the card. `hdr_peak_nits` is 2000, their monitor says 455.
+- Seen, not changed: the detail governor (30) took the view distance to 0.8 - 0.7 for most of the drive, which helps the processor, not the card. `hdr_peak_nits` was 2000, their monitor says 455: put to `default` (what the monitor says) by the new `game` part of `pc-changes.json` (`Set-PcGameSettings`, at Play).
