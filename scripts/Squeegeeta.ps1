@@ -2182,7 +2182,7 @@ if ($layer) { foreach ($o in $layer) { Add-GameOption $o } }
 
 # ---- Testing
 New-Page 'Testing'
-# (Beta: a friend asked for a test run looked for it on this tab and set two recordings by hand, January 1. So it starts here too.)
+# (Beta: the first test run asked for came back as an ordinary Play, January 1. So it starts from this tab too.)
 if ((Get-SqVersion $here) -eq 'beta') {
     Add-Section 'Test run' 'Asked to do a test run? This button is all you need. Leave everything else on this page as it is.'
     $testStart = New-Object System.Windows.Forms.Button
