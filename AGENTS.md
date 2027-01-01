@@ -3034,3 +3034,10 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - **For each new vehicle from now on:** `scripts/car-tools/vehicle-update/Make-VehicleUpdate.ps1` with a `spec.json` (title, question, picks, retired, readme). Always the whole set. `instead` is the vehicle a pick replaces; every other choice of the friend stays. Work folder `SqueeGTA\vehicle-update`.
   Output: `Downloads\SqueeGTA-Launcher-New-Bikes\SqueeGTA-Launcher-New-Bikes.zip` (1.1 GB: 636, RSV4, newest Fireblade).
 - Check: `scripts/tests/Test-VehiclePack.ps1`, and the real zip into a copy of the friend's December 30 set. **The button has not been pressed in the real launcher yet, and the friend has not installed the zip.**
+
+### Batch 246 - Stutter from VISE 1.2.6's file dates, not from Alpha (user, January 1: "stuttering and sluggish in alpha, doesnt feel as smooth")
+
+- Alpha's engine is Stable's: it differs in RealStuntz, launcher scripts and notes only. Settings equal but for the wheelie mods and `first_person`.
+- **Play logs:** 013758 and 014039 are the same Alpha commit (9cf9272a). 95th percentile of the frame times 33 ms in the first, 60 to 72 ms in the second and in 020752, the median 30 to 33 in all. Between them VISE went from its earlier version to 1.2.6 (its folder: 01:40:29).
+- **Cause:** 1.2.6's 49 library scripts are dated 09:13 that day (UTC unpacked as local), so until 09:13 VISE reads them again four times a second; vise.log: "perf hitch: severe", 28 to 34 ms, all of it vise-luau. The mods' folder is shared, so Stable had it too from then on.
+- `Set-SqScriptDates` (found and written by the RealStuntz session on Alpha) is on Stable with this. In a later play log look at the 95th percentile: near 33 to 38 ms again. **Not seen in a play log yet.**

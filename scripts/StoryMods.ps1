@@ -1253,6 +1253,13 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
     } finally { $worker.Dispose(); $script:sqSetup = $null }
 }
 
+# VISE reads a script again four times a second while its date is in the future or under 2 seconds old, and the game waits
+# (28 ms a time). Its ZIP has UTC times, unpacked as local ones: west of Greenwich a release of today is hours ahead.
+function Set-SqScriptDates([string]$Dir) {
+    $now = [DateTime]::UtcNow
+    foreach ($f in Get-ChildItem -LiteralPath $Dir -Recurse -File -Filter *.luau -ErrorAction SilentlyContinue) { if ($f.LastWriteTimeUtc -gt $now) { try { $f.LastWriteTimeUtc = $now.AddMinutes(-1) } catch { } } }
+}
+
 function Copy-SqNewer([string]$From, [string]$To) {
     $a = Get-Item -LiteralPath $From; $b = Get-Item -LiteralPath $To -ErrorAction SilentlyContinue
     if ($b -and $a.Length -eq $b.Length -and $a.LastWriteTimeUtc -eq $b.LastWriteTimeUtc) { return }
@@ -1434,6 +1441,7 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
             $car = Get-SqOwnCars $stage | Where-Object { $_.Id -eq 'blista2' -and "blista2=own.$($_.Key)" -in $resolved } | Select-Object -First 1
             if ($car) { & $Say "Story Cars loaded $($car.Name)" }
         }
+        Set-SqScriptDates "$stage\bin\scripts"
         Backup-SqSaves $Data $SavesHome
         return $exe
     } catch { throw "Mods: $($_.Exception.Message) (Or turn it off on the Mods or Cars tab to play without.)" }
