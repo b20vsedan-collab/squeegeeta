@@ -62,6 +62,7 @@ local mockBusy=false
 local fingerPressed,lbDown,armed=false,false,false
 crossPressed,stickPressed=false,false
 quiet,sentLast,tricks=0,0,false
+local blocked={}
 local held,flip={},0 -- buttons the script holds down, and how far the game has the finger up
 local camHeading=0
 local axes={}
@@ -181,7 +182,7 @@ local function call(n,sig,...)
  if n=="PAD::DISABLE_CONTROL_ACTION" then
   -- First and checked once a name: this, the test's own work, was half of what a tick was charged with.
   if not buttonSeen[b] then buttonSeen[b]=true;assert(b:match("^INPUT_") and not b:match("CAMERA") and not b:match("MENU") and not b:match("LOOK") and not b:match("FRONTEND"),b) end
-   if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
+   blocked[b]=true;if b=="INPUT_VEHICLE_MELEE" then kick=kick+1 elseif b=="INPUT_VEH_EXIT" then jumpOff=jumpOff+1 elseif b=="INPUT_VEH_HANDBRAKE" then handbrake=handbrake+1 end;lookBehind=lookBehind+1;return end
  if n=="PAD::SET_CONTROL_VALUE_NEXT_FRAME" then assert(sig=="i32,u32,f32->b" and h==0 and x==1);held[b]=true;return true end
  if n=="WEAPON::IS_PED_ARMED" then return armed end
  if n=="PLAYER::PLAYER_PED_ID" or n=="VEHICLE::GET_DRIVER_OF_VEHICLE" then return "ped" end
@@ -211,7 +212,7 @@ local function call(n,sig,...)
   return x,y,z end
  error("unmocked "..n)
 end
-vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown end;assert(b=="B" or b=="X" or b=="Y" or b=="RB" or b=="A" or b=="RS");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="A" then local p=crossPressed;crossPressed=false;return p end;if button=="RS" then local p=stickPressed;stickPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown or buttonsDown end;assert(b=="B" or b=="X" or b=="Y" or b=="RB" or b=="A" or b=="RS");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="A" then local p=crossPressed;crossPressed=false;return p end;if button=="RS" then local p=stickPressed;stickPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
@@ -923,13 +924,17 @@ for _,view in ipairs({false,true}) do
   assert(what=="seated" or fast<10,what..": the arm jumps, "..fast)
   if what~="seated" then if what=="knee" then pressed=true else squarePressed=true end;step(90) end
  end
- -- Kept from one pose to the next; down for the spreader, the landing and with L1 held; armed never shoots.
+ -- Kept from one pose to the next; down for the spreader, the landing; armed never shoots.
  fingerPressed=true;step(60);squarePressed=true;step(90);assert(held.INPUT_INTERACT_MIDDLE_FINGER and up(now())>66,"lost on the way up")
  squarePressed=true;step(90);pressed=true;step(90);assert(held.INPUT_INTERACT_MIDDLE_FINGER and has("HAND DOWN"),"lost between poses")
  trianglePressed=true;step(120);assert(not next(held) and not has("HAND DOWN") and not has("FLIP OFF"),"finger in the spreader")
- trianglePressed=true;step(90);lbDown=true;fingerPressed=true;step(5);assert(has("FLIP OFF") and not next(held),"finger with L1 held");lbDown=false
+ trianglePressed=true;step(90);
+ -- L1 is a move's while the wheel is up: no gun, and R1 stays the finger with it held.
+ lbDown=true;blocked={};step(2);assert(blocked.INPUT_VEH_AIM and blocked.INPUT_VEH_CAR_AIM and blocked.INPUT_VEH_TOGGLE_HOLSTER and blocked.INPUT_VEH_ATTACK,"L1 still draws the gun")
+ fingerPressed=true;step(5);assert(has("HAND DOWN") and held.INPUT_INTERACT_MIDDLE_FINGER,"no finger with L1 held");fingerPressed=true;step(40);lbDown=false
  armed=true;fingerPressed=true;step(40);assert(held.INPUT_INTERACT_MIDDLE_FINGER and not held.INPUT_VEH_ATTACK,"armed: it would shoot")
  pitch=2;onground=true;step(60);assert(not next(held),"button held after the landing")
+ blocked={};step(5);assert(not blocked.INPUT_VEH_AIM,"no gun on the ground")
 end
 -- X: one hander, R3: no hander, Circle on his feet: the flamingo; from the user's clips, both views.
 tricks=true

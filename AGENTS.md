@@ -2790,6 +2790,17 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - `guard.limb` holds the springs, `guard.react` what the body does; both end 1.5 s after the last move. The heaviest frame in the test: 89,100 of 90,000 (VISE stops at 120,000): the next addition needs savings first.
 - **Not seen in the game.**
 
+### Batch 236 - StuntzMode: L1 / LB is a move's while the wheel is up (user, December 31; the first move NOT built, waits for the user's reference)
+
+- The user: "take over the LB/L1 key from gun/shooting but only while the wheel is up ... another move option slot for each position". First move, sitting: **the left hand drags on the ground**. Knee, standing, spreader: slot open, the user names the moves.
+  This replaces "L1 stays aim" of Batch 224.
+- Done: `VEH_AIM`, `VEH_CAR_AIM`, `VEH_TOGGLE_HOLSTER` (all that L1 does on a bike) are off from the wheel-up to the landing; R1 is the finger with L1 held too. Nothing happens on L1 yet, and no prompt shows.
+- **For the press:** Twelve O'Clock's own D-pad right + L1 (crew) and D-pad down + L1 (settings) stay its: no move while the D-pad is held.
+- **Reach, estimated** (636, axle -.66/-.22, tyre .315, arm with fingers about .70 m): sitting, the hips are 1.04 m over the road with the wheel at 60 degrees, .98 at 70, .90 at 80, the shoulder 1.35, 1.25, 1.12. So the arm alone is 65 to 40 cm short:
+  he has to hang off to the left, the back 50 to 30 degrees past lying flat, or slide the hips off the seat, with the right hand still on its grip. To look at in the reference: where the hips and the right arm are, how steep and how far over the bike is.
+  The road under the hand: `GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD` or the rear tyre's contact; neither tried. Twelve O'Clock goes to 82 degrees at most.
+- **Not seen in the game.**
+
 ### Planned - StuntzMode as a tree of moves (the user's, December 30; NOT started)
 
 - Done in Batches 224 and 227: one hander, no hander, flamingo. Left: pat the bike, high chair (each with a reference from the user first).
