@@ -184,7 +184,7 @@ fn dispatch(
 
 #[test]
 #[ignore = "requires a D3D12 host and mapped scratch buffers"]
-fn packed_scratch_words_read_through_the_raw_srv() {
+fn scratch_bytes_read_through_the_raw_srv() {
     let host = host::host().expect("a D3D12 host");
     let device = &host.device;
     // SAFETY: the host device is live, and the factory lookup uses its LUID.
@@ -196,20 +196,20 @@ fn packed_scratch_words_read_through_the_raw_srv() {
     let adapter_name = String::from_utf16_lossy(&adapter.Description);
     eprintln!("D3D12 adapter: {}", adapter_name.trim_end_matches('\0'));
     let scratch = host.new_list().unwrap();
-    let (first, _, _) = scratch.scratch_words(1).unwrap();
-    let (second, offset, packed) = scratch.scratch_words(1).unwrap();
+    let (first, ..) = scratch.scratch_view(4).unwrap();
+    let (second, offset, _, near) = scratch.scratch_view(4).unwrap();
     assert_eq!(first.as_raw(), second.as_raw());
-    assert_eq!(offset, 4);
+    assert_eq!(offset, 256);
     // SAFETY: the scratch list holds the buffer for the duration of the test.
     let width = unsafe { first.GetDesc() }.Width;
-    scratch.scratch_words(((width - 12) / 4) as usize).unwrap();
-    let (last, offset, tail) = scratch.scratch_words(1).unwrap();
+    scratch.scratch_view(width - 3 * 256).unwrap();
+    let (last, offset, _, tail) = scratch.scratch_view(4).unwrap();
     assert_eq!(first.as_raw(), last.as_raw());
-    assert_eq!(offset, width - 4);
-    // SAFETY: each pointer names a distinct mapped dword in the live list.
+    assert_eq!(offset, width - 256);
+    // SAFETY: each pointer names a mapped line of its own in the live list.
     unsafe {
-        packed.write(0x7856_3412);
-        tail.write(0xfedc_ba98);
+        near.cast::<u32>().write(0x7856_3412);
+        tail.cast::<u32>().write(0xfedc_ba98);
     }
     // SAFETY: an ordinary one-entry shader-visible heap and a live buffer.
     let heap: ID3D12DescriptorHeap = unsafe {
@@ -268,13 +268,13 @@ fn packed_scratch_words_read_through_the_raw_srv() {
          cbuffer Offsets : register(b0) { uint tail; }
          [numthreads(64, 1, 1)]
          void main(uint3 id : SV_DispatchThreadID) {
-             output_data.Store(4 * id.x, input_data.Load((id.x & 1) != 0 ? tail : 4));
+             output_data.Store(4 * id.x, input_data.Load((id.x & 1) != 0 ? tail : 256));
          }",
         s!("main"),
         s!("cs_5_1"),
     )
     .unwrap();
-    let (pipeline, _) = compute_pipeline(device, &root, &code, None, "packed-scratch");
+    let (pipeline, _) = compute_pipeline(device, &root, &code, None, "scratch-bytes");
     let output = buffer(
         device,
         D3D12_HEAP_TYPE_DEFAULT,
