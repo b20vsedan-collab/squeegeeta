@@ -106,14 +106,14 @@ function Show-SqKneeTune([scriptblock]$Test) {
 function Update-SqModSummary {
     $solo=$script:sqSession.SelectedIndex -eq 1
     $active=0
-    $alone=$script:modSwitch['Wheelies'].SelectedIndex -ne 1
+    $alone=$script:modSwitch['Wheelies'].SelectedIndex -ne 1 -and $script:modSwitch['RealStuntz'].SelectedIndex -ne 1
     foreach ($key in $script:sqTitles.Keys) {
-        $idle=$key -eq 'StuntzMode' -and $alone   # an add-on, nothing without Twelve O'Clock
+        $idle=$key -eq 'StuntzMode' -and $alone   # an add-on, nothing without Twelve O'Clock or RealStuntz
         if ($script:modSwitch[$key].SelectedIndex -eq 1 -and !$idle) { $active++ }
         $script:modSwitch[$key].Enabled=!$solo -and !$idle
         $script:sqTitles[$key].Visible=!$solo
         if ($key -eq 'StuntzMode' -and $script:sqBadges[$key].Text) {
-            $script:sqBadges[$key].Text=if ($idle) {'Needs the above'} else {'Installed'}
+            $script:sqBadges[$key].Text=if ($idle) {'Needs wheelies'} else {'Installed'}
             $script:sqBadges[$key].ForeColor=if ($idle) {[SqSkin]::Muted} else {[SqSkin]::Teal}
         }
         $script:sqPaused[$key].Visible=$solo
@@ -135,8 +135,8 @@ function Add-SqModLibrary($Settings) {
     $script:sqTitles=@{}; $script:sqBadges=@{}; $script:sqPaused=@{}
     $script:sqCards=[ordered]@{
         Wheelies=@('Twelve O''Clock','Slow, controlled wheelies. Balance a bike, quad or bicycle on one wheel. Invite a crew to ride with you.','Lift   Stick back + gas or Ctrl + W|Swerve   Hold horn and flick the stick|Crew   Hold D-pad right and tap L1|Settings   F12 or D-pad down + L1','The wheelie mod itself, by ywsav. Install / update downloads it from its own page; uses VISE. StuntzMode below adds rider poses to it.')
-        StuntzMode=@('StuntzMode','Rider poses for your wheelies, by SqueeGTA. An add-on: Twelve O''Clock has to be on for it to work.','Circle   Knee-knocker|Square   Stand up on the back seat|Triangle   Spreader, up on the gas tank|Same button again   Sit back down','Use them once the wheel is up. The rider moves with the bike and watches the road. No kicking, braking or jumping off by accident until you land. With Knee Down on, first person follows your head. Nothing to download: it comes with Update + reload.')
-        RealStuntz=@('RealStuntz','Our own wheelies, a test build. Motorcycles only. Turning it on turns Twelve O''Clock off: one of them has the bike.','Lift   Stick back + gas or Ctrl + W|Swerve   Horn + steer|F4   First person, the game''s own|Settings   F3, or Mods in the game','For free roam, not for missions yet. Brake brings the front down. The help fades from 45 mph. Stick back without gas floats it down, hands off drops it. Nothing to download: it comes with Update + reload.')
+        StuntzMode=@('StuntzMode','Rider poses for your wheelies, by SqueeGTA. An add-on: Twelve O''Clock or RealStuntz has to be on for it to work.','Circle   Knee-knocker|Square   Stand up on the back seat|Triangle   Spreader, up on the gas tank|Same button again   Sit back down','Use them once the wheel is up. The rider moves with the bike and watches the road. No kicking, braking or jumping off by accident until you land. With Knee Down on, first person follows your head. Nothing to download: it comes with Update + reload.')
+        RealStuntz=@('RealStuntz','Our own wheelies, a test build. Motorcycles only. Turning it on turns Twelve O''Clock off: one of them has the bike.','Lift   Stick back + gas or Ctrl + W|Swerve   Horn + steer|F4   First person, the game''s own|Settings   F3, or Mods in the game','For free roam, not for missions yet. Brake brings the front down. The help fades from 45 mph. Once the wheel is up the gas sets the height, and without gas it falls. Easy Mode on its page rides like Twelve O''Clock. StuntzMode works with it. Nothing to download: it comes with Update + reload.')
         KneeDown=@('Knee Down','A first-person motorcycle camera that follows turns, braking, bumps and lean.','F7   Switch first and third person|Right stick   Look around','Manual download. Leave the Knee Down ZIP from libertycity.net in Downloads, then Install / update. The button below changes the view, head movement and shake, with the game open or closed. By mrbobmac.')
         BetterGps=@('Better GPS','Route guidance with road arrows, shorter routes and minimap zoom.','Home   Open navigation settings|Arrow keys   Move and adjust','Smart routing can send you against one-way traffic. Choose Legal to follow road rules. x3GPS by Alexr03.')
         Dashboard=@('Dashboard','Speed, revs, fuel and warning lights for the vehicle you are driving.','\   Edit or save layout|Arrows and J / K   Move and resize|L   Switch units in edit mode|J / K   Indicators    L   Lights    ]   Lock','Seat belt is apostrophe. Unbuckle before exiting. Semicolon turns on hazards. US keyboard bindings. By Valenza.dev.')

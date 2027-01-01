@@ -158,8 +158,8 @@ $script:sqMods = [ordered]@{
 $script:sqViseMods = 'Wheelies', 'RealStuntz', 'CustomRadio', 'SpotifyApp', 'Dashboard', 'Emotes', 'ExtendedShops', 'KneeDown', 'RealFlorida'
 function Get-SqModsOn($s) {
     # Also enforce exclusion for settings saved outside the UI (Spotify wins if both are on).
-    # StuntzMode is an add-on to Twelve O'Clock (the key Wheelies): on its own it is nothing. RealStuntz wins over Twelve O'Clock: one of them has the bike.
-    @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' -and ($_ -ne 'CustomRadio' -or $s.SpotifyApp -ne '1') -and ($_ -ne 'StuntzMode' -or $s.Wheelies -eq '1') -and ($_ -notin 'Wheelies', 'StuntzMode' -or $s.RealStuntz -ne '1') })
+    # StuntzMode is an add-on to Twelve O'Clock (the key Wheelies) or to RealStuntz: on its own it is nothing. RealStuntz wins over Twelve O'Clock: one of them has the bike.
+    @($script:sqMods.Keys | Where-Object { $s.$_ -eq '1' -and ($_ -ne 'CustomRadio' -or $s.SpotifyApp -ne '1') -and ($_ -ne 'StuntzMode' -or $s.Wheelies -eq '1' -or $s.RealStuntz -eq '1') -and ($_ -ne 'Wheelies' -or $s.RealStuntz -ne '1') })
 }
 $script:sqCarsKept = 'opensix-lite.txt', 'e60.engine'
 
@@ -411,9 +411,18 @@ function Test-SqPackage([string]$Stage, [string]$Id) {
 }
 function Test-SqWheelies([string]$Stage) { (Test-SqPackage $Stage 'VISE') -and (Test-SqPackage $Stage 'Wheelies') }
 $script:sqStuntzFiles = 'bike_seats.luau', 'wheelie_pose_math.luau', 'wheelie_stance.luau'
-$script:sqRealStuntzFiles = 'realstuntz.luau', 'realstuntz_balance.luau', 'realstuntz_fov.asi'
+$script:sqRealStuntzFiles = 'realstuntz.luau', 'realstuntz_balance.luau', 'realstuntz_easy.luau', 'realstuntz_fov.asi'
 function Test-SqRealStuntz { -not @($script:sqRealStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\realstuntz\$_") }).Count }
 function Test-SqStuntz { -not @($script:sqStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\stuntzmode\$_") }).Count }
+# StuntzMode on RealStuntz needs no change to its script: a file of ours goes into its place for an add-on.
+function Set-SqRealStuntzPoses([string]$Stage, [bool]$Camera, [string]$Bikes) {
+    $lib = Join-Path $Stage 'bin\scripts\lib'
+    foreach ($name in $script:sqStuntzFiles) { Copy-SqNewer (Join-Path $script:sqScripts "mods\stuntzmode\$name") (Join-Path $lib $name) }
+    $Bikes = @($Bikes -split ',' | Where-Object { $_ -match '^\w+=own\.\w+$' }) -join ','
+    $text = [IO.File]::ReadAllText((Join-Path $script:sqScripts 'mods\stuntzmode\realstuntz_addon.luau')).Replace('__SQ_CAMERA__', $(if ($Camera) { 'true' } else { 'false' })).Replace('__SQ_BIKES__', $Bikes)
+    $to = Join-Path $lib 'realstuntz_addon.luau'
+    if (-not (Test-Path -LiteralPath $to) -or [IO.File]::ReadAllText($to) -cne $text) { [IO.File]::WriteAllText($to, $text) }
+}
 
 # One file, resumed where an earlier try stopped, its size and checksum checked.
 function Get-SqFile([string]$Url, [string]$To, [long]$Size, [string]$Sha, [string]$What, $Shared) {
@@ -1414,6 +1423,9 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
         # (Its script was put back as its author has it just above: without StuntzMode it stays so.)
         if ($Mods -contains 'StuntzMode') { Repair-SqTwelveStance $stage ($Mods -contains 'KneeDown') (@($Cars) -join ',') }
     }
+    $poses = $Mods -contains 'StuntzMode' -and $Mods -contains 'RealStuntz'
+    if ($poses) { Set-SqRealStuntzPoses $stage ($Mods -contains 'KneeDown') (@($Cars) -join ',') }
+    elseif (Test-Path -LiteralPath "$bin\scripts\lib\realstuntz_addon.luau") { Remove-Item -LiteralPath "$bin\scripts\lib\realstuntz_addon.luau" -Force }
     if ($Mods -notcontains 'StuntzMode') { foreach ($n in $script:sqStuntzFiles) { if (Test-Path -LiteralPath "$bin\scripts\lib\$n") { Remove-Item -LiteralPath "$bin\scripts\lib\$n" -Force } } }
     if ($Mods -contains 'Dashboard') { foreach ($f in Get-ChildItem -LiteralPath "$script:sqScripts\dashboard\painel_carro" -File) { Copy-SqNewer $f.FullName (Join-Path $bin "scripts\painel_carro\$($f.Name)") } }
     if ($Mods -contains 'Emotes') {

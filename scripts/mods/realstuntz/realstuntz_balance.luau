@@ -1,16 +1,15 @@
 -- RealStuntz: how a wheelie behaves. Numbers in, turning rates out; nothing here touches the game,
 -- so tests/balance.test.luau can ride it against a simulated bike.
--- Version 1 is meant to ride like Twelve O'Clock does with the wheel up. The behaviour and its strengths follow that mod
--- (the user asked for it on January 1); the code is our own.
+-- This is the realistic ride. The stick starts a wheelie; once the wheel is up the gas alone decides how high it is, and without gas it
+-- falls, the slower the harder (the owner's wish). Easy Mode, which rides like Twelve O'Clock, is realstuntz_easy.
 -- Angles in degrees, speeds in m/s, times in seconds. Angle 0 is level, 90 is 12 o'clock. Turning is to the left, leaning to the right.
 local B = {}
 
 -- The feel. Found by testing, then fixed: players do not get sliders for these.
 B.DEFAULTS = {
-    height = 79,    -- where the stick all the way back holds it
+    height = 79,    -- where the gas takes it by itself; from there on it is balance
     lift = 110,     -- how fast the front may come up, degrees a second
-    sink = 17,      -- stick back, no gas: how fast it floats down
-    drop = 320,     -- hands off: how hard it falls from high up, degrees a second per second
+    fall = 125,     -- off the gas: how much faster the front falls nearly stopped than at speed, degrees a second
     brake = 90,     -- the rear brake: squeezed all the way, the front comes down at 1.5 times this
     turn = 55,      -- steering, degrees a second
     swerve = 98,    -- steering with the horn held
@@ -55,26 +54,18 @@ local function reach(s, key, want, have, learn, most, dt)
     return s[key]
 end
 
--- Where the front should be for these hands, and how fast it may go there on the way down.
-local function aim_for(s, i, t, hands)
-    local aim, down = s.base, 45
-    if hands.pull > 0 then aim = LOW + (t.height - LOW) * hands.pull end
-    if i.gas < 0.05 then aim, down = s.base, t.sink
-    else
-        aim -= 3 * (1 - between(i.gas, 0.05, 0.6)) -- light gas sits a little lower
-        if hands.pull == 0 then down = 28 end
-    end
-    -- The thumb pushed to a side cannot pull back as far. That is steering: the height stays.
-    if math.abs(i.steer) > 0.4 and s.up_time > 0.35 then
-        s.kept = s.kept or s.aim
-        if i.gas < 0.05 and not s.swerving then s.kept = math.max(s.base, s.kept - 5 * hands.dt) end
-        aim = math.max(aim, s.kept)
-    else s.kept = nil end
-    if i.brake > 0.05 then aim, down = s.base, math.max(down, 20 + t.brake * i.brake) end
-    if s.dropping then aim, down = s.base, 170 end
+-- How fast the front falls off the gas, degrees a second: like a stone when nearly stopped, slowly at speed or while the engine still turns fast.
+function B.falling(mph, revs, t)
+    return (18 + t.fall * (1 - between(mph, 2, 40)) ^ 1.5) * (1 - 0.4 * revs)
+end
+
+-- Where the gas holds the front: a little gas a little up, half of it or more right up to the top.
+local function aim_for(s, i, t)
+    if s.dropping or i.brake > 0.05 then return s.base end
+    local aim = s.base + (t.height - s.base) * between(i.gas, 0.04, 0.5) ^ 0.6
     aim = s.base + (aim - s.base) * smooth(i.speed * MPH, 0.4, 1.8)                  -- nearly stopped it comes down
     local highest = 82 - 60 * smooth(i.speed * MPH, t.fade_from, t.fade_from + 16)   -- and is low by the time the help ends
-    return clamp(aim, s.base, math.max(s.base, highest)), down
+    return clamp(aim, s.base, math.max(s.base, highest))
 end
 
 -- The gas that keeps the front where it is, the less the higher it is: nearly all of it low down, next to none at the top.
@@ -107,7 +98,7 @@ function B.step(s, i, t, dt)
         table.clear(s)
         s.trim, s.straight = trim or 0, 0
         s.phase, s.why, s.up_time, s.air_time, s.top, s.base, s.aim, s.speed, s.came = "up", "", 0, 0, i.angle, i.angle, i.angle, i.speed, i.speed
-        s.rate, s.turning, s.leaning, s.ask, s.fall, s.over = 0, 0, 0, 0, 0, 0
+        s.rate, s.turning, s.leaning, s.ask, s.fall, s.over, s.revs = 0, 0, 0, 0, 0, 0, i.gas
         return nil
     end
 
@@ -134,56 +125,58 @@ function B.step(s, i, t, dt)
     if s.dropping and i.angle < math.max(35, s.base + 12) then return finish(s, "pushed down") end
     if s.up_time > 0.35 and (rise < -10 or rise < 7 and (hands.pull == 0 or i.gas < 0.05)) then return finish(s, "down") end
 
-    local aim, down = aim_for(s, i, t, hands)
-    -- It moves there evenly and never far from the bike, so that nothing is stored up behind a bump.
-    s.aim = clamp(s.aim + clamp(aim - s.aim, -down * dt, t.lift * dt), i.angle - 16, i.angle + 22)
-
-    -- Hands off: it falls like a weight, and low down it is the game's own fall.
-    local free = hands.pull == 0 and i.gas < 0.05 and sideways < 0.4 and not s.swerving and not s.dropping
-    if free then
-        s.fall = math.min(150, s.fall + t.drop * math.max(0.35, math.cos(math.rad(i.angle))) * dt)
-        s.aim = i.angle
-        s.front = (s.front or 0) * math.exp(-dt / 0.1)
-    else s.fall = 0 end
+    s.revs += (i.gas - s.revs) * (1 - math.exp(-dt / (i.gas > s.revs and 0.15 or 0.8))) -- the engine, as far as the gas tells
+    s.aim = aim_for(s, i, t)
+    local still = math.max(0.01, B.still(i.angle, t))
+    local fall = B.falling(mph, s.revs, t) * (1 - between(i.gas, 0, still))
 
     local over = s.dropping and 0 or (1 - smooth(i.brake, 0.05, 0.4)) * B.push(i.angle, i.gas, t) * (i.angle > 40 and 1 or 1 - smooth(mph, t.fade_from, gone))
     s.over += (over - s.over) * (1 - math.exp(-dt / (over > s.over and 0.25 or 0.06))) -- builds up, so that a blip does nothing, and is gone at once off the gas
 
     -- In the window the front is balanced: the stick's height no longer holds it, only the gas moves it, and off the gas it drifts.
     local low = WINDOW_TOP - t.window
-    local float = (s.dropping or i.brake > 0.05 or hands.pull == 0 and sideways < 0.4) and 0
+    local float = (s.dropping or i.brake > 0.05) and 0
         or smooth(i.angle, low - 6, low) * smooth(mph, 1, 4) * (1 - smooth(mph, t.fade_from, t.fade_from + 16))
-    s.aim += (i.angle - s.aim) * float
 
     local help = i.angle > 40 and 1 or 0.9 * (1 - smooth(mph, t.fade_from, gone))
     local out = { pitch = s.rate, yaw = s.turning, lean = s.leaning }
-    if i.grounded and help > 0 and not (free and i.angle < 45) then
-        -- The front.
-        local go = free and -s.fall or clamp(3.6 * (s.aim - i.angle), s.dropping and -150 or -80, t.lift)
-        -- The gas takes over from the stick: the more it pushes, the less the stick's height counts.
+    if i.grounded and help > 0 then
+        -- The front: up to where the gas holds it, or falling, which takes a moment to get going.
+        local go = 3.6 * math.min(22, s.aim - i.angle)
+        if go > 0 then go, s.fall = math.min(go, t.lift * (0.3 + 0.7 * between(i.gas, 0, 0.6))), 0
+        else
+            s.fall += ((s.dropping and 170 or fall) - s.fall) * (1 - math.exp(-dt / (s.dropping and 0.05 or 0.3)))
+            go = math.max(go, -s.fall)
+        end
+        -- More gas than keeps it still pushes it on and over.
         local push = math.min(1, 4 * s.over)
         go = math.max(go, go * (1 - push) + 95 * s.over * push)
         if float > 0 then
-            local drift = -(1.5 + (t.sink - 1.5) * (1 - smooth(i.angle, low - 8, low + 4))) * (1 - between(i.gas, 0, math.max(0.01, B.still(i.angle, t))))
+            -- Weightless only while it rolls: at walking pace there is nothing to balance on.
+            local hang = smooth(i.angle, low - 8, low + 4) * smooth(mph, 4, 14)
+            -- And only for a moment without any gas: as the engine runs down it starts to fall from there too.
+            local sink = (1.5 + 0.14 * fall * (1 - s.revs)) * (1 - between(i.gas, 0, still))
+            local drift = -(s.fall + (sink - s.fall) * hang)
             go += (drift + 95 * s.over - go) * float
         end
         -- The rear brake goes by how hard it is squeezed, and the stick held back does not work against it.
         local braking = i.brake > 0.05 and not s.dropping
         if braking then go = math.max(-1.5 * t.brake * i.brake ^ 1.4, 3.6 * (s.base - i.angle) - 20) + 95 * s.over end
-        local more, off = nil, i.gas < 0.05 and hands.pull > 0
+        local more, off = nil, i.gas < 0.05
         -- Coming up it has weight: off the gas it coasts on and slows down, so a blip from lower down carries it into the window.
-        if s.go and s.go > 0 and i.brake < 0.05 and not s.dropping and not free then
+        if s.go and s.go > 0 and i.brake < 0.05 and not s.dropping then
             local on = s.go - (330 + (i.gas < 0.05 and 500 or 0) * between(i.angle, 80, 88)) * dt
             go = math.max(go, on)
             if on == go or off then more = 0.5 * math.max(0, go - s.rate) end -- (the game pulls 40 degrees a second harder as soon as the gas is gone)
         end
         if i.angle > TIPS then go = math.max(go, 30 + 3 * (i.angle - TIPS))
-        elseif i.gas < 0.05 and i.angle > WINDOW_TOP and go <= 0 then go = -14 end -- off the gas in time: the engine brakes it back
+        elseif i.gas < 0.05 and i.angle > WINDOW_TOP and go <= 0 then go = math.min(go, -14) end -- off the gas in time: the engine brakes it back
         -- What was learned at one speed is half a matter of that speed: without taking that along, the front is pushed down as soon as it slows.
+        if off and go <= 0 and not braking then more = 0.5 * (go - s.rate) end
         local ease = (more or off or braking) and 1 or float
-        if s.go and not free then s.front = (s.front or 0) - 0.5 * (go - s.go) * ease end
+        if s.go then s.front = (s.front or 0) - 0.5 * (go - s.go) * ease end
         s.go = go
-        local told = clamp((more or 0) + 1.5 * go + reach(s, "front", go, s.rate, 5, 110, dt), -200, 190)
+        local told = clamp((more or 0) + 1.5 * go + reach(s, "front", go, s.rate, go > 0 and 5 or 5 + 5 * float, 110, dt), -200, 190)
         out.pitch += (told - out.pitch) * smooth(s.up_time, 0, 0.09) * help
 
         -- Steering and leaning come in as the wheel comes up.

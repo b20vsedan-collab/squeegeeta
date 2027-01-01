@@ -77,10 +77,15 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $ahead = Get-Item "$bin\scripts\lib\ui_kit.luau"; $ahead.LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(7)
     $s.RealStuntz = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'no script dated in the future' (-not @(Get-ChildItem "$bin\scripts" -Recurse -Filter *.luau | Where-Object { $_.LastWriteTimeUtc -gt [DateTime]::UtcNow }).Count)
-    $ours = "$bin\scripts\realstuntz.luau", "$bin\scripts\lib\realstuntz_balance.luau", "$bin\plugins\realstuntz_fov.asi"
-    Check 'RealStuntz on: its scripts, Twelve O''Clock and StuntzMode away' (-not @($ours | Where-Object { -not (Test-Path $_) }).Count -and -not (Test-Path $twelve) -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
+    $ours = "$bin\scripts\realstuntz.luau", "$bin\scripts\lib\realstuntz_balance.luau", "$bin\scripts\lib\realstuntz_easy.luau", "$bin\plugins\realstuntz_fov.asi"
+    Check 'RealStuntz on: its scripts, Twelve O''Clock away' (-not @($ours | Where-Object { -not (Test-Path $_) }).Count -and -not (Test-Path $twelve))
+    $addon = "$bin\scripts\lib\realstuntz_addon.luau"
+    Check 'StuntzMode plugged into RealStuntz, its values filled in' ((Test-Path "$bin\scripts\lib\wheelie_stance.luau") -and (Test-Path $addon) -and -not [IO.File]::ReadAllText($addon).Contains('__SQ_'))
+    $s.StuntzMode = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
+    Check 'RealStuntz without StuntzMode: no poses' (-not (Test-Path $addon) -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau") -and -not @($ours | Where-Object { -not (Test-Path $_) }).Count)
+    $s.StuntzMode = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     $s.RealStuntz = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
-    Check 'RealStuntz off: its scripts gone, Twelve O''Clock back' (-not @($ours | Where-Object { Test-Path $_ }).Count -and (Test-Path $twelve))
+    Check 'RealStuntz off: its scripts gone, Twelve O''Clock back' (-not @(@($ours) + $addon | Where-Object { Test-Path $_ }).Count -and (Test-Path $twelve))
     $s.StuntzMode = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'StuntzMode off again: the author''s script' ((& $sha $twelve) -eq $was -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     Check 'VISE''s file overrides and menu left out' (-not (Test-Path "$bin\plugins\vise-vfs.asi") -and -not (Test-Path "$bin\plugins\vise-menu.asi"))

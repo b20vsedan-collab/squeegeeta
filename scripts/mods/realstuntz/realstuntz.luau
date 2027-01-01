@@ -1,7 +1,8 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
--- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.5.1"
+-- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
+local VERSION = "0.6.0"
 local B = require("realstuntz_balance")
+local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
 local DEG, RAD = math.deg, math.rad
@@ -13,7 +14,7 @@ local function call(name, sig, ...)
 end
 
 ---- Settings -------------------------------------------------------------------------------------
-local set = { on = true, log = true, rumble = true, fov = 0 } -- fov: 0 leaves the view as it is
+local set = { on = true, log = true, rumble = true, easy = false, fov = 0 } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
     local saved, feel = vise.storage.get("settings"), vise.storage.get("feel4") -- (4: the numbers of 0.3 mean something else)
@@ -29,6 +30,7 @@ local function changed() save_due = 1 end
 
 ---- The ride -------------------------------------------------------------------------------------
 local state = B.new()
+local held_on              -- the rider who cannot be thrown off right now
 local ped, bike, bike_ok   -- the player, the bike being ridden, whether it is a motorcycle
 local last                 -- last tick's readings of the same bike
 local clock_off = 0         -- how far the game's clock and VISE's came apart in one tick, ms (for the log)
@@ -42,7 +44,17 @@ for _, n in ipairs({ "VEH_AIM", "VEH_CAR_AIM", "VEH_TOGGLE_HOLSTER", "TOGGLE_HOL
     table.insert(BLOCK, vise.joaat("INPUT_" .. n))
 end
 
+-- The game throws the rider off a bike that stands at about 80 degrees, which is inside the balance (five of nine wheelies on 0.5.1).
+-- So it may not while the front is up there and has not gone over yet. Always given back.
+local function hold_on(yes)
+    if (held_on ~= nil) == yes then return end
+    local who = yes and ped or held_on
+    held_on = yes and who or nil
+    if who and N.handle_valid(who) then call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", who, yes and 1 or 0) end
+end
+
 local function let_go()
+    hold_on(false)
     state, last = B.new(), nil
 end
 
@@ -101,7 +113,7 @@ local function controls()
         return { back = -I.pad_axis("LY"), steer = I.pad_axis("LX"), gas = I.pad_axis("RT"), brake = I.pad_axis("LT") }
     end
     local function key(k) return I.is_down(k) and 1 or 0 end
-    return { back = key("CTRL") - key("SHIFT"), steer = key("D") - key("A"), gas = key_gas, brake = key("S") }
+    return { back = key("CTRL") - key("SHIFT"), steer = key("D") - key("A"), gas = set.easy and key("W") or key_gas, brake = key("S") }
 end
 
 -- Turn the bike: the front about level sideways, turning about straight up, leaning about the way ahead. (World axes, seen in the game.)
@@ -127,7 +139,7 @@ local function ride_log(b, angle, c, i, was_up, dt)
     if up and not was_up then
         rows, log_due, clock_off = {}, 0, 0
         vise.perf.reset()
-        table.insert(queue, string.format("RS start %.0f mph", b.speed * 2.23694))
+        table.insert(queue, string.format("RS start %.0f mph%s", b.speed * 2.23694, set.easy and ", easy" or ""))
     end
     if up then
         log_due -= dt
@@ -175,7 +187,7 @@ local function addon_tick(dt)
     local up = B.is_up(state)
     local ok, r = pcall(addon.tick, dt, { bike = bike, riding = bike_ok == true and bike ~= nil, up = up, phase = state.phase,
         angle = last and last.pitch or 0, slope = up and state.base or 0, speed = last and last.speed or 0, time = up and state.up_time or 0,
-        hold = tune.height, menu = UI.busy() })
+        hold = set.easy and EASY.DEFAULTS.height or tune.height, menu = UI.busy() })
     if not ok then vise.log("RealStuntz: the add-on failed and is off: " .. tostring(r)) addon, addon_gas = nil, nil return end
     addon_gas = type(r) == "table" and type(r.gas) == "number" and r.gas or nil
 end
@@ -190,7 +202,10 @@ local function ride(dt)
     if not bike or not bike_ok then return end
     local c = controls()
     if UI.busy() then c.back, c.gas, c.brake, c.steer = 0, 0, 0, 0 end
-    if addon_gas and B.is_up(state) then c.gas = addon_gas end
+    if addon_gas and B.is_up(state) then
+        -- The clutch is held in: the front stays where it is. In the realistic ride a steady gas would take it over.
+        c.gas = set.easy and addon_gas or math.min(addon_gas, B.still(last and last.pitch or 0, tune))
+    end
     -- Both wheels down and nobody asking for a wheelie: nothing to work out.
     if state.phase == "down" and c.back < 0.3 then last = nil return end
 
@@ -216,8 +231,10 @@ local function ride(dt)
         grounded = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", bike) ~= true }
     last = b
     local was_up = B.is_up(state)
-    local out = B.step(state, i, tune, dt)
+    local out
+    if set.easy then out = EASY.step(state, i, EASY.DEFAULTS, dt) else out = B.step(state, i, tune, dt) end
     local up = B.is_up(state)
+    hold_on(up and not set.easy and b.pitch > 55 and b.pitch < 90)
     if out then turn(bike, b, out) end
     if up then travel(bike, b, state.limit, out and out.swing) end
     if up and b.pitch > 12 and I.pad_connected() then
@@ -225,7 +242,7 @@ local function ride(dt)
     end
     -- The pad warns of the loop: nothing in the lower half of the window, then harder up to the point of no return.
     shake_due -= dt
-    if up and set.rumble and shake_due <= 0 and I.pad_connected() then
+    if up and set.rumble and not set.easy and shake_due <= 0 and I.pad_connected() then
         local d = B.danger(state, b.pitch)
         if d > 0.02 then
             shake_due = 0.08
@@ -239,9 +256,17 @@ end
 ---- For other mods (the StuntzMode poses) ---------------------------------------------------------
 vise.exports.provide("realstuntz.state", function()
     local up = B.is_up(state)
-    return { version = VERSION, riding = bike ~= nil and bike_ok == true, up = up, phase = state.phase,
+    return { version = VERSION, easy = set.easy, riding = bike ~= nil and bike_ok == true, up = up, phase = state.phase,
         angle = last and last.pitch or 0, speed = last and last.speed or 0, time = up and state.up_time or 0 }
 end)
+
+local function set_easy(v)
+    log_end("easy mode changed")
+    let_go()
+    set.easy = v == true
+    changed()
+end
+vise.exports.provide("realstuntz.set_easy", set_easy)
 
 ---- First person width -----------------------------------------------------------------------------
 -- No native sets the game's own view and scripts cannot write memory. Our small VISE plugin (plugins/realstuntz_fov.asi) can, in any
@@ -297,15 +322,14 @@ sliders = {
         changed()
     end, { desc = "Every slider on this tab back to how the mod comes." }),
     UI.header("Up"),
-    slider("height", "Top Height", 50, 82, 1, "Where the stick held all the way back keeps it. 90 is straight up."),
+    slider("height", "Top Height", 50, 82, 1, "Where half the gas or more takes it. From there on it is balance."),
     slider("lift", "Lift Speed", 40, 115, 5, "How fast the front comes up."),
     slider("soft", "Softer Power", 0, 1, 0.25, "Gains speed gently while the front is up. 0 is the game's own.", "%.2f"),
     UI.header("Balance"),
     slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
     slider("still", "Balance Gas", 0, 0.4, 0.02, "The gas that keeps it still at the top. More than that takes it over. Lower is harder.", "%.2f"),
     UI.header("Down"),
-    slider("sink", "Float", 5, 25, 1, "Stick back, no gas: how fast the front floats down."),
-    slider("drop", "Drop", 120, 480, 20, "Hands off: how hard the front falls."),
+    slider("fall", "Fall", 40, 250, 10, "Off the gas: how hard the front falls when slow. The faster you go, the less of it."),
     slider("brake", "Brake", 20, 150, 10, "The rear brake (LT): how fast a full squeeze brings the front down. A light one only settles it."),
     UI.header("Steering"),
     slider("turn", "Turning", 0, 85, 5, "Steering with the front up."),
@@ -315,7 +339,8 @@ sliders = {
 }
 page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
-        UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift. Turn Twelve O'Clock off first: only one of them can have the bike." }),
+        UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift, then the gas holds it. Turn Twelve O'Clock off first: only one of them can have the bike." }),
+        UI.toggle("Easy Mode", set.easy, set_easy, { desc = "Rides like Twelve O'Clock: the stick sets the height and it never loops. Off is the realistic ride, and the Testing sliders are for that one." }),
         UI.toggle("Rumble", set.rumble, function(v) set.rumble = v changed() end, { desc = "The pad shakes harder the closer the front is to going over." }),
         UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
         UI.choice("First Person FOV", WIDTHS, fov_at(), function(v) pick_fov(tonumber(v) or 0) end,
@@ -391,6 +416,7 @@ vise.on_tick(function(dt)
 end)
 
 vise.on_unload(function()
+    hold_on(false)
     if addon and type(addon.reset) == "function" then pcall(addon.reset) end
 end)
 

@@ -53,7 +53,7 @@ if (!$script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -notco
 $script:sqTitles.StuntzMode.PerformClick(); Capture-ModPage 'stuntz'; $script:sqTitles.CustomRadio.PerformClick()
 Capture-ModPage 'story'
 $script:modSwitch.RealStuntz.SelectedIndex=1
-if ((Get-Chosen).Wheelies -ne '0' -or $script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -notcontains 'RealStuntz') { throw 'RealStuntz must turn Twelve O''Clock off' }
+if ((Get-Chosen).Wheelies -ne '0' -or !$script:modSwitch.StuntzMode.Enabled -or (Get-SqModsOn (Get-Chosen)) -notcontains 'RealStuntz' -or (Get-SqModsOn (Get-Chosen)) -notcontains 'StuntzMode') { throw 'RealStuntz must turn Twelve O''Clock off and keep StuntzMode' }
 $script:sqTitles.RealStuntz.PerformClick(); Capture-ModPage 'realstuntz'
 $script:modSwitch.Wheelies.SelectedIndex=1
 if ((Get-Chosen).RealStuntz -ne '0') { throw 'Twelve O''Clock must turn RealStuntz off' }
