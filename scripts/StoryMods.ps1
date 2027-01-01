@@ -134,7 +134,7 @@ $script:sqKnee = @{
 $script:sqFlorida = @{
     Url = 'https://github.com/ZBGC/Real-Florida-Overhaul/releases/download/v2.9.6/Real-Florida-Overhaul-Lite-v2.9.6.zip'
     Size = 517601488L; Sha = 'FE4D8385503247D59BC05E403102A72B0D215D9785B975913C84A8DEB8AD3975'
-    Shared = '^mods\\textures\\(real-brands\\vehicles|real-miami\\(plates|police|police-cars|transit|vehicles))$'
+    Shared = '^mods\\(stream\\real-brands-cars|textures\\(real-brands\\vehicles|real-miami\\(plates|police|police-cars|transit|vehicles)))$'
 }
 # The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
 $script:sqMods = [ordered]@{
@@ -413,6 +413,7 @@ function Test-SqStuntz { -not @($script:sqStuntzFiles | Where-Object { -not (Tes
 
 # One file, resumed where an earlier try stopped, its size and checksum checked.
 function Get-SqFile([string]$Url, [string]$To, [long]$Size, [string]$Sha, [string]$What, $Shared) {
+    if ($script:sqHaveZip -and $script:sqHaveZip[$Url] -and $script:sqHaveZip[$Url] -ne $To) { Copy-Item -LiteralPath $script:sqHaveZip[$Url] -Destination $To -Force }   # (ModUpdates.ps1 has it already)
     $have = { $f = Get-Item -LiteralPath $To -ErrorAction SilentlyContinue; if ($f) { $f.Length } else { 0L } }
     if ((& $have) -gt $Size) { Remove-Item -LiteralPath $To -Force }
     if ((& $have) -lt $Size) {
@@ -720,7 +721,7 @@ function Install-SqFlorida([string]$Stage, $Shared) {
     $units = New-Object 'Collections.Generic.SortedSet[string]'
     Expand-SqZip $zip 'Real Florida' $Shared {
         param($n)
-        if ($n -notmatch '^bin/((mods/(stream|textures)|scripts)/.+\.(zdr|zdd|zft|ztyp|dgtex|luau|png|wav))$' -or $n -match '/real-brands/badges/') { return }
+        if ($n -notmatch '^bin/((mods/(stream|textures)|scripts)/.+\.(zdr|zdd|zft|ztyp|zmt|needs|dgtex|luau|png|wav))$' -or $n -match '/real-brands/badges/') { return }
         $at = $Matches[1].Replace('/', '\')
         [void]$units.Add(($at -replace '^(mods\\stream\\[^\\]+|mods\\textures\\[^\\]+\\[^\\]+|scripts\\(?!lib\\)[^\\]+)\\.*$', '$1'))
         "$dir\$at"
@@ -1229,6 +1230,7 @@ function Invoke-SqModSetup([string]$LauncherHome, [string]$GameDir, [bool]$Cars,
             . "$Scripts\..\trainer\Profiles.ps1"
             . "$Scripts\..\trainer\Mods.ps1"
             . "$Scripts\StoryMods.ps1"
+            Use-SqUpdates $Stage
             if ($Mods | Where-Object { $_ -in $script:sqViseMods }) { Install-SqPackage $Stage 'VISE' @('vise_core.dll', 'xinput1_4.dll', 'vise-luau.asi') 'Getting VISE, which runs these mods' $Refresh $Shared }
             if ($Mods -contains 'Wheelies') { Install-SqPackage $Stage 'Wheelies' @('TwelveOClock.luau') 'Getting Twelve O''Clock' $Refresh $Shared }
             if ($Mods -contains 'SpotifyApp') { Install-SqSpotify $Stage $Shared }
@@ -1430,6 +1432,7 @@ function Use-SqMods($s, [string]$LauncherHome, [string]$Engine, [string]$Game, [
     }
     $gameDir = Split-Path -Parent $Game; $stage = Get-SqStage $LauncherHome
     try {
+        Use-SqUpdates $stage
         $needCars = ($cars -or $logos) -and -not (Test-SqCars $gameDir $stage)
         $needLogos = $logos -and -not (Test-SqLogos $stage)
         $need = @($mods | Where-Object { -not (& $script:sqMods[$_].Test $stage) })
@@ -1656,9 +1659,11 @@ function Remove-SqMods([string]$LauncherHome, [string]$GameDir) {
 # ---- The Mods tab (on the page New-Page made)
 . (Join-Path $PSScriptRoot 'VisfSession.ps1')
 . (Join-Path $PSScriptRoot 'ModsView.ps1')
+. (Join-Path $PSScriptRoot 'ModUpdates.ps1')   # the Update buttons; the version of each mod in use
 function Add-SqModsPage($Settings) {
     Add-SqModLibrary $Settings
     $remove=$script:sqRemove
+    Add-SqModUpdates
     Show-SqModState
     $script:modInstall.Add_Click({
         if ($script:sqSetup) { $script:sqSetup.cancel = $true; return }
@@ -1926,6 +1931,7 @@ function Show-SqModState {
     try { $tk=Test-SqTrueKeys (Get-SqStage $modsHome) } catch {}
     $script:modState.Text="Car loader $(& $word $cars)  /  Logos $(& $word $logos)" + [Environment]::NewLine + "Truekeys $(& $word $tk)"
     Update-SqModSummary
+    Show-SqNews
 }
 
 
