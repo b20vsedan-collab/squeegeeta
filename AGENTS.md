@@ -13,6 +13,8 @@ unresolved failures, and the next concrete step.
   keeps out of missions with an untried script. So say with every test whether it is safe in a mission or only for free roam.
 - **Tuning the friend's PC happens on `beta`, with the friend on Beta (user), so it never reaches the user's Stable.** While that goes on, the user's own tests go to `alpha`: both PCs on Beta would get each other's. When it is done, what is only
   for that PC reaches Stable as `friend-5080` lines in `scripts/pc-changes.json` or behind a setting that is off for `main`. (Settings changed by hand on Beta do not come along to Stable.) No extra save backup at a switch: the user said not needed.
+- **Friends the user helps are far less technical than the user (user, January 1): make it automatic.** What we can set, we push (`scripts/pc-changes.json`, once per change, only their PC); never a list of settings for them to change by hand.
+  What is left for them: open the launcher, play, send one ZIP. Steps that stay: few, by the exact words on the buttons. One thing they must decide gets one clear question in the launcher, the safe answer the default.
 - Before pushing a test: `git merge origin/rtx3080-baseline` into it, so a test is Stable plus the test. Promote with a merge of the test into `rtx3080-baseline`, then bring the other test up to it. All three only ever go forward:
   no force push, no rebase, no deleting (the launcher takes fast-forwards only). An idle test is brought up to Stable now and then.
 - The choice is the branch checked out (`scripts/Versions.ps1`; any other branch follows Stable). Going to a test keeps Stable's settings, cars, picture and mod settings in `squeegeeta-data\versions\stable`; leaving it puts them back and the
