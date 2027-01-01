@@ -4,7 +4,8 @@ Model files are never in the repository, so an update of the launcher does not b
 
   powershell -NoProfile -ExecutionPolicy Bypass -File Make-VehicleUpdate.ps1 -Spec spec.json -Cars <launcher\own-cars> -To "<Downloads>\...\X.zip"
 
-spec.json: title, question (asked once, may be empty), picks [{ id, pick, instead }], readme (lines). Reads only. ASCII only.
+spec.json: title, question (asked once, may be empty), picks [{ id, pick, instead }], retired (id=own.key of vehicles an
+earlier set had and this one leaves out on purpose), readme (lines). Reads only. ASCII only.
 #>
 param([Parameter(Mandatory)][string]$Spec, [Parameter(Mandatory)][string]$To, [Parameter(Mandatory)][string]$Cars)
 $ErrorActionPreference = 'Stop'
@@ -25,7 +26,7 @@ try {
     Add-Text (($s.readme -join "`n") + "`n") 'README.txt'
     Add-Text ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Install.ps1'))) 'files/Install.ps1'
     Add-Text ([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\VehiclePack.ps1'))) 'files/VehiclePack.ps1'
-    Add-Text ([ordered]@{ kind = 'squeegeeta-vehicles'; format = 1; title = $s.title; question = $s.question; picks = @($s.picks); files = $files } | ConvertTo-Json -Depth 5) 'files/pack.json'
+    Add-Text ([ordered]@{ kind = 'squeegeeta-vehicles'; format = 1; title = $s.title; question = $s.question; picks = @($s.picks); retired = @($s.retired | Where-Object { $_ }); files = $files } | ConvertTo-Json -Depth 5) 'files/pack.json'
     foreach ($f in $files) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $Cars $f.name), "$top/files/$($f.name)", 'Optimal') }
 } finally { $zip.Dispose() }
 Move-Item -LiteralPath $tmp -Destination $To -Force

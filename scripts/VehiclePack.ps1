@@ -70,11 +70,11 @@ function Install-SqVehiclePack($Pack, [string]$Data, [scriptblock]$Say = { }, [s
             } finally { $in.Dispose(); $out.Dispose() }
             if (([BitConverter]::ToString($sha.Hash) -replace '-') -ne $Pack.Hash[$n]) { throw 'This zip is damaged. Download it again. Nothing was changed.' }
         }
-        # A zip made before a vehicle that is here came out would take that one away.
+        # A zip made before a vehicle that is here came out would take that one away. (`retired`: dropped on purpose.)
         $new = Get-SqVehicleNames (Join-Path $first 'own-cars.txt')
         foreach ($s in $todo) {
             $old = Get-SqVehicleNames (Join-Path $s 'own-cars\own-cars.txt')
-            $gone = @($old.Keys | Where-Object { -not $new.ContainsKey($_) })
+            $gone = @($old.Keys | Where-Object { -not $new.ContainsKey($_) -and $_ -notin $Pack.Info.retired })
             if ($gone) { throw "This zip is older than what you have: it has no $($old[$gone[0]]). Nothing was changed." }
         }
         foreach ($s in $todo | Select-Object -Skip 1) { & $Say 'And into Stable, so they stay when you switch back...'; & $Tick; Copy-Item -LiteralPath $first -Destination (Join-Path $s 'own-cars.new') -Recurse }

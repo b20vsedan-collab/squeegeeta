@@ -12,9 +12,9 @@ function Cars([string]$Dir, [string[]]$Rows, [string]$Mark) {
 }
 function State { (Get-ChildItem -LiteralPath $d -Recurse -File | Sort-Object FullName | ForEach-Object { $_.FullName + [IO.File]::ReadAllText($_.FullName) }) -join '|' }
 try {
-    Cars "$t\new" 'bike:old', 'bike:fresh', 'van:one' 'N'; Cars "$l\own-cars" 'bike:old' 'O'; Cars "$k\own-cars" 'bike:old' 'O'
+    Cars "$t\new" 'bike:old', 'bike:fresh', 'van:one' 'N'; Cars "$l\own-cars" 'bike:old', 'bike:twin' 'O'; Cars "$k\own-cars" 'bike:old' 'O'
     foreach ($s in $l, $k) { Put "$s\settings.json" '{"Traffic":"0.9","RealCars":"1","CarPicks":"bike=own.old,car=own.x"}' }; Put "$d\versions\stable\list.json" '{}'
-    Put "$t\spec.json" '{"title":"T","question":"Use?","picks":[{"id":"bike","pick":"own.fresh","instead":"own.old"},{"id":"van","pick":"own.one","instead":""}],"readme":["a"]}'
+    Put "$t\spec.json" '{"title":"T","question":"Use?","picks":[{"id":"bike","pick":"own.fresh","instead":"own.old"},{"id":"van","pick":"own.one","instead":""}],"retired":["bike=own.twin"],"readme":["a"]}'
     & $make -Spec "$t\spec.json" -Cars "$t\new" -To "$t\Pack One.zip" | Out-Null
     $was = State
     Put "$t\other.zip" 'nope'; Check 'not a zip' ((Fails { Open-SqVehiclePack "$t\other.zip" }) -match 'can''t be opened')
