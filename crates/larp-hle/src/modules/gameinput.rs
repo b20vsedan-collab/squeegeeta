@@ -522,9 +522,9 @@ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     keys
 }
 
-/// The diagnostics keys: F7 (frame capture), F8 (pass recorder).
+/// The diagnostics keys: F11 (frame capture; F7 in larp, which the first-person view has here), F8 (pass recorder).
 #[cfg(any(test, feature = "diagnostics"))]
-const RECORD_KEYS: [u8; 2] = [0x76, 0x77];
+const RECORD_KEYS: [u8; 2] = [0x7A, 0x77];
 
 /// The keys left once the diagnostics keys in use (`taken`, in the order
 /// of [`RECORD_KEYS`]) are taken out.
@@ -535,7 +535,7 @@ fn without_record_keys(mut keys: Vec<KeyState>, taken: [bool; 2]) -> Vec<KeyStat
 }
 
 /// Which diagnostics keys are in use, in the order of [`RECORD_KEYS`]:
-/// F7 while frames are captured, F8 while the pass recorder is on.
+/// F11 while frames are captured, F8 while the pass recorder is on.
 #[cfg(any(test, feature = "diagnostics"))]
 fn record_keys_taken() -> [bool; 2] {
     #[cfg(feature = "diagnostics")]
@@ -545,12 +545,12 @@ fn record_keys_taken() -> [bool; 2] {
     [larp_gpu::capture::on(), recorder]
 }
 
-/// Diagnostics: F7, while frames are captured (`LARP_CAPTURE`,
+/// Diagnostics: F11, while frames are captured (`LARP_CAPTURE`,
 /// `larp_gpu::capture::on`), captures the next frame with its targets
 /// (`larp_gpu::capture::key`); F8, while the pass recorder is on
 /// (`larp_gpu::passrec`), starts or stops its continuous recording. The
 /// title and the settings menu are not given a key taken here; a key not
-/// in use stays theirs (F7 also switches the first-person view).
+/// in use stays theirs.
 #[cfg(feature = "diagnostics")]
 fn record_keys(keys: Vec<KeyState>) -> Vec<KeyState> {
     static HELD: [std::sync::atomic::AtomicBool; 2] = [const { std::sync::atomic::AtomicBool::new(false) }; 2];
@@ -742,29 +742,24 @@ fn menu_poll_state_boundary_between_analog_drift_and_digital_close_button() {
 
 #[cfg(test)]
 #[test]
-fn f7_switches_first_person_unless_frame_capture_is_on() {
+fn f11_captures_and_f7_always_switches_first_person() {
     use crate::settings as menu;
     let key = |virtual_key| KeyState { virtual_key, ..Default::default() };
     let first_person = |keys: Vec<KeyState>| menu_poll_state(&[None; PADS], &keys).0 & menu::FIRST_PERSON;
-    // No capture folder, recorder off: F7 and F8 are left alone, and F7
-    // reaches the first-person switch.
-    let kept = without_record_keys(vec![key(0x76), key(0x77), key(b'W')], [false, false]);
-    assert_eq!(kept.iter().map(|k| k.virtual_key).collect::<Vec<_>>(), [0x76, 0x77, b'W']);
-    assert_eq!(first_person(kept), menu::FIRST_PERSON);
-    // Capturing: F7 is the capture key's alone.
-    let kept = without_record_keys(vec![key(0x76), key(0x77), key(b'W')], [true, false]);
-    assert_eq!(kept.iter().map(|k| k.virtual_key).collect::<Vec<_>>(), [0x77, b'W']);
-    assert_eq!(first_person(kept), 0);
-    // Recorder on: only F8 is taken.
-    let kept = without_record_keys(vec![key(0x76), key(0x77)], [false, true]);
-    assert_eq!(kept.iter().map(|k| k.virtual_key).collect::<Vec<_>>(), [0x76]);
-    // What record_keys takes: F7 only with a capture folder, so with
-    // LARP_CAPTURE unset (as in CI) F7 reaches the first-person switch.
-    let capturing = std::env::var_os("LARP_CAPTURE").is_some();
-    assert_eq!(record_keys_taken()[0], capturing);
-    if !capturing {
-        assert_eq!(first_person(without_record_keys(vec![key(0x76)], record_keys_taken())), menu::FIRST_PERSON);
+    let all = || vec![key(0x76), key(0x77), key(0x7A), key(b'W')];
+    // In use (capture, recorder): what the title and the menu still get. F7 is theirs always.
+    for (taken, left) in [
+        ([false, false], &[0x76, 0x77, 0x7A, b'W'][..]),
+        ([true, false], &[0x76, 0x77, b'W']),
+        ([false, true], &[0x76, 0x7A, b'W']),
+        ([true, true], &[0x76, b'W']),
+    ] {
+        let kept = without_record_keys(all(), taken);
+        assert_eq!(kept.iter().map(|k| k.virtual_key).collect::<Vec<_>>(), left);
+        assert_eq!(first_person(kept), menu::FIRST_PERSON);
     }
+    // F11 is the capture key only with a capture folder.
+    assert_eq!(record_keys_taken()[0], std::env::var_os("LARP_CAPTURE").is_some());
 }
 
 #[repr(C)]

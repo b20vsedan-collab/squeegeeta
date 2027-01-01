@@ -4,7 +4,7 @@
 //! size. The target dumps, the operations, cells and bytes are in builds
 //! with diagnostics only: for the frames `LARP_CAPTURE_FRAMES` lists with
 //! `LARP_DUMP_TARGETS` on, and for a frame asked for on demand
-//! ([`key`], F7; or a file named `now` in the folder).
+//! ([`key`], F11; or a file named `now` in the folder).
 
 use std::path::PathBuf;
 
@@ -67,7 +67,7 @@ mod tests {
     }
 }
 
-/// The capture key was pressed (`larp_hle`'s input: F7, in builds with
+/// The capture key was pressed (`larp_hle`'s input: F11, in builds with
 /// diagnostics): a frame is captured whole: its picture, its operations
 /// and every target it writes ([`dump_targets`]; some thousand files,
 /// during which the title stands).
