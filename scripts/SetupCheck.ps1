@@ -525,11 +525,11 @@ function Invoke-SqFix([string]$Action, [string]$Repo, $Settings, [scriptblock]$S
         'runtime-export' {
             $runtime = Get-SqRuntimeRoot $Repo
             if (-not (Test-Path -LiteralPath $runtime)) { & $Say 'No runtime folder on this PC to export.'; return $false }
-            $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) 'squeegeeta-runtime.zip'
+            $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) 'NOT-LOGS-runtime-for-another-PC.zip'
             & $Say 'Zipping the runtime folder (a minute)...'
             if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
             Compress-Archive -Path (Join-Path $runtime '*') -DestinationPath $zip
-            & $Say "Runtime ZIP: $zip (copy it to the other PC; there, Check my PC > Import runtime)."
+            & $Say "Runtime ZIP: $zip (for setting up another PC: there, Check my PC > Import runtime). No logs in it: those are on the Logs tab."
             return $true
         }
         'shortcut' {

@@ -43,7 +43,7 @@ exceptions** button explains what may be flagged and copies both paths.
 larp's runtime (Microsoft's Agility SDK, NVIDIA's and AMD's upscaler DLLs, larp's replacement shaders) used to download
 by itself. Its source was taken down on 2026-12-15, so copy it from a PC that has it:
 
-- on that PC: launcher > **Check my PC** > **Export runtime** (makes `squeegeeta-runtime.zip` on the desktop);
+- on that PC: launcher > **Check my PC** > **Export runtime** (makes `NOT-LOGS-runtime-for-another-PC.zip` on the desktop);
 - on the new PC: launcher > **Check my PC** > **Import runtime**, and pick that ZIP (the setup also offers it).
 
 ## 3. Check my PC and the hardware profile

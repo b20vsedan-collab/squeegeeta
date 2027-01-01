@@ -153,8 +153,8 @@ if (-not $CheckOnly) {
     if ($checks | Where-Object { $_.Action -eq 'runtime-import' }) {
         Say ''
         Say 'larp''s runtime folder is missing. Its public download was taken down on 2026-12-15.' 'Yellow'
-        Say 'On a PC that plays Squeegeeta: launcher > Check my PC > Export runtime makes squeegeeta-runtime.zip.' 'Yellow'
-        if (Ask 'Do you have squeegeeta-runtime.zip here to pick now?') { [void](Invoke-SqFix 'runtime-import' $RepoDir $settings ${function:Say}) }
+        Say 'On a PC that plays Squeegeeta: launcher > Check my PC > Export runtime makes NOT-LOGS-runtime-for-another-PC.zip.' 'Yellow'
+        if (Ask 'Do you have that ZIP (older ones: squeegeeta-runtime.zip) here to pick now?') { [void](Invoke-SqFix 'runtime-import' $RepoDir $settings ${function:Say}) }
     }
     if (-not (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Squeegeeta.lnk'))) {
         [void](Invoke-SqFix 'shortcut' $RepoDir $settings ${function:Say})

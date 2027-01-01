@@ -2980,10 +2980,10 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - **The title's engine and gears** (build 1.0.2.1, RVAs): step `0x519b420`, called at `0x5190ac6` by the vehicle step `0x5190540`. Transmission: +0 the vehicle (handle at +0x9c), +0x50 kind, +0x54 clutch pedal, +0x58 plates (0 open, 1 closed),
   +0x60 where the clutch is going, +0x6c slips, +0xc4 / +0xcc gear now / wanted, +0xe4 the last gear down. `0x519c470` works out the clutch, `0x5199b70` the torque through it (none while it slips), `0x519da80` the throttle: **cut by the clutch as long as +0x58 and +0x60 differ**,
   so all three have to be 0 or the engine does not rev. Our hook is the call at `0x519b7a7`, after the clutch is worked out and before the torque. The title's e-brake (X / A) opens the same clutch AND brakes the wheel: that is what slammed the bike down.
-- Checked: unit tests, the stance runtime test, the patch test on the real script, the program compiles. **Not seen in the game.** Look for `rev bomb: ready` and `rev bomb: the clutch of the player's bike is open` in the log.
+- Checked: unit tests, the stance runtime test, the patch test on the real script, the program compiles. In the log: `rev bomb: ready` and `rev bomb: the clutch of the player's bike is open` in the log.
   Open: how the revs sound, whether the title shifts while they are up, how the bike takes the gear again on release.
 - **First ride (user, January 1): "L1 is how the weapon wheel gets brought up".** The log had the clutch open; the wheel came up over it. Now off as well while the wheel is up: `OPEN_WHEEL_MENU` (the weapon wheel), `TOGGLE_HOLSTER`, `QUICK_EQUIP_ITEM`.
-  **In `truekeys-bindings-dump.tsv` L1 has TWO codes, `3008` and `9`** (Batch 237 looked at the first only): look for both, and the same for other buttons. Not seen in the game yet.
+  **In `truekeys-bindings-dump.tsv` L1 has TWO codes, `3008` and `9`** (Batch 237 looked at the first only): look for both, and the same for other buttons. **User, January 1: "rev bomb works now".**
 
 ### Batch 242 - Grain in the sun's soft shadows (user, December 31: "prominent shadow issue ... grainyness ... especially at faster speeds")
 
@@ -2994,3 +2994,8 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   0.076 to 0.030, after eight frames averaged 0.0256 to 0.0065, mean light nearer the title's than before (off by 0.001, was 0.006). Samples in a half-shadow pixel: 180, were 60; elsewhere 60, were 30.
 - Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
 - If it costs too much: eight angles the same way (`q < 4u`, `% 4u`, `1.0f / 8.0f`) are 0.040 and 0.0077.
+
+### Batch 243 - The runtime ZIP was sent for the logs (user, January 1: the friend "uploaded the whole squeegeeta runtime instead of his logs")
+
+- Both ZIPs land on the desktop and both began with `squeegeeta-`. Check my PC > Export runtime now asks first and says where the logs are (No is the default), and its file is `NOT-LOGS-runtime-for-another-PC.zip`. Import takes any name, old ones too.
+- The friend's logs come by Google Drive ("SqueeGTA logs"). The Drive connector here does not list files the friend owns: the user downloads them to Downloads.

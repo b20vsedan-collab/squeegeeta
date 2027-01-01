@@ -2540,7 +2540,12 @@ function Show-PcCheck {
         if ($why) { $tipLabel.Text = $why -join ' ' }
     }
     & $addButton 'Antivirus exceptions' { try { [void](Invoke-SqFix 'antivirus' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message } }
-    & $addButton 'Export runtime' { try { [void](Invoke-SqFix 'runtime-export' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message } }
+    # (A friend sent this ZIP for the logs: it says first what it is.)
+    & $addButton 'Export runtime' {
+        $what = "This makes a ZIP for setting up Squeegeeta on ANOTHER PC. It has no logs in it.`r`n`r`nTo send your logs: Logs tab > Zip last run, or Choose play log.`r`n`r`nMake the ZIP for another PC?"
+        if ([System.Windows.Forms.MessageBox]::Show($what, 'Not your logs', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+        try { [void](Invoke-SqFix 'runtime-export' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message }
+    }
     & $addButton 'Import runtime' { try { [void](Invoke-SqFix 'runtime-import' $here (Read-Settings) $sayHere) } catch { & $sayHere $_.Exception.Message }; & $fill }
     & $addButton 'Copy report' {
         $text = ($script:pcChecks | ForEach-Object { "$($_.Status.ToUpper())`t$($_.Name)`t$($_.Detail)`t$($_.Fix)" }) -join "`r`n"
