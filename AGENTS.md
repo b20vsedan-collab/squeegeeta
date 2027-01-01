@@ -2997,6 +2997,9 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   too few samples where the road was just hidden and has no history. To be tried by the user in F10 at 8; 1 against 2 cost about nothing (run 210211), 8 is not measured. Next if it changes nothing: `rt_dynamic_shadows` off.
   **Answer: 8 changes nothing** (run 235552; the log has it taken at 07:58:29 UTC, with some ten seconds of play after it). `rt_dynamic_shadows` was not tried in that run. Now suspected, not shown: the indirect light's one ray a pixel
   (`DeferredGather_*`), which finds the black tyre from the road next to it. Asked for: one clip with `rt_dynamic_shadows` off, then `global_illumination_quality` ultra, flipped in F10 (the log times each flip). The card was 84 to 93 % busy on the ride, so ultra is a test, no cure.
+  **Answer: neither changes it** (the log has both flips; GI ultra by a frame reset). Instead of more guesses, **Testing > Save a frame with F7** (`FrameSave1`, off): the launcher builds `--profile diag --features diagnostics` into `target\diag` and sets
+  `LARP_CAPTURE` to `launcher\frames`; F7 saves one frame: every target as a PNG (whole size now, was half) and `frame-<n>-ops.txt` with the programs in order. The targets are read at the frame's end, so in that build with a capture folder the pool's textures
+  do not share memory (`poolheap::shared`, about 2.5 GB more of the card). Find the first target that has the specks, then its program.
 - Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
 - If it costs too much: eight angles the same way (`q < 4u`, `% 4u`, `1.0f / 8.0f`) are 0.040 and 0.0077.
 

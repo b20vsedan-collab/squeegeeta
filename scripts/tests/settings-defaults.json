@@ -61,6 +61,7 @@
  "StreamBudget2": "6500",
  "ShaderPack": "ours",
  "CardTimes2": "0",
+ "FrameSave1": "0",
  "RtFastTrace2": "1",
  "RecordThreads2": "8",
  "RecordThreadsLast": "",
