@@ -3025,3 +3025,12 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 
 - Both ZIPs land on the desktop and both began with `squeegeeta-`. Check my PC > Export runtime now asks first and says where the logs are (No is the default), and its file is `NOT-LOGS-runtime-for-another-PC.zip`. Import takes any name, old ones too.
 - The friend's logs come by Google Drive ("SqueeGTA logs"). The Drive connector here does not list files the friend owns: the user downloads them to Downloads.
+
+### Batch 245 - Test run: one button for friends (user, January 1: "gotta make this user friendly", "i dont want to bother him 20x")
+
+- **Test run** beside Play (`$script:testRun`, `Set-TestRun`, `Step-CardLog`, `Complete-TestRun`): a box says what to do, the game starts with the player's own settings, and at its end the ZIP is made without a question and shown in its folder.
+- In the one ZIP: the log with the card's time by render phase and program, the processor's recording (first 4 minutes of play, with our exe and pdb), `card-<stamp>.csv` (nvidia-smi every 10 s: clock, power and limit, heat, what holds the card back, bus width),
+  and an in-run A/B of five options (`LARP_AB_SETTING`: volumetrics 20 s, lighting 25, screen-space samples 35, water 45, ray-traced moving shadows 65 a half).
+- **To read it:** the `setting <key> A/B:` lines give the halves; take the differences of neighbouring 5 s windows of `cardzones` (the road's own change falls out) and fit the five at once; by render phase it is sharper.
+  Simulated on 10 minutes: +-0.3 to 0.5 ms an option of the whole frame. FPS as played: the windows after the recording's 4 minutes.
+- The next test needs no new button: change `Set-TestRun`. `scripts/tests/Test-TestRun.ps1` holds the parts. **Not yet run in the game.**

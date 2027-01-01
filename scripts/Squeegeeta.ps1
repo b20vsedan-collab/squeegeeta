@@ -1382,6 +1382,7 @@ function Start-Game($s, [scriptblock]$Say) {
         if ($lowProfile) { $env_.LARP_SQ_LOW_PROFILE = '1' }
         if ($s.Engine2 -eq 'squeegeeta') { $env_.LARP_SQ_HEAP_TIMING = '1' }
     }
+    if ($script:testRun) { Set-TestRun $env_ $profileFile ($s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
     # The streaming pool (crates/larp-gpu/src/pager.rs): raised past the console's when asked (12-11).
@@ -1496,6 +1497,19 @@ function Step-Run($run) {
     return $ended
 }
 
+# Test run (January 1, user: "i dont want to bother him 20x"): one drive of 10 minutes brings as much as it can.
+# The processor's recording is over after 4 minutes of play, so the rest shows the frame rate without it. Five of the game's
+# options that change at once, without its renderer made anew, go between two choices, each on a half of its own (seconds):
+# halves that do not fall together, so what each costs the card can be told apart (to ~0.3 to 0.5 ms; better by render phase).
+# For this run only: nothing of it is written to a file.
+function Set-TestRun($Env_, [string]$ProfileFile, [bool]$Ours) {
+    $Env_.LARP_CARD_TIMES = '1'
+    $Env_.LARP_PROFILE = "0,240,20,$ProfileFile"; $Env_.LARP_PROFILE_PLAYING = '1'
+    foreach ($k in 'LARP_SQ_LOW_PROFILE', 'LARP_SQ_ROLL_PROFILE') { [void]$Env_.Remove($k) }
+    if ($Ours) { $Env_.LARP_SQ_BASE_LOG = '1'; $Env_.LARP_SQ_HEAP_TIMING = '1' }
+    $Env_.LARP_AB_SETTING = 'volumetrics_quality:medium:low:20,lighting_quality:medium:low:25,ssro_sample_count:2:1:35,water_quality:medium:low:45,rt_dynamic_shadows:on:off:65'
+}
+
 # Test run: how fast the card runs and what holds it back, every ten seconds, one short nvidia-smi at a time (nothing is
 # left running when the launcher is closed). Its answer is read a second later, so the window never waits for it.
 $cardFields = 'timestamp,name,pstate,clocks.gr,clocks.max.gr,clocks.mem,power.draw,power.limit,temperature.gpu,utilization.gpu,memory.used,pcie.link.gen.current,pcie.link.gen.max,pcie.link.width.current,pcie.link.width.max,clocks_throttle_reasons.active'
@@ -1516,7 +1530,7 @@ function Step-CardLog($run) {
 
 # A test run ended: its ZIP, without a question, shown in its folder, and what to do with it.
 function Complete-TestRun($run, [scriptblock]$Say) {
-    & $Say 'Test run done. Making the ZIP...'
+    & $Say 'Test run done. Making the ZIP, this can take a minute...'
     $zip = Save-Run $run 'Test run'
     & $Say "Test run done. Send this file: $zip"
     try { Start-Process explorer.exe -ArgumentList "/select,`"$zip`"" } catch { }
@@ -1622,7 +1636,7 @@ function Save-Run($run, [string]$Note) {
     $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) "squeegeeta-$($run.Stamp).zip"
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
     Compress-Archive -Path (Join-Path $work '*') -DestinationPath $zip -CompressionLevel Optimal
-    if ((Get-Item -LiteralPath $zip).Length -gt 28MB) {
+    if (-not $run.Test -and (Get-Item -LiteralPath $zip).Length -gt 28MB) {
         $in = [IO.File]::OpenRead($zip)
         try {
             $buf = New-Object byte[] (25MB); $part = 0
@@ -2540,7 +2554,7 @@ $script:testRun = $false
 Add-Button 'Play' 15 -Primary $playClick
 Add-Button 'Test run' 125 {
     if ($script:run) { & $say 'The game is already running.'; return }
-    $go = [System.Windows.Forms.MessageBox]::Show("This starts the game and measures how it runs.`r`n`r`n1. Press OK. The game starts.`r`n2. Drive around as you normally do, for about 10 minutes.`r`n3. Quit the game.`r`n`r`nThe file to send is then made for you. Keep this launcher open while you play.", 'Test run', 'OKCancel')
+    $go = [System.Windows.Forms.MessageBox]::Show("This starts the game and measures how it runs.`r`n`r`n1. Press OK. The game starts.`r`n2. Drive around as you normally do, for about 10 minutes.`r`n3. Quit the game.`r`n`r`nSmall changes in the picture while you drive are part of the test. Your settings stay as they are.`r`n`r`nThe file to send is then made for you. Keep this launcher open while you play.", 'Test run', 'OKCancel')
     if ($go -ne 'OK') { return }
     $script:testRun = $true
     try { & $playClick } finally { $script:testRun = $false }
