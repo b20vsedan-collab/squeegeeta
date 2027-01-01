@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.5.0"
+local VERSION = "0.5.1"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -13,7 +13,7 @@ local function call(name, sig, ...)
 end
 
 ---- Settings -------------------------------------------------------------------------------------
-local set = { on = true, log = true, fov = 0 } -- fov: 0 leaves the view as it is
+local set = { on = true, log = true, rumble = true, fov = 0 } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
     local saved, feel = vise.storage.get("settings"), vise.storage.get("feel4") -- (4: the numbers of 0.3 mean something else)
@@ -33,6 +33,7 @@ local ped, bike, bike_ok   -- the player, the bike being ridden, whether it is a
 local last                 -- last tick's readings of the same bike
 local clock_off = 0         -- how far the game's clock and VISE's came apart in one tick, ms (for the log)
 local stood_aside = false
+local shake_due = 0
 
 local HORN = vise.joaat("INPUT_VEH_HORN")
 -- L1 is the clutch's later on, and with the wheel up it must not bring up the gun or the weapon wheel.
@@ -222,6 +223,15 @@ local function ride(dt)
     if up and b.pitch > 12 and I.pad_connected() then
         for _, action in ipairs(BLOCK) do call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, false) end
     end
+    -- The pad warns of the loop: nothing in the lower half of the window, then harder up to the point of no return.
+    shake_due -= dt
+    if up and set.rumble and shake_due <= 0 and I.pad_connected() then
+        local d = B.danger(state, b.pitch)
+        if d > 0.02 then
+            shake_due = 0.08
+            call("PAD::SET_CONTROL_SHAKE", "i32,i32,i32->", 0, 130, math.floor(35 + 220 * d))
+        end
+    end
     ride_log(b, b.pitch, c, i, was_up, dt)
     if was_up and not up then log_end(state.why) end
 end
@@ -290,11 +300,13 @@ sliders = {
     slider("height", "Top Height", 50, 82, 1, "Where the stick held all the way back keeps it. 90 is straight up."),
     slider("lift", "Lift Speed", 40, 115, 5, "How fast the front comes up."),
     slider("soft", "Softer Power", 0, 1, 0.25, "Gains speed gently while the front is up. 0 is the game's own.", "%.2f"),
-    slider("edge", "Loop Gas", 0.35, 0.9, 0.05, "How much gas it takes at the top to go over backwards. Lower loops easier.", "%.2f"),
+    UI.header("Balance"),
+    slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
+    slider("still", "Balance Gas", 0, 0.4, 0.02, "The gas that keeps it still at the top. More than that takes it over. Lower is harder.", "%.2f"),
     UI.header("Down"),
     slider("sink", "Float", 5, 25, 1, "Stick back, no gas: how fast the front floats down."),
     slider("drop", "Drop", 120, 480, 20, "Hands off: how hard the front falls."),
-    slider("brake", "Brake", 20, 150, 10, "How hard the brake brings the front down."),
+    slider("brake", "Brake", 20, 150, 10, "The rear brake (LT): how fast a full squeeze brings the front down. A light one only settles it."),
     UI.header("Steering"),
     slider("turn", "Turning", 0, 85, 5, "Steering with the front up."),
     slider("swerve", "Swerve", 0, 150, 5, "Steering with the horn held. 0 is off."),
@@ -304,6 +316,7 @@ sliders = {
 page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
         UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift. Turn Twelve O'Clock off first: only one of them can have the bike." }),
+        UI.toggle("Rumble", set.rumble, function(v) set.rumble = v changed() end, { desc = "The pad shakes harder the closer the front is to going over." }),
         UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
         UI.choice("First Person FOV", WIDTHS, fov_at(), function(v) pick_fov(tonumber(v) or 0) end,
             { desc = "How wide first person is in cars, on bikes and in everything else you ride. Game's Own leaves it to the game, or to your launcher." }),
