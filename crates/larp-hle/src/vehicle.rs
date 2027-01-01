@@ -392,6 +392,17 @@ pub(crate) fn local_player() -> Option<usize> {
     ptr_ok(player).then_some(player as usize)
 }
 
+/// The handle of the vehicle the local player drives, in play.
+pub(crate) fn driven() -> Option<u32> {
+    let player = local_player()? as u64;
+    let base = BASE.load(Ordering::Acquire);
+    // SAFETY: the 1.0.2.1 image; the player and its vehicle are checked on the way, as in `seat`.
+    unsafe {
+        let veh = vehicle_ped_is_in(base, player, ((player + 0x9c) as *const u32).read_unaligned())?;
+        is_driver_of(base, veh, player).then(|| ((veh + 0x9c) as *const u32).read_unaligned())
+    }
+}
+
 /// Where the local player sits: none on foot, out of play, or when neither
 /// feature nor another reader ([`know_image`]) is on.
 pub fn seat() -> Seat {

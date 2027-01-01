@@ -13,6 +13,7 @@ With the wheel in the air:
 | Cross / A | One hand off (not in the spreader) |
 | R3 | Sitting: no hands. Standing: flamingo, on one leg |
 | R1 / RB | Middle finger (not in the spreader) |
+| L1 / LB held | Clutch in: rev it with R2 and the wheel stays up, without drive (not in the spreader) |
 | The same button again | Back out of it |
 
 - Straight from one pose to another; into the spreader the rider jumps. The rider moves with the bike and watches the road ahead.

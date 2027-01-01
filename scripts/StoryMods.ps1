@@ -991,17 +991,21 @@ function Set-SqTwelveStance([string]$Text, [bool]$Camera, [string]$Bikes) {
     $dropOld = '    if dial.button == 1 then'
     $dropNew = '    if dial.button == 1 or up ~= nil and dial.stances == true then'
     $Text = $Text.Replace($dropNew, $dropOld)
+    # While L1 is the clutch, the wheel is held as with a steady gas, whatever the revs do.
+    $gasOld = '    local lean, gas, brake, steer, drop = controls()'
+    $gasNew = $gasOld + ' if up ~= nil and up.sqGas then gas = up.sqGas end'
+    $Text = $Text.Replace($gasNew, $gasOld)
     $menuOld = 'toggle("Twelve O''Clock", "on", "Turns the whole mod on or off."),'
-    $menuRow = 'toggle("StuntzMode", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. R1/RB: middle finger up, again for the hand back (swerve with the horn button). Cross/A: one hand off. R3: both hands off, sitting. Standing, R3 is the flamingo, on one leg. L1/LB draws no gun. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
+    $menuRow = 'toggle("StuntzMode", "stances", "With the wheel up: Circle/B knee-knocker, Square/X stand on the back seat, Triangle/Y spreader, up on the tank. Again to sit down. R1/RB: middle finger up, again for the hand back (swerve with the horn button). Cross/A: one hand off. R3: both hands off, sitting. Standing, R3 is the flamingo, on one leg. L1/LB held (not in the spreader): clutch in, rev it with the gas and the wheel stays up. Off leaves stock riding animations, wheelie assistance and camera settings unchanged."),'
     $menuNewLF = $menuOld + "`n                " + $menuRow
     $menuNewCRLF = $menuOld + "`r`n                " + $menuRow
     # Whatever an earlier version of ours wrote there goes first.
     $Text = [regex]::Replace($Text.Replace($defaultNew, $defaultOld), '\r?\n                toggle\("(?:Rider Stances|StuntzMode)", "stances", "[^"\r\n]*"\),', '')
-    foreach ($anchor in $defaultOld, $menuOld, $dropOld) {
+    foreach ($anchor in $defaultOld, $menuOld, $dropOld, $gasOld) {
         if ([regex]::Matches($Text, [regex]::Escape($anchor)).Count -ne 1) { throw "Twelve O'Clock stance: settings anchors changed; leaving native mod unchanged" }
     }
     $menuNew = if ($Text.Contains("`r`n")) { $menuNewCRLF } else { $menuNewLF }
-    $Text = $Text.Replace($defaultOld, $defaultNew).Replace($menuOld, $menuNew).Replace($dropOld, $dropNew)
+    $Text = $Text.Replace($defaultOld, $defaultNew).Replace($menuOld, $menuNew).Replace($dropOld, $dropNew).Replace($gasOld, $gasNew)
     $added = @'
 -- sq-wheelie-stance begin
 local sqPoseOK, sqPose = pcall(require, "wheelie_stance")
@@ -1009,7 +1013,8 @@ if sqPoseOK and type(sqPose) == "table" then
     if sqPose.bikes then sqPose.bikes("__SQ_BIKES__") end
     sqPose.bind_ui(UI, function() return not UI or (page and page.is_open) end)
     vise.on_tick(function(dt)
-        sqPose.tick(dt, bike, kind, dial.on and dial.stances == true and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__, dial.height)
+        local gas = sqPose.tick(dt, bike, kind, dial.on and dial.stances == true and not fault and native.available(), UI and page and page.is_open, up ~= nil, __SQ_CAMERA__, dial.height)
+        if up then up.sqGas = gas end
     end)
     if vise.on_unload then pcall(vise.on_unload, function() sqPose.reset() end) end
     vise.log("StuntzMode: ready")

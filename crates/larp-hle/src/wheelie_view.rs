@@ -89,6 +89,15 @@ fn parse(text: &str) -> Option<(Vec3, f32, [f32; 2], f32)> {
     Some((v, level, road, down))
 }
 
+/// What the script wrote while L1 is held, a new one each time ([`crate::clutch`]).
+fn clutch(text: &str) -> Option<&str> {
+    let (_, rest) = text.split_once("\"sq_wheelie_clutch\"")?;
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let (mark, _) = rest.split_once('"')?;
+    mark.strip_prefix('@')?.parse::<u64>().ok()?;
+    Some(mark)
+}
+
 fn fresh(sample: Option<Sample>, now: Instant) -> Wish {
     sample
         .filter(|s| now.saturating_duration_since(s.at) <= EXPIRES)
@@ -289,6 +298,7 @@ fn start_path(path: PathBuf) {
         .name("wheelie-view".into())
         .spawn(move || {
             let mut previous = None;
+            let mut pressed: Option<String> = None;
             loop {
                 if let Ok(info) = fs::metadata(&path)
                     && let Ok(modified) = info.modified()
@@ -298,6 +308,12 @@ fn start_path(path: PathBuf) {
                     && let Ok(text) = fs::read_to_string(&path)
                 {
                     previous = Some(modified);
+                    // Only a new mark counts: the rest of the file changes too.
+                    let mark = clutch(&text);
+                    if mark != pressed.as_deref() {
+                        crate::clutch::hold(mark.is_some());
+                        pressed = mark.map(str::to_owned);
+                    }
                     let value = parse(&text).map(|(value, level, road, down)| Sample {
                         value,
                         level,
@@ -319,6 +335,12 @@ fn start_path(path: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_clutch_is_read_next_to_the_view() {
+        assert_eq!(clutch(r#"{"sq_wheelie_clutch": "@42","sq_wheelie_view":"0,0,0"}"#), Some("@42"));
+        assert_eq!(clutch(r#"{"sq_wheelie_clutch":"on"}"#), None);
+        assert_eq!(clutch(r#"{"sq_wheelie_view":"0,0,0"}"#), None);
+    }
     #[test]
     fn accepts_only_bounded_finite_triples() {
         assert_eq!(

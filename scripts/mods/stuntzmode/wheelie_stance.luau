@@ -71,7 +71,7 @@ for _,name in ipairs({"VEHICLE_MELEE","VEH_RELOAD","RELOAD","VEH_SMASH_WINDOW","
     "VEH_EXIT","ENTER","VEH_RAPPEL","CONTEXT_Y","IGNITE","LOOT","LOOT2","DYNAMIC_SCENARIO","EMOTE_DANCE","INTERACT_LOCKON_Y","QUICK_SWAP_WEAPON",
     "VEH_DUCK","DUCK","VEH_AUTODRIVE_TOGGLE","VEH_CAR_BOOST","CONTEXT_B","CONTEXT_ACTION","EMOTE_TAUNT","VEH_SELECT_NEXT_WEAPON",
     "VEH_HANDBRAKE_ALT","VEH_PUSHBIKE_REAR_BRAKE",
-    -- L1, a move's (user): on a bike it only draws and aims the gun.
+    -- L1, the clutch: on a bike it only draws and aims the gun.
     "VEH_AIM","VEH_CAR_AIM","VEH_TOGGLE_HOLSTER",
     -- R3, the no hander: look behind and what else is on it.
     "LOOK_BEHIND","VEH_LOOK_BEHIND","PING","PING_SP","CINEMATIC_CAM_HOLD","CINEMATIC_CAM_CHANGE_SHOT","FOCUS_CAM_HOLD","CONSUMABLE_INFO_CARD","STUNT_JUMP_CANCEL_CINEMATIC_CAMERA"}) do
@@ -1136,6 +1136,10 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
         promptStandLabel=ready.stand and (state.target=="stand" and "SIT DOWN" or "STAND UP") or nil
         promptSpreadLabel=ready.spread and (state.target=="spread" and "SIT DOWN" or "SPREADER") or nil
     else promptLabel=nil;promptStandLabel=nil;promptSpreadLabel=nil;promptRendered=false end
+    -- L1 held: the clutch. The player's program opens the bike's own (clutch.rs); the assist gets a
+    -- steady gas instead of the revs, so that neither a blip nor letting go moves the front.
+    guard.revLabel=eligible and state.target~="spread" and "REV BOMB" or nil
+    guard.squeezed=guard.revLabel~=nil and I.pad_is_down("LB") and not (I.pad_is_down("DPAD_UP") or I.pad_is_down("DPAD_DOWN") or I.pad_is_down("DPAD_LEFT") or I.pad_is_down("DPAD_RIGHT"))
     guard.label=eligible and rig and state.target~="spread" and (guard.up and "HAND DOWN" or "FLIP OFF") or nil
     guard.handLabel=guard.label and (guard.trick and "GRAB THE BARS" or "ONE HANDER") or nil
     guard.bothLabel=guard.label and not guard.trick and state.target=="seated" and "NO HANDER" or nil
@@ -1466,6 +1470,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
 end
 -- Do not carry a previous session's head displacement into a new ride.
 pcall(vise.storage.remove,"sq_wheelie_view")
+pcall(vise.storage.remove,"sq_wheelie_clutch")
 guard.arm={L_Clavicle=true,L_UpperArm=true,L_Forearm=true,L_Hand=true}
 -- The fingers, by the names and numbers the game gives them (a hash of the name). Read once for a rider and
 -- bike, a finger a tick, while the hand is on its grip; opened as the arm is off it (M.OPEN). A batch of their own: if the game
@@ -1657,6 +1662,19 @@ function guard.sendSeated(p,f,hands,pitch)
     end
 end
 local R={}
+guard.caps={btn_r1="R1",btn_r3="R3",btn_l1="L1"}
+-- Tells the player's program of the clutch: at once when it changes, then four times a second.
+function guard.squeeze()
+    if guard.squeezed then
+        if guard.squeezedAt and clock-guard.squeezedAt<.25 then return end
+        if not guard.squeezedAt then vise.log("Squeegeeta wheelie stance: clutch in") end
+        guard.squeezedAt=clock
+        pcall(vise.storage.set,"sq_wheelie_clutch",string.format("@%d",math.floor(clock*1000)))
+    elseif guard.squeezedAt then
+        guard.squeezedAt=nil
+        pcall(vise.storage.remove,"sq_wheelie_clutch")
+    end
+end
 -- Reuse the installed UI kit's native game-frame HUD layer; its vendor tick
 -- already draws this, so no extra UI thread, asset pack or game interaction.
 function R.bind_ui(UI,menuOpen)
@@ -1666,10 +1684,11 @@ function R.bind_ui(UI,menuOpen)
     promptMenuOpen=menuOpen
     local ok,h=pcall(UI.hud,function()
         promptRendered=false
-        if (not promptLabel and not promptStandLabel and not promptSpreadLabel and not guard.label) or (menuOpen and menuOpen()) then return end
+        if (not promptLabel and not promptStandLabel and not promptSpreadLabel and not guard.label and not guard.revLabel) or (menuOpen and menuOpen()) then return end
         local x,capY=D.width()-H.right,H.cap_top
         local rows={}
         if guard.label then rows[#rows+1]={"btn_r1",guard.label} end
+        if guard.revLabel then rows[#rows+1]={"btn_l1",guard.revLabel} end
         if guard.bothLabel then rows[#rows+1]={"btn_r3",guard.bothLabel} end
         if guard.handLabel then rows[#rows+1]={"btn_a",guard.handLabel} end
         if promptSpreadLabel then rows[#rows+1]={"btn_y",promptSpreadLabel} end
@@ -1690,8 +1709,8 @@ function R.bind_ui(UI,menuOpen)
                 D.shape("circle",x-b+b*.25,y+b*.25,b*.50,b*.50,ink)
             elseif rows[i][1]=="btn_a" then
                 D.text("X",x-b/2,y+b*.15,{size=size,face="heavy",color=white,align="center",capline=true})
-            elseif rows[i][1]=="btn_r1" or rows[i][1]=="btn_r3" then
-                D.text(rows[i][1]=="btn_r1" and "R1" or "R3",x-b/2,y+b*.24,{size=size*.8,face="heavy",color=white,align="center",capline=true})
+            elseif guard.caps[rows[i][1]] then
+                D.text(guard.caps[rows[i][1]],x-b/2,y+b*.24,{size=size*.8,face="heavy",color=white,align="center",capline=true})
             elseif rows[i][1]=="btn_y" and D.rect then
                 -- A triangle of thin bars: the layer has no such shape.
                 local bars=12
@@ -1720,10 +1739,14 @@ function R.bind_ui(UI,menuOpen)
     end)
     if ok and h then promptHud=h;promptReady=true else vise.log("Squeegeeta wheelie stance: contextual HUD unavailable") end
 end
+-- Returns the gas the assist is to go by while the clutch is in; nil: the trigger's own.
 function R.tick(...)
+    guard.squeezed,guard.revLabel=false,nil
     local ok,err=pcall(tick,...)
-    if not ok then fail(err) end
+    if not ok then guard.squeezed=false;fail(err) end
+    guard.squeeze()
+    return guard.squeezed and .5 or nil
 end
 function R.bikes(text) picks=tostring(text or "") end
-function R.reset() balanced=nil;reset();proven={} end
+function R.reset() balanced=nil;guard.squeezed=false;guard.squeeze();reset();proven={} end
 return R

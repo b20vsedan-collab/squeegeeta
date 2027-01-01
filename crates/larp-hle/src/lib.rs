@@ -37,6 +37,7 @@ mod clothes;
 pub mod population;
 pub mod fpmode;
 mod host;
+mod clutch;
 pub mod joinwake;
 pub mod mousehook;
 pub mod screenfx;

@@ -212,7 +212,7 @@ local function call(n,sig,...)
   return x,y,z end
  error("unmocked "..n)
 end
-vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown or buttonsDown end;assert(b=="B" or b=="X" or b=="Y" or b=="RB" or b=="A" or b=="RS");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="A" then local p=crossPressed;crossPressed=false;return p end;if button=="RS" then local p=stickPressed;stickPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
+vise={events={emit=function(key,value) assert(key=="sq.wheelie.stand");standSignal=value end},native={call=call,handle_valid=function()return true end},input={pad_connected=function()return connected end,pad_type=function()return family end,pad_is_down=function(b)if b=="LB" then return lbDown or buttonsDown end;if b:find("^DPAD") then return dpad==b end;assert(b=="B" or b=="X" or b=="Y" or b=="RB" or b=="A" or b=="RS");return buttonsDown end,pad_just_pressed=function(button)if button=="RB" then local p=fingerPressed;fingerPressed=false;return p end;if button=="A" then local p=crossPressed;crossPressed=false;return p end;if button=="RS" then local p=stickPressed;stickPressed=false;return p end;if button=="X" then local p=squarePressed;squarePressed=false;return p end;if button=="Y" then local p=trianglePressed;trianglePressed=false;return p end;assert(button=="B");local p=pressed;pressed=false;return p end,pad_axis=function(n)if n=="LT" then return brake end;return axes[n] or 0 end},anim={pose={is_available=function()return true end,set_many=function(p,b,o)
  assert(p=="ped" and o.ttl==130 and o.weight>=0 and o.weight<=1)
  pose=b;poseCount=poseCount+1
  local count=#b
@@ -377,7 +377,7 @@ local function step(n,dt)
         local count=0
         mockBusy=false
         debug.sethook(function() if not mockBusy then count=count+100 end end,"",100)
-        R.tick(dt or 1/60,"bike","street",enabled,menu,not onground and not vendorEnded,true,designPitch)
+        gasHeld=R.tick(dt or 1/60,"bike","street",enabled,menu,not onground and not vendorEnded,true,designPitch)
         debug.sethook()
         maxSteps=math.max(maxSteps,count)
         if bodySent then bodyTicks=bodyTicks+1;unheard=storage.sq_wheelie_view and 0 or unheard+1;assert(unheard<3,"a pose the clothes do not hear of") end;bodySent=false
@@ -939,7 +939,18 @@ for _,view in ipairs({false,true}) do
  lbDown=true;blocked={};step(2);assert(blocked.INPUT_VEH_AIM and blocked.INPUT_VEH_CAR_AIM and blocked.INPUT_VEH_TOGGLE_HOLSTER and blocked.INPUT_VEH_ATTACK,"L1 still draws the gun")
  fingerPressed=true;step(5);assert(has("HAND DOWN") and held.INPUT_INTERACT_MIDDLE_FINGER,"no finger with L1 held");fingerPressed=true;step(40);lbDown=false
  armed=true;fingerPressed=true;step(40);assert(held.INPUT_INTERACT_MIDDLE_FINGER and not held.INPUT_VEH_ATTACK,"armed: it would shoot")
- pitch=2;onground=true;step(60);assert(not next(held),"button held after the landing")
+ -- Rev bomb: L1 held is the clutch, sitting, on the knee and standing; not in the spreader.
+ armed=false;if has("HAND DOWN") then fingerPressed=true;step(60) end
+ local function clutch(want,what) local was,n=nil,0
+  lbDown=true;step(2);assert((storage.sq_wheelie_clutch~=nil)==want and (gasHeld==.5)==want,what..": clutch")
+  for _=1,60 do step(1);if want and storage.sq_wheelie_clutch~=was then was=storage.sq_wheelie_clutch;n=n+1 end end
+  assert(not want or n>=3,what..": the clutch's word runs out")
+  lbDown=false;step(1);assert(not storage.sq_wheelie_clutch and not gasHeld,what..": clutch stays in")
+  assert(has("REV BOMB")==want,what..": prompt") end
+ clutch(true,"sitting");lbDown=true;dpad="DPAD_RIGHT";step(3);assert(not storage.sq_wheelie_clutch,"the crew's button opens the clutch");dpad=nil;lbDown=false
+ pressed=true;step(90);clutch(true,"knee");squarePressed=true;step(90);clutch(true,"standing");trianglePressed=true;step(120);clutch(false,"spreader");trianglePressed=true;step(90)
+ lbDown=true;step(5);assert(storage.sq_wheelie_clutch);armed=true
+ pitch=2;onground=true;step(60);assert(not next(held),"button held after the landing");assert(not storage.sq_wheelie_clutch and not gasHeld,"clutch in after the landing");lbDown=false
  blocked={};step(5);assert(not blocked.INPUT_VEH_AIM,"no gun on the ground")
 end
 -- X: one hander, R3: no hander, on his feet the flamingo; from the user's clips, both views.

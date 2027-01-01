@@ -343,7 +343,10 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
             crate::wheelie_view::start();
             if crate::wheelie_view::enabled() {
                 // SAFETY: as above, before any title thread.
-                unsafe { crate::clothes::install(base) };
+                unsafe {
+                    crate::clothes::install(base);
+                    crate::clutch::install(base);
+                }
             }
             tracing::info!("field of view: hook installed (F10, the four FOV rows)");
         }

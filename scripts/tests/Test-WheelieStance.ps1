@@ -26,7 +26,10 @@ $vendorPart = [regex]::Replace($vendorPart, '\r?\n                toggle\("Stunt
 $free='if dial.button == 1 or up ~= nil and dial.stances == true then'
 Check ($vendorPart.Contains($free)) 'R1 does not drop the bike while the wheel is up'
 $vendorPart = $vendorPart.Replace($free, 'if dial.button == 1 then')
-Check ($vendorPart -ceq $original.TrimEnd()) 'Vendor physics and settings unchanged except the stance toggle and R1'
+$held=' if up ~= nil and up.sqGas then gas = up.sqGas end'
+Check ($vendorPart.Contains('= controls()'+$held) -and $text.Contains('if up then up.sqGas = gas end')) 'The clutch holds the gas the assist goes by'
+$vendorPart = $vendorPart.Replace($held, '')
+Check ($vendorPart -ceq $original.TrimEnd()) 'Vendor physics and settings unchanged except the stance toggle, R1 and the clutch'
 Check ($text.Contains('stances = true') -and $text.Contains('toggle("StuntzMode", "stances",') -and $text.Contains('vise.log("StuntzMode: ready")') -and $text.Contains('dial.on and dial.stances == true and not fault')) 'StuntzMode persists in vendor settings and gates all pose updates'
 Check ($text.Contains('up ~= nil, true, dial.height)')) 'Camera enabled only at requested patch site'
 Check ($text.Contains('sqPose.bind_ui(UI, function()')) 'Contextual HUD registered through existing vendor UI tick'
