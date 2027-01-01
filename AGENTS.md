@@ -2794,7 +2794,7 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 
 - The user: "take over the LB/L1 key from gun/shooting but only while the wheel is up ... another move option slot for each position". First move, sitting: **the left hand drags on the ground**. Knee, standing, spreader: slot open, the user names the moves.
   This replaces "L1 stays aim" of Batch 224.
-- Done: `VEH_AIM`, `VEH_CAR_AIM`, `VEH_TOGGLE_HOLSTER` (all that L1 does on a bike) are off from the wheel-up to the landing; R1 is the finger with L1 held too. Nothing happens on L1 yet, and no prompt shows.
+- Done: `VEH_AIM`, `VEH_CAR_AIM`, `VEH_TOGGLE_HOLSTER` (not all that L1 does on a bike: see Batch 241) are off from the wheel-up to the landing; R1 is the finger with L1 held too. Nothing happens on L1 yet, and no prompt shows.
 - **For the press:** Twelve O'Clock's own D-pad right + L1 (crew) and D-pad down + L1 (settings) stay its: no move while the D-pad is held.
 - **Reach, estimated** (636, axle -.66/-.22, tyre .315, arm with fingers about .70 m): sitting, the hips are 1.04 m over the road with the wheel at 60 degrees, .98 at 70, .90 at 80, the shoulder 1.35, 1.25, 1.12. So the arm alone is 65 to 40 cm short:
   he has to hang off to the left, the back 50 to 30 degrees past lying flat, or slide the hips off the seat, with the right hand still on its grip. To look at in the reference: where the hips and the right arm are, how steep and how far over the bike is.
@@ -2982,3 +2982,5 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   so all three have to be 0 or the engine does not rev. Our hook is the call at `0x519b7a7`, after the clutch is worked out and before the torque. The title's e-brake (X / A) opens the same clutch AND brakes the wheel: that is what slammed the bike down.
 - Checked: unit tests, the stance runtime test, the patch test on the real script, the program compiles. **Not seen in the game.** Look for `rev bomb: ready` and `rev bomb: the clutch of the player's bike is open` in the log.
   Open: how the revs sound, whether the title shifts while they are up, how the bike takes the gear again on release.
+- **First ride (user, January 1): "L1 is how the weapon wheel gets brought up".** The log had the clutch open; the wheel came up over it. Now off as well while the wheel is up: `OPEN_WHEEL_MENU` (the weapon wheel), `TOGGLE_HOLSTER`, `QUICK_EQUIP_ITEM`.
+  **In `truekeys-bindings-dump.tsv` L1 has TWO codes, `3008` and `9`** (Batch 237 looked at the first only): look for both, and the same for other buttons. Not seen in the game yet.

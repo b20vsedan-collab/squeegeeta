@@ -936,7 +936,7 @@ for _,view in ipairs({false,true}) do
  trianglePressed=true;step(120);assert(not next(held) and not has("HAND DOWN") and not has("FLIP OFF"),"finger in the spreader")
  trianglePressed=true;step(90);
  -- L1 is a move's while the wheel is up: no gun, and R1 stays the finger with it held.
- lbDown=true;blocked={};step(2);assert(blocked.INPUT_VEH_AIM and blocked.INPUT_VEH_CAR_AIM and blocked.INPUT_VEH_TOGGLE_HOLSTER and blocked.INPUT_VEH_ATTACK,"L1 still draws the gun")
+ lbDown=true;blocked={};step(2);assert(blocked.INPUT_OPEN_WHEEL_MENU and blocked.INPUT_TOGGLE_HOLSTER and blocked.INPUT_QUICK_EQUIP_ITEM,"L1 opens the weapon wheel");assert(blocked.INPUT_VEH_AIM and blocked.INPUT_VEH_CAR_AIM and blocked.INPUT_VEH_TOGGLE_HOLSTER and blocked.INPUT_VEH_ATTACK,"L1 still draws the gun")
  fingerPressed=true;step(5);assert(has("HAND DOWN") and held.INPUT_INTERACT_MIDDLE_FINGER,"no finger with L1 held");fingerPressed=true;step(40);lbDown=false
  armed=true;fingerPressed=true;step(40);assert(held.INPUT_INTERACT_MIDDLE_FINGER and not held.INPUT_VEH_ATTACK,"armed: it would shoot")
  -- Rev bomb: L1 held is the clutch, sitting, on the knee and standing; not in the spreader.
@@ -951,7 +951,7 @@ for _,view in ipairs({false,true}) do
  pressed=true;step(90);clutch(true,"knee");squarePressed=true;step(90);clutch(true,"standing");trianglePressed=true;step(120);clutch(false,"spreader");trianglePressed=true;step(90)
  lbDown=true;step(5);assert(storage.sq_wheelie_clutch);armed=true
  pitch=2;onground=true;step(60);assert(not next(held),"button held after the landing");assert(not storage.sq_wheelie_clutch and not gasHeld,"clutch in after the landing");lbDown=false
- blocked={};step(5);assert(not blocked.INPUT_VEH_AIM,"no gun on the ground")
+ blocked={};step(5);assert(not blocked.INPUT_VEH_AIM and not blocked.INPUT_OPEN_WHEEL_MENU,"no gun on the ground")
 end
 -- X: one hander, R3: no hander, on his feet the flamingo; from the user's clips, both views.
 tricks=true
