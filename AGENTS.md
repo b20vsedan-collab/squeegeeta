@@ -2992,6 +2992,9 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   pattern moved by a twentieth only (8 x 0.618 = 4.94), so nothing averaged it. That may be why it looked worse to the user; `taa` was 0 then too.
 - **Now:** twelve angles, the noise turns them within a twelfth of a turn, another pair first in each pixel and frame; pixels where two pairs find only light or only shadow stop there. Simulated with the title's tables on leaf clumps: grain in one frame
   0.076 to 0.030, after eight frames averaged 0.0256 to 0.0065, mean light nearer the title's than before (off by 0.001, was 0.006). Samples in a half-shadow pixel: 180, were 60; elsewhere 60, were 30.
+- **Second clip (23:50, user: "didnt change i dont think ... under the bike as im moving"):** the new program was loaded. Another thing is seen there: after sunset, a fringe of dark specks some 10 to 40 pixels wide round tyre, shoe and exhaust on the road, all
+  sides, in motion only; clean when the bike stands. Not this program's edge. The sun's screen-space shadows are the title's 0, so not those. **Suspected, not shown:** the corner shading `ssro_sample_count`, 2 by the title on the Series S (1, 2, 4, 8; takes effect at once):
+  too few samples where the road was just hidden and has no history. To be tried by the user in F10 at 8; 1 against 2 cost about nothing (run 210211), 8 is not measured. Next if it changes nothing: `rt_dynamic_shadows` off.
 - Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
 - If it costs too much: eight angles the same way (`q < 4u`, `% 4u`, `1.0f / 8.0f`) are 0.040 and 0.0077.
 
