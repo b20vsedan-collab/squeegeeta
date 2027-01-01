@@ -2790,7 +2790,7 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - `guard.limb` holds the springs, `guard.react` what the body does; both end 1.5 s after the last move. The heaviest frame in the test: 89,100 of 90,000 (VISE stops at 120,000): the next addition needs savings first.
 - **Not seen in the game.**
 
-### Batch 237 - StuntzMode: L1 / LB is a move's while the wheel is up (user, December 31; the first move NOT built, waits for the user's reference)
+### Batch 237 - StuntzMode: L1 / LB is a move's while the wheel is up (user, December 31; L1 is the rev bomb since Batch 241)
 
 - The user: "take over the LB/L1 key from gun/shooting but only while the wheel is up ... another move option slot for each position". First move, sitting: **the left hand drags on the ground**. Knee, standing, spreader: slot open, the user names the moves.
   This replaces "L1 stays aim" of Batch 224.
@@ -2811,10 +2811,11 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 | Cross | one hander | one hander | one hander + flex | **high chair** (new) |
 | R1 | finger | finger | finger | open |
 | R3 | no hander | open | flamingo | open |
-| L1 | **hand on the ground** (new) | **pat the bike** (new) | **one-legged high chair** (new) | open |
+| L1 (held) | rev bomb | rev bomb | rev bomb | open |
 
 - Bold = not built, waits for the user's reference. The user: "high chair and spreader should both have a 'stand up' option so that high chair doesnt have to go back through spreader to stand up", and that way out has to look clean.
   Square in the high chair = stand, straight there, never by way of the spreader.
+- **L1 = rev bomb since Batch 241.** Hand on the ground, pat the bike and the one-legged high chair, which were to be on L1, have **no button now**: ask the user when one of them is built.
 - Done: flamingo moved from Circle to R3; Circle while standing is the knee (and from the flamingo) until the staggered stand is there. **Not seen in the game.**
 - **Tiers (user):** sitting, knee, standing, spreader are tier 1; what starts from one of them is tier 2 (staggered, high chair, flamingo ...). A tier 2 move must also lead on to tier 1 moves it did not come from, "without going backwards".
   Give every new one its exits when it is built and test each way out: staggered to stand (Square) and to the knee, high chair to stand (Square). The user's own examples of chains were "just examples", not button changes: the table holds.
@@ -2970,3 +2971,14 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - How it works and what the test covers now: docs/friend-packs.md. Work folder: `tools7`, `out7`, `older`; what was in Downloads: `before-dec31-downloads`.
 - **For later:** keep a copy of every version that went out and give its folder to `test-pack.py`.
 
+### Batch 241 - StuntzMode: rev bomb on L1 (user, December 31: "hold down L1 i can also rev and rev bomb R2 without it forcing my bike down from the wheelie instantly")
+
+- Held, sitting, on the knee and standing; not in the spreader, not with the D-pad held (Twelve O'Clock's crew and settings). No animation (user). Prompt: L1 REV BOMB.
+- **Two halves.** The bike: `crates/larp-hle/src/clutch.rs` opens the clutch of the bike the player drives. The front: Twelve O'Clock reads R2 as "up or down", so while L1 is held its `gas` is a steady 0.5
+  (`up.sqGas`, one line after `controls()`, `Set-SqTwelveStance`). Stick, brake and R1's swerve work as before; with the stick let go the front comes down as it does on a held gas, and with no drive the bike rolls out.
+- The word from the script: `sq_wheelie_clutch` = `@time` in the same file as `sq_wheelie_view`, four times a second, gone at once on release; the program forgets it after 700 ms.
+- **The title's engine and gears** (build 1.0.2.1, RVAs): step `0x519b420`, called at `0x5190ac6` by the vehicle step `0x5190540`. Transmission: +0 the vehicle (handle at +0x9c), +0x50 kind, +0x54 clutch pedal, +0x58 plates (0 open, 1 closed),
+  +0x60 where the clutch is going, +0x6c slips, +0xc4 / +0xcc gear now / wanted, +0xe4 the last gear down. `0x519c470` works out the clutch, `0x5199b70` the torque through it (none while it slips), `0x519da80` the throttle: **cut by the clutch as long as +0x58 and +0x60 differ**,
+  so all three have to be 0 or the engine does not rev. Our hook is the call at `0x519b7a7`, after the clutch is worked out and before the torque. The title's e-brake (X / A) opens the same clutch AND brakes the wheel: that is what slammed the bike down.
+- Checked: unit tests, the stance runtime test, the patch test on the real script, the program compiles. **Not seen in the game.** Look for `rev bomb: ready` and `rev bomb: the clutch of the player's bike is open` in the log.
+  Open: how the revs sound, whether the title shifts while they are up, how the bike takes the gear again on release.
