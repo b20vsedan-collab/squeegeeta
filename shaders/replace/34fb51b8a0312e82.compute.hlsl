@@ -1,4 +1,9 @@
-// LARP_CHOSEN_ALONE: made for LARP_NIGHT_LEAVES only (apps/larp/build.rs, CHOSEN); without that switch the title's own program runs.
+// LARP_CHOSEN_ALONE: made for LARP_NIGHT_LEAVES, LARP_STEADY_LIGHT and the two together (LARP_STEADY_LEAVES) only (apps/larp/build.rs, CHOSEN);
+// without those switches the title's own program runs.
+#ifdef LARP_STEADY_LEAVES
+#define LARP_NIGHT_LEAVES
+#define LARP_STEADY_LIGHT
+#endif
 // From Darner (GPL-3.0-or-later; aef59c6b1, a495e066b, ee8dfeb7d), the outline's cause by pixzl.
 //
 // 34fb51b8a0312e82, compute: Temporal GI reprojection & accumulation (diffuse, specular, translucent, half-res RGB565).
@@ -266,6 +271,15 @@ float3 weighted_gather_rgb(float4 w, float4 gR, float4 gG, float4 gB)
 }
 
 #include "light_nearby.hlsli"
+#ifdef LARP_STEADY_LIGHT
+#include "light_steady.hlsli"
+#endif
+// Leaves keep their light (`light_nearby.hlsli`) where that was asked for.
+#ifdef LARP_NIGHT_LEAVES
+#define LEAVES_KEPT(kind) ((kind) == LEAVES)
+#else
+#define LEAVES_KEPT(kind) false
+#endif
 
 [WaveSize(32)]
 [numthreads(8, 4, 1)]
@@ -378,7 +392,19 @@ void main(uint3 dtid : SV_DispatchThreadID)
     // Reprojected UV and gather coordinates.
     float2 prevUV = mad(mvScale, mv, uv);
     float2 prevPixF = mad(screenParams.xy, prevUV, -0.5f);
+#ifdef LARP_STEADY_LIGHT
+    const float movedBy = length(mvScale * mv * screenParams.xy);
+#endif
     float2 gatherUV = (floor(prevPixF) + 1.0f) * screenParams.zw;
+
+    uint giFlags = giFlagsTex.Load(int3(pix, 0)).y;
+    bool hasSpec  = ((giFlags >> 2u) & 1u) != 0u;
+    bool hasTrans = (giFlags & 8u) != 0u;
+    float3 curSpec = 0.0f;
+    if (hasSpec)
+    {
+        curSpec = curSpecTex.Load(int3(pix, 0)).xyz * expCur.x;
+    }
 
     // 5. Temporal reprojection and diffuse GI accumulation.
     float4 reprojW = 0.0f;
@@ -476,7 +502,7 @@ void main(uint3 dtid : SV_DispatchThreadID)
         reprojW = select(tapValid, bilinW * (1.0f - disocc), 0.0f);
 
         float wSum = reprojW.x + reprojW.y + reprojW.z + reprojW.w;
-        if (!(wSum > 0.0f) && surfaceClass != LEAVES)
+        if (!(wSum > 0.0f) && !LEAVES_KEPT(surfaceClass))
         {
             // This frame's light, evened out below (`light_nearby.hlsli` says why).
         }
@@ -559,9 +585,13 @@ void main(uint3 dtid : SV_DispatchThreadID)
             int clampedHist = min(maxHist, effHistCount);
             blendFactor = 1.0f - (1.0f / (float)clampedHist);
             // Leaves keep their diffuse light for longer than the title says; all else is mixed as before.
-            lightFrames = surfaceClass == LEAVES ? max(effHistCount, min(LEAVES_KEEP, histCount)) : effHistCount;
+            lightFrames = LEAVES_KEPT(surfaceClass) ? max(effHistCount, min(LEAVES_KEEP, histCount)) : effHistCount;
             float lightFactor = 1.0f - (1.0f / (float)min(maxHist, lightFrames));
 
+#ifdef LARP_STEADY_LIGHT
+            steady_mix(steady_share(min(maxHist, lightFrames)), linearZ, movedBy, int2(pix), int2(maxCoord), surfaceClass, N, depth, cam8.y + 1.0f, hasSpec, expCur.x,
+                curDiff, curSpec);
+#endif
             // Perceptually compressed HDR temporal blend for diffuse GI.
             float3 prevComp = select(prevDiff > 1.0f, sqrt(prevDiff), prevDiff);
             float3 curComp  = select(curDiff  > 1.0f, sqrt(curDiff),  curDiff);
@@ -571,15 +601,16 @@ void main(uint3 dtid : SV_DispatchThreadID)
     }
     if ((enableReproj != 0u) & !lightFound)
     {
+#ifdef LARP_STEADY_LIGHT
+        steady_mix(1.0f, linearZ, movedBy, int2(pix), int2(maxCoord), surfaceClass, N, depth, cam8.y + 1.0f, hasSpec, expCur.x, curDiff, curSpec);
+        diffOut = curDiff;
+#else
         diffOut = light_released(light_round(int2(pix), int2(maxCoord), surfaceClass, linearZ, cam8.xy, light_pressed(curDiff), expCur.x));
+#endif
     }
 
     // 6. Store diffuse GI, signed linear depth, octahedral normal, and packed history metadata.
     float3 diffFinal = diffOut * expCur.y;
-    uint giFlags = giFlagsTex.Load(int3(pix, 0)).y;
-    bool hasSpec  = ((giFlags >> 2u) & 1u) != 0u;
-    bool hasTrans = (giFlags & 8u) != 0u;
-
     if (packFlag != 0u)
     {
         RWTexture2D<float4> outDiffP = uavTab1_736;
@@ -634,7 +665,6 @@ void main(uint3 dtid : SV_DispatchThreadID)
     // 7. Specular GI temporal accumulation.
     if (hasSpec)
     {
-        float3 curSpec = curSpecTex.Load(int3(pix, 0)).xyz * expCur.x;
         float3 tmSpec  = tonemap_fwd(curSpec, tonemapScale);
 
         if (blendFactor > 0.0f)

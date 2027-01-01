@@ -220,7 +220,12 @@ fn compile(
 /// Squeegeeta: programs a switch of the launcher's takes in place of the ones in the folder (`shader_replace` `CHOSEN`): the
 /// folder's subdirectory and the define a source has them under. A source with [`CHOSEN_ALONE`] has no other form: without
 /// its switch the title's own program runs.
-const CHOSEN: [(&str, &str); 2] = [("sun-leaves", "LARP_SUN_LEAVES"), ("night-leaves", "LARP_NIGHT_LEAVES")];
+const CHOSEN: [(&str, &str); 4] = [
+    ("sun-leaves", "LARP_SUN_LEAVES"),
+    ("night-leaves", "LARP_NIGHT_LEAVES"),
+    ("steady-light", "LARP_STEADY_LIGHT"),
+    ("steady-leaves", "LARP_STEADY_LEAVES"),
+];
 const CHOSEN_ALONE: &str = "LARP_CHOSEN_ALONE";
 
 /// How many dxc runs go at once. Large sources need no serial pass: dxc peaks
@@ -300,7 +305,8 @@ fn replacements() {
     files.sort();
     std::fs::create_dir_all(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
     for dir in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152", "rt-counts", "rt-counts/heap-2097152",
-        "sun-leaves", "sun-leaves/heap-2097152", "night-leaves", "night-leaves/heap-2097152"] {
+        "sun-leaves", "sun-leaves/heap-2097152", "night-leaves", "night-leaves/heap-2097152",
+        "steady-light", "steady-light/heap-2097152", "steady-leaves", "steady-leaves/heap-2097152"] {
         drop_orphans(&sources, &out.join(dir));
     }
     let mut include = None;

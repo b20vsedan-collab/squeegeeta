@@ -142,7 +142,13 @@ static LAST: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 /// (`crate::rrraw`), which read render targets after their own passes, when shared memory may hold
 /// another's. Each then has a host copy of its own, at the cost of card memory.
 pub fn shared() -> bool {
-    !crate::rrraw::requested()
+    !crate::rrraw::requested() && !apart()
+}
+
+/// Squeegeeta: a diagnostics build that captures frames (`LARP_CAPTURE`) saves its targets at the frame's end, when shared
+/// memory holds another's: there too each has a copy of its own.
+fn apart() -> bool {
+    cfg!(feature = "diagnostics") && crate::capture::on()
 }
 
 /// The title made `object`, of host description `desc`, at `[address,

@@ -27,8 +27,8 @@ the descriptor heap layout.
 
 ## Programs a switch chooses (Squeegeeta)
 
-A source that names `LARP_SUN_LEAVES` or `LARP_NIGHT_LEAVES` is also compiled with that define, into the subdirectory of that
-name (`sun-leaves/`, `night-leaves/`); the variable of the same name set to `1` puts those programs over the folder's. A source with
+A source that names `LARP_SUN_LEAVES`, `LARP_NIGHT_LEAVES`, `LARP_STEADY_LIGHT` or `LARP_STEADY_LEAVES` (the two before it in one) is also compiled with that define, into the subdirectory of that
+name (`sun-leaves/`, `night-leaves/`, `steady-light/`, `steady-leaves/`); the variable of the same name set to `1` puts those programs over the folder's. A source with
 `LARP_CHOSEN_ALONE` in it has only that form: without the switch the title's own program runs. Compiled without the define, a
 source must give the same bytes as before it had one.
 

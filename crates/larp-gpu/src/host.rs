@@ -4790,45 +4790,25 @@ fn scratch_middle_tier_tradeoff_is_visible_for_escalating_lists() {
     assert_eq!(with_middle - without_middle, SCRATCH_MIDDLE);
 }
 
-#[inline]
-fn scratch_span<const ALIGN: u64>(used: u64, len: u64) -> std::ops::Range<u64> {
-    let start = used.next_multiple_of(ALIGN);
-    start..start + len
-}
-
-#[test]
-fn packed_words_do_not_overlap_an_aligned_cbv_or_run_past_the_chunk() {
-    let first = scratch_span::<4>(0, 4);
-    let second = scratch_span::<4>(first.end, 12);
-    let cbv = scratch_span::<256>(second.end, 256);
-    assert_eq!((first, second, cbv.clone()), (0..4, 4..16, 256..512));
-    assert_eq!(scratch_span::<4>(cbv.end, 4), 512..516);
-    assert_eq!(scratch_span::<4>(SCRATCH_FIRST - 4, 4).end, SCRATCH_FIRST);
-    assert!(scratch_span::<256>(SCRATCH_FIRST - 4, 256).end > SCRATCH_FIRST);
-}
-
 #[cfg(test)]
 #[test]
 #[ignore = "requires a D3D12 device and mapped scratch buffers"]
-fn table_words_pack_between_aligned_scratch_views() {
+fn scratch_views_share_a_chunk_on_256_byte_lines_until_it_is_full() {
     let list = host().expect("a D3D12 device").new_list().unwrap();
-    let (first, offset, _) = list.scratch_words(1).unwrap();
-    assert_eq!(offset, 0);
-    assert!(list.scratch_words(0).is_none());
-    assert!(list.scratch_words(usize::MAX).is_none());
-    let (second, offset, _) = list.scratch_words(3).unwrap();
-    assert_eq!(first.as_raw(), second.as_raw());
-    assert_eq!(offset, 4);
-
-    let (cbv, offset, gpu, _) = list.scratch_view(64).unwrap();
-    assert_eq!(cbv.as_raw(), first.as_raw());
-    assert_eq!((offset, gpu % 256), (256, 0));
-    // Keep the full CBV reservation. Leave one dword at the chunk's end.
-    let words = (SCRATCH_FIRST - 512 - 4) / 4;
-    assert_eq!(list.scratch_words(words as usize).unwrap().1, 512);
-    let (last, offset, _) = list.scratch_words(1).unwrap();
-    assert_eq!(last.as_raw(), first.as_raw());
-    assert_eq!(offset, SCRATCH_FIRST - 4);
+    let (first, offset, gpu, _) = list.scratch_view(4).unwrap();
+    assert_eq!((offset, gpu % 256), (0, 0));
+    // However few bytes the one before took, the next begins on a line.
+    for (len, at) in [(12, 256), (64, 512), (257, 768)] {
+        let (view, offset, gpu, _) = list.scratch_view(len).unwrap();
+        assert_eq!(view.as_raw(), first.as_raw());
+        assert_eq!((offset, gpu % 256), (at, 0));
+    }
+    // All but the chunk's last line, then that line.
+    let (view, offset, ..) = list.scratch_view(SCRATCH_FIRST - 1280 - 256).unwrap();
+    assert_eq!((view.as_raw(), offset), (first.as_raw(), 1280));
+    let (last, offset, ..) = list.scratch_view(1).unwrap();
+    assert_eq!((last.as_raw(), offset), (first.as_raw(), SCRATCH_FIRST - 256));
+    // Full: another chunk.
     let (next, offset, gpu, _) = list.scratch_view(1).unwrap();
     assert_ne!(next.as_raw(), first.as_raw());
     assert_eq!((offset, gpu % 256), (0, 0));
