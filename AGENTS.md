@@ -3000,6 +3000,10 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   **Answer: neither changes it** (the log has both flips; GI ultra by a frame reset). Instead of more guesses, **Testing > Save a frame with F7** (`FrameSave1`, off): the launcher builds `--profile diag --features diagnostics` into `target\diag` and sets
   `LARP_CAPTURE` to `launcher\frames`; F7 saves one frame: every target as a PNG (whole size now, was half) and `frame-<n>-ops.txt` with the programs in order. The targets are read at the frame's end, so in that build with a capture folder the pool's textures
   do not share memory (`poolheap::shared`, about 2.5 GB more of the card). Find the first target that has the specks, then its program.
+- **Third clip (00:07 on January 1, its end, 290.5 s; GI just put back ultra > high > medium): the specks are the indirect light from the screen probes.** Behind a truck that drives off, the revealed wall, grass and pavement are black but for a regular grid of
+  lit, blue-noise-edged dots some 50 output pixels (33 rendered) apart, which fills in within about half a second. So a pixel with no history takes its light from a probe picked with noise, and most probes there have none yet. The ring round the tyre is the same on a small
+  scale: road just revealed. Likely cure: where a pixel has no history, leave out probes without light and weigh the rest. The program is not identified yet (not in `shaders/replace`; the title's translation runs); the F7 frame is to name it.
+  More GI quality does not help (ultra tried), which fits.
 - Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
 - If it costs too much: eight angles the same way (`q < 4u`, `% 4u`, `1.0f / 8.0f`) are 0.040 and 0.0077.
 
