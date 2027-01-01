@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.4.1"
+local VERSION = "0.4.2"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -228,11 +228,44 @@ vise.exports.provide("realstuntz.state", function()
 end)
 
 ---- First person width -----------------------------------------------------------------------------
--- No native sets the game's own view and VISE only reads memory, so a launcher has to do it: it reads `realstuntz_fov` from our
--- saved file (.data/realstuntz.json), horizontal degrees at 16:9. Without one that does, this changes nothing.
-local WIDTHS = { "As It Is" }
+-- No native sets the game's own view and scripts cannot write memory. Our small VISE plugin (plugins/realstuntz_fov.asi) can, in any
+-- launcher: it is told how wide with the event "realstuntz.fov", and lets go by itself when it stops hearing from us.
+local WIDTHS = { "Game's Own" }
 for w = 80, 130, 5 do table.insert(WIDTHS, tostring(w)) end
 local function fov_at() return set.fov >= 80 and math.clamp(math.round((set.fov - 75) / 5) + 1, 2, #WIDTHS) or 1 end
+local fov_plugin, fov_said, fov_due, fov_repeat = false, 0, 0, 0
+vise.events.on("realstuntz.fov.here", function() fov_plugin = true end)
+
+local function pick_fov(w)
+    set.fov, fov_due = w, 0
+    changed()
+    if w == 0 or fov_plugin then return end
+    vise.events.emit("realstuntz.fov.hello")
+    vise.timer.after(1000, function()
+        if fov_plugin then return end
+        vise.log("RealStuntz: first person FOV needs realstuntz_fov.asi in VISE's plugins folder")
+        pcall(UI.notify, "First Person FOV needs realstuntz_fov.asi in VISE's plugins folder.")
+    end)
+end
+
+local function fov_tick(dt)
+    fov_due -= dt
+    fov_repeat -= dt
+    if fov_due > 0 or (set.fov == 0 and fov_said == 0) then return end
+    fov_due = 0.1
+    -- On the motorcycle, in the game's first person, and not in one of its film cameras.
+    local w = set.fov > 0 and bike and bike_ok and N.available() and call("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE", "->b") == true
+        and call("CAMERA::IS_CINEMATIC_CAM_RENDERING", "->b") ~= true and set.fov or 0
+    if w == fov_said and (w == 0 or fov_repeat > 0) then return end
+    fov_said, fov_repeat = w, 0.5
+    vise.events.emit("realstuntz.fov", w)
+end
+-- For other mods: the same as picking it on our page. 0 is the game's own.
+vise.exports.provide("realstuntz.set_fov", function(w)
+    if type(w) ~= "number" or (w ~= 0 and not (w >= 80 and w <= 130)) then return false end
+    pick_fov(w)
+    return true
+end)
 
 ---- Settings page: F3, or RealStuntz on the Mods page ----------------------------------------------
 local page, sliders
@@ -264,10 +297,8 @@ page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
         UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift. Turn Twelve O'Clock off first: only one of them can have the bike." }),
         UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
-        UI.choice("First Person FOV", WIDTHS, fov_at(), function(v)
-            set.fov = tonumber(v) or 0
-            save_due = 0.2
-        end, { desc = "How wide first person is in a vehicle. Works with the **SqueeGTA launcher**. As It Is leaves it to the launcher's own setting." }),
+        UI.choice("First Person FOV", WIDTHS, fov_at(), function(v) pick_fov(tonumber(v) or 0) end,
+            { desc = "How wide first person is on a motorcycle. Game's Own leaves it to the game, or to your launcher." }),
     } },
     { name = "Testing", rows = sliders },
     { name = "Log", rows = {
@@ -312,11 +343,11 @@ vise.on_tick(function(dt)
         if save_due <= 0 then
             save_due = nil
             vise.storage.set("settings", set)
-            vise.storage.set("realstuntz_fov", tostring(set.fov))
             vise.storage.set("feel4", tune)
         end
     end
     if I.just_pressed("F4") and not UI.busy() and N.available() then first_person() end
+    fov_tick(dt)
     addon_tick(dt)
     local up = B.is_up(state)
     if #queue > 0 and not up then vise.log(table.remove(queue, 1)) end

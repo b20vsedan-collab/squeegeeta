@@ -1090,7 +1090,6 @@ function Start-Game($s, [scriptblock]$Say) {
         LARP_AUDIO_VOLUME = $s.Volume
     }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train' -and $s.Wheelies -eq '1' -and $s.RealStuntz -ne '1' -and $s.StuntzMode -eq '1' -and $s.KneeDown -eq '1') { $env_.LARP_WHEELIE_VIEW_FILE = Join-Path (Get-SqStage $modsHome) 'bin\scripts\.data\TwelveOClock.json' }
-    if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealStuntz -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $env_.LARP_REALSTUNTZ_FILE = Join-Path (Get-SqStage $modsHome) 'bin\scripts\.data\realstuntz.json' }   # its page sets the width of first person (fov.rs)
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.TrueKeys -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqTrueKeysEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealFlorida -eq '1') { $env_.VISE_GAME_DIR = Split-Path -Parent $game }   # where VISE's picture loader finds data\ttdb
     if ($storyMods -and $s.VisfSolo -ne '1' -and $s.RealLogos -eq '1' -and $s.Engine2 -eq 'squeegeeta' -and $s.Pgo3 -ne 'train') { $t = Get-SqLogosEnv $modsHome; foreach ($k in $t.Keys) { $env_[$k] = $t[$k] } }

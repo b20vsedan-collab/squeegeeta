@@ -411,7 +411,7 @@ function Test-SqPackage([string]$Stage, [string]$Id) {
 }
 function Test-SqWheelies([string]$Stage) { (Test-SqPackage $Stage 'VISE') -and (Test-SqPackage $Stage 'Wheelies') }
 $script:sqStuntzFiles = 'bike_seats.luau', 'wheelie_pose_math.luau', 'wheelie_stance.luau'
-$script:sqRealStuntzFiles = 'realstuntz.luau', 'realstuntz_balance.luau'
+$script:sqRealStuntzFiles = 'realstuntz.luau', 'realstuntz_balance.luau', 'realstuntz_fov.asi'
 function Test-SqRealStuntz { -not @($script:sqRealStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\realstuntz\$_") }).Count }
 function Test-SqStuntz { -not @($script:sqStuntzFiles | Where-Object { -not (Test-Path -LiteralPath "$script:sqScripts\mods\stuntzmode\$_") }).Count }
 
@@ -1391,7 +1391,7 @@ function Set-SqModSession([string]$LauncherHome, [string]$Engine, [string]$GameD
     # What starts each of them: there while its switch is on. (Their data stays: nothing else reads it.)
     $starts = [ordered]@{
         Wheelies = @($(if ($Mods -contains 'Wheelies') { "$(& $payload 'Wheelies' 'TwelveOClock.luau')\TwelveOClock.luau" }), 'scripts\TwelveOClock.luau')
-        RealStuntz = @($script:sqRealStuntzFiles | ForEach-Object { "$script:sqScripts\mods\realstuntz\$_"; $(if ($_ -eq 'realstuntz.luau') { "scripts\$_" } else { "scripts\lib\$_" }) })
+        RealStuntz = @($script:sqRealStuntzFiles | ForEach-Object { "$script:sqScripts\mods\realstuntz\$_"; $(if ($_ -eq 'realstuntz.luau') { "scripts\$_" } elseif ($_ -like '*.asi') { "plugins\$_" } else { "scripts\lib\$_" }) })
         CustomRadio = @("$stage\radio\gta6-custom-radio.asi", 'plugins\gta6-custom-radio.asi')
         Dashboard = @("$script:sqScripts\dashboard\painel_carro.luau", 'scripts\painel_carro.luau')
         Emotes = @("$stage\emotes\vi_emotes.luau", 'scripts\vi_emotes.luau', "$stage\emotes\vi-emotes-pose.asi", 'plugins\vi-emotes-pose.asi')

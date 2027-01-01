@@ -77,7 +77,7 @@ function Invoke-SqCarFiles([string]$Engine, [object[]]$Say) {
     $ahead = Get-Item "$bin\scripts\lib\ui_kit.luau"; $ahead.LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(7)
     $s.RealStuntz = '1'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'no script dated in the future' (-not @(Get-ChildItem "$bin\scripts" -Recurse -Filter *.luau | Where-Object { $_.LastWriteTimeUtc -gt [DateTime]::UtcNow }).Count)
-    $ours = "$bin\scripts\realstuntz.luau", "$bin\scripts\lib\realstuntz_balance.luau"
+    $ours = "$bin\scripts\realstuntz.luau", "$bin\scripts\lib\realstuntz_balance.luau", "$bin\plugins\realstuntz_fov.asi"
     Check 'RealStuntz on: its scripts, Twelve O''Clock and StuntzMode away' (-not @($ours | Where-Object { -not (Test-Path $_) }).Count -and -not (Test-Path $twelve) -and -not (Test-Path "$bin\scripts\lib\wheelie_stance.luau"))
     $s.RealStuntz = '0'; [void](Use-SqMods $s $home_ $engine "$game\game.exe" "$t\data" $say)
     Check 'RealStuntz off: its scripts gone, Twelve O''Clock back' (-not @($ours | Where-Object { Test-Path $_ }).Count -and (Test-Path $twelve))
