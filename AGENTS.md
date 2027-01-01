@@ -3035,7 +3035,7 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   Output: `Downloads\SqueeGTA-Launcher-New-Bikes\SqueeGTA-Launcher-New-Bikes.zip` (1.1 GB: 636, RSV4, newest Fireblade).
 - Check: `scripts/tests/Test-VehiclePack.ps1`, and the real zip into a copy of the friend's December 30 set. **The button has not been pressed in the real launcher yet, and the friend has not installed the zip.**
 
-### Batch 246 - Stutter from VISE 1.2.6's file dates, not from Alpha (user, January 1: "stuttering and sluggish in alpha, doesnt feel as smooth")
+### Batch 247 - Stutter from VISE 1.2.6's file dates, not from Alpha (user, January 1: "stuttering and sluggish in alpha, doesnt feel as smooth")
 
 - Alpha's engine is Stable's: it differs in RealStuntz, launcher scripts and notes only. Settings equal but for the wheelie mods and `first_person`.
 - **Play logs:** 013758 and 014039 are the same Alpha commit (9cf9272a). 95th percentile of the frame times 33 ms in the first, 60 to 72 ms in the second and in 020752, the median 30 to 33 in all. Between them VISE went from its earlier version to 1.2.6 (its folder: 01:40:29).
