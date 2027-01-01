@@ -3064,3 +3064,10 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   **Why is not known:** they were told to change nothing, and their settings of the run before put through the same launcher (4d7cff08) come out with both off; the wheel does not change a closed list. So on Beta the button is at the top of the Testing tab too, and both are pink.
   What that log did say: no errors, 35.7 fps on average (34.8 the time before, other roads; the same by draws), 99% busy; the grain fix's program 0.52 ms a frame, 0.17 before it (+0.35 ms, ~1% of the frame). "no noticible issues".
 - The next test needs no new button: change `Set-TestRun`. `scripts/tests/Test-TestRun.ps1` holds the parts. **Not yet run in the game.**
+
+### Batch 247 - Stutter from VISE 1.2.6's file dates, not from Alpha (user, January 1: "stuttering and sluggish in alpha, doesnt feel as smooth")
+
+- Alpha's engine is Stable's: it differs in RealStuntz, launcher scripts and notes only. Settings equal but for the wheelie mods and `first_person`.
+- **Play logs:** 013758 and 014039 are the same Alpha commit (9cf9272a). 95th percentile of the frame times 33 ms in the first, 60 to 72 ms in the second and in 020752, the median 30 to 33 in all. Between them VISE went from its earlier version to 1.2.6 (its folder: 01:40:29).
+- **Cause:** 1.2.6's 49 library scripts are dated 09:13 that day (UTC unpacked as local), so until 09:13 VISE reads them again four times a second; vise.log: "perf hitch: severe", 28 to 34 ms, all of it vise-luau. The mods' folder is shared, so Stable had it too from then on.
+- `Set-SqScriptDates` (found and written by the RealStuntz session on Alpha) is on Stable with this. In a later play log look at the 95th percentile: near 33 to 38 ms again. **Seen: play-20270101-022528 (Alpha 4c6e1393): 95th percentile mostly 36 to 47 ms, one hitch line instead of 26; the user: "its all smooth again".**
