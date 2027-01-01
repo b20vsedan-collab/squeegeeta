@@ -17,7 +17,7 @@
 //   (0x3f88 and 0x7610) remain isolated in wave_flags[0..3] vs wave_flags[4..7] across one top-level
 //   threadgroup-uniform GroupMemoryBarrierWithGroupSync().
 // - 12-tap PCSS blocker search + penumbra rings (0x1d80..0x2558) re-rolled with [loop].
-// - The shadow map's edge is averaged over two or four angles a frame, not one (edge_pair), against flicker.
+// - The shadow map's edge is averaged over four or twelve angles a frame, not one (edge_pair), against grain.
 // - Contact-shadow depth march (0x3100..0x4688: Mode 0 12-step and Mode 1 4-step + wave exchange + 8-step)
 //   unified into two [loop] marches (steps 0..3 pre-barrier, steps 4..11 post-barrier).
 // - Interface: user data b0 space0 (8 dwords), t252/t253 space1, immediate samplers s0..s4 space0,
@@ -965,9 +965,6 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
                 uint frame_id = view_dword(raw_const(e_0_140, sh_0_140, 1520u), 0u);
                 float bn_raw = tex_array(e_0_5e0).Load(int4(uint3(px & 63u, py & 63u, 0u), 0)).x;
                 float jitter = fract_(fmad(0.618034f, float(frame_id & 0x3fu), bn_raw));
-                float turn = fsub(jitter, trunc_(jitter));
-                float j_sin = sin_turns(turn);
-                float j_cos = cos_turns(turn);
 
                 uint2 cascade_words = view_words2(cbv_at(e_1_e0, 136u));
                 bool use_cascade_fade = (cascade_words.x != 0u);
@@ -1250,11 +1247,13 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
 
                     // ---- The shadow map's edge (0x1cb0..0x2564) ----
                     // The title takes its few samples at one angle, another in each pixel and frame, and leaves the averaging
-                    // to the frames that follow. A pixel a moving car has just left or covered has no such frames, and the
-                    // edge of its shadow flickers there. So average angles a quarter turn apart in the frame itself: the
-                    // light, the width and the place of the edge stay the title's, only its noise goes. Two angles are
-                    // enough where they find nothing but light or nothing but shadow. The other two count on the same
-                    // terms, so that the mean over all angles is still the title's.
+                    // to the frames that follow. At speed there are no such frames, and a wide edge (a tree's shadow on a
+                    // wall) is grain. So average twelve angles in the frame itself: the light, the width and the place of the
+                    // edge stay the title's, only its noise goes. Two pairs a quarter turn apart look first, and are enough
+                    // where they find nothing but light or nothing but shadow.
+                    // Evenly spaced angles repeat every 1/12 turn: of a whole turn of noise only twelve times its value, cut
+                    // at 1, would count, which is no blue noise any more and hardly changes from frame to frame for some
+                    // counts (8: by a twentieth). So the noise turns them within that twelfth only.
                     if (!skip_pcss)
                         used_pcss = true;
                     ShadowEdge edge;
@@ -1268,23 +1267,27 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
                     edge.z_step = b_lo;
                     edge.wide = !skip_pcss;
                     edge.away = lit_side_m8;
-                    float sm_vis = 0.0f;
+                    float edge_sum = 0.0f;
+                    float edge_pairs = 0.0f;
+                    bool mixed = false;
+                    // Another pair looks first in each pixel and frame.
+                    uint first = min(uint(6.0f * fract_(7.0f * jitter + 0.37f * float(px & 63u) + 0.61f * float(py & 63u))), 5u);
                     [loop]
-                    for (uint q = 0u; q < 2u; ++q)
+                    for (uint q = 0u; q < 6u; ++q)
                     {
-                        // The angle and the dither of the depth bias are one number: turn both.
-                        float2 bias_q = float2(fract_(fadd(jitter, 0.25f * q)), fract_(fadd(jitter, 0.25f * q + 0.5f)));
+                        // In the order 0, 3, 1, 4, 2, 5. The angle and the dither of the depth bias are one number.
+                        float turn_q = (jitter + float((first + q * 3u + (q >> 1u)) % 6u)) * (1.0f / 12.0f);
+                        float2 bias_q = float2(turn_q, fract_(turn_q + 0.5f));
                         float2 z_q = fmad2(-slope_bias, fadd2(k_ang, bias_q), sm_z0);
                         float2 light_q;
-                        bool mixed = edge_pair(edge, q == 0u ? j_sin : j_cos, q == 0u ? j_cos : fneg(j_sin), z_q, light_q);
-                        float mean_q = fmul(0.5f, fadd(light_q.x, light_q.y));
-                        if (q == 0u)
-                            sm_vis = mean_q;
-                        else if (mixed)
-                            sm_vis = fmul(0.5f, fadd(sm_vis, mean_q));
-                        if (!mixed)
+                        if (edge_pair(edge, sin_turns(turn_q), cos_turns(turn_q), z_q, light_q))
+                            mixed = true;
+                        edge_sum += light_q.x + light_q.y;
+                        edge_pairs += 1.0f;
+                        if (q == 1u && !mixed)
                             break;
                     }
+                    float sm_vis = edge_sum / (2.0f * edge_pairs);
 
                     // ---- Colored shadow tint (0x2568..0x25b4) ----
                     float3 tint = float3(1.0f, 1.0f, 1.0f);

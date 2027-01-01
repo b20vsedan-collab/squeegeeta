@@ -2984,3 +2984,13 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   Open: how the revs sound, whether the title shifts while they are up, how the bike takes the gear again on release.
 - **First ride (user, January 1): "L1 is how the weapon wheel gets brought up".** The log had the clutch open; the wheel came up over it. Now off as well while the wheel is up: `OPEN_WHEEL_MENU` (the weapon wheel), `TOGGLE_HOLSTER`, `QUICK_EQUIP_ITEM`.
   **In `truekeys-bindings-dump.tsv` L1 has TWO codes, `3008` and `9`** (Batch 237 looked at the first only): look for both, and the same for other buttons. Not seen in the game yet.
+
+### Batch 242 - Grain in the sun's soft shadows (user, December 31: "prominent shadow issue ... grainyness ... especially at faster speeds")
+
+- **Seen in the clip of 23:05** (a tree's wide shadow on a white wall, 720p to 1080p, DLSS K, `taa` the title's own 2, camera shift right): speckle in the half shadow, another in each frame, in motion most.
+- **Cause:** `191ecaed66eea3b1` takes its samples at angles turned by blue noise. With four evenly spaced angles over a whole turn only four times the noise, cut at 1, counts: clumps, no blue noise. Batch 139's eight had it worse: between frames the
+  pattern moved by a twentieth only (8 x 0.618 = 4.94), so nothing averaged it. That may be why it looked worse to the user; `taa` was 0 then too.
+- **Now:** twelve angles, the noise turns them within a twelfth of a turn, another pair first in each pixel and frame; pixels where two pairs find only light or only shadow stop there. Simulated with the title's tables on leaf clumps: grain in one frame
+  0.076 to 0.030, after eight frames averaged 0.0256 to 0.0065, mean light nearer the title's than before (off by 0.001, was 0.006). Samples in a half-shadow pixel: 180, were 60; elsewhere 60, were 30.
+- Not covered: `ab5455fc6abb804f` (batch 139), and the two for checkerboarded 4K. **Not seen in the game; its frame cost is not measured.**
+- If it costs too much: eight angles the same way (`q < 4u`, `% 4u`, `1.0f / 8.0f`) are 0.040 and 0.0077.
