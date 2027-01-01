@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.4.3"
+local VERSION = "0.4.4"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -243,8 +243,8 @@ local function pick_fov(w)
     vise.events.emit("realstuntz.fov.hello")
     vise.timer.after(1000, function()
         if fov_plugin then return end
-        vise.log("RealStuntz: first person FOV needs realstuntz_fov.asi in VISE's plugins folder")
-        pcall(UI.notify, "First Person FOV needs realstuntz_fov.asi in VISE's plugins folder.")
+        vise.log("RealStuntz: first person FOV: realstuntz_fov.asi does not answer. It belongs in VISE's plugins folder; if it is there, this log says above why not")
+        pcall(UI.notify, "First Person FOV: realstuntz_fov.asi is missing or did not start. vise.log says why.")
     end)
 end
 
