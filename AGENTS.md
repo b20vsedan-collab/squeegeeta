@@ -2876,6 +2876,15 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - **Found on the way:** standing with one hand off, the wheel at 60 degrees or lower, the whole lean took the other hand out of reach on Lucia's measurements: no solution, and he would sit down. The lean is smaller there, and goes away if a pose fails.
 - **Not seen in the game.**
 
+### Batch 235 - Crash on a texture that is not loaded yet (user, December 31: "game crashed again though")
+
+- **`+0x17cf30f`, reading 0x18, 16:13, on the 636, 65 things streaming:** the title writes the texture list of a layered material (`+0x17cbb00`, up to 8 layers of 7). A slot that names no texture gets a stand-in of the title's; a texture that is named but has no view
+  (`texture+0x28` null: not loaded yet, or given back) is not checked for, and it reads through null. Not the poses: the last wheelie move had ended, and no mod code is in the stack.
+- **Fix:** `script_guard.rs`, the third null object: the slot's own stand-in goes there and the same read runs again, at all eight reads of that routine. Shows as one layer plain until the texture is in. Off with the rest by `LARP_SCRIPT_GUARD=0`.
+  Log: "script guard: ... textures not there yet replaced N times".
+- **Not known:** whose material it was, and why it was drawn without its texture. About 100 other routines of the title read views the same way; only this one has been seen to fail. If N is large in a log, look for the cause.
+- `opensix-mods.log` lists reads only at 1, 2, 4 ... 512: the last one before a crash says nothing about the crash.
+
 ## Batch 225 - Friend packs: installing one takes no other out (December 31)
 
 The user: a friend installed the CBR and lost the ZX-6R; "these installers should work regardless of if others are installed or not from me".

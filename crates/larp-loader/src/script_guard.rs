@@ -1,5 +1,6 @@
-//! Recovery from two null objects of the title: one in a script, one in the entity search (Series 1.0.2.1).
-//! On by default, as the alternative is a certain crash. `LARP_SCRIPT_GUARD=0` turns both off.
+//! Recovery from three null objects of the title: one in a script, one in the entity search, one in a layered
+//! material (Series 1.0.2.1). On by default, as the alternative is a certain crash. `LARP_SCRIPT_GUARD=0` turns
+//! all off.
 //!
 //! 1. Handle release (title+0x3de5030). A clean-up function of script 0x6c653e50 does, for each of two
 //!    handles, `d = this.data; if (!Equals(d.handle, 0)) { d.handle = 0; release(ref d.handle) }`. When it runs
@@ -9,6 +10,10 @@
 //! 2. Entity search (title+0x4aad563). The model lookup gave nothing and the search reads through it. It
 //!    leaves by its own "no match" exit, as its other filters do.
 //!
+//! 3. Layered material (title+0x17cbb00; Squeegeeta, a crash of 31 December). For each layer's seven textures
+//!    the title takes a stand-in of its own where the material names none, but not where it names one that has
+//!    no view yet (not loaded, or already given back): it reads through the null view. Its stand-in goes there.
+//!
 //! Each fault is checked against the title's live code, the registers its instructions leave and the script
 //! thread. Anything else, and a place that repeats without the title getting on, goes to the crash report.
 //! The handler only counts: [`script_guard_notice`] has a normal thread say it.
@@ -16,7 +21,7 @@
 //! The entity search answer is from the LinkoArts fork of larp, the interpreter's frame layout from
 //! clancy-larp by ka1qux (commits c1b11e4a1 and 14749f486, crates/clancy-loader/src/script_vm.rs and
 //! hooks.rs). Both are GPL-3.0-or-later. This file is VODKA's (skuza-oss/vodka 1d09592, GPL-3.0-or-later),
-//! with the reads of its script_report.rs.
+//! with the reads of its script_report.rs. The third is Squeegeeta's.
 
 use std::cell::Cell;
 use std::fmt;
@@ -93,13 +98,52 @@ const NO_MATCH: [u8; 21] = [
     0x41, 0x5f, 0xc3,
 ];
 
+/// The material's reads of a texture's place, `mov r,[r+18h]`: where, its four bytes, the register, and where the
+/// image keeps the stand-in the same slot gets when it names no texture.
+const VIEWS: [(usize, [u8; 4], View, usize); 8] = [
+    (0x17c_f2dc, [0x48, 0x8b, 0x50, 0x18], View::Rax, 0x9f3_61d0),
+    (0x17c_f30f, [0x48, 0x8b, 0x52, 0x18], View::Rdx, 0xa95_8678),
+    (0x17c_f32f, [0x48, 0x8b, 0x49, 0x18], View::Rcx, 0x9f3_61d0),
+    (0x17c_f370, [0x48, 0x8b, 0x52, 0x18], View::Rdx, 0xa95_8670),
+    (0x17c_f38f, [0x48, 0x8b, 0x52, 0x18], View::Rdx, 0xa95_8670),
+    (0x17c_f3af, [0x48, 0x8b, 0x52, 0x18], View::Rdx, 0xa95_8670),
+    (0x17c_f3cf, [0x48, 0x8b, 0x49, 0x18], View::Rcx, 0xa95_8670),
+    (0x17c_f3e5, [0x48, 0x8b, 0x49, 0x18], View::Rcx, 0xa95_8670),
+];
+/// The title's own loads of the three stand-ins, which say where they are kept.
+const STAND_INS: [(usize, [u8; 7]); 3] = [
+    (0x17c_f2bd, [0x48, 0x8b, 0x0d, 0x0c, 0x6f, 0x76, 0x08]),
+    (0x17c_f2fc, [0x48, 0x8b, 0x15, 0x75, 0x93, 0x18, 0x09]),
+    (0x17c_f35e, [0x48, 0x8b, 0x0d, 0x0b, 0x93, 0x18, 0x09]),
+];
+
+/// The register that holds the view.
+#[derive(Clone, Copy)]
+enum View {
+    Rax,
+    Rcx,
+    Rdx,
+}
+
+impl View {
+    fn of(self, ctx: &mut CONTEXT) -> &mut u64 {
+        match self {
+            Self::Rax => &mut ctx.Rax,
+            Self::Rcx => &mut ctx.Rcx,
+            Self::Rdx => &mut ctx.Rdx,
+        }
+    }
+}
+
 /// The mapped image, or 0 if it is not the known one or the guard is off.
 static GUARDED_BASE: AtomicUsize = AtomicUsize::new(0);
 
-/// What was answered so far: the first handle, the second, entity searches. Then the repeats given up on.
-static COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+/// What was answered so far: the first handle, the second, entity searches. Then the repeats given up on,
+/// and the textures without a view.
+static COUNTS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 const SEARCHES: usize = 2;
 const GIVEN_UP: usize = 3;
+const TEXTURES: usize = 4;
 
 /// Arms the recovery for the known image. Call before running title code, with the original title hash and
 /// mapped base.
@@ -123,7 +167,7 @@ fn has<const N: usize>(base: usize, rva: usize, code: [u8; N]) -> bool {
 }
 
 /// What the guard has done so far.
-pub(crate) struct Counts([u64; 4]);
+pub(crate) struct Counts([u64; 5]);
 
 /// The counts for a crash report, if the guard is on. No lock and no allocation.
 pub(crate) fn counts() -> Option<Counts> {
@@ -136,11 +180,12 @@ fn now() -> Counts {
 
 impl fmt::Display for Counts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let [first, second, searches, given_up] = self.0;
+        let [first, second, searches, given_up, textures] = self.0;
         write!(
             f,
             "script guard: handles of a missing object skipped {first} and {second} times, entity searches without \
-             a model answered {searches} times, repeats given up {given_up}"
+             a model answered {searches} times, repeats given up {given_up}, textures not there yet replaced \
+             {textures} times"
         )
     }
 }
@@ -148,7 +193,7 @@ impl fmt::Display for Counts {
 /// What a normal thread should log, if there is something new: each of the first eight of a kind, then each
 /// doubling. For one thread that asks now and then.
 pub fn script_guard_notice() -> Option<String> {
-    static SAID: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+    static SAID: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
     let counts = now();
     let new = |(said, &n): (&AtomicU64, &u64)| {
         let said = said.load(Ordering::Relaxed);
@@ -210,9 +255,27 @@ fn recover_for(
         }
         ctx.Rip = (base + NO_MATCH_RVA) as u64;
         Some(SEARCHES)
+    } else if address == 0x18 {
+        // The same read again, now through the stand-in: nothing to loop on.
+        let (view, stand_in) = stand_in(base, rva, ctx)?;
+        *view.of(ctx) = stand_in as u64;
+        Some(TEXTURES)
     } else {
         None
     }
+}
+
+/// The view of the stand-in for the slot whose texture has none, and the register it goes in.
+fn stand_in(base: usize, rva: usize, ctx: &mut CONTEXT) -> Option<(View, usize)> {
+    let &(at, code, view, kept) = VIEWS.iter().find(|v| v.0 == rva)?;
+    if *view.of(ctx) != 0 || !has(base, at, code) || !STAND_INS.iter().all(|&(at, code)| has(base, at, code)) {
+        return None;
+    }
+    let texture = word(base.checked_add(kept)?).filter(|&t| t != 0)?;
+    let found = word(texture.checked_add(0x28)?).filter(|&v| v != 0)?;
+    // It has to have a place itself, or the next read is the next fault.
+    word(found.checked_add(0x18)?).filter(|&place| place != 0)?;
+    Some((view, found))
 }
 
 /// Which handle the script was about to release, and the script's stack top without the load's address, which
@@ -559,6 +622,51 @@ mod tests {
             assert_eq!(run(|_, _| ()), None, "{at:#x}");
             image[at] ^= 1;
         }
+    }
+
+    #[test]
+    fn a_texture_without_a_view_gets_the_slots_stand_in() {
+        let mut image = vec![0u8; 0xa95_8680];
+        let (view, textures) = ([0usize, 0, 0, 0x27d1_0040], [[0usize; 6]; 3]);
+        let mut textures = textures;
+        let kept = [0x9f3_61d0, 0xa95_8678, 0xa95_8670];
+        for (texture, kept) in textures.iter_mut().zip(kept) {
+            texture[5] = view.as_ptr() as usize;
+            image[kept..][..8].copy_from_slice(&(texture.as_ptr() as usize).to_le_bytes());
+        }
+        for (at, code) in STAND_INS {
+            image[at..][..7].copy_from_slice(&code);
+            // What the load says itself: the next instruction's address and its displacement.
+            let to = at + 7 + u32::from_le_bytes(code[3..].try_into().unwrap()) as usize;
+            assert!(kept.contains(&to), "{to:#x}");
+        }
+        for (at, code, ..) in VIEWS {
+            image[at..][..4].copy_from_slice(&code);
+        }
+        let base = image.as_ptr() as usize;
+        for (at, _, register, _) in VIEWS {
+            let (record, mut ctx) = fault(base + at, 0x18);
+            assert_eq!(recover_for(base, &record, &mut ctx, Instant::now), Some(TEXTURES), "{at:#x}");
+            assert_eq!((ctx.Rip as usize, *register.of(&mut ctx) as usize), (base + at, view.as_ptr() as usize));
+            // Not a null view, or not this read.
+            let (record, mut ctx) = fault(base + at, 0x18);
+            *register.of(&mut ctx) = 0x40;
+            assert_eq!(recover_for(base, &record, &mut ctx, Instant::now), None);
+            let (record, mut ctx) = fault(base + at, 0x20);
+            assert_eq!(recover_for(base, &record, &mut ctx, Instant::now), None);
+            let (record, mut ctx) = fault(base + at + 4, 0x18);
+            assert_eq!(recover_for(base, &record, &mut ctx, Instant::now), None);
+        }
+        // Another build's code, and a stand-in that is not there yet itself.
+        let (record, mut ctx) = fault(base + 0x17c_f30f, 0x18);
+        image[0x17c_f30f] ^= 1;
+        assert_eq!(recover_for(base, &record, &mut ctx, Instant::now), None);
+        image[0x17c_f30f] ^= 1;
+        textures[1][5] = 0;
+        assert_eq!(recover_for(base, &record, &mut ctx, Instant::now), None);
+        assert_eq!(ctx.Rdx, 0);
+        textures[1][5] = view.as_ptr() as usize;
+        assert_eq!(recover_for(base, &record, &mut ctx, Instant::now), Some(TEXTURES));
     }
 
     #[test]

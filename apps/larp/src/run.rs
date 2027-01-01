@@ -248,7 +248,7 @@ pub fn run(
     }
     drop(original);
     larp_loader::report_crashes();
-    // Two null objects that end story missions (`larp_loader::script_guard`). The handler only counts; a thread of
+    // Three null objects that end the game (`larp_loader::script_guard`). The handler only counts; a thread of
     // our own says it.
     if std::env::var("LARP_SCRIPT_GUARD").is_ok_and(|v| matches!(v.trim(), "0" | "off")) {
         tracing::info!("script guard: off (LARP_SCRIPT_GUARD)");
