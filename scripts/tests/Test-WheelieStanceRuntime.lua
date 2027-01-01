@@ -951,6 +951,9 @@ for _,view in ipairs({false,true}) do
   assert(off(o,"R_Hand")<.02 and off(o,"R_Foot")<.02 and off(o,"ROOT")<.01 and M.angle(o.Head.q,ref.Head.q)<5,string.format("more than his arm, leg and back moved: hand %.3f foot %.3f root %.3f head %.1f at %d",off(o,"R_Hand"),off(o,"R_Foot"),off(o,"ROOT"),M.angle(o.Head.q,ref.Head.q),n)) end)
  assert(boot and hand and boot<hand and has("GRAB THE BARS"),"hand off before the boot holds: "..tostring(boot).." "..tostring(hand))
  assert((backs or 0)>200,"his back stays still")
+ -- A loose shirt follows only while the player's program hears of the pose, in either view.
+ local function heard(what) follow(60,function() assert(storage.sq_wheelie_view,"the clothes do not hear of the "..what) end);if not view then assert(storage.sq_wheelie_view:match("^%-?0%.00000,%-?0%.00000,%-?0%.00000,.*r0%.00,h"),"a view asked for in third person") end end
+ heard("one hander")
  local out,low=0,0;follow(420,function(o) out=math.max(out,-(o.L_Hand.p[1]-o.L_UpperArm.p[1]));low=math.min(low,rel(o,"L_UpperArm","L_Hand",up))
   assert(M.length(M.sub(o.Watch_Root.p,M.worldof(o.L_Forearm,watchOffset).p))<.06,"the watch left the wrist") end)
  local arm=M.length(rig.loc.L_Forearm.p)+M.length(rig.loc.L_Hand.p)
@@ -960,9 +963,11 @@ for _,view in ipairs({false,true}) do
  crossPressed=true;local back,down;n=0
  follow(120,function(o) n=n+1;if off(o,"L_Hand")<.01 and not back then back=n end;if off(o,"L_Foot")<.02 and not down then down=n end end)
  assert(back and down and back<=down and not next(activeRows),"boot back before the hand")
+ assert(view or not storage.sq_wheelie_view,"still told of a pose with both hands on")
  print(string.format("one hander seated: boot down after %.2f s, hand off after %.2f s; back on after %.2f, boot after %.2f",boot/60,hand/60,back/60,down/60))
  -- Both hands.
  stickPressed=true;follow(150);local o=now();assert(off(o,"L_Hand")>.2 and off(o,"R_Hand")>.2 and rel(o,"R_UpperArm","R_Hand",up)>.7*arm and -(o.L_Hand.p[1]-o.L_UpperArm.p[1])>.8*arm,"not a no hander")
+ heard("no hander")
  -- Standing up from it: hands and boot first.
  squarePressed=true;follow(200);assert(has("SIT DOWN") and has("FLAMINGO") and not has("NO HANDER") and has("ONE HANDER"),"no way up from the no hander")
  local feet={L=now().L_Foot.p,R=now().R_Foot.p}

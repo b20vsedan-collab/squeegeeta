@@ -1,4 +1,4 @@
-//! Three holes in the title's texture streaming, closed.
+//! Four holes in the title's texture streaming, closed.
 //!
 //! A big texture is loaded in parts, coarse to fine. The title keeps lists
 //! of textures that want another number of parts than they had. Every tick
@@ -25,11 +25,18 @@
 //!   the places now. A place is 16 bytes, and the one array sized after it
 //!   (`SLOTS`, the pool and 4096 more) reads its size from the pool.
 //!
+//! - **A list goes round in a circle.** The entries are linked both ways by
+//!   their numbers. With a wrong link the walk never ends: the title stood
+//!   still in it, at `+0x4f9a470`, until its own watchdog ended it 30 s later
+//!   (seen 31 December). Who spoils the link is not known; a list shorter than
+//!   its count may be the same damage. Each list is looked through before it
+//!   is walked now, and put together again if a link is wrong ([`mend`]).
+//!
 //! How often each happened, and how full the pool got, goes to the log, so a report says if they matter.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-use larp_loader::callhook;
+use larp_loader::callhook::{self, Regs};
 
 /// The first build whose places are known, 1.0.2.1 (as in `fov`).
 const BUILD_1_0_2_1: &str = "b99f876b74d4a77f";
@@ -57,6 +64,17 @@ const POOL: usize = 0x98D26A0;
 /// The most places: a texture's number is 16 bits wide, and 4096 more slots than places are made.
 const MOST_PLACES: u32 = 0xE000;
 
+/// The lists' ends: first and last entry of each (numbers from 1, 0 none), 2 bytes each.
+const ENDS: usize = 0x98D26A8;
+/// The four calls that walk a list `(count, batch, list, _)`, and the walk.
+const WALKS: [usize; 4] = [0x1B2C36, 0x1B2C4D, 0x1B2C64, 0x1B2C7B];
+const WALK: usize = 0x4F9A3D0;
+/// The call that gives back the textures on list 4 `()`, and what it calls.
+const CLEARS: usize = 0x1B2B37;
+const CLEAR: usize = 0x5074180;
+
+static BASE: AtomicUsize = AtomicUsize::new(0);
+static MENDED: AtomicU32 = AtomicU32::new(0);
 static TITLES_PLACES: AtomicU32 = AtomicU32::new(0);
 static UP_TO_DATE: AtomicU32 = AtomicU32::new(0);
 static SHORT: AtomicU32 = AtomicU32::new(0);
@@ -106,6 +124,113 @@ fn places_doubled(wanted: usize) -> Vec<u8> {
     c
 }
 
+/// The pool of open textures as the lists see it. An entry, 16 bytes: the
+/// number before it (+0) and after it (+2), and in the top three bits of the
+/// word at +4 the list it is on (5: none).
+struct Pool {
+    entries: *mut u8,
+    places: u32,
+    /// A bit for each place, 1 while it is taken.
+    used: *const u8,
+}
+
+impl Pool {
+    fn holds(&self, n: u16) -> bool {
+        n != 0 && u32::from(n) <= self.places
+    }
+    /// # Safety
+    /// `n` is held ([`Self::holds`]) and the pool is the title's, or whole.
+    unsafe fn at(&self, n: u16, offset: usize) -> *mut u16 {
+        // SAFETY: the caller's.
+        unsafe { self.entries.add((usize::from(n) - 1) * 16 + offset).cast::<u16>() }
+    }
+    /// # Safety
+    /// As [`Self::at`].
+    unsafe fn is_on(&self, n: u16, list: u8) -> bool {
+        let i = usize::from(n) - 1;
+        // SAFETY: the caller's.
+        unsafe { self.at(n, 6).read_volatile() >> 13 == u16::from(list) && self.used.add(i / 8).read_volatile() >> (i % 8) & 1 == 1 }
+    }
+}
+
+/// Looks through a list (`ends`: its first and last) and, if a link is wrong, puts it together
+/// again: what can be reached from its start, in that order, then whatever else says it is on
+/// it. Says if it had to.
+///
+/// A list in which every entry names the one it was reached from, and the first names none, has
+/// no circle, so the look ends.
+///
+/// # Safety
+/// `pool` and `ends` are the title's (or whole), and nobody else changes the lists meanwhile.
+unsafe fn mend(pool: &Pool, ends: *mut u16, list: u8) -> bool {
+    // SAFETY: the caller's; every number is checked before it is used.
+    unsafe {
+        let (first, last) = (ends.read_volatile(), ends.add(1).read_volatile());
+        let (mut before, mut n) = (0, first);
+        while pool.holds(n) && pool.at(n, 0).read_volatile() == before && pool.is_on(n, list) {
+            before = n;
+            n = pool.at(n, 2).read_volatile();
+        }
+        if n == 0 && before == last {
+            return false;
+        }
+        let mut kept = Vec::new();
+        let mut seen = vec![false; pool.places as usize + 1];
+        n = first;
+        while pool.holds(n) && !seen[usize::from(n)] && pool.is_on(n, list) {
+            seen[usize::from(n)] = true;
+            kept.push(n);
+            n = pool.at(n, 2).read_volatile();
+        }
+        // A place on list 4 may be one just taken, which still says so from its last use.
+        if list < 4 {
+            let all = 1..=u16::try_from(pool.places).unwrap_or(u16::MAX);
+            kept.extend(all.filter(|n| !seen[usize::from(*n)] && pool.is_on(*n, list)));
+        }
+        for (i, n) in kept.iter().enumerate() {
+            pool.at(*n, 0).write_volatile(if i == 0 { 0 } else { kept[i - 1] });
+            pool.at(*n, 2).write_volatile(kept.get(i + 1).copied().unwrap_or(0));
+        }
+        ends.write_volatile(kept.first().copied().unwrap_or(0));
+        ends.add(1).write_volatile(kept.last().copied().unwrap_or(0));
+    }
+    true
+}
+
+fn mend_titles(list: u8) {
+    let base = BASE.load(Ordering::Acquire);
+    if base == 0 || list > 4 {
+        return;
+    }
+    // SAFETY: the title's own places; it holds its lock of the lists' walk around these calls.
+    unsafe {
+        let pool = ((base + POOL) as *const usize).read_volatile();
+        if pool == 0 {
+            return;
+        }
+        let pool = Pool {
+            entries: (pool as *const *mut u8).read_volatile(),
+            places: ((pool + 0xC) as *const u32).read_volatile(),
+            used: ((pool + 0x28) as *const *const u8).read_volatile(),
+        };
+        if !pool.entries.is_null() && !pool.used.is_null() && mend(&pool, ((base + ENDS) as *mut u16).add(usize::from(list) * 2), list) {
+            MENDED.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Before a list is walked: `r8b` its number.
+unsafe extern "C" fn walking(regs: *mut Regs) {
+    // SAFETY: `callhook`'s saved registers.
+    let list = unsafe { (*regs).r8 as u8 };
+    let _ = std::panic::catch_unwind(|| mend_titles(list));
+}
+
+/// Before the textures on list 4 are given back.
+unsafe extern "C" fn clearing(_regs: *mut Regs) {
+    let _ = std::panic::catch_unwind(|| mend_titles(4));
+}
+
 /// Closes the holes, if the image is build 1.0.2.1 (`blake3_hex`).
 ///
 /// # Safety
@@ -133,9 +258,24 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
     if let Err(e) = unsafe { callhook::replace_code(base + POOL_SIZE, &POOL_SIZE_BYTES, &places) } {
         tracing::warn!(error = %e, "texture streaming: the list of open textures keeps the title's size");
     }
+    // SAFETY: as above.
+    let walks = unsafe {
+        WALKS
+            .iter()
+            .try_for_each(|site| callhook::redirect_call(base + site, base + WALK, walking))
+            .and_then(|()| callhook::redirect_call(base + CLEARS, base + CLEAR, clearing))
+    };
+    match walks {
+        Ok(()) => {
+            BASE.store(base, Ordering::Release);
+            tracing::info!("texture streaming: the lists are looked through before each walk");
+        }
+        Err(e) => tracing::warn!(error = %e, "texture streaming: lists not looked through; one that goes round in a circle stops the title"),
+    }
     let watch = std::thread::Builder::new().name("texstream".into()).spawn(move || {
         let mut most = 0;
         let mut told = (0u32, 0u32);
+        let mut told_mended = 0;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             let now = (UP_TO_DATE.load(Ordering::Relaxed), SHORT.load(Ordering::Relaxed));
@@ -143,6 +283,11 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
             if now.1 != told.1 || now.0 > told.0.saturating_mul(2) {
                 tracing::info!(up_to_date = now.0, short_lists = now.1, "texture streaming: requests passed over so far");
                 told = now;
+            }
+            let mended = MENDED.load(Ordering::Relaxed);
+            if mended > told_mended * 2 {
+                tracing::warn!(mended, "texture streaming: a list with a wrong link was put together again");
+                told_mended = mended;
             }
             // SAFETY: the title's own place for the pool's address, mapped for as long as it runs.
             let pool = unsafe { ((base + POOL) as *const usize).read_volatile() };
@@ -178,6 +323,47 @@ mod tests {
             std::ptr::copy_nonoverlapping(code.as_ptr(), page.cast::<u8>(), code.len());
             page as usize
         }
+    }
+
+    /// Eight places, all taken but the last; `links` are (before, after, list) from place 1 on.
+    fn mended(links: &[(u16, u16, u16)], first: u16, last: u16) -> (bool, Vec<u16>, [u16; 2]) {
+        let mut entries = vec![[0u16; 8]; 8];
+        for e in &mut entries {
+            e[3] = 5 << 13;
+        }
+        for (e, (before, after, list)) in entries.iter_mut().zip(links) {
+            (e[0], e[1], e[3]) = (*before, *after, list << 13 | 0x123);
+        }
+        let used = [0x7Fu8];
+        let mut ends = [first, last];
+        let pool = Pool { entries: entries.as_mut_ptr().cast(), places: 8, used: used.as_ptr() };
+        // SAFETY: whole, and ours alone.
+        let (did, again) = unsafe { (mend(&pool, ends.as_mut_ptr(), 1), mend(&pool, ends.as_mut_ptr(), 1)) };
+        assert!(!again, "still wrong");
+        let (mut order, mut n) = (vec![], ends[0]);
+        while n != 0 {
+            order.push(n);
+            n = entries[usize::from(n) - 1][1];
+        }
+        assert!(entries.iter().zip(links).all(|(e, l)| e[3] == l.2 << 13 | 0x123));
+        (did, order, ends)
+    }
+
+    #[test]
+    fn a_list_in_order_is_left_alone_and_one_in_a_circle_put_together() {
+        assert_eq!(mended(&[(0, 3, 1), (3, 0, 1), (1, 2, 1)], 1, 2), (false, vec![1, 3, 2], [1, 2]));
+        assert_eq!(mended(&[], 0, 0), (false, vec![], [0, 0]));
+        // 1, 3, 2 and back to 3.
+        assert_eq!(mended(&[(0, 3, 1), (3, 3, 1), (1, 2, 1)], 1, 2), (true, vec![1, 3, 2], [1, 2]));
+        // An entry that names itself, and one nobody names.
+        assert_eq!(mended(&[(1, 1, 1), (0, 0, 1)], 1, 1), (true, vec![1, 2], [1, 2]));
+        // On into an entry of another list: that one keeps its own links.
+        assert_eq!(mended(&[(0, 2, 1), (1, 3, 2), (2, 0, 1)], 1, 3), (true, vec![1, 3], [1, 3]));
+        // An empty start with an end, a number there is no place for, a place given back.
+        assert_eq!(mended(&[(0, 0, 1)], 0, 1), (true, vec![1], [1, 1]));
+        assert_eq!(mended(&[(0, 900, 1)], 1, 1), (true, vec![1], [1, 1]));
+        let free = [(0, 8, 1), (0, 0, 5), (0, 0, 5), (0, 0, 5), (0, 0, 5), (0, 0, 5), (0, 0, 5), (1, 0, 1)];
+        assert_eq!(mended(&free, 1, 8), (true, vec![1], [1, 1]));
     }
 
     #[test]

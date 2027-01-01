@@ -319,6 +319,15 @@ local function publish(delta,level)
         lastCamera=nil;lastWrite=clock
     end
 end
+-- Nothing to ask of the view while seated. But with a hand or the boot off, his arms, leg and
+-- back are ours: unless the player's program hears of that, a loose shirt stays on the game's
+-- own rider, sleeves at the grips (the same as in the poses, see clothes.rs).
+function guard.hush()
+    if rig and not state.landing and (guard.brace>0 or guard.g>0) then
+        signalStand(false);eyeLevel=nil;viewRaw=nil;viewRate=nil
+        publish(v(0,0,0),0)
+    else publish(nil) end
+end
 -- Where the game's first-person camera sits on the bike. It is NOT at the rider's
 -- eyes: about 18 cm behind the seated head, fixed to the bike, so a wheelie turns
 -- it down behind the screen. Measured in first person; that spot until then. The
@@ -886,7 +895,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
             eyesIn=0;guard.seen=true;eyeLevel=nil;viewRaw=nil;viewRate=nil
             viewDue=nil;cameraBase(f,basisBefore,dt,true);signalStand(false)
             publish(v(0,0,0),levelled)
-        elseif head then viewOut(f,basisBefore,fitting and dt*3 or dt,head) elseif not (viewFP and fitting) then publish(nil) end
+        elseif head then viewOut(f,basisBefore,fitting and dt*3 or dt,head) elseif not (viewFP and fitting) then guard.hush() end
         viewTick=viewTick and head~=nil
     elseif cameraEnabled and not (rig and rig.ref) and levelled>0 and not viewDue and firstPerson() then
         eyesIn=0
@@ -1141,7 +1150,7 @@ local function tick(dt,b,kind,enabled,uiOpen,assistUp,cameraEnabled,targetPitch)
     end
     if not state.active and not state.landing then reset(true);return end
     if state.k+state.s+state.x<=0 then
-        if not cameraEnabled then publish(nil) end
+        if not cameraEnabled then guard.hush() end
         state.recoveryLimit=nil
         lastSolved=nil;solveFailAt=nil;lastPoseWeight=0;settledAt=nil;poseReadback=nil;contactFailures=0
         if (guard.brace>0 or guard.g>0) and rig and not state.landing then guard.sendSeated(p,f,hands,pitch)
