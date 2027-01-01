@@ -2790,7 +2790,7 @@ The user: "seperate my addon from the wheelies mod ... include my mod with in my
 - `guard.limb` holds the springs, `guard.react` what the body does; both end 1.5 s after the last move. The heaviest frame in the test: 89,100 of 90,000 (VISE stops at 120,000): the next addition needs savings first.
 - **Not seen in the game.**
 
-### Batch 236 - StuntzMode: L1 / LB is a move's while the wheel is up (user, December 31; the first move NOT built, waits for the user's reference)
+### Batch 237 - StuntzMode: L1 / LB is a move's while the wheel is up (user, December 31; the first move NOT built, waits for the user's reference)
 
 - The user: "take over the LB/L1 key from gun/shooting but only while the wheel is up ... another move option slot for each position". First move, sitting: **the left hand drags on the ground**. Knee, standing, spreader: slot open, the user names the moves.
   This replaces "L1 stays aim" of Batch 224.
