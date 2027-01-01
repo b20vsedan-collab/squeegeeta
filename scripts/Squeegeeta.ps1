@@ -885,6 +885,7 @@ function Get-Vodka([scriptblock]$Say) {
 # The Mods and Cars tabs' (the Trainer has them too since 12-30, beside its own mods).
 $storyMods = (Split-Path $modsHome -Leaf) -eq 'launcher'
 . (Join-Path $here 'scripts\StoryMods.ps1')
+. (Join-Path $here 'scripts\VehiclePack.ps1')   # new cars and bikes from a zip (Cars tab)
 . (Join-Path $here 'scripts\TrueKeysTab.ps1')
 
 function Start-Game($s, [scriptblock]$Say) {
