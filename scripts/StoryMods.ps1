@@ -1812,7 +1812,7 @@ function Add-SqCarsPage($Settings) {
     $script:modLogos = New-Combo @((Item 'Off: the game''s own badges' '0'), (Item 'On: cars left on Default' '1')) $Settings.RealLogos
     $script:modLogos.Width = 210; $script:modLogos.Location = New-Object System.Drawing.Point(140, 47)
     $ln = New-Object System.Windows.Forms.Label
-    $ln.Text = 'Real makers'' badges on the game''s own cars. Modded ones are left alone.'; $ln.ForeColor = $muted; $ln.AutoSize = $true; $ln.Location = New-Object System.Drawing.Point(366, 51)
+    $ln.Text = 'Makers'' badges on cars left on Default.'; $ln.ForeColor = $muted; $ln.AutoSize = $true; $ln.Location = New-Object System.Drawing.Point(366, 51)
     foreach ($c in $ll, $script:modLogos) {
         $c.Tag = [string[]]@('Real logos', "The makers' own badges and stickers on every vehicle left on Default below, also with Modded cars off. By robin00795, 1.9. Names in menus stay the game's. Motorcycles take their badges from pictures all vehicles share. The first Play with it on downloads 0.3 GB, makes the logos from your own game files in about a minute and uses 5 GB of disk. It needs the modded cars' files too (3.6 GB, once).")
         $c.Add_MouseEnter($showAbout)
@@ -1825,7 +1825,12 @@ function Add-SqCarsPage($Settings) {
         $c.Tag = [string[]]@('Modded cars', "Off keeps your picks but plays with the game's own cars. The first Play with a pick downloads the car loader and its data (3.6 GB, once). If a car looks wrong, set it back to Default.")
         $c.Add_MouseEnter($showAbout)
     }
-    $bar.Controls.AddRange(@($l, $script:modCars, $script:modCarCount, $none, $ll, $script:modLogos, $ln))
+    $zipIn = New-Object System.Windows.Forms.Button
+    $zipIn.Text = 'Install vehicles zip'; $zipIn.Width = 170; $zipIn.Height = 29; $zipIn.Location = New-Object System.Drawing.Point(666, 46)
+    $zipIn.Tag = [string[]]@('Install vehicles zip', 'New cars and bikes from a zip made for this launcher, like SqueeGTA-Launcher-New-Bikes.zip. Pick the zip as it is, no need to extract it. They then show up on this page. Zips made for other launchers or mod tools are not taken.')
+    $zipIn.Add_MouseEnter($showAbout)
+    $zipIn.Add_Click({ Start-SqVehicleZip })
+    $bar.Controls.AddRange(@($l, $script:modCars, $script:modCarCount, $none, $zipIn, $ll, $script:modLogos, $ln))
     $script:modCarPicks = [ordered]@{}
     foreach ($kind in $table | Select-Object -ExpandProperty Kind -Unique) {
         $p = New-Object System.Windows.Forms.TabPage
@@ -1856,6 +1861,34 @@ function Add-SqCarsPage($Settings) {
         Show-SqCarCount
     })
     Show-SqCarCount
+}
+# The Cars tab's button: pick a zip, put it in, ask about its picks, and the launcher opens again with them.
+function Start-SqVehicleZip {
+    $script:startupTouched = $true; $title = 'Install vehicles zip'
+    $tell = { param($t, $icon = 'Information') [void][Windows.Forms.MessageBox]::Show($form, $t, $title, 'OK', $icon) }
+    if ($script:run -or (Get-Process squeegta, larp, game_scarlett_master -ErrorAction SilentlyContinue)) { & $tell 'The game is running. Close it first, then try again.'; return }
+    if ($script:sqSetup) { & $tell 'The mods are still downloading. Try again when they are done.'; return }
+    $pick = New-Object Windows.Forms.OpenFileDialog
+    $pick.Title = 'Pick the vehicles zip'; $pick.Filter = 'Vehicles zip (*.zip)|*.zip'; $pick.InitialDirectory = Get-SqDownloads
+    if ($pick.ShowDialog($form) -ne 'OK') { return }
+    if ($script:startupTimer) { $script:startupTimer.Stop() }
+    $pack = $null; $form.Enabled = $false
+    try {
+        & $say 'Checking the zip...'
+        $pack = Open-SqVehiclePack $pick.FileName
+        Save-Settings (Get-Chosen)
+        $new = Install-SqVehiclePack $pack $dataRoot $say { [Windows.Forms.Application]::DoEvents() }
+        $picked = $false
+        if (Test-SqVehicleAsk $pack $dataRoot) {
+            $picked = [Windows.Forms.MessageBox]::Show($form, $pack.Info.question, $title, 'YesNo', 'Question') -eq 'Yes'
+            if ($picked) { Set-SqVehiclePicks $pack $dataRoot }
+        }
+        if (-not $new -and -not $picked) { & $say 'These vehicles were in already.'; & $tell 'These vehicles were in already.'; return }
+        & $tell "The new vehicles are in. The launcher opens again now.$(if (-not $picked) { ' Pick them on the Cars tab.' })"
+        $script:reloadAfter = $true
+    } catch { & $say $_.Exception.Message; & $tell $_.Exception.Message 'Warning' }
+    finally { Close-SqVehiclePack $pack; $form.Enabled = $true }
+    if ($script:reloadAfter) { $form.Close() }
 }
 function Get-SqCarChoice { @($script:modCarPicks.Keys | Where-Object { $script:modCarPicks[$_].SelectedItem.Value } | ForEach-Object { "$_=$($script:modCarPicks[$_].SelectedItem.Value)" }) -join ',' }
 function Show-SqCarCount {

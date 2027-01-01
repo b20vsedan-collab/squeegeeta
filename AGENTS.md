@@ -3041,3 +3041,13 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
   trees 1.3; sky 1.2; structures for rays 0.7. **No one thing stands out:** no single setting above frame generation gives more than ~2 ms. The leaf shadow programs are not among the heavy ones.
 - Odd: a 5080 should be far ahead of the user's 3080, which gets ~33 fps with 1280x720 drawn (here 1728x720, plus Ray Reconstruction and 3x). The log does not say the card's clock, power draw or bus width, so a card held back is neither shown nor ruled out.
 - **Stable merged in here (user, January 1: the friend sees the same specks): "Grain in shaded areas" (Batch 242) with both steps, on by default.** Their program 34fb51b8a0312e82 runs with Ray Reconstruction on too (`night-leaves` in the log, now `steady-leaves`), 0.17 ms before: compare in the next log. Not seen with Ray Reconstruction yet.
+
+### Batch 245 - New cars and bikes to a friend: a zip and a button (user, January 1)
+
+- The user: the friend does not see the new 636. Model files are never in the repository, so neither Stable nor Beta brings them; the friend's set was the one of `SqueeGTA-Launcher.zip` (December 30). "build some sort of 'install' button thats on the cars page somewhere, where we can feed
+  my launcher pre-formed zips from you ... totally fine if its only compatible with my launcher too".
+- **Cars tab, `Install vehicles zip`** (`Start-SqVehicleZip` in StoryMods.ps1, the work in `scripts/VehiclePack.ps1`). The zip's `Install.cmd` carries a copy of the same file, for a launcher without the button. Only `kind` `squeegeeta-vehicles`; seven known file names, each by SHA-256; nothing of a zip is run.
+  Everything or nothing, the old set stays as `own-cars-before-<time>`. On a test it goes into Stable's kept set too, or the vehicles would be gone after the switch back. Refused while the game runs, and for a zip that lacks a vehicle the PC has (`retired` names those dropped on purpose).
+- **For each new vehicle from now on:** `scripts/car-tools/vehicle-update/Make-VehicleUpdate.ps1` with a `spec.json` (title, question, picks, retired, readme). Always the whole set. `instead` is the vehicle a pick replaces; every other choice of the friend stays. Work folder `SqueeGTA\vehicle-update`.
+  Output: `Downloads\SqueeGTA-Launcher-New-Bikes\SqueeGTA-Launcher-New-Bikes.zip` (1.1 GB: 636, RSV4, newest Fireblade).
+- Check: `scripts/tests/Test-VehiclePack.ps1`, and the real zip into a copy of the friend's December 30 set. **The button has not been pressed in the real launcher yet, and the friend has not installed the zip.**
