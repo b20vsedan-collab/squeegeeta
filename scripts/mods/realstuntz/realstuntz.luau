@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.4.4"
+local VERSION = "0.5.0"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -89,12 +89,18 @@ local function read(v)
     }
 end
 
+-- A key is all or nothing, and all the gas loops: held it builds up in about half a second, so tapping it is half gas.
+local key_gas = 0
+local function gas_key(dt)
+    key_gas = I.is_down("W") and math.min(1, math.max(0.4, key_gas + 1.2 * dt)) or math.max(0, key_gas - 4 * dt)
+end
+
 local function controls()
     if I.pad_connected() then
         return { back = -I.pad_axis("LY"), steer = I.pad_axis("LX"), gas = I.pad_axis("RT"), brake = I.pad_axis("LT") }
     end
     local function key(k) return I.is_down(k) and 1 or 0 end
-    return { back = key("CTRL") - key("SHIFT"), steer = key("D") - key("A"), gas = key("W"), brake = key("S") }
+    return { back = key("CTRL") - key("SHIFT"), steer = key("D") - key("A"), gas = key_gas, brake = key("S") }
 end
 
 -- Turn the bike: the front about level sideways, turning about straight up, leaning about the way ahead. (World axes, seen in the game.)
@@ -126,11 +132,11 @@ local function ride_log(b, angle, c, i, was_up, dt)
         log_due -= dt
         if log_due > 0 then return end
         log_due = 0.03 -- every frame up to 30 a second: how turning and leaning mix is worked out from this
-        -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve
+        -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve, how hard the gas pushes it over
         local o = state.told
-        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.0f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s", state.up_time, angle, state.aim, i.rate,
+        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.0f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s %.2f", state.up_time, angle, state.aim, i.rate,
             o and o.pitch or i.rate, state.front or 0, o and o.yaw or i.turn, i.turn, o and o.lean or i.lean_rate, i.lean_rate, state.trim or 0, b.speed * 2.23694,
-            c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or ""))
+            c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or "", state.over or 0))
     end
 end
 local function log_end(why)
@@ -284,6 +290,7 @@ sliders = {
     slider("height", "Top Height", 50, 82, 1, "Where the stick held all the way back keeps it. 90 is straight up."),
     slider("lift", "Lift Speed", 40, 115, 5, "How fast the front comes up."),
     slider("soft", "Softer Power", 0, 1, 0.25, "Gains speed gently while the front is up. 0 is the game's own.", "%.2f"),
+    slider("edge", "Loop Gas", 0.35, 0.9, 0.05, "How much gas it takes at the top to go over backwards. Lower loops easier.", "%.2f"),
     UI.header("Down"),
     slider("sink", "Float", 5, 25, 1, "Stick back, no gas: how fast the front floats down."),
     slider("drop", "Drop", 120, 480, 20, "Hands off: how hard the front falls."),
@@ -339,6 +346,7 @@ end
 
 vise.on_tick(function(dt)
     UI.tick(dt)
+    gas_key(dt)
     if save_due then
         save_due -= dt
         if save_due <= 0 then

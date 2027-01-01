@@ -7,15 +7,16 @@ local B = {}
 
 -- The feel. Found by testing, then fixed: players do not get sliders for these.
 B.DEFAULTS = {
-    height = 78,    -- where the stick all the way back holds it
-    lift = 75,      -- how fast the front may come up, degrees a second
-    sink = 11,      -- stick back, no gas: how fast it floats down
-    drop = 240,     -- hands off: how hard it falls from high up, degrees a second per second
-    brake = 70,     -- what the brake adds to how fast it comes down
+    height = 79,    -- where the stick all the way back holds it
+    lift = 110,     -- how fast the front may come up, degrees a second
+    sink = 17,      -- stick back, no gas: how fast it floats down
+    drop = 320,     -- hands off: how hard it falls from high up, degrees a second per second
+    brake = 90,     -- what the brake adds to how fast it comes down
     turn = 55,      -- steering, degrees a second
     swerve = 98,    -- steering with the horn held
     lean = 10,      -- leaning into a turn
     soft = 1,       -- 1: the bike gains speed gently while the wheel is up, 0: as the game has it
+    edge = 0.55,    -- how much gas it takes at the top before it goes over backwards
     fade_from = 45, -- mph where the help starts to go; 20 later it is gone
 }
 
@@ -24,6 +25,7 @@ local FADE = 20
 local LOW = 28          -- the angle a light pull gives
 local SETTLE = 0.04     -- measured rates are evened out over this
 local GONE_OVER = 104
+local TIPS = 90         -- from here it falls over backwards by itself, and only the rear brake brings it back
 local WILD = 420        -- turning faster than this is a crash, not a wheelie
 
 local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
@@ -73,6 +75,13 @@ local function aim_for(s, i, t, hands)
     return clamp(aim, s.base, math.max(s.base, highest)), down
 end
 
+-- How hard the gas pushes the front over backwards, 0 to 1. The gas and the height decide that, the stick has no part in it (the
+-- owner's wish): low down it takes nearly all of the gas, near the top little more than half, and more gas is a faster loop.
+function B.push(angle, gas, edge)
+    local safe = 0.95 - (0.95 - edge) * between(angle, 15, 79) ^ 2
+    return clamp((gas - safe) / (1.25 * (1.05 - safe)), 0, 1)
+end
+
 -- i: angle, rate, turn, lean_rate (degrees/s, as measured), leaning, speed, back (1 back .. -1 forward), steer (1 right .. -1 left),
 --    gas, brake, swerve (its button is held), grounded, slip (how far to the left of where it points it travels, degrees)
 -- Returns what the bike should turn at, or nil to leave it to the game: { pitch, yaw, lean, limit, swing }
@@ -86,7 +95,7 @@ function B.step(s, i, t, dt)
         table.clear(s)
         s.trim, s.straight = trim or 0, 0
         s.phase, s.why, s.up_time, s.air_time, s.top, s.base, s.aim, s.speed, s.came = "up", "", 0, 0, i.angle, i.angle, i.angle, i.speed, i.speed
-        s.rate, s.turning, s.leaning, s.ask, s.fall = 0, 0, 0, 0, 0
+        s.rate, s.turning, s.leaning, s.ask, s.fall, s.over = 0, 0, 0, 0, 0, 0
         return nil
     end
 
@@ -125,12 +134,19 @@ function B.step(s, i, t, dt)
         s.front = (s.front or 0) * math.exp(-dt / 0.1)
     else s.fall = 0 end
 
+    local over = (s.dropping or i.brake > 0.3) and 0 or B.push(i.angle, i.gas, t.edge) * (i.angle > 40 and 1 or 1 - smooth(mph, t.fade_from, gone))
+    s.over += (over - s.over) * (1 - math.exp(-dt / (over > s.over and 0.25 or 0.06))) -- builds up, so that a blip does nothing, and is gone at once off the gas
+
     local help = i.angle > 40 and 1 or 0.9 * (1 - smooth(mph, t.fade_from, gone))
     local out = { pitch = s.rate, yaw = s.turning, lean = s.leaning }
     if i.grounded and help > 0 and not (free and i.angle < 45) then
         -- The front.
         local go = free and -s.fall or clamp(3.6 * (s.aim - i.angle), s.dropping and -150 or -80, t.lift)
-        if i.angle + 0.12 * math.max(0, s.rate) > 85 then go = math.min(go, -35) end -- about to go over
+        -- The gas takes over from the stick: the more it pushes, the less the stick's height counts.
+        local push = math.min(1, 4 * s.over)
+        go = math.max(go, go * (1 - push) + 95 * s.over * push)
+        if i.angle > TIPS and i.brake < 0.1 then go = math.max(go, 30 + 3 * (i.angle - TIPS))
+        elseif s.over < 0.03 and i.angle + 0.12 * math.max(0, s.rate) > 85 then go = math.min(go, -35 - 60 * i.brake) end -- caught in time
         local told = clamp(1.5 * go + reach(s, "front", go, s.rate, 5, 110, dt), -200, 190)
         out.pitch += (told - out.pitch) * smooth(s.up_time, 0, 0.09) * help
 
