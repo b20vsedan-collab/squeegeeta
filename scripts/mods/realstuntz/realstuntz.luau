@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance what the bike should do, and does it.
-local VERSION = "0.2.0"
+local VERSION = "0.3.0"
 local B = require("realstuntz_balance")
 local UI = require("ui_kit")
 local N, I = vise.native, vise.input
@@ -138,10 +138,10 @@ local function ride_log(b, angle, c, i, was_up, dt)
         log_due -= dt
         if log_due > 0 then return end
         log_due = 0.1
-        -- time phase angle rate | pull of the game: pitch yaw | mph accel | stick gas brake steer | lean, heading, way it rolls | ground
+        -- time phase angle rate | pull of the game, yaw told and done | mph accel | stick gas brake steer | lean, heading, way it rolls | ground
         local course = b.speed > 2 and B.around(DEG(math.atan2(-b.vx, b.vy)) - b.heading) or 0
-        table.insert(rows, string.format("%.1f %s %.0f %.0f|%.0f %.0f|%.0f %.1f|%.2f %.2f %.2f %.2f|%.0f %.0f %.0f|%d", state.up_time, state.phase:sub(1, 1), angle, i.rate,
-            state.pull.pitch, state.pull.yaw, b.speed * 2.23694, accel, c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, course, i.grounded and 1 or 0))
+        table.insert(rows, string.format("%.1f %s %.0f %.0f|%.0f %.0f %.0f|%.0f %.1f|%.2f %.2f %.2f %.2f|%.0f %.0f %.0f|%d", state.up_time, state.phase:sub(1, 1), angle, i.rate,
+            state.pull.pitch, state.told and state.told.yaw or 0, i.yaw, b.speed * 2.23694, accel, c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, course, i.grounded and 1 or 0))
     end
 end
 local function log_end(why)
@@ -156,6 +156,34 @@ local function log_end(why)
     table.insert(queue, string.format("RS end %s after %.1f s, top %.0f. ms a frame: %s", why, state.up_time, state.top, table.concat(cost, ", ")))
 end
 
+---- First person: the game's own view, asked for the way the game does. Works under any launcher. -----
+local function first_person()
+    local on = call("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE", "->b") == true
+    call("CAMERA::_SET_VIEW_MODE_FIRST_PERSON", "b->", not on)
+    vise.log("RealStuntz: first person asked " .. (on and "off" or "on"))
+    vise.timer.after(1000, function()
+        vise.log("RealStuntz: a second later the game says first person is " .. (call("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE", "->b") == true and "on" or "off"))
+    end)
+end
+
+---- Add-ons: lib/realstuntz_addon.luau, when there is one, runs in here beside the ride (the StuntzMode poses) -----------
+-- It is a table with: tick(dt, now) -> nothing, or { gas = 0..1 } to hold the front as with that gas (a clutch held in);
+-- rows(UI) -> rows for a tab of its own; reset(). `now`: bike, riding, up, phase, angle, slope, speed, time, hold, menu.
+local addon, addon_gas
+do
+    local ok, a = pcall(require, "realstuntz_addon")
+    if ok and type(a) == "table" and type(a.tick) == "function" then addon = a end
+end
+local function addon_tick(dt)
+    if not addon then return end
+    local up = B.is_up(state)
+    local ok, r = pcall(addon.tick, dt, { bike = bike, riding = bike_ok == true and bike ~= nil, up = up, phase = state.phase,
+        angle = last and last.pitch - slope or 0, slope = slope, speed = last and last.speed or 0, time = up and state.up_time or 0,
+        hold = tune.hold, menu = UI.busy() })
+    if not ok then vise.log("RealStuntz: the add-on failed and is off: " .. tostring(r)) addon, addon_gas = nil, nil return end
+    addon_gas = type(r) == "table" and type(r.gas) == "number" and r.gas or nil
+end
+
 local function ride(dt)
     local v = find_bike()
     if v ~= bike then
@@ -166,6 +194,7 @@ local function ride(dt)
     if not bike or not bike_ok then return end
     local c = controls()
     if UI.busy() then c.back, c.gas, c.brake, c.steer = 0, 0, 0, 0 end
+    if addon_gas and B.is_up(state) then c.gas = addon_gas end
     -- Both wheels down and nobody asking for a wheelie: nothing to work out.
     if state.phase == "down" and c.back < 0.3 then last = nil return end
 
@@ -181,7 +210,7 @@ local function ride(dt)
     slope += (hill - slope) * (1 - math.exp(-dt / 0.25))
     local angle = b.pitch - slope
     local i = { angle = angle, rate = B.around(b.pitch - last.pitch) / dt, yaw = B.around(b.heading - last.heading) / dt,
-        lean_rate = (b.leaning - last.leaning) / dt, heading = b.heading, leaning = b.leaning, speed = b.speed, accel = accel,
+        lean_rate = (b.leaning - last.leaning) / dt, leaning = b.leaning, speed = b.speed, accel = accel,
         back = c.back, steer = c.steer, gas = c.gas, brake = c.brake, light = light,
         grounded = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", bike) ~= true }
     last = b
@@ -243,7 +272,7 @@ sliders = {
 page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
         UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift. Turn Twelve O'Clock off first: only one of them can have the bike." }),
-        UI.info("First Person", "F7, the game's own"),
+        UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
     } },
     { name = "Testing", rows = sliders },
     { name = "Log", rows = {
@@ -251,7 +280,11 @@ page = UI.page({ title = "RealStuntz", tabs = {
         UI.info("Version", VERSION),
     } },
 } })
-UI.mods_key = nil -- F7 is first person in the launcher. RB + D-pad Down opens the Mods page.
+UI.mods_key = nil -- F7 is taken in some launchers. F3 opens ours, RB + D-pad Down the Mods page.
+if addon and type(addon.rows) == "function" then
+    local ok, rows = pcall(addon.rows, UI)
+    if ok and type(rows) == "table" then page:add_tab({ name = addon.name or "Poses", rows = rows }) end
+end
 UI.register("RealStuntz", page, { desc = "Motorcycle wheelies." })
 UI.open_with(page, { key = "F3" })
 
@@ -287,6 +320,8 @@ vise.on_tick(function(dt)
             vise.storage.set("feel2", tune)
         end
     end
+    if I.just_pressed("F4") and not UI.busy() and N.available() then first_person() end
+    addon_tick(dt)
     local up = B.is_up(state)
     if #queue > 0 and not up then vise.log(table.remove(queue, 1)) end
     look_due -= dt
@@ -307,6 +342,7 @@ vise.on_tick(function(dt)
 end)
 
 vise.on_unload(function(reason)
+    if addon and type(addon.reset) == "function" then pcall(addon.reset) end
     if reason ~= "shutdown" then power(0) end
 end)
 

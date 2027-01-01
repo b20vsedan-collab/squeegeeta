@@ -38,29 +38,37 @@ B.around = around
 function B.new()
     -- phase: "down", "up", "over" (past the balance point), "thrown"
     return { phase = "down", rate = 0, brake_time = 0, air_time = 0, rest = 0, up_time = 0, top = 0,
-        pull = { pitch = 0, yaw = 0, lean = 0 }, told = nil, lock = nil }
+        pull = { pitch = 0, lean = 0 }, told = nil }
 end
 
 function B.is_up(s) return s.phase == "up" or s.phase == "over" end
 
--- The game pulls at the bike too: the front down by up to 80 degrees a second, the heading off to one side. What it
--- took off the last thing we told the bike is added to the next, so that the bike does what was meant.
+-- The game pulls at the bike too: the front down by up to 80 degrees a second. What it took off the last thing we told
+-- the bike is added to the next, so that the bike does what was meant. Not for the heading: with the front high it answers
+-- the other way round (log of 0.2), and making up for that sent the bike off to either side.
+-- Every few frames it is one hard tug (50 more for a single frame). Answering those is what made 0.2 bob, so the middle one
+-- of the last three counts, slowly near the balance point (not when nearly stopped: it floats down there). Speeding up holds the front up: that is known at once, not felt after.
+local PUSH = 6 -- degrees a second less pull for every m/s per second
+local function push(i) return PUSH * clamp(i.accel, -2, 10) end
+local function middle(a, b, c) return math.max(math.min(a, b), math.min(math.max(a, b), c)) end
 local function feel_pull(s, i, dt)
     local t = s.told
     if not t then return end
     local k = 1 - math.exp(-dt / 0.1)
     local p = s.pull
-    p.pitch += (clamp(t.pitch - i.rate, -60, 130) - p.pitch) * k
-    p.yaw += (clamp(t.yaw - i.yaw, -60, 60) - p.yaw) * k
+    local now = clamp(t.pitch - i.rate, -60, 130) + push(i)
+    local felt = middle(now, p.a or now, p.b or now)
+    p.a, p.b = now, p.a
+    p.pitch += (felt - p.pitch) * (1 - math.exp(-dt / (0.1 + 0.3 * smooth(i.angle, 54, 62) * smooth(i.speed, CATCH_SPEED - 1, CATCH_SPEED + 1))))
     p.lean += (clamp(t.lean - i.lean_rate, -60, 60) - p.lean) * k
 end
 
 local function finish(s, phase)
-    s.phase, s.rate, s.brake_time, s.air_time, s.told, s.lock = phase, 0, 0, 0, nil, nil
-    s.pull.pitch, s.pull.yaw, s.pull.lean = 0, 0, 0
+    s.phase, s.rate, s.brake_time, s.air_time, s.told = phase, 0, 0, 0, nil
+    s.pull.pitch, s.pull.lean, s.pull.a, s.pull.b = 0, 0, nil, nil
 end
 
--- i: angle (to the road), rate, yaw, lean_rate (degrees/s, as measured), heading, leaning (degrees, to the right),
+-- i: angle (to the road), rate, yaw, lean_rate (degrees/s, as measured), leaning (degrees, to the right),
 --    speed, accel, back (1 back .. -1 forward), steer (1 right .. -1 left), gas, brake, grounded,
 --    light (a dirt bike: no weight or power to sit at the balance point, it wants the gas bounced)
 -- Returns what the bike should turn at, or nil to leave it to the game: { pitch, yaw, lean, cut }
@@ -135,22 +143,13 @@ function B.step(s, i, t, dt)
     end
     if strength < 0.02 then s.told = nil return nil end
 
-    local pitch = s.rate + (if exact then s.pull.pitch else 0)
+    local pitch = s.rate + (if exact then s.pull.pitch - (if s.told then push(i) else 0) else 0)
     -- Let go, the game's own gravity may bring it down faster than we ask, never slower.
     if not exact then pitch = math.min(pitch, math.max(i.rate, -200)) end
 
-    -- Straight on means straight on: with the stick in the middle the bike keeps the heading it had.
-    local yaw
-    if math.abs(i.steer) > 0.08 then
-        s.lock = nil
-        yaw = -i.steer * math.min(t.turn, math.deg(7 / math.max(i.speed, 1))) -- no tighter than the tyre would hold
-    else
-        s.lock = s.lock or i.heading
-        yaw = clamp(4 * around(s.lock - i.heading), -30, 30)
-    end
+    local yaw = -i.steer * math.min(t.turn, math.deg(7 / math.max(i.speed, 1))) -- no tighter than the tyre would hold
     local lean = clamp(6 * (i.steer * t.lean - i.leaning), -60, 60)
     local share = smooth(i.angle, 6, 20) * strength
-    yaw += s.pull.yaw
     lean += s.pull.lean
     local told = {
         pitch = i.rate + (pitch - i.rate) * strength,
