@@ -8,6 +8,7 @@ function Zip([string]$File, $Files) { [void][IO.Directory]::CreateDirectory((Spl
 function Sha([string]$Text) { $s = [Security.Cryptography.SHA256]::Create(); ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))) -replace '-') }
 $t = Join-Path ([IO.Path]::GetTempPath()) "sq [u] $([guid]::NewGuid())"; $stage = "$t\mods-session"; $shared = @{ cancel = $false; message = '' }
 $script:served = @{}
+$script:vise = 0; function Install-SqPackage { $script:vise++ }   # (offline)
 # What the pages would send: files by address. (The real Get-SqFile, when the ZIP is there already, does the rest.)
 $real = ${function:Get-SqFile}
 function Get-SqFile($Url, $To, $Size, $Sha, $What, $Shared) { if ($script:served[$Url] -and -not (Test-Path -LiteralPath $To)) { Copy-Item -LiteralPath $script:served[$Url] -Destination $To }; & $real $Url $To $Size $Sha $What $Shared }
@@ -35,7 +36,7 @@ try {
     Install-SqModUpdate $stage 'BetterGps' $gps $shared
     Check 'updated' ((Test-SqGps $stage) -and [IO.File]::ReadAllText("$stage\gps\x3GPS.dll") -eq 'gps two' -and (Get-SqModVersion $stage 'BetterGps') -eq '1.10' -and -not (Test-SqNewer $stage $gps) -and -not (Test-Path -LiteralPath "$stage\mod-update"))
     $rad = ConvertTo-SqNews 'CustomRadio' (Release 'CustomRadio' '1.1' 'GTA6-Custom-Radio.zip' @{ "$base.asi" = 'radio two'; "$base/radio.ini" = 'fresh 2'; "$base/host.js" = 'two' })
-    Install-SqModUpdate $stage 'CustomRadio' $rad $shared
+    Install-SqModUpdate $stage 'CustomRadio' $rad $shared; Check 'VISE along with what runs on it' ($script:vise -eq 1)
     Check 'both, the player''s settings kept' ((Test-SqRadio $stage) -and (Test-SqGps $stage) -and [IO.File]::ReadAllText($ini) -eq 'mine' -and [IO.File]::ReadAllText("$(Split-Path $ini)\host.js") -eq 'two')
     # Another start of the launcher reads them again.
     foreach ($k in 'BetterGps', 'CustomRadio') { Set-Variable -Scope Script -Name $script:sqUpdates[$k].Var -Value $script:sqTried[$k] }; Check 'without the note: not it' (-not (Test-SqGps $stage)); Use-SqUpdates $stage; Check 'noted for next time' ((Test-SqGps $stage) -and (Test-SqRadio $stage))
@@ -62,9 +63,20 @@ try {
     $a = $f1.assets[0]; $script:sqTried['RealFlorida'] = @{ Url = $a.browser_download_url; Size = [long]$a.size; Sha = $a.digest.Substring(7).ToUpper(); Shared = '^none$' }; Use-SqUpdates $stage
     if ((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($stage))).AvailableFreeSpace -gt 4GB) {
         Install-SqFlorida $stage $shared; Set-SqFlorida $stage $true $false; Check 'Real Florida in the session' (Test-Path -LiteralPath "$stage\bin\mods\textures\real-x\gone\old.dgtex")
-        $f2 = ConvertTo-SqNews 'RealFlorida' (Release 'RealFlorida' '1.1' 'Real-Florida-Overhaul-Lite-v1.1.zip' @{ 'bin/mods/textures/real-x/a/one.dgtex' = '2'; 'bin/scripts/rf.luau' = '2' })
+        $f2 = ConvertTo-SqNews 'RealFlorida' (Release 'RealFlorida' '1.1' 'Real-Florida-Overhaul-Lite-v1.1.zip' @{ 'bin/mods/textures/real-x/a/one.dgtex' = '2'; 'bin/scripts/rf.luau' = '2'; 'bin/mods/stream/s/a.zdr.needs' = '2'; 'bin/mods/stream/s/b.zmt' = '2' })
         Install-SqModUpdate $stage 'RealFlorida' $f2 $shared; Set-SqFlorida $stage $true $false
         Check 'Real Florida new' ((Test-SqFlorida $stage) -and [IO.File]::ReadAllText("$stage\bin\mods\textures\real-x\a\one.dgtex") -eq '2' -and -not (Test-Path -LiteralPath "$stage\bin\mods\textures\real-x\gone") -and -not (Test-Path -LiteralPath "$stage\florida-before"))
+        Check 'its lists and materials' ((Test-Path -LiteralPath "$stage\bin\mods\stream\s\a.zdr.needs") -and (Test-Path -LiteralPath "$stage\bin\mods\stream\s\b.zmt"))
     }
+    # Homestead: no checksum on its page (taken as it comes, then held to), and its three picture folders make way.
+    $h1 = Release 'Homestead' '1.0' 'Homestead-1.0.zip' @{ 'homestead.dll' = 'h1'; 'Homestead/furnishings.tsv' = '1'; 'Homestead/pictures/a.png' = '1' }
+    $a = $h1.assets[0]; $script:sqTried['Homestead'] = @{ Url = $a.browser_download_url; Size = [long]$a.size; Sha = $a.digest.Substring(7).ToUpper(); Dll = (Sha 'h1') }; Use-SqUpdates $stage; Install-SqHomestead $stage $shared
+    $h = "$stage\bin\mods\Homestead"; [IO.File]::WriteAllText("$h\homes.txt", 'mine')
+    $r = Release 'Homestead' '1.1' 'Homestead-1.1.zip' @{ 'homestead.dll' = 'h2'; 'Homestead/furnishings.tsv' = '2'; 'Homestead/pictures.pack' = '2' }; $r.assets[0].digest = $null
+    $n2 = ConvertTo-SqNews 'Homestead' $r; Check 'Homestead: none given' ($n2.Sha -eq '')
+    function Invoke-WebRequest($Url, [switch]$UseBasicParsing, $OutFile, $TimeoutSec) { Copy-Item -LiteralPath $script:served[$Url] -Destination $OutFile }
+    Install-SqModUpdate $stage 'Homestead' $n2 $shared
+    Check 'Homestead new' ((Test-SqHomestead $stage) -and (Get-SqModVersion $stage 'Homestead') -eq '1.1' -and -not (Test-Path -LiteralPath "$h\pictures") -and (Test-Path -LiteralPath "$stage\homestead\before\pictures\a.png") -and [IO.File]::ReadAllText("$h\homes.txt") -eq 'mine')
+    Install-SqModUpdate $stage 'Homestead' $null $shared; Check 'Homestead back' ((Test-SqHomestead $stage) -and (Test-Path -LiteralPath "$h\pictures\a.png"))
     "Mod updates: $n checks passed."
 } finally { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force } }

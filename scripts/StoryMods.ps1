@@ -134,7 +134,7 @@ $script:sqKnee = @{
 $script:sqFlorida = @{
     Url = 'https://github.com/ZBGC/Real-Florida-Overhaul/releases/download/v2.9.6/Real-Florida-Overhaul-Lite-v2.9.6.zip'
     Size = 517601488L; Sha = 'FE4D8385503247D59BC05E403102A72B0D215D9785B975913C84A8DEB8AD3975'
-    Shared = '^mods\\textures\\(real-brands\\vehicles|real-miami\\(plates|police|police-cars|transit|vehicles))$'
+    Shared = '^mods\\(stream\\real-brands-cars|textures\\(real-brands\\vehicles|real-miami\\(plates|police|police-cars|transit|vehicles)))$'
 }
 # The mods with a switch of their own (the cars are picked on the Cars tab): setting, name, whether it is installed.
 $script:sqMods = [ordered]@{
@@ -721,7 +721,7 @@ function Install-SqFlorida([string]$Stage, $Shared) {
     $units = New-Object 'Collections.Generic.SortedSet[string]'
     Expand-SqZip $zip 'Real Florida' $Shared {
         param($n)
-        if ($n -notmatch '^bin/((mods/(stream|textures)|scripts)/.+\.(zdr|zdd|zft|ztyp|dgtex|luau|png|wav))$' -or $n -match '/real-brands/badges/') { return }
+        if ($n -notmatch '^bin/((mods/(stream|textures)|scripts)/.+\.(zdr|zdd|zft|ztyp|zmt|needs|dgtex|luau|png|wav))$' -or $n -match '/real-brands/badges/') { return }
         $at = $Matches[1].Replace('/', '\')
         [void]$units.Add(($at -replace '^(mods\\stream\\[^\\]+|mods\\textures\\[^\\]+\\[^\\]+|scripts\\(?!lib\\)[^\\]+)\\.*$', '$1'))
         "$dir\$at"

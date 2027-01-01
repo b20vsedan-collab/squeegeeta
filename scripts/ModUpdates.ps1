@@ -10,7 +10,7 @@ launcher looks for them. Tested by scripts/tests/Test-ModUpdates.ps1. Part of St
 $script:sqUpdates = [ordered]@{
     CustomRadio = @{ Name = 'Custom radio'; Var = 'sqRadio'; Repo = 'kunaiss/GTA-6-Custom-Radio-Station'; Asset = '^GTA6-Custom-Radio\.zip$'; Hash = @{ Asi = '^GTA6-Custom-Radio/plugins/gta6-custom-radio\.asi$' }; Need = @('^GTA6-Custom-Radio/plugins/gta6-custom-radio/radio\.ini$'); Keep = 'Your songs, links and settings stay.' }
     Emotes = @{ Name = 'Emotes'; Var = 'sqEmotes'; Repo = 'skicarver522/VI-Emotes'; Asset = '^VI-Emotes-v[\d.]+\.zip$'; Hash = @{ Asi = '^plugins/vi-emotes-pose\.asi$' }; Need = @('^scripts/vi_emotes\.luau$', '^scripts/vi_emotes/poses/'); Keep = '' }
-    Homestead = @{ Name = 'Homestead'; Var = 'sqHomestead'; Repo = 'seven/homestead'; Host = 'git.gtahub.st'; Asset = '^Homestead-[\d.]+\.zip$'; Hash = @{ Dll = '^homestead\.dll$' }; Need = @('^Homestead/furnishings\.tsv$'); Keep = 'Your homes stay. Make a manual save first: an older Homestead may not read what a newer one saved.' }
+    Homestead = @{ Name = 'Homestead'; Var = 'sqHomestead'; Repo = 'seven/homestead'; Host = 'git.gtahub.st'; Asset = '^Homestead-[\d.]+\.zip$'; Hash = @{ Dll = '^homestead\.dll$' }; Need = @('^Homestead/furnishings\.tsv$'); Keep = 'Your homes stay. Pictures you added yourself are moved to mods-session\homestead\before. Make a manual save first: an older Homestead may not read what a newer one saved.' }
     ExtendedShops = @{ Name = 'Extended shops'; Var = 'sqShops'; Repo = 'iMex6K/ExtendedShops'; Asset = '^ExtendedShops-[\d.]+\.zip$'; Hash = @{ Asi = '^ExtendedShops-[\d.]+/bin/plugins/ExtendedShops\.asi$'; Fitter = '^ExtendedShops-[\d.]+/bin/plugins/ExtendedShops/converter/esconvert\.exe$' }; Need = @('^ExtendedShops-[\d.]+/bin/scripts/ExtendedShops_pause_icon\.luau$'); Keep = 'Your settings and bought styles stay. Make a manual save first: an older version may not know a newer one''s styles.' }
     BetterGps = @{ Name = 'Better GPS'; Var = 'sqGps'; Repo = 'Alexr03/x3GPS'; Asset = '^x3GPS-v[\d.]+\.zip$'; Hash = @{ Dll = '^x3GPS\.dll$' }; Need = @(); Keep = '' }
     RealFlorida = @{ Name = 'Real Florida'; Var = 'sqFlorida'; Repo = 'ZBGC/Real-Florida-Overhaul'; Asset = '^Real-Florida-Overhaul-Lite-v[\d.]+\.zip$'; Hash = @{}; Need = @('^bin/mods/textures/.+\.dgtex$', '^bin/scripts/.+\.luau$'); Keep = 'It needs 3 GB free. Changes you made in its files by hand are not kept.' }
@@ -75,6 +75,8 @@ function Install-SqModUpdate([string]$Stage, [string]$Id, $News, $Shared) {
     $u = $script:sqUpdates[$Id]; $mine = Read-SqUpdates $Stage
     if ($u.Hold) { throw "$($u.Name) is not updated by button: $($u.Hold)." }
     if ($u.Package) { Install-SqPackage $Stage 'VISE' @('vise_core.dll', 'xinput1_4.dll', 'vise-luau.asi') 'Getting the newest VISE' $true $Shared; return }
+    # (What runs on VISE asks for a recent one: it comes along, as with Install / update.)
+    if ($News -and $Id -in $script:sqViseMods) { Install-SqPackage $Stage 'VISE' @('vise_core.dll', 'xinput1_4.dll', 'vise-luau.asi') 'Getting the newest VISE' $true $Shared }
     Use-SqUpdates $Stage; $was = $mine[$Id]; $zip = "$Stage\mod-update\$Id.zip"
     # (A download stopped half way is the other version's: it must not be gone on with.)
     $half = @{ CustomRadio = 'radio\radio.zip'; Emotes = 'emotes\emotes.zip'; Homestead = 'homestead\homestead.zip'; ExtendedShops = 'shops\shops.zip'; BetterGps = 'gps\gps.zip'; RealFlorida = 'florida\florida.zip' }[$Id]
@@ -88,6 +90,11 @@ function Install-SqModUpdate([string]$Stage, [string]$Id, $News, $Shared) {
             # (Its 5,000 files whole: what a version no longer has must not stay.)
             Set-SqFlorida $Stage $false $false; if (Test-Path -LiteralPath "$Stage\florida-before") { Remove-Item -LiteralPath "$Stage\florida-before" -Recurse -Force }
             [IO.Directory]::Move("$Stage\florida", "$Stage\florida-before")
+        }
+        if ($Id -eq 'Homestead') {
+            # (Its page, 0.6.0: an update does not go over these three. Kept aside once: the player may have pictures of their own there.)
+            $old = "$Stage\homestead\before"; if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+            foreach ($d in 'pictures', 'properties', 'pets') { if (Test-Path -LiteralPath "$Stage\bin\mods\Homestead\$d") { [void][IO.Directory]::CreateDirectory($old); [IO.Directory]::Move("$Stage\bin\mods\Homestead\$d", "$old\$d") } }
         }
         switch ($Id) { CustomRadio { Install-SqRadio $Stage $Shared } Emotes { Install-SqEmotes $Stage $Shared } Homestead { Install-SqHomestead $Stage $Shared } ExtendedShops { Install-SqShops $Stage $Shared } BetterGps { Install-SqGps $Stage $Shared } RealFlorida { Install-SqFlorida $Stage $Shared } }
     }
@@ -122,6 +129,7 @@ function Install-SqModUpdate([string]$Stage, [string]$Id, $News, $Shared) {
             $why = $_.Exception.Message; & $clear
             if ($was) { $mine[$Id] = $was } else { $mine.Remove($Id) }; Write-SqUpdates $Stage $mine; Use-SqUpdates $Stage
             if (Test-Path -LiteralPath "$Stage\florida-before") { if (Test-Path -LiteralPath "$Stage\florida") { Remove-Item -LiteralPath "$Stage\florida" -Recurse -Force }; [IO.Directory]::Move("$Stage\florida-before", "$Stage\florida") }
+            if ($Id -eq 'Homestead') { foreach ($d in 'pictures', 'properties', 'pets') { if (Test-Path -LiteralPath "$Stage\homestead\before\$d") { Move-SqTree "$Stage\homestead\before\$d" "$Stage\bin\mods\Homestead\$d" } } }
             throw "$why You keep $($u.Name) $(Get-SqModVersion $Stage $Id): press Install / update if it says Not installed."
         }
         if (Test-Path -LiteralPath "$Stage\florida-before") { Remove-Item -LiteralPath "$Stage\florida-before" -Recurse -Force }
@@ -194,7 +202,7 @@ function Start-SqModUpdate([string]$Id, [bool]$Back) {
     if ($script:run -or (Get-Process squeegta, larp -ErrorAction SilentlyContinue)) { & $say 'Close the game before changing mods.'; return }
     $now = Get-SqModVersion $stage $Id
     $ask = if ($Back) { "Put $($u.Name) back to $(Get-SqVersionOf $script:sqTried[$Id].Url.Split('/')[-2]), the version this launcher was tried with?`n`n$($u.Keep)" }
-        else { "Update $($u.Name) from $now to $($news.Version)?`n`n$($u.Keep)`n`nThis launcher hasn't been tried with it yet.$(if ($u.Var) { ' If something goes wrong, select the mod and press Back to.' })$(if ($news.Notes) { "`n`nWhat its page says:`n$($news.Notes)" })" }
+        else { "Update $($u.Name) from $now to $($news.Version)?`n`n$($u.Keep)$(if ($Id -in $script:sqViseMods) { "`n`nThe newest VISE comes with it." })`n`nThis launcher hasn't been tried with it yet.$(if ($u.Var) { ' If something goes wrong, select the mod and press Back to.' })$(if ($news.Notes) { "`n`nWhat its page says:`n$($news.Notes)" })" }
     if ([Windows.Forms.MessageBox]::Show($form, $ask, "$($u.Name)", 'YesNo', 'Question') -ne 'Yes') { return }
     $script:sqSetup = [hashtable]::Synchronized(@{ message = "$($u.Name)..."; cancel = $false }); $script:modInstall.Text = 'Stop'; $w = $null
     try {
