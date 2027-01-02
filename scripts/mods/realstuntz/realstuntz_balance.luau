@@ -18,8 +18,10 @@ B.DEFAULTS = {
     lean = 10,      -- leaning into a turn
     drive = 8,      -- the chase: what holding it up low down adds to its speed, mph a second; evenly less the higher, to a seventh where the balance starts
     roll = 2,       -- what it loses rolling at the top of the balance without gas, mph a second, nearly stopped; twice that at 25 mph, and so on (B.coast)
-    sink = 4,       -- off the gas where the balance starts: how fast the front comes back, degrees a second. Evenly less the higher, nothing at the edge
-    window = 20,    -- the balance: this many degrees up to 86 in which the front is nearly weightless
+    sink = 8,       -- off the gas where the balance starts: how fast the front comes back, degrees a second. Evenly less up to the balance point
+    point = 83,     -- the balance point: here it rolls on by itself. Below it the front falls, above it it tips over unless the rear brake is tapped
+    tip = 1.8,      -- how hard it tips over above that: degrees a second for every degree
+    window = 20,    -- the balance: this many degrees up to 86 in which the front is light
     steady = 0.3,   -- gas up to this settles in the balance when rolling slowly, half as much again at speed; more takes it up and over
     pop = 76,       -- the clutch let go at full revs with the front down: how high it goes, degrees
     fade_from = 75, -- mph where the help starts to go; 20 later it is gone
@@ -31,7 +33,8 @@ local START = 60        -- mph up to which the gas can still lift it
 local SETTLE = 0.04     -- measured rates are evened out over this
 local GONE_OVER = 104
 local WINDOW_TOP = 86
-local TIPS = 90         -- the loop point: from here it falls over backwards and only the rear brake brings it back
+local SPOT = 2.5          -- this many degrees to either side of the balance point it hardly moves
+local TIPS = 90         -- from here the gas counts no more: only the rear brake brings it back
 local SAVED = 99        -- up to here a hard squeeze of the rear brake still brings it back, the further over the harder to
 local WILD = 420        -- turning faster than this is a crash, not a wheelie
 
@@ -118,10 +121,18 @@ end
 function B.kick(revs, mph)
     return between(revs, 0.2, 0.85) ^ 1.2 * (1 - between(mph, 35, 100))
 end
+-- The teeter totter: which way the front goes by itself in the balance, degrees a second. Nothing at the balance point, and the further from
+-- it the harder: down below it, over backwards above it. (Up to 0.9.3 it came back from everywhere, so that nobody needed the brake.)
+function B.teeter(angle, t)
+    local off = angle - t.point
+    if math.abs(off) <= SPOT then return 0.5 * off end
+    if off > 0 then return 0.5 * SPOT + t.tip * (off - SPOT) end
+    return -0.5 * SPOT - (t.sink - 0.5 * SPOT) * (-off - SPOT) / math.max(4, t.point - SPOT - WINDOW_TOP + t.window)
+end
 -- How near the loop is, 0 to 1, for the rumble: where the front will be in a moment counts, so a fast one warns sooner.
 function B.danger(s, angle)
     if s.phase ~= "up" then return 0 end
-    return between(angle + 0.12 * math.max(0, s.rate), 78, TIPS) ^ 1.3
+    return between(angle + 0.12 * math.max(0, s.rate), 81, 91)
 end
 
 -- i: angle, rate, turn, lean_rate (degrees/s, as measured), leaning, speed, back (1 back .. -1 forward), steer (1 right .. -1 left),
@@ -215,37 +226,41 @@ function B.step(s, i, t, dt)
             -- Weightless only while it rolls: at walking pace there is nothing to balance on.
             local rolls = smooth(mph, 3, 9)
             local hang = smooth(i.angle, low - 10, low) * rolls
-            -- Off the gas it comes back the slower the higher it is, evenly, and at the edge it stands still: there a touch of gas takes it over,
-            -- and a touch of the brake or a little patience brings it back.
-            local back = t.sink * between(TIPS - i.angle, 0, TIPS - low)
-            local sink = back * (i.clutch and 0.6 or 1) * (1 - between(i.gas, 0, still))
-            local drift = -(s.fall + (sink - s.fall) * hang)
+            -- Off the gas it goes the way the teeter totter goes: gas takes it up to the balance point and past it, a tap of the brake back.
+            local back = 0.4 * t.sink * between(TIPS - i.angle, 0, TIPS - low)
+            local free = B.teeter(i.angle, t)
+            if free < 0 then free *= (i.clutch and 0.8 or 1) * (1 - between(i.gas, 0, still)) end
+            local drift = -s.fall + (free + s.fall) * hang
             -- A light gas has its own height up here too, and it comes back to that from above and below.
             local own = WINDOW_TOP - 14 + 8 * math.min(1, i.gas / B.still(79, t, mph))
             drift += (clamp((i.angle < own and 2 or 0.8) * (own - i.angle), -back, 12) - drift) * rolls * between(i.gas, 0.03, 0.1)
                 * (1 - between(i.gas - still, 0, 0.08) * between(i.angle - own, -1, 1)) -- (below it more gas lifts it as well: up to 0.7.1 it hardly did)
+            drift = math.max(drift, free) -- (a light gas does not hold it back above the balance point)
             go += (drift + 95 * s.over - go) * float
         end
         if s.pop then go, s.fall = math.max(go, math.min(1.1 * t.lift, 4 * math.max(0, s.pop - i.angle) + 8, math.sqrt(500 * math.max(0, s.pop - i.angle)))), 0 end -- (slows down on the way, as weight does)
         -- The rear brake goes by how hard it is squeezed, and the stick held back does not work against it.
         local braking = i.brake > 0.05 and not s.dropping
+        s.braked = braking and i.angle < 89 and (s.braked or 0) + dt or 0
         if braking then
             -- A light drag in the balance with some gas against it slows the bike and leaves the front about where it is.
             local held = 0.95 * between(i.gas, 0.05, 0.2) * (1 - between(i.brake, 0.25, 0.45)) * smooth(i.angle, low - 6, low)
             local squeeze = i.brake ^ (1.4 + 0.5 * smooth(i.angle, low - 6, low)) -- (finer in the balance: a touch only lowers it a little)
+            -- Up there a tap is only a tap, however hard: it bites in full when it is held. (0.9.3: a full squeeze of 0.3 s went from 86 to 46.)
+            squeeze *= 1 - 0.62 * smooth(i.angle, 50, 66) * (1 - smooth(i.angle, 91, 95)) * (1 - smooth(s.braked, 0.15, 0.55))
             go = math.max(-1.5 * t.brake * squeeze * (1 - held), 3.6 * (s.base - i.angle) - 20) + 95 * s.over
         end
         local more, off = nil, i.gas < 0.05
         -- Coming up it has weight: off the gas it coasts on and slows down, so a blip from lower down carries it into the window.
         if s.go and s.go > 0 and i.brake < 0.05 and not s.dropping then
-            local on = s.go - (330 + (i.gas < 0.05 and 500 or 0) * between(i.angle, 80, 88)) * dt
+            local on = s.go - (330 - 90 * between(i.angle, low, low + 6) + (i.clutch and 400 or 0)) * dt -- (in the balance a blip carries it further)
             go = math.max(go, on)
             if on == go or off then more = 0.5 * math.max(0, go - s.rate) end -- (the game pulls 40 degrees a second harder as soon as the gas is gone)
         end
         if i.angle > TIPS then
             -- (Just past the edge a dab is enough, further over it takes more.)
             local save = braking and math.max(between(i.brake, 0.2, 0.5), between(i.brake, 0.1, 0.25) * (1 - between(i.angle, 91, 93))) * (1 - between(i.angle, 95, SAVED)) or 0
-            go = save * go + (1 - save) * math.max(go, 30 + 3 * (i.angle - TIPS))
+            go = save * go + (1 - save) * math.max(go, 11 + 4 * (i.angle - TIPS))
         end
         -- What was learned at one speed is half a matter of that speed: without taking that along, the front is pushed down as soon as it slows.
         if off and go <= 0 and not braking then more = 0.5 * (go - s.rate) end

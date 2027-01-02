@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.9.3"
+local VERSION = "0.10.0"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -17,7 +17,7 @@ end
 local set = { on = true, log = true, rumble = true, easy = false, fov = 0, clutch_on = "L1 / LB" } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
-    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel5") -- (5: the numbers of 0.6 were for another ride, and saved ones win over new defaults)
+    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel6") -- (6: the numbers of 0.9 were for another ride, and saved ones win over new defaults)
     if type(saved) == "table" then
         for k, v in pairs(set) do if type(saved[k]) == type(v) then set[k] = saved[k] end end
     end
@@ -203,11 +203,11 @@ local function ride_log(b, angle, c, i, was_up, dt)
         log_due -= dt
         if log_due > 0 then return end
         log_due = 0.03 -- every frame up to 30 a second: how turning and leaning mix is worked out from this
-        -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve, how hard the gas pushes it over, revs with the clutch in
+        -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve, how hard the gas pushes it over, revs with the clutch in, the engine's real revs a minute
         local o = state.told
-        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.1f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s %.2f %.2f", state.up_time, angle, state.aim, i.rate,
+        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.1f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s %.2f %.2f %.0f", state.up_time, angle, state.aim, i.rate,
             o and o.pitch or i.rate, state.front or 0, o and o.yaw or i.turn, i.turn, o and o.lean or i.lean_rate, i.lean_rate, state.trim or 0, b.speed * 2.23694,
-            c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or "", state.over or 0, clutch.on and clutch.revs or 0))
+            c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or "", state.over or 0, clutch.on and clutch.revs or 0, tonumber(call("VEHICLE::GET_VEHICLE_ENVEFF_SCALE", "h->f32", bike)) or -1)) -- (the name is wrong: it gives the engine's revs)
     end
 end
 local function log_end(why)
@@ -303,13 +303,13 @@ local function ride(dt)
     if up and b.pitch > 12 and I.pad_connected() then
         for _, action in ipairs(BLOCK) do call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, false) end
     end
-    -- The pad warns of the loop: nothing in the lower half of the window, then harder up to the point of no return.
+    -- The pad is the rider's gut: nothing below the balance point, then harder and harder, and all it has at the edge: tap the rear brake or it loops.
     shake_due -= dt
     if up and set.rumble and not set.easy and shake_due <= 0 and I.pad_connected() then
         local d = B.danger(state, b.pitch)
         if d > 0.02 then
             shake_due = 0.08
-            call("PAD::SET_CONTROL_SHAKE", "i32,i32,i32->", 0, 130, math.floor(35 + 220 * d))
+            call("PAD::SET_CONTROL_SHAKE", "i32,i32,i32->", 0, 130, math.floor(30 + 225 * d))
         end
     end
     c.gas = gas
@@ -392,8 +392,10 @@ sliders = {
     slider("drive", "Chase", 0, 15, 1, "How much speed holding it up low down gains, mph a second. Evenly less the higher it is, with a fifth left where the balance starts."),
     slider("roll", "Roll", 0, 5, 0.3, "At the top without gas: how much speed it loses, mph a second. Twice as much at 25 mph. Half with gas, a quarter with the clutch in.", "%.1f"),
     UI.header("Balance"),
-    slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
-    slider("sink", "Comes Back", 0, 12, 1, "Off the gas where the balance starts: degrees a second the front comes back down. Evenly less the higher it is, nothing at the edge."),
+    slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is light. Smaller is harder."),
+    slider("point", "Balance Point", 78, 88, 1, "The height at which it rolls on by itself. Below it the front falls, above it it goes over unless you tap the rear brake."),
+    slider("tip", "Tips Over", 0.5, 5, 0.1, "Past the balance point: how fast it goes over. Higher is harder.", "%.1f"),
+    slider("sink", "Comes Back", 0, 12, 1, "Off the gas where the balance starts: degrees a second the front comes back down. Evenly less up to the balance point."),
     slider("steady", "Balance Gas", 0.06, 0.5, 0.02, "Gas up to this settles at the top when slow, half as much again at speed. More takes it over. Lower is harder.", "%.2f"),
     UI.header("Clutch"),
     slider("pop", "Clutch Pop", 30, 90, 2, "How high letting go of the clutch at full revs takes the front from the ground, up to 35 mph. Less the faster you go."),
@@ -461,7 +463,7 @@ vise.on_tick(function(dt)
         if save_due <= 0 then
             save_due = nil
             vise.storage.set("settings", set)
-            vise.storage.set("feel5", tune)
+            vise.storage.set("feel6", tune)
         end
     end
     if I.just_pressed("F4") and not UI.busy() and N.available() then first_person() end
