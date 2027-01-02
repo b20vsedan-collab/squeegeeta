@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.11.0"
+local VERSION = "0.12.0"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -17,7 +17,7 @@ end
 local set = { on = true, log = true, rumble = true, easy = false, fov = 0, clutch_on = "L1 / LB" } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
-    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel7") -- (7: the numbers of 0.10 were for another ride, and saved ones win over new defaults)
+    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel8") -- (8: the numbers of 0.11 were for another ride, and saved ones win over new defaults)
     if type(saved) == "table" then
         for k, v in pairs(set) do if type(saved[k]) == type(v) then set[k] = saved[k] end end
     end
@@ -193,7 +193,7 @@ end
 -- A key is all or nothing, and all the gas loops: held it builds up in about half a second, so tapping it is half gas.
 local key_gas = 0
 local function gas_key(dt)
-    key_gas = I.is_down("W") and math.min(1, math.max(0.4, key_gas + 1.2 * dt)) or math.max(0, key_gas - 4 * dt)
+    key_gas = I.is_down("W") and math.min(1, math.max(0.4, key_gas + 1.2 * dt)) or math.max(0, key_gas - 8 * dt)
 end
 
 local function controls()
@@ -317,7 +317,7 @@ local function ride(dt)
     local i = { angle = b.pitch, rate = B.around(b.pitch - last.pitch) / dt, turn = B.around(b.heading - last.heading) / dt,
         lean_rate = (b.leaning - last.leaning) / dt, leaning = b.leaning, speed = b.speed,
         slip = b.speed > 1 and B.around(DEG(math.atan2(-b.vx, b.vy)) - b.heading) or 0,
-        back = c.back, steer = c.steer, gas = c.gas, brake = c.brake, clutch = clutch.on, pop = clutch.pop, climb = b.climb,
+        back = c.back, steer = c.steer, gas = c.gas, brake = c.brake, clutch = clutch.on, revving = clutch.on and gas > 0.1, pop = clutch.pop, climb = b.climb,
         swerve = B.is_up(state) and call("PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, HORN) == true,
         grounded = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", bike) ~= true }
     last = b
@@ -419,7 +419,7 @@ sliders = {
     slider("lift", "Clutch-Up", 40, 115, 5, "Letting go of the clutch: how fast the front comes up, degrees a second."),
     UI.header("Speed"),
     slider("drive", "Chase", 0, 15, 1, "How much speed holding it up low down gains, mph a second. Evenly less the higher it is, a little of it left where the balance starts."),
-    slider("roll", "Roll", 0, 5, 0.3, "At the top without gas: how much speed it loses, mph a second. Twice as much at 25 mph. Half with gas, a quarter with the clutch in.", "%.1f"),
+    slider("roll", "Roll", 0, 5, 0.2, "Behind the balance point without gas: how much speed it loses, mph a second. Twice as much at 25 mph, a quarter of it at the balance point, less than half with the clutch in.", "%.1f"),
     UI.header("Balance"),
     slider("window", "Window", 6, 24, 2, "Degrees below 86 in which the bike slows down and nothing drives it."),
     slider("point", "Balance Point", 58, 78, 1, "Where the forks are level with the ground. Below it you chase, above it the bike rolls and slows down, and any gas soon takes it over."),
@@ -428,7 +428,7 @@ sliders = {
     slider("sink", "Comes Back", 0, 12, 1, "Off the gas at the balance point: degrees a second the front comes back down. Less above it, more and more below it."),
     slider("steady", "Balance Gas", 0.06, 0.5, 0.02, "Gas up to this settles at the top when slow, half as much again at speed. More takes it over. Lower is harder.", "%.2f"),
     UI.header("Clutch"),
-    slider("pop", "Clutch Pop", 30, 90, 2, "How high letting go of the clutch at full revs takes the front from the ground, up to 35 mph. Less the faster you go."),
+    slider("pop", "Clutch Pop", 30, 90, 2, "How high a clutch-up on half to four fifths of the gas goes, up to 35 mph. On full gas it is thrown up and over, whatever this says."),
     UI.header("Down"),
     slider("fall", "Fall", 40, 250, 10, "Off the gas: how hard the front falls when slow. The faster you go, the less of it."),
     slider("brake", "Brake", 20, 150, 10, "The rear brake (LT): how fast a full squeeze brings the front down. A light one only settles it."),
@@ -494,7 +494,7 @@ vise.on_tick(function(dt)
         if save_due <= 0 then
             save_due = nil
             vise.storage.set("settings", set)
-            vise.storage.set("feel7", tune)
+            vise.storage.set("feel8", tune)
         end
     end
     if I.just_pressed("F4") and not UI.busy() and N.available() then first_person() end
