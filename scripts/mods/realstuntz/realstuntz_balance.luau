@@ -10,20 +10,22 @@ local B = {}
 -- The feel. Found by testing, then fixed: players do not get sliders for these.
 B.DEFAULTS = {
     height = 79,    -- where the gas takes it by itself; from there on it is balance
-    lift = 110,     -- how fast the front may come up, degrees a second
+    lift = 95,      -- the clutch-up: how fast the front comes up, degrees a second
+    power = 40,     -- the power-up, the engine alone: the same on full gas at 10 to 25 mph. Half of it from a stop, less at speed (the owner: nothing but the clutch is quick)
     fall = 125,     -- off the gas: how much faster the front falls nearly stopped than at speed, degrees a second
     brake = 90,     -- the rear brake: squeezed all the way, the front comes down at 1.5 times this
     turn = 55,      -- steering, degrees a second
     swerve = 98,    -- steering with the horn held
     lean = 10,      -- leaning into a turn
     drive = 8,      -- the chase: what holding it up low down adds to its speed, mph a second; evenly less the higher, to a seventh where the balance starts
-    roll = 2,       -- what it loses rolling at the top of the balance without gas, mph a second, nearly stopped; twice that at 25 mph, and so on (B.coast)
-    sink = 8,       -- off the gas where the balance starts: how fast the front comes back, degrees a second. Evenly less up to the balance point
-    point = 83,     -- the balance point: here it rolls on by itself. Below it the front falls, above it it tips over unless the rear brake is tapped
-    tip = 1.8,      -- how hard it tips over above that: degrees a second for every degree
+    roll = 2.3,      -- what it loses rolling at the top of the balance without gas, mph a second, nearly stopped; twice that at 25 mph, and so on (B.coast)
+    sink = 4,       -- off the gas at the balance point: how fast the front comes back, degrees a second. Less above it, more below it
+    point = 66,     -- the balance point: the forks level with the ground (the owner's mark; they are raked by 24 degrees). Here it weighs nothing. Below it is the chase, above it it rolls and slows down
+    edge = 83,      -- off the gas it comes back from below this, as the engine brakes, and goes over from above it unless the rear brake is tapped. With gas this is far lower
+    tip = 1.8,      -- how hard it tips over past that: degrees a second for every degree
     window = 20,    -- the balance: this many degrees up to 86 in which the front is light
-    steady = 0.3,   -- gas up to this settles in the balance when rolling slowly, half as much again at speed; more takes it up and over
-    pop = 76,       -- the clutch let go at full revs with the front down: how high it goes, degrees
+    steady = 0.24,  -- gas up to this settles in the balance when rolling slowly, half as much again at speed; more takes it up and over
+    pop = 70,       -- the clutch let go at full revs with the front down: how high it goes, degrees
     fade_from = 75, -- mph where the help starts to go; 20 later it is gone
 }
 
@@ -33,6 +35,7 @@ local START = 60        -- mph up to which the gas can still lift it
 local SETTLE = 0.04     -- measured rates are evened out over this
 local GONE_OVER = 104
 local WINDOW_TOP = 86
+local PUSH = 70         -- far too much gas: how fast that takes it over, degrees a second
 local SPOT = 2.5          -- this many degrees to either side of the balance point it hardly moves
 local TIPS = 90         -- from here the gas counts no more: only the rear brake brings it back
 local SAVED = 99        -- up to here a hard squeeze of the rear brake still brings it back, the further over the harder to
@@ -97,7 +100,7 @@ end
 -- Where the gas holds the front: a little gas a little up, half of it or more right up to the top.
 local function aim_for(s, i, t)
     if s.dropping or i.brake > 0.05 then return s.base end
-    local aim = s.base + (t.height - s.base) * between(i.gas, 0.04, 0.5) ^ 0.6
+    local aim = s.base + (t.height - s.base) * between(i.gas, 0.03, 0.35) ^ 0.5
     aim = s.base + (aim - s.base) * smooth(i.speed * MPH, 0.4, 1.8)                  -- nearly stopped it comes down
     local highest = 82 - 60 * smooth(i.speed * MPH, t.fade_from, t.fade_from + 16)   -- and is low by the time the help ends
     return clamp(aim, s.base, math.max(s.base, highest))
@@ -107,32 +110,42 @@ end
 -- rolls the more it takes, as a higher gear pulls less on the front: a steady light gas must not loop it just by gaining speed (0.6.0 did).
 function B.still(angle, t, mph)
     local most = t.steady * (1 + 0.5 * between(mph, 10, 40))
-    if angle > 79 then return most * (1 - 0.75 * between(angle, 79, 88)) end -- (0.8.0: 0.6 by 90. The owner wants the very top a little easier to loop)
-    return 0.95 - (0.95 - most) * between(angle, 15, 79) ^ 2
+    if angle > 70 then return most * (1 - 0.85 * between(angle, 70, 82)) end -- ("that deep any little touch on the throttle should loop")
+    return 0.95 - (0.95 - most) * between(angle, 10, 60) ^ 0.8 -- (up to 0.10.0 it took 0.65 of the gas to chase at 58 degrees: the owner wants to barely touch it)
 end
 -- How hard more gas than that pushes it up and over, 0 to 1. Gas and height decide, the stick has no part in it (the owner's wish).
 -- A little too much is a slow drift that can be caught, a lot is a loop.
 function B.push(angle, gas, t, mph)
     local still = B.still(angle, t, mph)
-    return clamp((gas - still) / (1.05 - still), 0, 1) ^ (2 - 0.4 * between(angle, 79, 88))
+    return clamp((gas - still) / (1.05 - still), 0, 1) ^ (2 - 0.5 * between(angle, 70, 84))
 end
 -- What the clutch gives when it is let go, 0 to 1, by the revs (0 to 1) and the speed: little revs are a hop. Up to 35 mph it is all there,
 -- from 60 it is hard, and at 100 it is over (the owner's numbers).
 function B.kick(revs, mph)
     return between(revs, 0.2, 0.85) ^ 1.2 * (1 - between(mph, 35, 100))
 end
--- The teeter totter: which way the front goes by itself in the balance, degrees a second. Nothing at the balance point, and the further from
--- it the harder: down below it, over backwards above it. (Up to 0.9.3 it came back from everywhere, so that nobody needed the brake.)
-function B.teeter(angle, t)
-    local off = angle - t.point
+-- The teeter totter: which way the front goes by itself from the balance point up, degrees a second. Off the gas the engine brakes and rolls it back
+-- down, slowly, until it is so far over that its weight wins: there only the rear brake helps. With gas that is soon past the balance point.
+function B.teeter(angle, t, gas)
+    local on = between(gas or 0, 0.04, 0.2)
+    local edge = t.edge - (t.edge - t.point - 7) * on
+    local off = angle - edge
     if math.abs(off) <= SPOT then return 0.5 * off end
-    if off > 0 then return 0.5 * SPOT + t.tip * (off - SPOT) end
-    return -0.5 * SPOT - (t.sink - 0.5 * SPOT) * (-off - SPOT) / math.max(4, t.point - SPOT - WINDOW_TOP + t.window)
+    if off > 0 then return 0.5 * SPOT + t.tip * (1 + 0.3 * on) * (off - SPOT) end
+    return -0.5 * SPOT - (t.sink - 0.5 * SPOT) * (-off - SPOT) / math.max(4, edge - SPOT - t.point)
 end
+-- Off the gas and below the balance point: the most it may fall, degrees a second. It starts as slowly as it rolled back and gathers way, so
+-- that there is time to catch it (the owner: "once i hit like 10 or 1030 the bike feels like it just slams"). Nearly stopped there is no such mercy.
+function B.gentle(angle, mph, t)
+    local down = math.max(0, t.point - angle)
+    return t.sink + 0.55 * down + 0.012 * down * down + 200 * (1 - between(mph, 3, 10))
+end
+-- What the engine alone can do for the front, a share: little from a stop, all of it at low speed in a low gear, less the faster.
+function B.pull(mph) return (0.45 + 0.55 * between(mph, 2, 10)) * (1 - 0.6 * between(mph, 25, 60)) end
 -- How near the loop is, 0 to 1, for the rumble: where the front will be in a moment counts, so a fast one warns sooner.
 function B.danger(s, angle)
     if s.phase ~= "up" then return 0 end
-    return between(angle + 0.12 * math.max(0, s.rate), 81, 91)
+    return between(angle + 0.12 * math.max(0, s.rate), 70, 82)
 end
 
 -- i: angle, rate, turn, lean_rate (degrees/s, as measured), leaning, speed, back (1 back .. -1 forward), steer (1 right .. -1 left),
@@ -161,6 +174,7 @@ function B.step(s, i, t, dt)
         if i.angle > 40 and (s.clutched or 0) > 0.2 and mph > 4 then revs = math.max(revs, 0.42 * (1 - between(i.angle, 76, 82))) end
         local kick = B.kick(revs, mph)
         if kick > 0.03 then s.pop, s.pop_time, s.kick = i.angle + t.pop * kick * (1 - 0.65 * between(i.angle, 0, 70)), 0, kick end
+        if s.pop and i.angle > 30 then s.pop = math.min(s.pop, math.max(i.angle + 4, 76)) end -- (up there it catches it, it does not throw it over: 0.10.0 went from 69 to 99)
     end
     if s.pop then
         s.pop_time += dt
@@ -196,6 +210,7 @@ function B.step(s, i, t, dt)
     local still = B.still(i.angle, t, mph)
     -- (With the clutch in the engine neither holds the front nor drags it down.)
     local fall = B.falling(mph, i.clutch and 0.5 or s.revs, t) * B.weight(i.angle, mph) * (1 - between(i.gas, 0, still))
+    fall = math.min(fall, B.gentle(i.angle, mph, t))
 
     local over = s.dropping and 0 or (1 - smooth(i.brake, 0.05, 0.4)) * B.push(i.angle, i.gas, t, mph) * (i.angle > 40 and 1 or 1 - smooth(mph, t.fade_from, gone))
     s.over += (over - s.over) * (1 - math.exp(-dt / (over > s.over and 0.3 or 0.06))) -- builds up, so that a blip does nothing, and is gone at once off the gas
@@ -212,43 +227,42 @@ function B.step(s, i, t, dt)
         local go = 3.6 * math.min(22, s.aim - i.angle)
         if go > 0 then
             -- Off the ground it comes quickly; higher up, and once it has been up, only a lot of gas is quick: a little more is a chase.
-            local quick = 0.3 + 0.7 * between(i.gas, 0, 0.6)
-            quick += (0.12 + 0.88 * between(i.gas, 0.2, 0.9) - quick) * math.max(between(i.angle, 30, 50), between(s.top, 50, 58))
-            go, s.fall = math.min(go, t.lift * quick), 0
+            local quick = 0.35 + 0.65 * between(i.gas, 0.1, 0.9)
+            go, s.fall = math.min(go, t.power * B.pull(mph) * quick), 0
         else
             s.fall += ((s.dropping and 170 or fall) - s.fall) * (1 - math.exp(-dt / (s.dropping and 0.05 or 0.3)))
             go = math.max(go, -s.fall)
         end
         -- More gas than keeps it still pushes it on and over.
         local push = math.min(1, 4 * s.over)
-        go = math.max(go, go * (1 - push) + 95 * s.over * push)
+        go = math.max(go, go * (1 - push) + PUSH * s.over * push)
         if float > 0 then
             -- Weightless only while it rolls: at walking pace there is nothing to balance on.
             local rolls = smooth(mph, 3, 9)
             local hang = smooth(i.angle, low - 10, low) * rolls
             -- Off the gas it goes the way the teeter totter goes: gas takes it up to the balance point and past it, a tap of the brake back.
-            local back = 0.4 * t.sink * between(TIPS - i.angle, 0, TIPS - low)
-            local free = B.teeter(i.angle, t)
-            if free < 0 then free *= (i.clutch and 0.8 or 1) * (1 - between(i.gas, 0, still)) end
+            local back = 0.8 * t.sink
+            local free = B.teeter(i.angle, t, i.gas)
+            if free < 0 then free *= (i.clutch and 1.4 or 1) * (1 - between(i.gas, 0, still)) end
             local drift = -s.fall + (free + s.fall) * hang
             -- A light gas has its own height up here too, and it comes back to that from above and below.
-            local own = WINDOW_TOP - 14 + 8 * math.min(1, i.gas / B.still(79, t, mph))
+            local own = t.point - 6 + 6 * math.min(1, i.gas / B.still(t.point, t, mph))
             drift += (clamp((i.angle < own and 2 or 0.8) * (own - i.angle), -back, 12) - drift) * rolls * between(i.gas, 0.03, 0.1)
                 * (1 - between(i.gas - still, 0, 0.08) * between(i.angle - own, -1, 1)) -- (below it more gas lifts it as well: up to 0.7.1 it hardly did)
             drift = math.max(drift, free) -- (a light gas does not hold it back above the balance point)
-            go += (drift + 95 * s.over - go) * float
+            go += (drift + PUSH * s.over - go) * float
         end
         if s.pop then go, s.fall = math.max(go, math.min(1.1 * t.lift, 4 * math.max(0, s.pop - i.angle) + 8, math.sqrt(500 * math.max(0, s.pop - i.angle)))), 0 end -- (slows down on the way, as weight does)
         -- The rear brake goes by how hard it is squeezed, and the stick held back does not work against it.
         local braking = i.brake > 0.05 and not s.dropping
-        s.braked = braking and i.angle < 89 and (s.braked or 0) + dt or 0
+        s.braked = braking and i.angle < 91 and (s.braked or 0) + dt or 0
         if braking then
             -- A light drag in the balance with some gas against it slows the bike and leaves the front about where it is.
             local held = 0.95 * between(i.gas, 0.05, 0.2) * (1 - between(i.brake, 0.25, 0.45)) * smooth(i.angle, low - 6, low)
-            local squeeze = i.brake ^ (1.4 + 0.5 * smooth(i.angle, low - 6, low)) -- (finer in the balance: a touch only lowers it a little)
+            local squeeze = i.brake ^ 1.4
             -- Up there a tap is only a tap, however hard: it bites in full when it is held. (0.9.3: a full squeeze of 0.3 s went from 86 to 46.)
-            squeeze *= 1 - 0.62 * smooth(i.angle, 50, 66) * (1 - smooth(i.angle, 91, 95)) * (1 - smooth(s.braked, 0.15, 0.55))
-            go = math.max(-1.5 * t.brake * squeeze * (1 - held), 3.6 * (s.base - i.angle) - 20) + 95 * s.over
+            squeeze *= 1 - (0.72 - 0.35 * smooth(i.angle, t.edge + 1, TIPS)) * smooth(i.angle, 12, 30) * (1 - smooth(i.angle, TIPS, 95)) * (1 - smooth(s.braked, 0.5, 1.3)) -- (0.10.0: half a second took it from 89 to 44)
+            go = math.max(-1.5 * t.brake * squeeze * (1 - held), 3.6 * (s.base - i.angle) - 20) + PUSH * s.over
         end
         local more, off = nil, i.gas < 0.05
         -- Coming up it has weight: off the gas it coasts on and slows down, so a blip from lower down carries it into the window.
@@ -256,6 +270,11 @@ function B.step(s, i, t, dt)
             local on = s.go - (330 - 90 * between(i.angle, low, low + 6) + (i.clutch and 400 or 0)) * dt -- (in the balance a blip carries it further)
             go = math.max(go, on)
             if on == go or off then more = 0.5 * math.max(0, go - s.rate) end -- (the game pulls 40 degrees a second harder as soon as the gas is gone)
+        end
+        -- It has weight: no squeeze and no gas moves it at once, and what stops moves on a little. (A pop is a kick, and past the edge every moment counts.)
+        if s.go and not s.pop and not s.dropping and i.angle > 15 then
+            if go > s.go then go = math.min(go, s.go + (s.go < 0 and 500 or 230) * dt)
+            elseif braking then go = math.max(go, s.go - (i.angle > t.edge and 1100 or s.go > 0 and 500 or 230) * dt) end
         end
         if i.angle > TIPS then
             -- (Just past the edge a dab is enough, further over it takes more.)
@@ -317,7 +336,9 @@ function B.step(s, i, t, dt)
 
     -- The speed it should have by now. The game's own engine gives too much on a lot of gas, and takes the speed away on little.
     s.limit = nil
-    if i.grounded and help > 0 and rise > 9 then
+    -- (With the clutch in its speed is the game's: setting it holds the engine to the wheel, so up there it did not rev. On the ground it did.)
+    if i.clutch then s.came = nil
+    elseif i.grounded and help > 0 and rise > 9 then
         local gain, share = B.gain(i.angle, i.gas, t, mph, i.clutch), smooth(rise, 9, 21) * help
         if s.pop then gain += 5 * s.kick / MPH * (1 - between(i.angle, 50, low + 6)) end -- the pop shoves it on, but not in the balance
         -- Downhill it may run: what the hill gives comes back.
@@ -329,6 +350,9 @@ function B.step(s, i, t, dt)
             -- (In the balance it is made to slow down, which it never did up to 0.9.1: half of what was asked for.)
             if i.angle < low then most = math.max(most, s.speed) end
             if (i.gas > 0.03 or i.clutch or i.angle > low) and (mph > 9 or i.angle > WINDOW_TOP - t.window) and i.speed > most then s.limit = i.speed * (1 - math.min(1 - most / i.speed, 0.03) * share) end
+        elseif i.brake >= 0.05 and i.angle > 30 and (s.braked or 0) < 0.8 and mph > 4 and (s.speed - i.speed) / dt < 30 then
+            local least = s.speed - (2 + 5 * i.brake) / MPH * dt -- (the game's own brake took 9 mph to 5 in half a second)
+            if least > i.speed then s.limit = least end
         elseif i.brake < 0.05 and not s.dropping and (mph > 3 or s.pop) and (s.speed - i.speed) / dt < 30 then
             -- Never more than a small bike could do, less of it the faster. A far harder stop than the engine's is something in the way.
             local least = s.speed + math.min(gain, 3.5 * (1 - between(mph, 50, 95))) * dt

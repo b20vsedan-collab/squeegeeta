@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.10.0"
+local VERSION = "0.11.0"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -17,7 +17,7 @@ end
 local set = { on = true, log = true, rumble = true, easy = false, fov = 0, clutch_on = "L1 / LB" } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
-    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel6") -- (6: the numbers of 0.9 were for another ride, and saved ones win over new defaults)
+    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel7") -- (7: the numbers of 0.10 were for another ride, and saved ones win over new defaults)
     if type(saved) == "table" then
         for k, v in pairs(set) do if type(saved[k]) == type(v) then set[k] = saved[k] end end
     end
@@ -109,10 +109,40 @@ local function clutch_step(c, dt)
     return pop
 end
 
+---- The pad's motors ------------------------------------------------------------------------------
+-- The game's own native for it was not felt at all on 0.10.0, so our plugin runs the motors, in any launcher. Where it reaches no pad (or is not
+-- there) the native is asked all the same.
+local pad = { reach = nil, said = false, due = 0, test = 0 }
+vise.events.on("realstuntz.rumble.here", function(n) pad.reach = tonumber(n) or 0 end)
+local function shake(level) -- 0 to 1
+    if level <= 0 and not pad.said then return end
+    pad.said = level > 0
+    vise.events.emit("realstuntz.rumble", math.floor(100 * math.clamp(level, 0, 1)))
+    if level > 0 and not ((pad.reach or 0) > 0) then
+        call("PAD::SET_CONTROL_SHAKE", "i32,i32,i32->", 0, 250, math.floor(255 * math.clamp(level, 0, 1)))
+    end
+end
+-- For the page: a second and a half from weak to all it has.
+local function test_rumble()
+    pad.test = 1.5
+    vise.timer.after(1700, function()
+        local how = (pad.reach or 0) > 0 and "by our plugin" or "by the game alone (our plugin reaches no pad)"
+        vise.log("RealStuntz: rumble test, " .. how)
+        pcall(UI.notify, "Rumble test, " .. how .. ".")
+    end)
+end
+local function shake_test(dt)
+    if pad.test <= 0 then return end
+    pad.test -= dt
+    pad.due -= dt
+    if pad.test <= 0 then shake(0) elseif pad.due <= 0 then pad.due = 0.08 shake(1 - 0.7 * pad.test / 1.5) end
+end
+
 local function let_go()
     hold_on(false)
     clutch.on, clutch.pop = false, nil
     clutch_say(false, 0)
+    shake(0)
     state, last = B.new(), nil
 end
 
@@ -305,12 +335,10 @@ local function ride(dt)
     end
     -- The pad is the rider's gut: nothing below the balance point, then harder and harder, and all it has at the edge: tap the rear brake or it loops.
     shake_due -= dt
-    if up and set.rumble and not set.easy and shake_due <= 0 and I.pad_connected() then
-        local d = B.danger(state, b.pitch)
-        if d > 0.02 then
-            shake_due = 0.08
-            call("PAD::SET_CONTROL_SHAKE", "i32,i32,i32->", 0, 130, math.floor(30 + 225 * d))
-        end
+    if shake_due <= 0 and pad.test <= 0 then
+        shake_due = 0.08
+        local d = up and set.rumble and not set.easy and I.pad_connected() and B.danger(state, b.pitch) or 0
+        shake(d > 0.02 and 0.25 + 0.75 * d or 0)
     end
     c.gas = gas
     ride_log(b, b.pitch, c, i, was_up, dt)
@@ -387,15 +415,17 @@ sliders = {
     end, { desc = "Every slider on this tab back to how the mod comes." }),
     UI.header("Up"),
     slider("height", "Top Height", 50, 82, 1, "Where half the gas or more takes it. From there on it is balance."),
-    slider("lift", "Lift Speed", 40, 115, 5, "How fast the front comes up."),
+    slider("power", "Power-Up", 20, 90, 2, "The engine alone, on full gas at low speed: how fast the front comes up, degrees a second."),
+    slider("lift", "Clutch-Up", 40, 115, 5, "Letting go of the clutch: how fast the front comes up, degrees a second."),
     UI.header("Speed"),
-    slider("drive", "Chase", 0, 15, 1, "How much speed holding it up low down gains, mph a second. Evenly less the higher it is, with a fifth left where the balance starts."),
+    slider("drive", "Chase", 0, 15, 1, "How much speed holding it up low down gains, mph a second. Evenly less the higher it is, a little of it left where the balance starts."),
     slider("roll", "Roll", 0, 5, 0.3, "At the top without gas: how much speed it loses, mph a second. Twice as much at 25 mph. Half with gas, a quarter with the clutch in.", "%.1f"),
     UI.header("Balance"),
-    slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is light. Smaller is harder."),
-    slider("point", "Balance Point", 78, 88, 1, "The height at which it rolls on by itself. Below it the front falls, above it it goes over unless you tap the rear brake."),
+    slider("window", "Window", 6, 24, 2, "Degrees below 86 in which the bike slows down and nothing drives it."),
+    slider("point", "Balance Point", 58, 78, 1, "Where the forks are level with the ground. Below it you chase, above it the bike rolls and slows down, and any gas soon takes it over."),
+    slider("edge", "Loop Edge", 76, 88, 1, "Off the gas: from above this it goes over unless you tap the rear brake, from below it it comes back."),
     slider("tip", "Tips Over", 0.5, 5, 0.1, "Past the balance point: how fast it goes over. Higher is harder.", "%.1f"),
-    slider("sink", "Comes Back", 0, 12, 1, "Off the gas where the balance starts: degrees a second the front comes back down. Evenly less up to the balance point."),
+    slider("sink", "Comes Back", 0, 12, 1, "Off the gas at the balance point: degrees a second the front comes back down. Less above it, more and more below it."),
     slider("steady", "Balance Gas", 0.06, 0.5, 0.02, "Gas up to this settles at the top when slow, half as much again at speed. More takes it over. Lower is harder.", "%.2f"),
     UI.header("Clutch"),
     slider("pop", "Clutch Pop", 30, 90, 2, "How high letting go of the clutch at full revs takes the front from the ground, up to 35 mph. Less the faster you go."),
@@ -414,7 +444,8 @@ page = UI.page({ title = "RealStuntz", tabs = {
         UI.toggle("Easy Mode", set.easy, set_easy, { desc = "Rides like Twelve O'Clock: the stick sets the height and it never loops. Off is the realistic ride, and the Testing sliders are for that one." }),
         UI.choice("Clutch", CLUTCHES, table.find(CLUTCHES, set.clutch_on) or 1, function(v) set.clutch_on = v changed() end,
             { desc = "Hold it and the gas only revs the engine while the bike rolls. Let go with the revs up and the front pops up. At the top it cuts a loop. On L1 the gun and the weapon wheel are off while you sit on a motorcycle, never in a car. Space on a keyboard. Not in Easy Mode." }),
-        UI.toggle("Rumble", set.rumble, function(v) set.rumble = v changed() end, { desc = "The pad shakes harder the closer the front is to going over." }),
+        UI.toggle("Rumble", set.rumble, function(v) set.rumble = v changed() end, { desc = "The pad shakes harder the closer the front is to going over. All it has: tap the rear brake or it loops." }),
+        UI.action("Test Rumble", test_rumble, { desc = "Shakes the pad for a second and a half, from weak to all it has, and says how." }),
         UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
         UI.choice("First Person FOV", WIDTHS, fov_at(), function(v) pick_fov(tonumber(v) or 0) end,
             { desc = "How wide first person is in cars, on bikes and in everything else you ride. Game's Own leaves it to the game, or to your launcher." }),
@@ -463,11 +494,12 @@ vise.on_tick(function(dt)
         if save_due <= 0 then
             save_due = nil
             vise.storage.set("settings", set)
-            vise.storage.set("feel6", tune)
+            vise.storage.set("feel7", tune)
         end
     end
     if I.just_pressed("F4") and not UI.busy() and N.available() then first_person() end
     fov_tick(dt)
+    shake_test(dt)
     addon_tick(dt)
     local up = B.is_up(state)
     if #queue > 0 and not up then vise.log(table.remove(queue, 1)) end
@@ -490,6 +522,7 @@ vise.on_tick(function(dt)
         if mods_due <= 0 then mods_due = 10 other_mod() end
         ped = N.available() and set.on and not stood_aside and call("PLAYER::GET_PLAYER_PED", "i32->h", 0) or nil
         if ped and bike_ok and not clutch.plugin then vise.events.emit("realstuntz.clutch.hello") end -- (asked until it answers)
+        if ped and bike_ok and set.rumble and pad.reach == nil then vise.events.emit("realstuntz.rumble", 0) end -- (has it look for the pad before it is needed)
         if ped and (not N.handle_valid(ped) or call("ENTITY::IS_ENTITY_DEAD", "h->b", ped) == true) then ped = nil end
     end
     if not ped then off() return end
