@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.9.1"
+local VERSION = "0.9.2"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -70,7 +70,10 @@ end
 -- Held in, the gas only revs the engine. Our plugin opens the game's own clutch for that (no native does); without it the game gets no gas
 -- meanwhile, which rides the same and only sounds wrong. Let go, the revs pop the front up.
 local clutch = { on = false, revs = 0, said = 0, plugin = false }
-vise.events.on("realstuntz.clutch.here", function() clutch.plugin = true end)
+vise.events.on("realstuntz.clutch.here", function()
+    if not clutch.plugin then vise.log("RealStuntz: the plugin answers, the clutch frees the engine") end
+    clutch.plugin = true
+end)
 local function clutch_say(yes, dt)
     clutch.said -= dt
     if yes and clutch.said > 0 or not yes and not clutch.told then return end
@@ -91,7 +94,10 @@ local function clutch_step(c, dt)
         for _, action in ipairs(b.block) do call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, false) end
     end
     if b and held and (b.ours or clutch.on or c.gas > 0.05 or B.is_up(state)) then
-        if not clutch.on then clutch.on, clutch.revs = true, 0.5 * c.gas end
+        if not clutch.on then
+            clutch.on, clutch.revs = true, 0.5 * c.gas
+            if not clutch.plugin then vise.log("RealStuntz: clutch in, but the plugin has not answered: no gas for the engine, so it stays quiet") end
+        end
         clutch.revs += (c.gas - clutch.revs) * (1 - math.exp(-dt / (c.gas > clutch.revs and 0.2 or 0.4)))
         if not clutch.plugin then call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, ACCELERATE, false) end
         c.gas = 0
@@ -251,7 +257,6 @@ local function ride(dt)
         log_end("off the bike")
         let_go()
         bike, bike_ok = v, v ~= nil and is_motorcycle(v)
-        if bike_ok and not clutch.plugin then vise.events.emit("realstuntz.clutch.hello") end
     end
     if not bike or not bike_ok then return end
     local c = controls()
@@ -282,7 +287,7 @@ local function ride(dt)
     local i = { angle = b.pitch, rate = B.around(b.pitch - last.pitch) / dt, turn = B.around(b.heading - last.heading) / dt,
         lean_rate = (b.leaning - last.leaning) / dt, leaning = b.leaning, speed = b.speed,
         slip = b.speed > 1 and B.around(DEG(math.atan2(-b.vx, b.vy)) - b.heading) or 0,
-        back = c.back, steer = c.steer, gas = c.gas, brake = c.brake, clutch = clutch.on, pop = clutch.pop,
+        back = c.back, steer = c.steer, gas = c.gas, brake = c.brake, clutch = clutch.on, pop = clutch.pop, climb = b.climb,
         swerve = B.is_up(state) and call("PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, HORN) == true,
         grounded = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", bike) ~= true }
     last = b
@@ -385,7 +390,7 @@ sliders = {
     slider("lift", "Lift Speed", 40, 115, 5, "How fast the front comes up."),
     UI.header("Speed"),
     slider("drive", "Chase", 0, 15, 1, "How much speed holding it up low down gains, mph a second. Evenly less the higher it is, with a fifth left where the balance starts."),
-    slider("roll", "Roll", 0, 5, 0.3, "In the balance without gas: how much speed it loses, mph a second. 0 rolls on for ever.", "%.1f"),
+    slider("roll", "Roll", 0, 5, 0.3, "At the top without gas: how much speed it loses, mph a second. Twice as much at 25 mph. Half with gas, a quarter with the clutch in.", "%.1f"),
     UI.header("Balance"),
     slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
     slider("sink", "Comes Back", 0, 12, 1, "Off the gas where the balance starts: degrees a second the front comes back down. Evenly less the higher it is, nothing at the edge."),
@@ -482,6 +487,7 @@ vise.on_tick(function(dt)
         look_due = 0.25
         if mods_due <= 0 then mods_due = 10 other_mod() end
         ped = N.available() and set.on and not stood_aside and call("PLAYER::GET_PLAYER_PED", "i32->h", 0) or nil
+        if ped and bike_ok and not clutch.plugin then vise.events.emit("realstuntz.clutch.hello") end -- (asked until it answers)
         if ped and (not N.handle_valid(ped) or call("ENTITY::IS_ENTITY_DEAD", "h->b", ped) == true) then ped = nil end
     end
     if not ped then off() return end
