@@ -7,6 +7,7 @@
     { "id": "friend-recording-off-0101", "pc": "friend-5080", "set": { "CardTimes2": "0", "Capture102": "off" } },
     { "id": "friend-test-wanted-0101", "pc": "friend-5080", "set": { "TestWanted": "1" } },
     { "id": "friend-test-done-0101", "pc": "friend-5080", "set": { "TestWanted": "0" } },
-    { "id": "friend-five-threads-0101", "pc": "friend-5080", "set": { "RecordThreads2": "5", "CardTimes2": "0", "Capture102": "off", "AbTest13": "0", "TestWanted": "0" } }
+    { "id": "friend-five-threads-0101", "pc": "friend-5080", "set": { "RecordThreads2": "5", "CardTimes2": "0", "Capture102": "off", "AbTest13": "0", "TestWanted": "0" } },
+    { "id": "friend-eight-threads-0102", "pc": "friend-5080", "set": { "RecordThreads2": "8" } }
   ]
 }
