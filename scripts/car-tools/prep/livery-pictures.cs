@@ -26,6 +26,8 @@ foreach(var a in args.Skip(3)){var p=a.Split('=',2);ulong id=Convert.ToUInt64(p[
  Add(id,c,side,99);if(flat)continue;Add(id+1,m,size,98);}
 var before=Gta6TexturePack.Open(src);foreach(var (id,_,_,_) in add)if(before.Find(id)!=null)throw new Exception($"{id:X} is taken");
 foreach(var l in Gta6TexturePack.AddTextures(tmp,add,shapes:shapes))Console.WriteLine(l);
+// The game keeps at most 1024 pages (4 MB) in one block, in every file it has. A larger one of ours is the best suspect for the 636's crash: opensix-blocks.patch makes them right.
+{using var r=new BinaryReader(File.OpenRead(tmp));r.ReadInt32();int n=r.ReadInt32();r.ReadUInt64();long last=0;for(int i=0;i<n;i++){long page=(long)(r.ReadUInt64()>>30)&0x3FFFFF;if(page-last>1024)throw new Exception($"a block of {page-last} pages: build OpenSix with opensix-blocks.patch");last=page;}}
 static long Start(string f){using var r=new BinaryReader(File.OpenRead(f));r.ReadBytes(16);return(long)(r.ReadUInt64()&0xFFFFFF)*256;}
 // The table of blocks outgrew its room (4 rows a picture and as many for its mask): the data went down. One run (from, -by) says so, before the others: they are against the moved file.
 long old=new FileInfo(src).Length,now=new FileInfo(tmp).Length,from=Start(src),by=Start(tmp)-from,mid=old+by;var runs=new List<(long At,long N)>();if(by>0)runs.Add((from,-by));

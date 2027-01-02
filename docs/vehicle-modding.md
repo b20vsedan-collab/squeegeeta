@@ -309,6 +309,8 @@ Built for the CBR600RR (batches 194 and 195). The full-colour design showed in t
 - **The picture:** new pictures under names of our own at the end of a .ttpf, so none of the game's changes. `prep/livery-pictures.cs` adds them and makes `own-picture.bin`, the runs of bytes that change or come
   behind the end (1 MB for four pictures of 4096 x 4096, BC7). **Take a file with free rows in its block table:** `ttdb_vehicles_loose_1_1` has 20, `loose_0_1` had 2 (a picture with its mask takes 8). With too few the data moves down by 256 or 512 bytes: `own-picture.bin` then
   starts with a run of a negative length, which says so, and stays small (5.6 MB for seven designs). `Set-SqOwnPicture` does the move, and back up in the logos' copy. **Not seen in the game yet.**
+  **No block over 1024 pages (4 MB).** None of the 1,014,499 blocks in the game's 46 texture files is larger; OpenSix put the largest level of a 4096 picture into one of 4096 pages (16 MB). `opensix-blocks.patch` cuts it into four as the game does,
+  `livery-pictures.cs` stops at a larger one, `prep/recut-picture.py` cuts up an `own-picture.bin` that is there already (same pictures, same index).
   Read the pictures back with the game's names afterwards. The launcher writes them into a copy (`Set-SqOwnPicture`), which the engine opens in place of the game's (`LARP_REAL_LOGOS`), with the real logos on or off. The game's file is only read. The picture
   belongs to all vehicles that use it: take one of the donor's own.
 - Not known: which blue value picks which palette colour (from photos: 24 red, 8 blue, 40 with green 255 white; not certain), and whether cars take a design the same way. The records are of the same kind.

@@ -1,0 +1,13 @@
+--- a/src/OpenSix.Core/Formats/Gta6/Gta6TexturePack.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Gta6TexturePack.cs
+@@ -635,6 +635,10 @@
+             var starts = new SortedSet<long> { 0 };
+             for (int level = 0; level < Math.Min(streamed, template.Levels); level++)
+                 starts.Add(layout.Range(level, 0).Offset / PageSize);
++            // (Squeegeeta: never more than 1024 pages in one: no block of the game's 46 files is larger, its own 4096 picture's largest mip lies in four.)
++            foreach (long start in starts.ToArray())
++                for (long page = start + 1024; page < starts.Where(s => s > start).DefaultIfEmpty(pageCount).Min(); page += 1024)
++                    starts.Add(page);
+             var bounds = starts.Append(pageCount).ToList();
+             encodings.Add(() =>
+             {
