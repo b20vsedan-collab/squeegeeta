@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.8.0"
+local VERSION = "0.9.0"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -14,7 +14,7 @@ local function call(name, sig, ...)
 end
 
 ---- Settings -------------------------------------------------------------------------------------
-local set = { on = true, log = true, rumble = true, easy = false, fov = 0 } -- fov: 0 leaves the view as it is
+local set = { on = true, log = true, rumble = true, easy = false, fov = 0, clutch = "X / A" } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
     local saved, feel = vise.storage.get("settings"), vise.storage.get("feel5") -- (5: the numbers of 0.6 were for another ride, and saved ones win over new defaults)
@@ -38,11 +38,22 @@ local stood_aside = false
 local shake_due = 0
 
 local HORN = vise.joaat("INPUT_VEH_HORN")
--- L1 is the clutch's later on, and with the wheel up it must not bring up the gun or the weapon wheel.
-local BLOCK = {}
-for _, n in ipairs({ "VEH_AIM", "VEH_CAR_AIM", "VEH_TOGGLE_HOLSTER", "TOGGLE_HOLSTER", "OPEN_WHEEL_MENU", "QUICK_EQUIP_ITEM" }) do
-    table.insert(BLOCK, vise.joaat("INPUT_" .. n))
+local function actions(names)
+    local list = {}
+    for _, n in ipairs(names) do table.insert(list, vise.joaat("INPUT_" .. n)) end
+    return list
 end
+-- With the wheel up L1 must not bring up the gun or the weapon wheel.
+local BLOCK = actions({ "VEH_AIM", "VEH_CAR_AIM", "VEH_TOGGLE_HOLSTER", "TOGGLE_HOLSTER", "OPEN_WHEEL_MENU", "QUICK_EQUIP_ITEM" })
+-- The clutch's button, and what the game does with it: that is off with the front up, and with both wheels down while on the gas.
+local CLUTCHES = { "X / A", "R1 / RB", "L1 / LB", "Off" }
+local CLUTCH = {
+    ["X / A"] = { pad = "A", block = actions({ "VEH_HANDBRAKE", "VEH_HANDBRAKE_ALT", "VEH_PUSHBIKE_REAR_BRAKE", "VEH_JUMP", "JUMP", "VEH_TRAVERSAL", "VEH_DROP_PROJECTILE", "CONTEXT_A" }) },
+    ["R1 / RB"] = { pad = "RB", block = actions({ "VEH_ATTACK", "VEH_CAR_ATTACK", "INTERACT_MIDDLE_FINGER" }) },
+    ["L1 / LB"] = { pad = "LB", block = BLOCK },
+}
+if set.clutch ~= "Off" and not CLUTCH[set.clutch] then set.clutch = "X / A" end
+local ACCELERATE = vise.joaat("INPUT_VEH_ACCELERATE")
 
 -- The game throws the rider off a bike that stands at about 80 degrees, which is inside the balance (five of nine wheelies on 0.5.1).
 -- So it may not while the front is up there and has not gone over yet. Always given back.
@@ -53,8 +64,43 @@ local function hold_on(yes)
     if who and N.handle_valid(who) then call("PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE", "h,i32->", who, yes and 1 or 0) end
 end
 
+---- The clutch ------------------------------------------------------------------------------------
+-- Held in, the gas only revs the engine. Our plugin opens the game's own clutch for that (no native does); without it the game gets no gas
+-- meanwhile, which rides the same and only sounds wrong. Let go, the revs pop the front up.
+local clutch = { on = false, revs = 0, said = 0, plugin = false }
+vise.events.on("realstuntz.clutch.here", function() clutch.plugin = true end)
+local function clutch_say(yes, dt)
+    clutch.said -= dt
+    if yes and clutch.said > 0 or not yes and not clutch.told then return end
+    clutch.said, clutch.told = 0.1, yes
+    vise.events.emit("realstuntz.clutch", yes and 1 or 0)
+end
+-- Takes the gas away from the ride while it is in, and returns the revs on the tick it is let go.
+local function clutch_step(c, dt)
+    local b = not set.easy and CLUTCH[set.clutch] or nil
+    local pad = I.pad_connected()
+    local held = b ~= nil and not UI.busy() and (pad and I.pad_is_down(b.pad) or not pad and I.is_down("SPACE"))
+    local pop
+    if b and (B.is_up(state) or c.gas > 0.05 or clutch.on) then
+        for _, action in ipairs(b.block) do call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, false) end
+    end
+    if held and (clutch.on or c.gas > 0.05 or B.is_up(state)) then
+        if not clutch.on then clutch.on, clutch.revs = true, 0.5 * c.gas end
+        clutch.revs += (c.gas - clutch.revs) * (1 - math.exp(-dt / (c.gas > clutch.revs and 0.2 or 0.4)))
+        if not clutch.plugin then call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, ACCELERATE, false) end
+        c.gas = 0
+    elseif clutch.on then
+        clutch.on = false
+        if b and not UI.busy() then pop = clutch.revs end
+    end
+    clutch_say(clutch.on, dt)
+    return pop
+end
+
 local function let_go()
     hold_on(false)
+    clutch.on, clutch.pop = false, nil
+    clutch_say(false, 0)
     state, last = B.new(), nil
 end
 
@@ -145,11 +191,11 @@ local function ride_log(b, angle, c, i, was_up, dt)
         log_due -= dt
         if log_due > 0 then return end
         log_due = 0.03 -- every frame up to 30 a second: how turning and leaning mix is worked out from this
-        -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve, how hard the gas pushes it over
+        -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve, how hard the gas pushes it over, revs with the clutch in
         local o = state.told
-        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.1f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s %.2f", state.up_time, angle, state.aim, i.rate,
+        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.1f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s %.2f %.2f", state.up_time, angle, state.aim, i.rate,
             o and o.pitch or i.rate, state.front or 0, o and o.yaw or i.turn, i.turn, o and o.lean or i.lean_rate, i.lean_rate, state.trim or 0, b.speed * 2.23694,
-            c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or "", state.over or 0))
+            c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or "", state.over or 0, clutch.on and clutch.revs or 0))
     end
 end
 local function log_end(why)
@@ -199,6 +245,7 @@ local function ride(dt)
         log_end("off the bike")
         let_go()
         bike, bike_ok = v, v ~= nil and is_motorcycle(v)
+        if bike_ok and not clutch.plugin then vise.events.emit("realstuntz.clutch.hello") end
     end
     if not bike or not bike_ok then return end
     local c = controls()
@@ -207,8 +254,10 @@ local function ride(dt)
         -- The clutch is held in: the front stays where it is. In the realistic ride a steady gas would take it over.
         c.gas = set.easy and addon_gas or math.min(addon_gas, B.still(last and last.pitch or 0, tune, last and last.speed * 2.23694 or 0))
     end
+    local gas = c.gas -- as the trigger has it, for the log
+    clutch.pop = clutch_step(c, dt) or clutch.pop -- (kept until a tick in which the bike could be read)
     -- Both wheels down and nobody asking for a wheelie: nothing to work out.
-    if state.phase == "down" and c.back < 0.3 then last = nil return end
+    if state.phase == "down" and c.back < 0.3 and not clutch.on and not clutch.pop then last = nil return end
 
     local b = read(bike)
     if not b then log_end("on its side") let_go() return end
@@ -227,10 +276,12 @@ local function ride(dt)
     local i = { angle = b.pitch, rate = B.around(b.pitch - last.pitch) / dt, turn = B.around(b.heading - last.heading) / dt,
         lean_rate = (b.leaning - last.leaning) / dt, leaning = b.leaning, speed = b.speed,
         slip = b.speed > 1 and B.around(DEG(math.atan2(-b.vx, b.vy)) - b.heading) or 0,
-        back = c.back, steer = c.steer, gas = c.gas, brake = c.brake,
+        back = c.back, steer = c.steer, gas = c.gas, brake = c.brake, clutch = clutch.on, pop = clutch.pop,
         swerve = B.is_up(state) and call("PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, HORN) == true,
         grounded = call("ENTITY::IS_ENTITY_IN_AIR", "h->b", bike) ~= true }
     last = b
+    if clutch.pop then vise.log(string.format("RealStuntz: clutch let go at %.2f revs, %.0f mph, front at %.0f", clutch.pop, b.speed * 2.23694, b.pitch)) end
+    clutch.pop = nil
     local was_up = B.is_up(state)
     local out
     if set.easy then out = EASY.step(state, i, EASY.DEFAULTS, dt) else out = B.step(state, i, tune, dt) end
@@ -250,6 +301,7 @@ local function ride(dt)
             call("PAD::SET_CONTROL_SHAKE", "i32,i32,i32->", 0, 130, math.floor(35 + 220 * d))
         end
     end
+    c.gas = gas
     ride_log(b, b.pitch, c, i, was_up, dt)
     if was_up and not up then log_end(state.why) end
 end
@@ -332,6 +384,8 @@ sliders = {
     slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
     slider("sink", "Comes Back", 0, 12, 1, "Off the gas where the balance starts: degrees a second the front comes back down. Evenly less the higher it is, nothing at the edge."),
     slider("steady", "Balance Gas", 0.06, 0.5, 0.02, "Gas up to this settles at the top when slow, half as much again at speed. More takes it over. Lower is harder.", "%.2f"),
+    UI.header("Clutch"),
+    slider("pop", "Clutch Pop", 30, 90, 2, "How high letting go of the clutch at full revs takes the front from the ground, up to 35 mph. Less the faster you go."),
     UI.header("Down"),
     slider("fall", "Fall", 40, 250, 10, "Off the gas: how hard the front falls when slow. The faster you go, the less of it."),
     slider("brake", "Brake", 20, 150, 10, "The rear brake (LT): how fast a full squeeze brings the front down. A light one only settles it."),
@@ -345,6 +399,8 @@ page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
         UI.toggle("RealStuntz", set.on, function(v) set.on = v changed() end, { desc = "Stick back and gas to lift, then the gas holds it. Turn Twelve O'Clock off first: only one of them can have the bike." }),
         UI.toggle("Easy Mode", set.easy, set_easy, { desc = "Rides like Twelve O'Clock: the stick sets the height and it never loops. Off is the realistic ride, and the Testing sliders are for that one." }),
+        UI.choice("Clutch", CLUTCHES, table.find(CLUTCHES, set.clutch) or 1, function(v) set.clutch = v changed() end,
+            { desc = "Hold it and the gas only revs the engine while the bike rolls. Let go with the revs up and the front pops up. At the top it cuts a loop. Space on a keyboard. Not in Easy Mode." }),
         UI.toggle("Rumble", set.rumble, function(v) set.rumble = v changed() end, { desc = "The pad shakes harder the closer the front is to going over." }),
         UI.action("First Person", first_person, { desc = "The game's own first person, on and off. Also on **F4**." }),
         UI.choice("First Person FOV", WIDTHS, fov_at(), function(v) pick_fov(tonumber(v) or 0) end,
@@ -407,7 +463,10 @@ vise.on_tick(function(dt)
     if not up then
         -- On foot, in a car: a look four times a second is all it costs.
         if look_due > 0 and not (bike and bike_ok) then return end
-        if look_due > 0 and state.phase == "down" and controls().back < 0.3 then last = nil return end
+        if look_due > 0 and state.phase == "down" and not clutch.on and not clutch.pop then
+            local c = controls()
+            if c.back < 0.3 and c.gas <= 0.05 then last = nil return end
+        end
     end
     if look_due <= 0 then
         look_due = 0.25
