@@ -15,7 +15,7 @@ B.DEFAULTS = {
     turn = 55,      -- steering, degrees a second
     swerve = 98,    -- steering with the horn held
     lean = 10,      -- leaning into a turn
-    chase = 5,      -- what holding it up below the balance adds to its speed, mph a second, on top of what the gas does
+    drive = 8,      -- the chase: what holding it up low down adds to its speed, mph a second; evenly less the higher, to a fifth where the balance starts
     roll = 0.9,     -- what it loses rolling in the balance without gas, mph a second
     window = 20,    -- the balance: this many degrees up to 86 in which the front is nearly weightless
     steady = 0.3,   -- gas up to this settles in the balance when rolling slowly, half as much again at speed; more takes it up and over
@@ -69,10 +69,14 @@ function B.weight(angle, mph)
     return w + (1 - w) * (1 - between(mph, 4, 12))
 end
 
--- How its speed changes while the front is up, m/s per second. In the balance the gas chooses it, below it the chase comes on top.
+-- How its speed changes while the front is up, m/s per second. In the balance the gas chooses it, below it the chase comes on top: most low
+-- down, evenly less up to where the balance starts, a fifth of it there and none a little further in. It goes along with the window's slider.
 function B.gain(angle, gas, t)
-    local chasing = (1 - smooth(angle, WINDOW_TOP - t.window - 14, WINDOW_TOP - t.window + 8)) * between(gas, 0.03, 0.25)
-    return (t.chase * chasing - t.roll * (1 - between(gas, 0, 0.1))) / MPH + 3.2 * math.max(0, gas - 0.1) + 3 * gas * gas
+    local low = WINDOW_TOP - t.window
+    local into = between(angle, low, low + 10)
+    local chasing = (1 - 0.8 * between(angle, 0, low)) * (1 - into) * between(gas, 0.03, 0.08) -- (low down little gas holds it, so little counts in full)
+    local holds = 0.1 + 0.2 * between(angle, 0, low) * (1 - into) -- the gas that goes into holding it up gives no speed of its own
+    return (t.drive * chasing - t.roll * (1 - between(gas, 0, 0.1))) / MPH + 3.2 * math.max(0, gas - holds) + 3 * gas * gas
 end
 
 -- Where the gas holds the front: a little gas a little up, half of it or more right up to the top.
@@ -264,7 +268,7 @@ function B.step(s, i, t, dt)
         elseif i.brake < 0.05 and not s.dropping and mph > 3 and (s.speed - i.speed) / dt < 30 then
             -- Never more than a small bike could do, less of it the faster. A far harder stop than the engine's is something in the way.
             local least = s.speed + math.min(gain, 3.5 * (1 - between(mph, 50, 95))) * dt
-            if least > i.speed then s.limit = i.speed + (least - i.speed) * share end
+            if least > i.speed then s.limit = i.speed + (least - i.speed) * smooth(rise, 9, 14) * math.min(1, help / 0.9) end -- (in full from low down: there the chase is strongest)
         end
     end
     -- Coming up drags the rear tyre (12 mph went to 1 in the first test): for that moment it keeps the speed it came with.
