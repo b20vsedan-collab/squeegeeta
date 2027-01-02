@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.6.1"
+local VERSION = "0.7.0"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -17,7 +17,7 @@ end
 local set = { on = true, log = true, rumble = true, easy = false, fov = 0 } -- fov: 0 leaves the view as it is
 local tune = table.clone(B.DEFAULTS)
 do
-    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel4") -- (4: the numbers of 0.3 mean something else)
+    local saved, feel = vise.storage.get("settings"), vise.storage.get("feel5") -- (5: the numbers of 0.6 were for another ride, and saved ones win over new defaults)
     if type(saved) == "table" then
         for k, v in pairs(set) do if type(saved[k]) == type(v) then set[k] = saved[k] end end
     end
@@ -147,7 +147,7 @@ local function ride_log(b, angle, c, i, was_up, dt)
         log_due = 0.03 -- every frame up to 30 a second: how turning and leaning mix is worked out from this
         -- time | angle aim rate told made-up | turning told and done, lean rate told and done, pull made up for | mph | stick gas brake steer | lean heading slip | ground swerve, how hard the gas pushes it over
         local o = state.told
-        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.0f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s %.2f", state.up_time, angle, state.aim, i.rate,
+        table.insert(rows, string.format("%.2f|%.0f %.0f %.0f %.0f %.0f|%.0f %.0f %.0f %.0f %.1f|%.1f|%.2f %.2f %.2f %.2f|%.1f %.1f %.0f|%d%s %.2f", state.up_time, angle, state.aim, i.rate,
             o and o.pitch or i.rate, state.front or 0, o and o.yaw or i.turn, i.turn, o and o.lean or i.lean_rate, i.lean_rate, state.trim or 0, b.speed * 2.23694,
             c.back, c.gas, c.brake, c.steer, b.leaning, b.heading, i.slip, i.grounded and 1 or 0, state.swerving and "s" or "", state.over or 0))
     end
@@ -235,7 +235,7 @@ local function ride(dt)
     local out
     if set.easy then out = EASY.step(state, i, EASY.DEFAULTS, dt) else out = B.step(state, i, tune, dt) end
     local up = B.is_up(state)
-    hold_on(up and not set.easy and b.pitch > 55 and b.pitch < 90)
+    hold_on(up and not set.easy and b.pitch > 55 and b.pitch < 99) -- (up to where the rear brake can still save it)
     if out then turn(bike, b, out) end
     if up then travel(bike, b, state.limit, out and out.swing) end
     if up and b.pitch > 12 and I.pad_connected() then
@@ -325,7 +325,9 @@ sliders = {
     UI.header("Up"),
     slider("height", "Top Height", 50, 82, 1, "Where half the gas or more takes it. From there on it is balance."),
     slider("lift", "Lift Speed", 40, 115, 5, "How fast the front comes up."),
-    slider("soft", "Softer Power", 0, 1, 0.25, "Gains speed gently while the front is up. 0 is the game's own.", "%.2f"),
+    UI.header("Speed"),
+    slider("chase", "Chase", 0, 12, 1, "Below the balance: how much speed it gains by being held up, mph a second."),
+    slider("roll", "Roll", 0, 5, 0.3, "In the balance without gas: how much speed it loses, mph a second. 0 rolls on for ever.", "%.1f"),
     UI.header("Balance"),
     slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
     slider("steady", "Balance Gas", 0.06, 0.5, 0.02, "Gas up to this settles at the top when slow, half as much again at speed. More takes it over. Lower is harder.", "%.2f"),
@@ -336,7 +338,7 @@ sliders = {
     slider("turn", "Turning", 0, 85, 5, "Steering with the front up."),
     slider("swerve", "Swerve", 0, 150, 5, "Steering with the horn held. 0 is off."),
     slider("lean", "Leaning", 0, 20, 1, "Leaning into a turn."),
-    slider("fade_from", "Help Fades From (mph)", 25, 60, 5, "From here the help goes, and 20 mph on it is gone."),
+    slider("fade_from", "Help Fades From (mph)", 25, 90, 5, "From here the help goes, and 20 mph on it is gone."),
 }
 page = UI.page({ title = "RealStuntz", tabs = {
     { name = "Ride", rows = {
@@ -391,7 +393,7 @@ vise.on_tick(function(dt)
         if save_due <= 0 then
             save_due = nil
             vise.storage.set("settings", set)
-            vise.storage.set("feel4", tune)
+            vise.storage.set("feel5", tune)
         end
     end
     if I.just_pressed("F4") and not UI.busy() and N.available() then first_person() end
