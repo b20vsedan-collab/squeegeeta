@@ -3049,3 +3049,23 @@ The user: a friend installed the CBR and lost the ZX-6R; "these installers shoul
 - Tried into a scratch folder that day, installed and verified, not yet played: Custom radio 2.1.0, Homestead 0.6.0, Extended shops 1.3.5, Better GPS 0.5.0, Real Florida Lite 3.2.5. Two things came up: Real Florida now has `.needs` and `.zmt` files (the installer dropped them), and a car model (`stream\real-brands-cars`, left out with Real logos on); Homestead wants pictures, properties and pets gone at an update.
 - The mods' folder is shared by Stable, Beta and Alpha: a launcher without this file puts its own versions back at its next Play. Homestead and Extended shops keep things in the saves, so the older one may then not read them.
 - Tests: `Test-ModUpdates.ps1` (offline), `Test-StoryView.ps1` (the buttons), `Show-ModNews.ps1` (asks the real pages, changes nothing).
+
+### Batch 249 - CNF Mods: mods and replacement cars for CNF 2.0 (user, January 2: "instead of making this difficult we should see and research CNF ... and then probably make an application for me to use to install/uninstall mods to CNF")
+
+CNF 2.0 is another launcher, closed source, which the user plays as well. `cnf/` is an app of its own for it: on the PC in `D:\GTA6\CNF Mods`
+(`CNF Mods.cmd`), beside CNF and SqueeGTA. It updates itself from Stable (`Update this app`), so a change there is a push to Stable.
+
+- `CnfCore.ps1` does the work, `CnfMods.ps1` is the window, `LauncherTheme.ps1` comes from `scripts/`. `data\library\<Id>\bin` goes over CNF's
+  `bin` while a mod is on; `data\placed.json` names what is ours there, and only that is taken away. `keep\` is written once (the user's own
+  `truekeys.ini`, `x3gps.ini`, Homestead's records). All off: CNF as downloaded.
+- The user's seven: VISE, Homestead, Better GPS, Truekeys, RealStuntz (from Alpha, never Twelve O'Clock with StuntzMode), Dashboard, Spotify.
+- Mods are loaded by cnf-loader's `avrt.dll` from `bin\mods`. VISE is beside `cnf.exe`. Truekeys is its own CNF build (`avrt.dll` in its release)
+  as `mods\truekeys.dll`; it finds `truekeys.ini` beside `cnf.exe`, so the game's folder is not touched.
+- Cars: OpenSix Lite works in CNF for the archives' tables, but answers only ordinary reads, and CNF has the game's big ones done by Microsoft's
+  DirectStorage. `squeegta-cnf.dll` (`cnf/native`, mingw-w64, `build.sh`; loaded first as `00-squeegta.dll`) points each request past an archive's split at
+  the `.o6tail` instead. `<cnf>\cars` has hard links to `levels.rpf` and `packs.rpf` and its own copy of the tails, found by `OPENSIX_GAME_DIR`.
+  `native/test.exe` reads through DirectStorage and compares; right on the PC for both archives with the real car loader in the same process.
+- A change of cars empties CNF's `texture_cache` and `zlib_cache`.
+- The same DLL makes a PlayStation pad's touchpad click the View button: CNF asks SDL for `BACK` only.
+- Logs: `bin\mods.log`, `bin\squeegta-cnf.log`, `bin\vise.log`, `bin\opensix-mods.log`; the window shows them under Extras.
+- Tried in a stand-in folder, not yet in the running game: whether the cars show and each mod behaves there is for the user's first session.

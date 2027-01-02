@@ -109,7 +109,7 @@ function Build-CmCars {
     $page = $pages.Cars; foreach ($c in @($page.Controls)) { $page.Controls.Remove($c); $c.Dispose() }
     $y = 6; $cars = @(Get-CmCars $script:s)
     if (-not $cars) { $l = Add-CmWidget $page Label 'The replacement cars come from SqueeGTA on this PC, and it was not found.' 16 14 780 40; $l.ForeColor = [SqSkin]::Muted; return }
-    foreach ($c in $cars) { [void](Add-CmRow $page $c.Pick $y $c.Name "In place of the $($c.Stock). In game you call it, buy it and drive it as that one." $flipCar); $y += 58 }
+    foreach ($c in $cars) { $r = Add-CmRow $page $c.Pick $y $c.Name "In place of the $($c.Stock). In game you call it, buy it and drive it as that one." $flipCar; $r.Title.Width = 510; $y += 58 }
     $l = Add-CmWidget $page Label 'CNF has its own copy of the cars (about 5 GB). What you change here does not change SqueeGTA, and the other way round.' 90 ($y + 2) 700 34; $l.ForeColor = [SqSkin]::Muted
     Set-SqSkin $page
 }

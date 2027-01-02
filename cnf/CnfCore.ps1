@@ -24,16 +24,16 @@ $script:cmAppFiles = [ordered]@{ 'CnfMods.ps1' = 'cnf/CnfMods.ps1'; 'CnfCore.ps1
 $script:cmMods = [ordered]@{
     Loader = @{ Name = 'Mod loader'; Hidden = $true; Text = 'cnf-loader, which lets CNF load mods. In whenever anything is on.'; From = 'github'; Repo = 'scarlettdoppler/cnf-loader'; Asset = '^avrt\.dll$' }
     Vise = @{ Name = 'VISE'; Text = 'The base the script mods run on. On by itself it does nothing you can see.'; From = 'github'; Repo = 'letilav0/VISE'; Asset = '^VISE-Runner-Bundle-[\d.]+-windows-x64\.zip$' }
-    Homestead = @{ Name = 'Homestead'; Text = 'Buy, build and furnish homes. F5 opens it.'; From = 'gtahub'; Repo = 'seven/homestead'; Asset = '^Homestead-[\d.]+\.zip$' }
-    BetterGps = @{ Name = 'Better GPS'; Text = 'The route drawn in the world and turns called out ahead of time.'; From = 'github'; Repo = 'Alexr03/x3GPS'; Asset = '^x3GPS-v[\d.]+\.zip$' }
+    Homestead = @{ Name = 'Homestead'; Text = 'Buy, build and furnish homes. H on foot opens it, or hold View on a pad. Save by hand after buying.'; From = 'gtahub'; Repo = 'seven/homestead'; Asset = '^Homestead-[\d.]+\.zip$' }
+    BetterGps = @{ Name = 'Better GPS'; Text = 'Arrows on the road, shorter routes and minimap zoom. Home opens its settings.'; From = 'github'; Repo = 'Alexr03/x3GPS'; Asset = '^x3GPS-v[\d.]+\.zip$' }
     TrueKeys = @{ Name = 'Truekeys'; Text = 'Real keyboard and mouse controls and key pictures, with your own keys from SqueeGTA. F11 frees the mouse for CNF''s menu.'; From = 'github'; Repo = 'FiveNine/truekeys'; Asset = '^(avrt\.dll|truekeys-[\d.]+-windows\.zip)$' }
     RealStuntz = @{ Name = 'RealStuntz'; Needs = @('Vise'); Text = 'Your wheelies and stunts, the newest from the Alpha branch.'; From = 'repo'; Branch = 'alpha'; Path = 'scripts/mods/realstuntz'
         Files = [ordered]@{ 'realstuntz.luau' = 'scripts\realstuntz.luau'; 'realstuntz_balance.luau' = 'scripts\lib\realstuntz_balance.luau'; 'realstuntz_easy.luau' = 'scripts\lib\realstuntz_easy.luau'; 'realstuntz_fov.asi' = 'plugins\realstuntz_fov.asi' } }
-    Dashboard = @{ Name = 'Dashboard'; Needs = @('Vise'); Text = 'Speedometer, rev counter and lamps on screen while you drive.'; From = 'repo'; Branch = 'rtx3080-baseline'; Path = 'scripts/dashboard'
+    Dashboard = @{ Name = 'Dashboard'; Needs = @('Vise'); Text = 'Speed, revs, fuel and warning lights on screen while you drive. \ moves it around.'; From = 'repo'; Branch = 'rtx3080-baseline'; Path = 'scripts/dashboard'
         Files = [ordered]@{ 'painel_carro.luau' = 'scripts\painel_carro.luau'; 'painel_carro/atlas_base.png' = 'scripts\painel_carro\atlas_base.png'; 'painel_carro/atlas_classico.png' = 'scripts\painel_carro\atlas_classico.png'
             'painel_carro/atlas_esportivo.png' = 'scripts\painel_carro\atlas_esportivo.png'; 'painel_carro/atlas_seda.png' = 'scripts\painel_carro\atlas_seda.png'; 'painel_carro/atlas_utilitario.png' = 'scripts\painel_carro\atlas_utilitario.png'
             'painel_carro/fivela.wav' = 'scripts\painel_carro\fivela.wav'; 'painel_carro/taque.wav' = 'scripts\painel_carro\taque.wav'; 'painel_carro/tique.wav' = 'scripts\painel_carro\tique.wav'; 'painel_carro/tranca.wav' = 'scripts\painel_carro\tranca.wav' } }
-    Spotify = @{ Name = 'Spotify'; Needs = @('Vise'); Text = 'Spotify as an app on the phone, and your music on the car radio. Taken from SqueeGTA.'; From = 'squeegta' }
+    Spotify = @{ Name = 'Spotify'; Needs = @('Vise'); Text = 'Spotify on the in-game phone (or F8) and on the radio wheel. Taken from SqueeGTA.'; From = 'squeegta' }
 }
 # What players say about other mods in CNF 2.0 (cnf-loader's own list, 2027-01): a file's name, and what to tell.
 $script:cmKnown = @(
