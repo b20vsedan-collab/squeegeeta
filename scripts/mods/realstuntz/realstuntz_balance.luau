@@ -16,8 +16,8 @@ B.DEFAULTS = {
     turn = 55,      -- steering, degrees a second
     swerve = 98,    -- steering with the horn held
     lean = 10,      -- leaning into a turn
-    drive = 8,      -- the chase: what holding it up low down adds to its speed, mph a second; evenly less the higher, to a fifth where the balance starts
-    roll = 1.5,     -- what it loses rolling at the top of the balance without gas, mph a second, nearly stopped; twice that at 25 mph, and so on (B.coast)
+    drive = 8,      -- the chase: what holding it up low down adds to its speed, mph a second; evenly less the higher, to a seventh where the balance starts
+    roll = 2,       -- what it loses rolling at the top of the balance without gas, mph a second, nearly stopped; twice that at 25 mph, and so on (B.coast)
     sink = 4,       -- off the gas where the balance starts: how fast the front comes back, degrees a second. Evenly less the higher, nothing at the edge
     window = 20,    -- the balance: this many degrees up to 86 in which the front is nearly weightless
     steady = 0.3,   -- gas up to this settles in the balance when rolling slowly, half as much again at speed; more takes it up and over
@@ -73,20 +73,20 @@ function B.weight(angle, mph)
 end
 
 -- What it loses rolling, mph a second. Standing up it is how a rider slows down from speed (the owner's rule): the faster and the higher the
--- more. Gas in the balance holds the front, not the speed: it saves half of it. With the clutch in the engine does not drag: it rolls on.
+-- more. Gas in the balance holds the front, not the speed: it saves two thirds of it, so feathering keeps it rolling. With the clutch in the engine does not drag: it rolls on.
 function B.coast(angle, gas, t, mph, clutch)
     local low = WINDOW_TOP - t.window
-    local all = t.roll * (1 + mph / 25) * (0.5 + 0.5 * between(angle, low, WINDOW_TOP))
-    if clutch then return 0.25 * all end
-    return all * (1 - between(gas, 0, 0.1) * (1 - 0.45 * between(angle, low, low + 6)))
+    local all = t.roll * (1 + mph / 25) * (0.38 + 0.62 * between(angle, low, WINDOW_TOP)) -- (real riders lose 4 to 7 mph a second up there from 30 mph, the brake helping)
+    if clutch then return 0.2 * all end
+    return all * (1 - between(gas, 0, 0.1) * (1 - 0.35 * between(angle, low, low + 6)))
 end
 
 -- How its speed changes while the front is up, m/s per second. Below the balance it is the chase: most low down, evenly less up to where the
--- balance starts, a fifth of it there. A little further in nothing drives it any more, whatever the gas: it rolls (the owner's rule).
+-- balance starts, a seventh of it there (real riders gain 1.5 to 2 mph a second at 55 to 62 degrees). A little further in nothing drives it any more, whatever the gas: it rolls (the owner's rule).
 function B.gain(angle, gas, t, mph, clutch)
     local low = WINDOW_TOP - t.window
     local into = between(angle, low, low + 6)
-    local chasing = (1 - 0.8 * between(angle, 0, low)) * (1 - into) * between(gas, 0.03, 0.08) -- (low down little gas holds it, so little counts in full)
+    local chasing = (1 - 0.86 * between(angle, 0, low)) * (1 - into) * between(gas, 0.03, 0.08) -- (low down little gas holds it, so little counts in full)
     local holds = 0.1 + 0.2 * between(angle, 0, low) -- the gas that goes into holding it up gives no speed of its own
     return (t.drive * chasing - B.coast(angle, gas, t, mph or 20, clutch)) / MPH + (3.2 * math.max(0, gas - holds) + 3 * gas * gas) * (1 - into)
 end

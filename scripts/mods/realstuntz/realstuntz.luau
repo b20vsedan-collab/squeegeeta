@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.9.2"
+local VERSION = "0.9.3"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
