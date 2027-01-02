@@ -1,6 +1,6 @@
 -- RealStuntz: motorcycle wheelies for GTA VI's story mode, for VISE. Our own code throughout.
 -- This file reads the bike and the pad, asks lib/realstuntz_balance (or lib/realstuntz_easy in Easy Mode) what the bike should do, and does it.
-local VERSION = "0.7.1"
+local VERSION = "0.8.0"
 local B = require("realstuntz_balance")
 local EASY = require("realstuntz_easy")
 local UI = require("ui_kit")
@@ -330,6 +330,7 @@ sliders = {
     slider("roll", "Roll", 0, 5, 0.3, "In the balance without gas: how much speed it loses, mph a second. 0 rolls on for ever.", "%.1f"),
     UI.header("Balance"),
     slider("window", "Window", 6, 24, 2, "Degrees near the top in which the front is nearly weightless. Smaller is harder."),
+    slider("sink", "Comes Back", 0, 12, 1, "Off the gas where the balance starts: degrees a second the front comes back down. Evenly less the higher it is, nothing at the edge."),
     slider("steady", "Balance Gas", 0.06, 0.5, 0.02, "Gas up to this settles at the top when slow, half as much again at speed. More takes it over. Lower is harder.", "%.2f"),
     UI.header("Down"),
     slider("fall", "Fall", 40, 250, 10, "Off the gas: how hard the front falls when slow. The faster you go, the less of it."),
