@@ -81,6 +81,13 @@ function Restore-SqStable([string]$Data) {
     return $true
 }
 
+# RealStuntz is on Alpha alone. The game loads every script it finds in the mods' folder, which all versions share, and the
+# others' launchers do not know these files: left there, RealStuntz went on running on Stable (January 2, user).
+$script:sqAlphaFiles = 'scripts\realstuntz.luau', 'scripts\lib\realstuntz_balance.luau', 'scripts\lib\realstuntz_easy.luau', 'scripts\lib\realstuntz_addon.luau', 'scripts\lib\realstuntz_camera.luau', 'plugins\realstuntz_fov.asi'
+function Clear-SqAlphaFiles([string]$Data) {
+    foreach ($f in $script:sqAlphaFiles) { $at = Join-Path $Data "launcher\mods-session\bin\$f"; if (Test-Path -LiteralPath $at) { Remove-Item -LiteralPath $at -Force -ErrorAction Stop } }
+}
+
 # To another version. Throws with a sentence for the player, everything as it was.
 function Switch-SqVersion([string]$Repo, [string]$Data, [string]$To, [scriptblock]$Say = { }) {
     $ErrorActionPreference = 'Stop'
@@ -98,6 +105,8 @@ function Switch-SqVersion([string]$Repo, [string]$Data, [string]$To, [scriptbloc
     if ($from -eq 'stable') { & $Say 'Keeping a copy of your Stable settings and cars...'; Save-SqStable $Data }
     $old = (Invoke-SqGit $Repo @('rev-parse', '--abbrev-ref', 'HEAD')).Text
     if ($old -eq 'HEAD') { $old = (Invoke-SqGit $Repo @('rev-parse', 'HEAD')).Text }
+    # (Before the switch: one that can't go stops it. On Alpha the next Play puts them back.)
+    if ($from -eq 'alpha') { try { Clear-SqAlphaFiles $Data } catch { throw "RealStuntz could not be taken out, so this stays on Alpha: $($_.Exception.Message)" } }
     & $Say "Switching to $($want.Name)..."
     if ((Invoke-SqGit $Repo @('rev-parse', '--verify', '--quiet', "refs/heads/$b")).Ok) {
         $r = Invoke-SqGit $Repo @('checkout', '--quiet', $b, '--')

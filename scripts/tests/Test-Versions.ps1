@@ -42,7 +42,9 @@ try {
     [void](G $src 'checkout' '-q' 'alpha'); [void](G $src 'merge' '-q' 'rtx3080-baseline'); Push 'alpha' 'alpha 1'; Push 'beta' 'beta 2'
     Switch-SqVersion $pc $d 'beta'; Check 'Beta again: its newest' ((Has "$pc\what.txt") -eq 'beta 2'); Use-Test
     Switch-SqVersion $pc $d 'alpha'; Check 'Beta to Alpha: starts from Stable''s settings, not Beta''s' ((Has "$pc\what.txt") -eq 'alpha 1' -and (Test-Stable)); Use-Test
+    $bin = "$l\mods-session\bin"; foreach ($f in $script:sqAlphaFiles) { Put "$bin\$f" 'RS' }; Put "$bin\scripts\other.luau" 'theirs'; Put "$bin\plugins\other.asi" 'theirs'
     Switch-SqVersion $pc $d 'stable'; Check 'and Stable is as it was' (Test-Stable)
+    Check 'RealStuntz does not come along to Stable, other mods stay' (-not @(Get-ChildItem -LiteralPath $bin -Recurse -File -Filter 'realstuntz*').Count -and (Has "$bin\scripts\other.luau") -eq 'theirs' -and (Has "$bin\plugins\other.asi") -eq 'theirs')
     [void](G $pc 'checkout' '-q' 'beta'); Put "$l\settings.json" 'newer'; Switch-SqVersion $pc $d 'stable'
     Check 'a branch checked out by hand brings no old settings back' ((Has "$l\settings.json") -eq 'newer')
     [void](G $pc 'remote' 'set-url' 'origin' "$t\gone"); $e = ''; try { Switch-SqVersion $pc $d 'beta' } catch { $e = "$_" }
